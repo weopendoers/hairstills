@@ -1,10 +1,33 @@
 # Hairmoir
 
-A private OpenDoers project exploring one question. Can someone see what changed in their hair over months, from the same angles, without needing an account or AI?
+An OpenDoers photo journal for revisiting the same angles over time. **V0 is a local-first PWA.** Hairmoir and the letter tile are provisional. Keep this repository private. The static client is delivered to visitors, who each create their own journal.
 
-**Planning only.** Hairmoir is a working name. The proposed platform is a local-first PWA following Menumoir's engineering practices. There is no application, icon, installation, public license or deployment. Naming clearance is pending.
+## Try V0
 
-## Start here
+Choose **Try a sample** to compare three fictional check-ins. Add April to the comparison and check the missing crown and damp hair warning. Select a single angle or multiple angles and try the split slider. The sample stays in memory and makes no AI requests.
+
+Choose **Start a journal** to set a password of 10–256 characters. Keep it separately. There is no password recovery. In **Capture**, use Quick (3), Standard (4), Full (9) or customize your angles. One photo is enough. Set the local date for imported images, record the hair condition and add optional notes. Wait for a saved draft before closing. The saved JPEG is a re-encoded image up to 2,048 pixels on its long edge and 4 MiB. Keep your original separately if you need it.
+
+## Keep your data
+
+- This browser holds one encrypted journal for this web address. Other devices, profiles and addresses have separate storage. Clearing site data or browser storage eviction can erase it. Lock after use. The app locks after five minutes in the background. A person with access to an unlocked browser can see your photos.
+- Download an **encrypted backup** in Settings after changes and before switching devices or addresses. Restore the file and its password in a fresh profile. Check photos, notes and reports there before retiring the old copy. Restore cannot merge two journals.
+- [Export photos](docs/drive.md) creates readable JPEG folders by date. Copy to a synced Drive folder or extract a ZIP. Direct Google upload requires a web client ID registered to this origin. V0 ships without a shared Google client. There is no background sync.
+- [AI review](docs/ai.md) is optional. Review cropped copies and costs before sending directly to OpenAI. The app does not store your API key. Health observations are uncertain and cannot diagnose hair loss. A report can be saved locally. Changes that invalidate it can remove it.
+- The host receives normal app requests. No personal data service, tracking library or paid background task is included. After initial online setup, check offline readiness in Settings. Reopen after closing other tabs to activate an update.
+
+## Local verification
+
+Use Node 24.13+ on the 24 line, npm and shasum. No dependencies or accounts are needed. From this checkout run
+
+```sh
+npm run verify
+npm start
+```
+
+Open [the local app](http://127.0.0.1:47639/). The server serves only the built directory on loopback. Stop it with Ctrl+C. Verification runs synthetic tests, creates a fresh static build and checks the file hashes. Use a disposable browser profile for test journals. Only deploy a verified build from a reviewed GitHub revision. Keep hosting configuration outside Git.
+
+## Design references and future work
 
 - [Product brief](docs/product.md) covers capture templates, manual comparison, self-reports and optional AI.
 - [Observation catalog](docs/observations.md) maps all 15 Hair Snap labels to a proposed 33-item framework and its evidence limits.

@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { comparisonPlan, comparisonSessions } from '../src/compare.mjs';
+import { emptyJournal } from '../src/shared.mjs';
+
+function session(id, date, created, condition, views) {
+  return {
+    id, date, created, condition, notes: '',
+    photos: Object.fromEntries(views.map((view) => {
+      const photoId = `${id}-${view}`;
+      return [view, { id: photoId, blob: new Blob([photoId], { type: 'image/jpeg' }) }];
+    })),
+  };
+}
+
+const january = session('january', '2026-01-21', 1, 'dry', ['front', 'crown', 'left-temple']);
+const april = session('april', '2026-04-21', 2, 'wet', ['front', 'right-temple']);
+const july = session('july', '2026-07-21', 3, 'dry', ['front', 'crown']);
+const julyLater = session('july-later', '2026-07-21', 4, 'dry', ['crown']);
+
+test('default, single and exact multi-date selections preserve chronological order', () => {
+  const journal = emptyJournal();
+  assert.deepEqual(comparisonSessions(journal), []);
+  journal.sessions = [january];
+  assert.deepEqual(comparisonSessions(journal), [january]);
+  journal.sessions = [july, january, julyLater, april];
+  assert.deepEqual(comparisonSessions(journal), [april, julyLater]);
+  journal.prefs.baseline = january.id;
+  assert.deepEqual(comparisonSessions(journal), [january, julyLater]);
+  assert.deepEqual(comparisonSessions(journal, [july.id]), [july]);
+  assert.deepEqual(comparisonSessions(journal, [julyLater.id, 'deleted', july.id, july.id]), [july, julyLater]);
+  assert.deepEqual(comparisonSessions(journal, []), []);
+  assert.deepEqual(comparisonSessions(journal, ['deleted']), []);
+});
+
+test('one session shows only the chosen angles and preserves an absent slot', () => {
+  const plan = comparisonPlan([january], ['crown', 'right-temple'], null);
+  assert.equal(plan.photoCount, 1);
+  assert.deepEqual(plan.angles.map(({ view }) => view), ['crown', 'right-temple']);
+  assert.strictEqual(plan.angles[0].frames[0].photo, january.photos.crown);
+  assert.equal(plan.angles[1].frames[0].photo, null);
+  assert.deepEqual(plan.angles.map(({ pairs }) => pairs), [[], []]);
+});
+
+test('a chosen baseline pairs each selected day only by exact angle ID', () => {
+  const plan = comparisonPlan([january, april, july], ['front', 'crown', 'left-temple'], april.id);
+  assert.strictEqual(plan.baseline, april);
+  assert.deepEqual(plan.others, [january, july]);
+  assert.equal(plan.photoCount, 6);
+  assert.equal(plan.mixedWetness, true);
+  assert.deepEqual(plan.angles[0].pairs.map((pair) => pair.map(({ photo }) => photo.id)), [
+    ['april-front', 'january-front'],
+    ['april-front', 'july-front'],
+  ]);
+  assert.deepEqual(plan.angles[2].pairs.map((pair) => pair.map(({ photo }) => photo?.id ?? null)), [
+    [null, 'january-left-temple'],
+    [null, null],
+  ]);
+  assert.deepEqual(plan.angles[1].frames.map(({ session, photo }) => [session.id, photo?.id ?? null]), [
+    ['january', 'january-crown'],
+    ['april', null],
+    ['july', 'july-crown'],
+  ]);
+});
+
+test('an out-of-selection baseline uses the earliest selected check-in', () => {
+  const plan = comparisonPlan([april, july, julyLater], ['crown'], january.id);
+  assert.strictEqual(plan.baseline, april);
+  assert.deepEqual(plan.angles[0].pairs.map((pair) => pair.map(({ session }) => session.id)), [
+    ['april', 'july'],
+    ['april', 'july-later'],
+  ]);
+  assert.equal(plan.mixedWetness, false);
+});
+
+test('empty angles and missing photos leave no photos for AI review', () => {
+  assert.equal(comparisonPlan([january], [], null).photoCount, 0);
+  const plan = comparisonPlan([january, july], ['right-temple'], null);
+  assert.equal(plan.photoCount, 0);
+  assert.deepEqual(plan.angles[0].pairs[0].map(({ photo }) => photo), [null, null]);
+});

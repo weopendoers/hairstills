@@ -1,0 +1,101 @@
+import { createHash } from 'node:crypto';
+import { mkdtemp, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { dirname, extname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const contentTypes = {
+  '.css': 'text/css; charset=utf-8',
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.webmanifest': 'application/manifest+json',
+};
+
+export const securityHeaders = {
+  'Content-Security-Policy': [
+    "default-src 'self'",
+    "script-src 'self' https://accounts.google.com/gsi/client",
+    "style-src 'self' 'unsafe-inline' https://accounts.google.com",
+    "img-src 'self' blob: data:",
+    "media-src 'self' blob:",
+    "connect-src 'self' https://api.openai.com https://www.googleapis.com https://accounts.google.com",
+    "frame-src https://accounts.google.com",
+    "worker-src 'self'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+  ].join('; '),
+  'Cache-Control': 'no-cache',
+  'Cross-Origin-Opener-Policy': 'same-origin-allow-popups',
+  'Permissions-Policy': 'camera=(self), microphone=(), geolocation=()',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+};
+
+async function sourceFiles(directory, relative = '') {
+  const files = [];
+  for (const entry of await readdir(join(directory, relative), { withFileTypes: true })) {
+    if (entry.name.startsWith('.')) continue;
+    const path = relative + entry.name;
+    if (entry.isDirectory()) {
+      files.push(...await sourceFiles(directory, path + '/'));
+    } else if (entry.isFile() && Object.hasOwn(contentTypes, extname(path))) {
+      if (/[\\\r\n]/.test(path)) throw new Error('Unsupported character in an asset path.');
+      files.push(path);
+    }
+  }
+  return files;
+}
+
+function hash(bytes, encoding = 'hex') {
+  return createHash('sha256').update(bytes).digest(encoding);
+}
+
+async function build() {
+  const root = dirname(fileURLToPath(import.meta.url));
+  const src = join(root, 'src');
+  const dist = join(root, 'dist');
+  const files = (await sourceFiles(src)).sort();
+  for (const required of ['index.html', 'sw.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png']) {
+    if (!files.includes(required)) throw new Error(`Missing required PWA asset: src/${required}`);
+  }
+
+  const output = new Map();
+  for (const path of files) output.set(path, await readFile(join(src, path)));
+  const worker = output.get('sw.js').toString('utf8');
+  output.delete('sw.js');
+  const headers = '/*\n' + Object.entries(securityHeaders)
+    .map(([name, value]) => `  ${name}: ${value}\n`).join('')
+    + `\n/*.mjs\n  Content-Type: ${contentTypes['.mjs']}\n`;
+  const assets = [...output].map(([path, bytes]) => [
+    path === 'index.html' ? './' : './' + path.split('/').map(encodeURIComponent).join('/'),
+    'sha256-' + hash(bytes, 'base64'),
+  ]);
+  const version = hash(JSON.stringify([assets, worker, headers]));
+  output.set('sw.js', worker
+    .replace('BUILD_VERSION', () => JSON.stringify(version))
+    .replace('BUILD_ASSETS', () => JSON.stringify(assets, null, 2)));
+  output.set('_headers', headers);
+  output.set('SHA256SUMS', [...output.keys()].sort()
+    .map(path => `${hash(output.get(path))}  ${path}\n`).join(''));
+
+  const staging = await mkdtemp(join(root, '.dist-'));
+  try {
+    for (const [path, bytes] of output) {
+      const target = join(staging, path);
+      await mkdir(dirname(target), { recursive: true });
+      await writeFile(target, bytes);
+    }
+    await rm(dist, { recursive: true, force: true });
+    await rename(staging, dist);
+  } finally {
+    await rm(staging, { recursive: true, force: true });
+  }
+  console.log(`Built ${assets.length} shell assets (${version.slice(0, 12)}).`);
+}
+
+if (import.meta.main) await build();

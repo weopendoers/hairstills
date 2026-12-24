@@ -1,6 +1,6 @@
 # Development recommendation
 
-**Planning only.** The proposed first release is a private, single-person, local-first progressive web app. No application work, provider access, paid requests, public hosting or deployment is in scope yet.
+This document records the original plan. See the [V0 overview](../README.md) for shipped scope. The owner subsequently authorized development and temporary hosting with a private source repository. V0 brings dated photo exports forward. Full synchronization and quantitative measurements remain future work.
 
 ## What to decide first
 

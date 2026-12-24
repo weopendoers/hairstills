@@ -1,0 +1,129 @@
+.drive-export {
+  max-width: 800px;
+  margin-inline: auto;
+}
+
+.drive-export summary {
+  color: var(--green);
+  font-weight: 620;
+  overflow-wrap: anywhere;
+}
+
+.drive-dates {
+  padding-block: 12px;
+}
+
+.drive-dates summary,
+.drive-destinations summary {
+  padding-block: 8px;
+}
+
+.drive-date-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr));
+  gap: 4px 12px;
+  max-height: 220px;
+  overflow: auto;
+  padding: 5px 4px;
+}
+
+.drive-date-list label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  padding-inline: 6px;
+}
+
+.drive-date-list input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+
+.drive-date-preview h2 {
+  margin-bottom: 12px;
+}
+
+.drive-photo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 132px), 1fr));
+  gap: 12px;
+}
+
+.drive-photo-grid figure {
+  min-width: 0;
+}
+
+.drive-photo-grid img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: contain;
+  border-radius: 10px;
+  background: var(--bg);
+}
+
+.drive-photo-grid figcaption {
+  padding-top: 4px;
+  color: var(--muted);
+  font-size: .83rem;
+  overflow-wrap: anywhere;
+}
+
+.drive-destinations .hint {
+  max-width: 62ch;
+}
+
+.drive-google {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+
+.drive-google p,
+.drive-google .drive-actions {
+  margin-top: 8px;
+}
+
+.drive-google details {
+  margin-top: 8px;
+}
+
+.drive-google label {
+  display: grid;
+  gap: 5px;
+  max-width: 440px;
+  margin-top: 10px;
+}
+
+.drive-result-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 620;
+}
+
+.drive-status {
+  color: var(--ink);
+  font-size: .94rem;
+}
+
+.drive-feedback:has(> :not([hidden])) {
+  row-gap: 2px;
+}
+
+.drive-feedback:not(:has(> :not([hidden]))) {
+  display: none;
+}
+
+@media (max-width: 440px) {
+  .drive-photo-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .drive-actions > button {
+    justify-content: flex-start;
+  }
+}

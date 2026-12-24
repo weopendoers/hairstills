@@ -1,0 +1,239 @@
+.capture > h1 {
+  margin-bottom: 16px;
+}
+
+.capture-demo {
+  margin: -7px 0 14px;
+}
+
+.capture-layout {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.capture-angles,
+.capture-shot,
+.capture-details {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+}
+
+.capture-field {
+  display: grid;
+  gap: 5px;
+  align-content: start;
+  min-width: 0;
+}
+
+.capture-field > span {
+  font-weight: 550;
+}
+
+.capture-details textarea {
+  resize: vertical;
+  width: 100%;
+}
+
+.capture-template-editor > summary,
+.capture-discard > summary {
+  color: var(--green);
+  font-weight: 550;
+  padding: 9px 0;
+}
+
+.capture-template-content {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.capture-template-list,
+.capture-angle-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.capture-template-list > li {
+  border-top: 1px solid var(--line);
+  padding: 6px 0;
+}
+
+.capture-view-name {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.capture-template-controls,
+.capture-actions,
+.capture-camera-controls,
+.capture-config-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.capture-template-controls > button,
+.capture-actions > .quiet,
+.capture-camera-controls > .quiet {
+  padding-inline: 9px;
+}
+
+.capture-config-row {
+  align-items: end;
+}
+
+.capture-config-row > label {
+  flex: 1 1 140px;
+}
+
+.capture-angle-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.capture-angle-list > li {
+  max-width: 100%;
+}
+
+.capture-angle-list button {
+  padding-inline: 11px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.capture-angle-list button[aria-pressed="true"] {
+  border-color: var(--green);
+}
+
+.capture-angle-filled::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  flex: 0 0 8px;
+  background: var(--green);
+  border-radius: 50%;
+}
+
+.capture-progress {
+  margin-top: -3px;
+}
+
+.capture-preview,
+.capture-frame {
+  background: #16251d;
+  border-radius: 13px;
+  overflow: hidden;
+  position: relative;
+}
+
+.capture-preview img,
+.capture-frame > img,
+.capture-frame > video {
+  display: block;
+  width: 100%;
+  height: min(52vh, 420px);
+  object-fit: contain;
+}
+
+.capture-camera {
+  display: grid;
+  gap: 10px;
+}
+
+.capture-frame > .capture-reference,
+.capture-guide,
+.capture-countdown {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.capture-guide {
+  border: 1px solid #ffffffa8;
+  border-radius: 13px;
+  inset: 12%;
+  z-index: 1;
+}
+
+.capture-countdown {
+  display: grid;
+  place-items: center;
+  color: white;
+  background: #17251d55;
+  font-size: clamp(3rem, 20vw, 6rem);
+  font-weight: 700;
+  text-shadow: 0 2px 10px #16251d;
+  z-index: 2;
+}
+
+.capture-reference-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+}
+
+.capture-reference-controls > label {
+  flex: 1 1 140px;
+}
+
+.capture-camera-controls select {
+  padding-inline: 8px;
+}
+
+.capture-camera-controls {
+  align-items: end;
+}
+
+.capture-status:empty {
+  display: none;
+}
+
+.capture-impact {
+  background: var(--mint);
+  color: var(--ink);
+  padding: 10px 13px;
+  border-radius: 10px;
+}
+
+.capture-footer {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+.capture-discard-confirmation {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+
+@media (min-width: 750px) {
+  .capture-layout {
+    grid-template-columns: minmax(235px, 0.78fr) minmax(0, 1.4fr);
+    grid-template-areas:
+      "angles shot"
+      "angles details"
+      "angles footer";
+    align-items: start;
+  }
+
+  .capture-angles { grid-area: angles; }
+  .capture-shot { grid-area: shot; }
+  .capture-details {
+    grid-area: details;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .capture-details > h2,
+  .capture-details > :last-child {
+    grid-column: 1 / -1;
+  }
+  .capture-footer { grid-area: footer; }
+}

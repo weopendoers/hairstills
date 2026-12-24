@@ -1,5 +1,7 @@
 # V0 integration contract
 
+The navigation guard is registered through `ctx.beforeLeave(fn)`. Wait for a positive result before ordinary navigation or manual lock. Capture can flag a draft write with `{finishOnNavigation: true}`. Background locking takes priority. The additional `drive` page mounts through `mountDrive(root,ctx)` and uses optional configuration in `src/config.mjs`. See [photo export](drive.md).
+
 Static, English, no dependencies. Node 24.13+. Browser ES modules under src/, one CSS file per feature. The lead owns src/index.html, app.mjs, style.css, shared.mjs, icons and sample. No innerHTML with unescaped data. Prefer native DOM. No inline event handlers, remote assets, third-party scripts or analytics. Style attributes allowed. Use unique feature CSS prefixes. Lead supplies Menumoir variables --ink --muted --green --line --bg --mint --white --orange, system fonts, global form controls, buttons (default outlined, .primary filled, .quiet plain, .danger destructive), .row flex wrap, .stack grid gap, .panel white card and .hint. Main column max 1060px. Test 320px. Use restrained spacing, rounded corners and visible controls. Each mount receives its own empty element inside main, includes its own h1, and returns a synchronous cleanup function (remove listeners, close dialogs, stop tracks, abort requests, release URLs). No routing inside modules. App calls cleanup before navigation and lock.
 
 ## State
