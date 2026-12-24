@@ -13,7 +13,8 @@ if(window.opener || !GOOGLE_CLIENT_ID || !/^[a-f0-9-]{36}$/.test(nonce)){
   const auth=new AbortController()
   const channel=new BroadcastChannel('hairmoir-login-'+nonce)
   let sent=false
-  const timer=setTimeout(()=>end(),150000)
+  // The journal may have canceled before this window finished loading.
+  let timer=setTimeout(()=>end(),10000)
   function end(){
     if(auth.signal.aborted)return
     clearTimeout(timer)
@@ -29,6 +30,8 @@ if(window.opener || !GOOGLE_CLIENT_ID || !/^[a-f0-9-]{36}$/.test(nonce)){
   channel.onmessage=async ({data})=>{
     if(data?.type==='close')return end()
     if(data?.type!=='start')return
+    clearTimeout(timer)
+    timer=setTimeout(()=>end(),150000)
     try{
       await loadGoogle(auth.signal,window)
       if(auth.signal.aborted)return

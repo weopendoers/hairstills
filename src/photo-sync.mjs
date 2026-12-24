@@ -27,7 +27,8 @@ export function inventory(journal, rows) {
   for(const r of rows) {
     if(local.has(r.photoId)) continue
     const s=journal.sessions.find(a=>a.id===r.sessionId)
-    if(s && (s.date!==r.date || s.created!==r.created || s.photos[r.viewId])) conflicts.push(r)
+    // Correcting the date does not create a new check-in. Only offer empty angles.
+    if(s && (s.created!==r.created || s.photos[r.viewId])) conflicts.push(r)
     else available.push(r)
   }
   return {pending,previews,full,available,conflicts}
@@ -61,7 +62,7 @@ export function installPhoto(j,row,blob,preview=false){
     j.sessions.push(s)
   }
   const previous=s.photos[row.viewId]
-  if((!previous?.remote && s.date!==row.date) || s.created!==row.created) unchanged()
+  if(s.created!==row.created) unchanged()
   if(previous && !matches(s,row.viewId,previous,row)) unchanged()
   if(preview && (!previous || previous.remote?.preview)) unchanged()
   if(!preview && previous && !previous.remote?.preview) unchanged()

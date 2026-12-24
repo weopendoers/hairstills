@@ -31,6 +31,8 @@ Hairmoir/2026/2026-10/2026-10-14/session-8000000000000001/crown-8000000000000002
 
 Readable JPEGs have no application encryption on Drive. Year, month, day, time, angle codes, dimensions and opaque identifiers are shared. The browser uses Drive's private file properties to locate linked files. Keep folders private. Uploaded copies and older retakes stay in Drive even after deleting a local record. Changes to local notes and dates do not rename previously exported folders. No remote deletes or automatic overwrites. If two devices create conflicting copies, check Drive before retrying. Preserve all copies until verified.
 
+On another device, the first downloaded angle establishes the local check-in date. Later angles with the same check-in ID and creation time can fill empty slots. When their Drive dates differ, the app shows the local date it will keep.
+
 **Copy to a folder** uses the browser's directory picker on supported devices. Choose a locally synced folder for Drive for desktop. **Prepare ZIP** works offline and supports up to 128 MB of JPEGs. Extract it first to browse by date. Folders uploaded manually do not necessarily appear in the app under the file-specific permission.
 
 ## Maintainer setup

@@ -67,6 +67,23 @@ test('checksum failure, private file change, stale view and small downloads leav
   await assert.rejects(keepPreview(ctx,cloud,row,signal(),encode),/stale/)
   assert.equal(s.photos.crown,p)
 })
+test('new devices can retrieve both angles across a date correction in either order',async()=>{
+  const {ctx,journal,row,p}=await fixture()
+  const later={...row,date:'2024-03-01',viewId:'front',photoId:uid(),fileId:'file_2'}
+  const cloud={download:async()=>p.blob}
+  for(const [first,second] of [[row,later],[later,row]]){
+    journal.sessions=[]
+    await getHD(ctx,cloud,first,signal(),async()=>2560)
+    const mismatched={...second,created:2}
+    assert.deepEqual(inventory(journal,[first,mismatched]).conflicts,[mismatched])
+    await assert.rejects(getHD(ctx,cloud,mismatched,signal(),async()=>2560),/changed/)
+    assert.deepEqual(inventory(journal,[first,second]).available,[second])
+    await getHD(ctx,cloud,second,signal(),async()=>2560)
+    assert.equal(journal.sessions.length,1)
+    assert.equal(journal.sessions[0].date,first.date)
+    assert.equal(inventory(journal,[first,second]).full.length,2)
+  }
+})
 test('new device imports one requested custom angle, preserves date, and never overwrites a retake',async()=>{
   const {ctx,journal,p,row}=await fixture()
   journal.sessions=[]

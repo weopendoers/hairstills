@@ -145,6 +145,8 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=connectWin
         const name=title(row)
         const detail=el('div')
         detail.append(el('strong',name),hint(row.edge+' px · '+(previewIds.has(row.fileId)?'Local preview':'Drive only')))
+        const localDate=j.sessions.find(s=>s.id===row.sessionId)?.date
+        if(localDate && localDate!==row.date)detail.append(hint('Drive shows a different date. This photo will use your journal date of '+localDate+'.'))
         const b=button('Get HD',()=>run('Downloading one photo…',async sig=>{
           await getHD(ctx,cloud(sig),row,sig)
           return 'HD photo saved in your journal.'
