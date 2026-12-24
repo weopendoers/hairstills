@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { captureReferences, commitCapture, encodeCaptureJpeg, saveCaptureDraft } from "../src/capture.mjs"
+import { captureReferences, commitCapture, encodeCaptureJpeg, makePreview, photoEdge, saveCaptureDraft } from "../src/capture.mjs"
 import { emptyJournal, removeSession, uid } from "../src/shared.mjs"
 import { validate } from "../src/vault.mjs"
 
@@ -137,48 +137,119 @@ test("camera references use the exact angle, capture order, and an optional pinn
   assert.deepEqual(captureReferences(journal, editing, "front"), [{ label: "Previous check-in", session: earlier }])
 })
 
-test("JPEG encoding redraws pixels at preserved aspect ratio and retries large output", async () => {
-  const source = { type: "image/png", metadata: "fictional source metadata" }
+test("draft edits and commits keep the current Drive reference on an unchanged photo", () => {
+  const journal = emptyJournal()
+  const original = checkIn({ photos: { front: fictitiousPhoto(), top: fictitiousPhoto() } })
+  const remote = { fileId: "fictional", sha256: "a".repeat(64), sourceId: uid(), preview: true }
+  const saved = {
+    ...original, photos: { ...original.photos, front: { ...original.photos.front, remote } }
+  }
+  journal.sessions.push(saved)
+  journal.prefs.quality = "detail"
+  const edited = { ...original, photos: { ...original.photos, top: fictitiousPhoto() } }
+  saveCaptureDraft(journal, edited, original, { quality: "compact" })
+  validate(journal)
+  assert.deepEqual(journal.draft.photos.front.remote, remote)
+  assert.equal(journal.prefs.quality, "compact")
+  assert.equal(Object.hasOwn(journal.draft.photos.top, "remote"), false)
+  commitCapture(journal, edited, original)
+  validate(journal)
+  assert.deepEqual(journal.sessions[0].photos.front.remote, remote)
+  assert.equal(journal.sessions[0].photos.front.blob, saved.photos.front.blob)
+})
+
+const encoded = new Blob(["encoded pixels"], { type: "image/jpeg" })
+const tooLarge = new Blob([new Uint8Array(4 * 1024 * 1024 + 1)], { type: "image/jpeg" })
+
+function mockCanvases(test, output = () => encoded) {
   const calls = []
-  const rendering = {
-    fillRect: (...values) => calls.push(["background", ...values]),
-    drawImage: (...values) => calls.push(["draw", ...values])
-  }
-  const canvas = {
-    width: 0,
-    height: 0,
-    getContext: (type, options) => {
-      assert.equal(type, "2d")
-      assert.deepEqual(options, { alpha: false })
-      return rendering
-    },
-    toBlob(callback, type, quality) {
-      calls.push(["encode", type, quality])
-      callback(new Blob([quality === 0.9 ? new Uint8Array(4 * 1024 * 1024 + 1) : "encoded pixels"], { type }))
-    }
-  }
-  const previousDocument = globalThis.document
+  const canvases = []
+  const previous = globalThis.document
   globalThis.document = { createElement: tag => {
     assert.equal(tag, "canvas")
+    const canvas = {
+      getContext(type, options) {
+        assert.equal(type, "2d")
+        assert.deepEqual(options, { alpha: false })
+        return {
+          fillRect() {},
+          drawImage(source, ...bounds) { calls.push(["draw", source, ...bounds]) }
+        }
+      },
+      toBlob(callback, type, quality) {
+        assert.equal(type, "image/jpeg")
+        calls.push(["encode", this.width, this.height, quality])
+        callback(output(this.width, quality))
+      }
+    }
+    canvases.push(canvas)
     return canvas
   } }
-  try {
-    const output = await encodeCaptureJpeg(source, 6000, 4000)
-    assert.equal(output.type, "image/jpeg")
-    assert.equal(await output.text(), "encoded pixels")
-    assert.deepEqual(calls, [
-      ["background", 0, 0, 2048, 1365], ["draw", source, 0, 0, 2048, 1365],
-      ["encode", "image/jpeg", 0.9], ["encode", "image/jpeg", 0.74]
-    ])
-    assert.equal(canvas.width, 0)
-    assert.equal(canvas.height, 0)
-
-    canvas.toBlob = callback => callback(new Blob(["unsupported"], { type: "image/png" }))
-    await assert.rejects(encodeCaptureJpeg(source, 10, 10), /saved as a JPEG/)
-    assert.equal(canvas.width, 0)
-    assert.equal(canvas.height, 0)
-  } finally {
-    if (previousDocument) globalThis.document = previousDocument
+  test.after(() => {
+    if (previous) globalThis.document = previous
     else delete globalThis.document
+  })
+  return { calls, canvases }
+}
+
+test("capture presets preserve aspect ratio, default to Balanced, and never enlarge originals", async context => {
+  const source = { type: "image/png", metadata: "fictional source metadata" }
+  const { calls, canvases } = mockCanvases(context)
+  for (const [choice, width, height, edge, short, quality] of [
+    ["compact", 6000, 4000, 1600, 1067, 0.86],
+    [undefined, 6000, 4000, 2560, 1707, 0.9],
+    ["detail", 6000, 4000, 3200, 2133, 0.92],
+    ["detail", 800, 600, 800, 600, 0.92]
+  ]) {
+    assert.equal(await encodeCaptureJpeg(source, width, height, choice), encoded)
+    assert.deepEqual(calls.splice(0), [
+      ["draw", source, 0, 0, edge, short], ["encode", edge, short, quality]
+    ])
   }
+  assert.ok(canvases.every(canvas => canvas.width === 0 && canvas.height === 0))
+})
+
+test("oversized JPEGs lower quality first, then scale from the captured frame down to the floor", async context => {
+  const source = {}
+  const { calls, canvases } = mockCanvases(context, width => width <= 1600 ? encoded : tooLarge)
+  assert.equal(await encodeCaptureJpeg(source, 4000, 2000, "balanced"), encoded)
+  const encodes = calls.filter(call => call[0] === "encode")
+  assert.deepEqual(encodes.map(call => [call[1], call[3]]), [
+    [2560, 0.9], [2560, 0.86], [2560, 0.82], [2176, 0.82], [1849, 0.82], [1600, 0.82]
+  ])
+  assert.equal(calls.filter(call => call[0] === "draw" && call[1] === source).length, 1)
+  assert.ok(canvases.every(canvas => canvas.width === 0 && canvas.height === 0))
+})
+
+test("capture rejects files that cannot fit without falling below the permitted size or quality", async context => {
+  const { calls } = mockCanvases(context, () => tooLarge)
+  for (const width of [5000, 900]) {
+    await assert.rejects(encodeCaptureJpeg({}, width, 500, "compact"), { code: "PHOTO_TOO_LARGE" })
+    assert.deepEqual(calls.splice(0).filter(call => call[0] === "encode")
+      .map(call => [call[1], call[3]]), [
+      [Math.min(width, 1600), 0.86], [Math.min(width, 1600), 0.82]
+    ])
+  }
+})
+
+test("photoEdge reads decoded dimensions and makePreview leaves small originals byte-for-byte", async context => {
+  const small = fictitiousPhoto().blob
+  const large = fictitiousPhoto().blob
+  let closed = 0
+  const previous = globalThis.createImageBitmap
+  globalThis.createImageBitmap = async blob => ({
+    width: 800, height: blob === small ? 1024 : 1600,
+    close() { closed += 1 }
+  })
+  context.after(() => {
+    if (previous) globalThis.createImageBitmap = previous
+    else delete globalThis.createImageBitmap
+  })
+  const { calls } = mockCanvases(context)
+  assert.equal(await photoEdge(large), 1600)
+  assert.equal(await makePreview(small), small)
+  assert.deepEqual(calls, [])
+  assert.equal(await makePreview(large), encoded)
+  assert.deepEqual(calls.filter(call => call[0] === "encode"), [["encode", 512, 1024, 0.84]])
+  assert.equal(closed, 3)
 })

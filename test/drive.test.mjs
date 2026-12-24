@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import test from 'node:test';
-import { createPhotoZip, exportToDirectory, exportToGoogle, planPhotoExport } from '../src/drive.mjs';
+import { createPhotoZip, exportToDirectory, planPhotoExport } from '../src/drive.mjs';
 
-const folderType = 'application/vnd.google-apps.folder';
 const date = '2026-10-14';
 const sessionId = '00000000-0000-4000-8000-000000000001';
 const photoId = '00000000-0000-4000-8000-000000000002';
@@ -150,94 +148,4 @@ test('folder copy stops between photos and preserves confirmed copies for retry'
   const outcomes = [];
   await exportToDirectory(root, entries, signal(), result => outcomes.push(result));
   assert.deepEqual(outcomes, ['skipped', 'written']);
-});
-
-function fakeDrive() {
-  const files = new Map();
-  const state = { loseUploadReply: false, failAuth: false, calls: 0 };
-  let nextId = 0;
-  const request = async (target, options) => {
-    const url = new URL(target);
-    assert.equal(url.origin, 'https://www.googleapis.com');
-    assert.equal(options.headers.Authorization, 'Bearer fictional-token');
-    assert.equal(options.cache, 'no-store');
-    assert.equal(options.redirect, 'error');
-    assert.equal(options.credentials, 'omit');
-    options.signal.throwIfAborted();
-    state.calls += 1;
-    if (state.failAuth) return new Response('', { status: 401 });
-    if (options.method !== 'POST') {
-      const q = url.searchParams.get('q');
-      assert.ok(q.startsWith('trashed = false'));
-      const [, name, parent] = q.match(/name = '([^']+)' and '([^']+)' in parents/);
-      const matched = [...files.values()].filter(file => file.name === name && file.parents[0] === parent &&
-        (!q.includes('appProperties') || file.appProperties?.hairmoir === 'photo-export-v1'));
-      return Response.json({ files: matched });
-    }
-    const id = 'fictional-' + ++nextId;
-    const file = { id, ownedByMe: true, shared: false };
-    if (url.pathname === '/upload/drive/v3/files') {
-      assert.equal(url.searchParams.get('uploadType'), 'multipart');
-      const boundary = options.headers['Content-Type'].split('boundary=')[1];
-      const [metadataPart, imagePart] = (await options.body.text()).split('--' + boundary + '\r\n').slice(1);
-      assert.ok(metadataPart.startsWith('Content-Type: application/json; charset=UTF-8\r\n\r\n'));
-      assert.ok(imagePart.startsWith('Content-Type: image/jpeg\r\n\r\n'));
-      const metadata = JSON.parse(metadataPart.split('\r\n\r\n')[1]);
-      assert.deepEqual(Object.keys(metadata).sort(), ['mimeType', 'name', 'parents']);
-      const image = imagePart.split('\r\n\r\n')[1].split('\r\n--' + boundary)[0];
-      Object.assign(file, metadata, { sha256Checksum: createHash('sha256').update(image).digest('hex'), image });
-      files.set(id, file);
-      if (state.loseUploadReply) {
-        state.loseUploadReply = false;
-        throw new Error('Simulated lost response');
-      }
-    } else {
-      const metadata = JSON.parse(options.body);
-      assert.equal(metadata.mimeType, folderType);
-      assert.deepEqual(metadata.appProperties, { hairmoir: 'photo-export-v1' });
-      Object.assign(file, metadata);
-      files.set(id, file);
-    }
-    return Response.json(file);
-  };
-  return { request, state, files };
-}
-
-test('Drive creates owned date folders, uploads only reviewed JPEGs, skips duplicates and retains retakes', async () => {
-  const drive = fakeDrive();
-  const outcomes = [];
-  const send = sessions => exportToGoogle('fictional-token', plan(sessions), signal(),
-    result => outcomes.push(result), drive.request);
-  const rootId = await send([checkIn(), checkIn(undefined, '2026-10-13', otherId)]);
-  assert.equal(await send([checkIn()]), rootId);
-  assert.equal(await send([checkIn({ crown: photo(retakeId, fixture('retake')) })]), rootId);
-  assert.deepEqual(outcomes, ['written', 'skipped', 'written']);
-  const files = [...drive.files.values()];
-  assert.deepEqual(files.map(file => file.name), firstPath.split('/').concat('crown-8000000000000003.jpg'));
-  assert.deepEqual(files.filter(file => file.image).map(file => file.image), ['123456789', 'retake']);
-  for (let i = 1; i < 6; i += 1) assert.deepEqual(files[i].parents, [files[i - 1].id]);
-  assert.equal(files[0].parents[0], 'root');
-  assert.equal(files.at(-1).parents[0], files[4].id);
-});
-
-test('Drive retry reconciles a lost upload acknowledgement and refuses shared or conflicting files', async () => {
-  const drive = fakeDrive();
-  const outcomes = [];
-  const send = async (sessions, abortSignal = signal()) => exportToGoogle('fictional-token', plan(sessions), abortSignal,
-    result => outcomes.push(result), drive.request);
-  drive.state.loseUploadReply = true;
-  await assert.rejects(send([checkIn()]), /Could not confirm/);
-  const rootId = await send([checkIn()]);
-  assert.deepEqual(outcomes, ['skipped']);
-  await assert.rejects(send([checkIn({ crown: photo(photoId, fixture('different')) })]), /different Drive file/);
-  drive.files.get(rootId).shared = true;
-  await assert.rejects(send([checkIn()]), /private destination/);
-  assert.equal(drive.files.size, 6);
-  drive.state.failAuth = true;
-  await assert.rejects(send([checkIn()]), { reconnect: true });
-  const abort = new AbortController();
-  abort.abort();
-  const previousCalls = drive.state.calls;
-  await assert.rejects(send([checkIn()], abort.signal), { name: 'AbortError' });
-  assert.equal(drive.state.calls, previousCalls);
 });

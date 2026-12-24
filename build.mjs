@@ -66,12 +66,20 @@ async function build() {
 
   const output = new Map();
   for (const path of files) output.set(path, await readFile(join(src, path)));
+  const client = process.env.GOOGLE_CLIENT_ID?.trim();
+  if (client && output.has('config.mjs')) {
+    if (!/^[0-9]+-[a-z0-9-]+\.apps\.googleusercontent\.com$/i.test(client)) {
+      throw new Error('Expected a public Google web client ID.');
+    }
+    output.set('config.mjs', 'export const GOOGLE_CLIENT_ID = ' + JSON.stringify(client) + ';\n');
+  }
   const worker = output.get('sw.js').toString('utf8');
   output.delete('sw.js');
   const headers = '/*\n' + Object.entries(securityHeaders)
     .map(([name, value]) => `  ${name}: ${value}\n`).join('')
     + `\n/*.mjs\n  Content-Type: ${contentTypes['.mjs']}\n`;
-  const assets = [...output].map(([path, bytes]) => [
+  // Sign-in is online only. Pages also redirects .html paths to the clean URL.
+  const assets = [...output].filter(([path]) => !['signin.html','privacy.html'].includes(path)).map(([path, bytes]) => [
     path === 'index.html' ? './' : './' + path.split('/').map(encodeURIComponent).join('/'),
     'sha256-' + hash(bytes, 'base64'),
   ]);
@@ -80,6 +88,7 @@ async function build() {
     .replace('BUILD_VERSION', () => JSON.stringify(version))
     .replace('BUILD_ASSETS', () => JSON.stringify(assets, null, 2)));
   output.set('_headers', headers);
+  if (output.has('config.mjs')) output.set('release.txt', version + '\n');
   output.set('SHA256SUMS', [...output.keys()].sort()
     .map(path => `${hash(output.get(path))}  ${path}\n`).join(''));
 

@@ -136,10 +136,53 @@ test("navigation is cancelled on draft write failure and retry saves the same no
   assert.equal(app.journal().draft.notes, "Recover my fictional notes.")
 })
 
-test("demo adds a fictional photo and navigation waits until the photo is in its draft", async context => {
+test("both editions persist the photo quality alone and read the saved selection", async context => {
+  for (const demo of [true, false]) {
+    await context.test(demo ? "demo" : "personal", async child => {
+      const journal = emptyJournal()
+      const original = checkIn()
+      journal.sessions.push(original)
+      const app = fixture(child, journal, demo)
+      const control = app.root.querySelectorAll("select").find(node => node.getAttribute("aria-describedby") === "capture-quality-hint")
+      assert.equal(control.value, "balanced")
+      control.value = "detail"
+      control.dispatchEvent(new Event("change"))
+      const leaving = app.leave()
+      app.updates[0].commit()
+      assert.equal(await leaving, true)
+      assert.equal(app.journal().prefs.quality, "detail")
+      assert.equal(app.journal().draft, null)
+      assert.deepEqual(app.journal().sessions[0].photos, original.photos)
+    })
+  }
+})
+
+function mockLibraryCodec(context, app, decode, encodes = []) {
+  const previous = globalThis.createImageBitmap
+  globalThis.createImageBitmap = decode
+  context.after(() => {
+    if (previous) globalThis.createImageBitmap = previous
+    else delete globalThis.createImageBitmap
+  })
+  const createElement = app.document.createElement
+  app.document.createElement = tag => tag === "canvas" ? {
+    getContext: () => ({ fillRect() {}, drawImage() {} }),
+    toBlob(callback, type, quality) {
+      encodes.push([this.width, this.height, quality])
+      callback(new Blob(["re-encoded fictional photo"], { type }))
+    }
+  } : createElement(tag)
+}
+
+test("demo applies the saved quality to a fictional photo and waits until it is in the draft", async context => {
   const journal = emptyJournal()
+  journal.prefs.quality = "detail"
   journal.sessions.push(checkIn())
   const app = fixture(context, journal, true)
+  const encodes = []
+  mockLibraryCodec(context, app, async () => ({ width: 720, height: 540, close() {} }), encodes)
+  const control = app.root.querySelectorAll("select").find(node => node.getAttribute("aria-describedby") === "capture-quality-hint")
+  assert.equal(control.value, "detail")
   assert.ok(app.root.querySelectorAll("input").every(input => input.type !== "file"))
   app.button("Add sample photo").click()
   const leaving = app.leave()
@@ -148,28 +191,20 @@ test("demo adds a fictional photo and navigation waits until the photo is in its
   app.updates[0].commit()
   assert.equal(await leaving, true)
   assert.notEqual(app.journal().draft.photos.front.id, journal.sessions[0].photos.front.id)
+  assert.deepEqual(encodes, [[720, 540, 0.92]])
+  assert.ok(app.root.querySelectorAll("p").some(node => node.textContent.includes("original is small")))
 })
 
 test("navigation waits for a library photo to finish decoding and saving", async context => {
   const app = fixture(context)
   const file = new Blob(["fictional input"], { type: "image/png" })
   const bitmap = Promise.withResolvers()
-  const originalDecode = globalThis.createImageBitmap
   let closed = false
-  globalThis.createImageBitmap = (selected, options) => {
+  mockLibraryCodec(context, app, (selected, options) => {
     assert.equal(selected, file)
     assert.equal(options.imageOrientation, "from-image")
     return bitmap.promise
-  }
-  context.after(() => {
-    if (originalDecode) globalThis.createImageBitmap = originalDecode
-    else delete globalThis.createImageBitmap
   })
-  const createElement = app.document.createElement
-  app.document.createElement = tag => tag === "canvas" ? {
-    getContext: () => ({ fillRect() {}, drawImage() {} }),
-    toBlob: callback => callback(new Blob(["re-encoded fictional photo"], { type: "image/jpeg" }))
-  } : createElement(tag)
 
   const picker = app.root.querySelectorAll("input").find(input => input.type === "file")
   picker.files = [file]

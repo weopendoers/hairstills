@@ -254,6 +254,11 @@ export function mountCompare(root, ctx) {
     const index = evidence && frame.photo ? ctx.options.photoIds.indexOf(frame.photo.id) : -1;
     const prefix = index >= 0 ? 'P' + (index + 1) + ' · ' : '';
     content.append(el('strong', '', prefix + dateLabels.get(id)), el('span', 'hint', conditions[condition]));
+    if (frame.photo?.remote?.preview) {
+      const hd = button('Preview · Get HD');
+      hd.addEventListener('click', () => ctx.go('sync', {fileId: frame.photo.remote.fileId}), {signal});
+      content.append(hd);
+    }
     if (isBaseline) content.append(el('span', 'compare-baseline', 'Baseline'));
     return content;
   }

@@ -1,0 +1,152 @@
+const SCOPE = 'https://www.googleapis.com/auth/drive.file';
+const GIS_URL = 'https://accounts.google.com/gsi/client';
+const API = 'https://www.googleapis.com/drive/v3';
+export class ExportError extends Error {}
+
+async function driveRequest(url, token, signal, options = {}, request = fetch) {
+  signal.throwIfAborted();
+  try {
+    const response = await request(url, {
+      ...options,
+      headers: { ...options.headers, Authorization: 'Bearer ' + token },
+      cache: 'no-store',
+      credentials: 'omit',
+      redirect: 'error',
+      referrerPolicy: 'no-referrer',
+      signal: AbortSignal.any([signal, AbortSignal.timeout(45000)]),
+    });
+    if (response.status === 401) {
+      const error = new ExportError('Google Drive access expired. Choose your Google account again.');
+      error.reconnect = true;
+      throw error;
+    }
+    if (!response.ok) {
+      throw new ExportError('Google Drive could not complete the request. Check your connection, access and available storage, then try again.');
+    }
+    return await response.json();
+  } catch (error) {
+    signal.throwIfAborted();
+    if (error instanceof ExportError) throw error;
+    throw new ExportError('Could not confirm the Google Drive request. Check Drive and try again to skip copies already there.');
+  }
+}
+
+function oauth(win) {
+  const api = win.google?.accounts?.oauth2;
+  return typeof api?.initTokenClient === 'function' ? api : null;
+}
+
+export function loadGoogle(signal, win) {
+  signal.throwIfAborted();
+  if (oauth(win)) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const script = win.document.createElement('script');
+    const deadline = AbortSignal.any([signal, AbortSignal.timeout(20000)]);
+    const finish = error => {
+      deadline.removeEventListener('abort', failed);
+      script.onload = null;
+      script.onerror = null;
+      script.remove();
+      if (error) reject(error);
+      else resolve();
+    };
+    const failed = () => finish(new ExportError('Google sign-in could not load. Check your connection or use a ZIP.'));
+    deadline.addEventListener('abort', failed, { once: true });
+    script.src = GIS_URL;
+    script.referrerPolicy = 'strict-origin-when-cross-origin';
+    script.onload = () => oauth(win) ? finish() : failed();
+    script.onerror = failed;
+    win.document.head.append(script);
+  });
+}
+
+function requestGoogleToken(clientId, signal, win) {
+  signal.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const api = oauth(win);
+    if (!api) {
+      reject(new ExportError('Enable Google sign-in before choosing your account.'));
+      return;
+    }
+    const deadline = AbortSignal.any([signal, AbortSignal.timeout(120000)]);
+    const finish = (error, connection) => {
+      if (settled) return;
+      settled = true;
+      deadline.removeEventListener('abort', canceled);
+      if (error) reject(error);
+      else resolve(connection);
+    };
+    const canceled = () => finish(new ExportError('Google sign-in ended before access was granted.'));
+    let settled = false;
+    deadline.addEventListener('abort', canceled, { once: true });
+    try {
+      api.initTokenClient({
+        client_id: clientId, scope: SCOPE, include_granted_scopes: false,
+        callback(response) {
+          const seconds = Number(response?.expires_in);
+          if (!response?.access_token || !Number.isFinite(seconds) || seconds <= 0 ||
+              !api.hasGrantedAllScopes(response, SCOPE)) {
+            finish(new ExportError('Google Drive access was not granted.'));
+            return;
+          }
+          finish(null, { token: response.access_token, expires: Date.now() + seconds * 1000 });
+        },
+        error_callback() {
+          finish(new ExportError('Google sign-in closed or was blocked. Allow pop-ups and try again.'));
+        },
+      }).requestAccessToken({ prompt: 'select_account' });
+    } catch {
+      finish(new ExportError('Google sign-in could not open. Check the setup or use a ZIP.'));
+    }
+  });
+}
+
+export async function signIn(clientId, signal, win) {
+  const grant = await requestGoogleToken(clientId, signal, win);
+  const profile = await driveRequest(API + '/about?fields=user(emailAddress)', grant.token, signal);
+  signal.throwIfAborted();
+  const email = profile?.user?.emailAddress;
+  if (typeof email !== 'string' || !email) throw new ExportError('Could not verify the Google account. Try again.');
+  return { ...grant, email };
+}
+
+// Use an unguessable channel for one login. Never put the access token in a URL,
+// local storage, the journal or a message addressed to an arbitrary window.
+export function connectWindow(client, signal, host=window) {
+  signal.throwIfAborted()
+  if (!client || !host.BroadcastChannel) throw new ExportError('Use a browser with support for sign-in windows.')
+  const nonce=crypto.randomUUID()
+  const channel=new host.BroadcastChannel('hairmoir-login-'+nonce)
+  return new Promise((resolve,reject)=>{
+    let timeout, settled=false
+    const finish=(error,result)=>{
+      if(settled)return
+      settled=true
+      channel.onmessage=null
+      signal.removeEventListener('abort',cancel)
+      clearTimeout(timeout)
+      channel.postMessage({type:'close'})
+      channel.close()
+      if(error)reject(error)
+      else resolve(result)
+    }
+    const cancel=()=>finish(new ExportError('Google sign-in canceled.'))
+    const expire=()=>finish(new ExportError('Could not connect. Allow pop-ups for this site and try again.'))
+    signal.addEventListener('abort',cancel,{once:true})
+    channel.onmessage=({data})=>{
+      if(data?.type==='ready'){
+        clearTimeout(timeout)
+        timeout=setTimeout(expire,150000)
+        channel.postMessage({type:'start'})
+      }else if(data?.type==='connected'){
+        const {token,expires,email}=data
+        if(typeof token!=='string'||!token||typeof email!=='string'||!email||
+           !Number.isFinite(expires)||expires<=Date.now())return expire()
+        finish(null,{token,expires,email})
+      }else if(data?.type==='cancel')cancel()
+    }
+    timeout=setTimeout(expire,16000)
+    try {host.open('./signin.html#'+nonce,'_blank','noopener,noreferrer,popup,width=490,height=680')}
+    catch {expire()}
+  })
+}

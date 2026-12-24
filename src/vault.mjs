@@ -18,6 +18,7 @@ const REVISION_BYTES = 36
 const BACKUP_HEADER_BYTES = MAGIC.length + SALT_BYTES + REVISION_BYTES + 4
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const CONDITIONS = new Set(['dry', 'damp', 'wet', 'unknown'])
+const QUALITIES = new Set(['compact', 'balanced', 'detail'])
 
 function failure(code, message) {
   return Object.assign(new Error(message), { code })
@@ -32,8 +33,9 @@ function isRecord(value) {
     && (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null)
 }
 
-function record(value, fields, message) {
-  requireValue(isRecord(value) && Reflect.ownKeys(value).length === fields.length
+function record(value, fields, message, optional) {
+  requireValue(isRecord(value)
+    && Reflect.ownKeys(value).length === fields.length + Number(optional !== undefined && Object.hasOwn(value, optional))
     && fields.every(field => Object.hasOwn(value, field)), message)
 }
 
@@ -63,12 +65,31 @@ function photoSize(photo, stored) {
   return stored ? photo.size : photo.blob.size
 }
 
+function validateRemote(remote) {
+  const message = 'A photo has an invalid Drive reference.'
+  record(remote, ['fileId', 'sha256', 'sourceId', 'preview'], message)
+  const { fileId, sha256, sourceId, preview } = remote
+  requireValue(typeof fileId === 'string' && fileId.length >= 1 && fileId.length <= 200
+    && !/[^a-zA-Z0-9_-]/.test(fileId)
+    && typeof sha256 === 'string' && sha256.length === 64 && !/[^0-9a-f]/.test(sha256)
+    && uuid(sourceId) && typeof preview === 'boolean', message)
+}
+
+function sameRemote(left, right) {
+  if (!left || !right) return left === right
+  return left.fileId === right.fileId && left.sha256 === right.sha256
+    && left.sourceId === right.sourceId && left.preview === right.preview
+}
+
 // Both representations share validation. The manifest contains opaque object keys
 // and sizes where the in-memory journal contains Blobs.
 function inspect(journal, stored = false) {
   record(journal, ['sessions', 'prefs', 'draft', 'reports'], 'The journal has invalid fields.')
-  record(journal.prefs, ['views', 'custom', 'baseline'], 'The journal preferences are invalid.')
+  record(journal.prefs, ['views', 'custom', 'baseline'], 'The journal preferences are invalid.', 'quality')
   const { prefs, draft, reports, sessions } = journal
+  if (Object.hasOwn(prefs, 'quality')) {
+    requireValue(QUALITIES.has(prefs.quality), 'The photo quality preference is invalid.')
+  }
   const views = new Set(Object.keys(VIEWS))
   requireValue(list(prefs.custom), 'The custom view list is invalid.')
   for (const custom of prefs.custom) {
@@ -118,10 +139,11 @@ function inspect(journal, stored = false) {
     requireValue(slots.length === Reflect.ownKeys(session.photos).length
       && slots.length <= 16 && (isDraft || slots.length > 0), 'A session has an invalid number of photos.')
     for (const [view, photo] of slots) {
-      record(photo, stored ? ['id', 'key', 'size'] : ['id', 'blob'], 'A photo has invalid fields.')
+      record(photo, stored ? ['id', 'key', 'size'] : ['id', 'blob'], 'A photo has invalid fields.', 'remote')
       requireValue(views.has(view) && uuid(photo.id)
         && (stored ? uuid(photo.key) : photo.blob instanceof Blob && photo.blob.type === JPEG),
       'A photo must be a JPEG in a recognized view.')
+      if (Object.hasOwn(photo, 'remote')) validateRemote(photo.remote)
       const size = photoSize(photo, stored)
       requireValue(Number.isInteger(size) && size > 0 && size <= MAX_PHOTO,
         'A photo must contain at most 4 MiB.')
@@ -129,6 +151,8 @@ function inspect(journal, stored = false) {
       if (previous) {
         requireValue(previous.session === session.id && previous.view === view && previous.size === size
           && (!stored || previous.photo.key === photo.key), 'A photo ID is reused in another slot.')
+        requireValue(sameRemote(previous.photo.remote, photo.remote),
+          'The draft Drive reference differs from the saved photo reference.')
         if (!stored && previous.photo.blob !== photo.blob) previous.draftCopy = photo.blob
       } else {
         requireValue(!stored || !keys.has(photo.key), 'An encrypted photo key is duplicated.')
@@ -147,8 +171,8 @@ export function validate(journal) {
 function requirePassword(password) {
   // Reject unpaired UTF-16 surrogates before TextEncoder can replace them.
   const unpairedSurrogate = /[\uD800-\uDFFF]/u
-  if (typeof password !== 'string' || password.length < 10 || password.length > 256 || unpairedSurrogate.test(password)) {
-    throw failure('PASSWORD', 'Enter a password with 10 to 256 characters.')
+  if (typeof password !== 'string' || password.length < 6 || password.length > 256 || unpairedSurrogate.test(password)) {
+    throw failure('PASSWORD', 'Enter a password with 6 to 256 characters.')
   }
 }
 
@@ -207,12 +231,13 @@ async function prepare(key, salt, journal, previous = new Map()) {
       // A photo ID identifies an immutable object. Retakes must use a new ID.
       requireValue(existing.session === item.session && existing.view === item.view && existing.size === item.size,
         'A replacement photo needs a new ID.')
-      refs.set(id, existing)
-      continue
     }
-    const photo = { id, key: crypto.randomUUID(), size: item.size }
-    const ciphertext = await seal(key, 'photo', photo.key, await item.photo.blob.arrayBuffer())
-    writes.push({ key: photo.key, ciphertext })
+    const photo = { id, key: existing?.photo.key ?? crypto.randomUUID(), size: item.size }
+    if (item.photo.remote) photo.remote = { ...item.photo.remote }
+    if (!existing) {
+      const ciphertext = await seal(key, 'photo', photo.key, await item.photo.blob.arrayBuffer())
+      writes.push({ key: photo.key, ciphertext })
+    }
     refs.set(id, { session: item.session, view: item.view, size: item.size, photo })
   }
   const revision = crypto.randomUUID()
@@ -261,9 +286,13 @@ async function hydrate(key, manifest, refs, objects) {
   const blobs = new Map()
   for (const [id, { photo }] of refs) {
     const bytes = await readPhoto(key, photo, objects.get(photo.key))
-    blobs.set(id, { id, blob: new Blob([bytes], { type: JPEG }) })
+    blobs.set(id, new Blob([bytes], { type: JPEG }))
   }
-  return mapPhotos(manifest, photo => ({ ...blobs.get(photo.id) }))
+  return mapPhotos(manifest, ({ id, remote }) => {
+    const photo = { id, blob: blobs.get(id) }
+    if (remote) photo.remote = { ...remote }
+    return photo
+  })
 }
 
 function openDatabase() {

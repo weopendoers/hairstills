@@ -4,6 +4,7 @@ import {mountCapture} from './capture.mjs'
 import {mountCompare} from './compare.mjs'
 import {mountAI} from './ai.mjs'
 import {mountDrive} from './drive.mjs'
+import {mountSync} from './sync.mjs'
 import {sample,study} from './sample.mjs'
 
 const byId=id=>document.getElementById(id)
@@ -19,7 +20,7 @@ const icons={
 }
 const icon=name=>'<svg aria-hidden="true" class="hm-symbol" viewBox="0 0 24 24"><path d="'+icons[name]+'"/></svg>'
 const dateLabel=date=>new Date(date+'T12:00:00').toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'})
-let account,controller,cleanup,existing=false,toastTimer,loginBusy=false,externalScript=false
+let account,controller,cleanup,existing=false,toastTimer,loginBusy=false
 const checkVisibility=backgroundLock(lock,()=>account&&!account.demo)
 const changes=typeof BroadcastChannel==='function'?new BroadcastChannel('hairmoir-change'):null
 let offlineReady=false,stale=false,beforeLeave
@@ -45,7 +46,7 @@ dialog.onclose=()=>{if(!dialog.open){byId('msg-body').replaceChildren();byId('ac
 byId('privacy').onclick=()=>message('Your photos and data',
   '<p>Hairmoir stores an encrypted journal in this browser. No account, ads or analytics. The hosting service receives web requests when you load or update the app.</p>'+
   '<p>Use a password you can keep. OpenDoers cannot recover it. Clearing site data, changing the web address or losing this device can make the journal unavailable. Keep an encrypted backup elsewhere.</p>'+
-  '<p>Photo exports are readable copies. Google sign-in loads Google services only if you choose that option. Files in Drive follow your Google sharing settings.</p>'+
+  '<p>Google Drive is optional. When you connect, Google handles sign-in. Uploads are readable JPEGs filed by date and angle. Notes, reports and passwords stay out of photo sync. Deleting a local entry leaves its Drive copies in place.</p>'+
   '<p>Optional AI sends only the reviewed selection to OpenAI using your own key. Charges and provider retention can apply. The app does not save the key. No automatic analysis.</p>'+
   '<p>For personal observation. For sudden hair loss, painful or inflamed skin, seek professional care.</p>')
 function header(page){
@@ -55,7 +56,7 @@ function header(page){
     (page===key||page==='ai'&&key==='insights'?' aria-current="page"':'')+'>'+icon(key)+label+'</button>').join('')
   bar.innerHTML='<div class="bar-inner">'+brand+(account?
     '<nav class="hm-nav" aria-label="Main">'+nav+'</nav><div class="hm-tools"><button data-page="settings" aria-label="Settings"'+
-    (page==='settings'||page==='drive'?' aria-current="page"':'')+'>'+icon('settings')+'<span>Settings</span></button>'+
+    (['settings','drive','sync'].includes(page)?' aria-current="page"':'')+'>'+icon('settings')+'<span>Settings</span></button>'+
     '<button id="lock" aria-label="'+(demo?'Exit sample':'Lock journal')+'">'+(demo?'Exit sample':icon('lock')+'<span>Lock</span>')+'</button></div>':
     '<span class="hm-tag">'+icon('lock')+' Local journal</span>')+'</div>'+
     (demo?'<div class="hm-banner">Sample journal · Fictional illustrations only. Changes disappear when you exit.</div>':'')
@@ -92,7 +93,7 @@ function gate(mode=existing?'unlock':'home'){
     '<p>'+(fresh?'Your photos stay encrypted in this browser. Keep your password safe. It cannot be reset.':importing?'Choose the encrypted backup and enter the password you used to make it.':'Enter your password to open this browser’s journal.')+'</p>'+
     '<form id="auth" class="stack">'+
     (importing?'<label>Backup file<input type="file" required id="file"></label>':'')+
-    '<label>Password<input type="password" autocomplete="'+(fresh?'new':'current')+'-password" id="password" required minlength="10" maxlength="256" placeholder="At least 10 characters"></label>'+
+    '<label>Password<input type="password" autocomplete="'+(fresh?'new':'current')+'-password" id="password" required minlength="6" maxlength="256" placeholder="At least 6 characters"></label>'+
     (fresh?'<label>Repeat password<input id="repeat" type="password" required autocomplete="new-password"></label><p class="hint">Clearing browser data can erase your journal. Download backups in Settings to keep it on another device.</p>':'')+
     '<p class="problem" role="alert" id="problem" hidden></p><button class="primary">'+(fresh?'Create journal':importing?'Restore backup':'Unlock journal')+'</button></form>'+
     (existing?'<button class="quiet" id="sample">Explore the sample journal</button><p class="hint">One journal per browser profile. To restore another backup, use a separate profile or device.</p>':'<button class="quiet" id="back">Go back</button>')
@@ -136,7 +137,7 @@ function gate(mode=existing?'unlock':'home'){
 }
 
 function enter(vault,journal){
-  const current={vault,demo:!vault}
+  const current={vault,demo:!vault,drive:{}}
   account=current
   stale=false
   current.store=writer(vault,journal,()=>account===current&&!stale)
@@ -149,13 +150,9 @@ function lock(){
   account=null
   checkVisibility(document.hidden)
   old.vault?.close()
+  old.drive.connection=null
   notify('')
-  if(externalScript){
-    clearView()
-    bar.replaceChildren()
-    main.textContent='Journal locked. Reload to continue.'
-    location.reload()
-  }else gate()
+  gate()
 }
 document.addEventListener('visibilitychange',()=>checkVisibility(document.hidden))
 window.addEventListener('pagehide',lock)
@@ -176,7 +173,6 @@ function go(page,options={}){
 }
 function showPage(page,options){
   if(!account)return
-  if(externalScript)return lock()
   clearView()
   const current=account,signal=controller.signal
   async function assertCurrent(){
@@ -195,14 +191,14 @@ function showPage(page,options){
       throw error
     }
   }
-  if(!current.demo&&(page==='ai'||page==='drive')){
+  if(!current.demo&&['ai','drive','sync'].includes(page)){
     const recheck=()=>assertCurrent().catch(()=>{})
     changes?.addEventListener('message',recheck,{signal})
     window.addEventListener('focus',recheck,{signal})
     recheck()
   }
   const ctx={demo:current.demo,signal,options,get:current.store.get,
-    assertCurrent,externalScript:()=>{externalScript=true},
+    assertCurrent,drive:current.drive,
     notify:text=>{if(!signal.aborted)notify(text)},
     go:(page,options)=>{if(!signal.aborted)go(page,options)},
     beforeLeave:fn=>{if(!signal.aborted)beforeLeave=fn},
@@ -216,7 +212,7 @@ function showPage(page,options){
   header(page)
   const outlet=document.createElement('div')
   main.append(outlet)
-  const mount={journal:mountJournal,capture:mountCapture,compare:mountCompare,ai:mountAI,drive:mountDrive,settings:mountSettings,insights:mountInsights}[page]
+  const mount={journal:mountJournal,capture:mountCapture,compare:mountCompare,ai:mountAI,drive:mountDrive,sync:mountSync,settings:mountSettings,insights:mountInsights}[page]
   cleanup=mount(outlet,ctx)
   main.focus({preventScroll:true})
 }
@@ -236,13 +232,14 @@ function mountJournal(root,ctx){
     (!sessions.length?'<div class="hm-empty stack"><h2>Your first check-in</h2><p>Use the same light and part each time. Try these four views or choose your own. You can skip any angle.</p><div class="hm-pair">'+
       Object.keys(labels(j)).slice(0,4).map(v=>'<figure><canvas data-study="'+v+'"></canvas><figcaption>'+names[v]+'</figcaption></figure>').join('')+
       '</div><button class="primary" id="begin">'+(resume?'Continue':'Take or import a photo')+'</button></div>':'')+
-    (sessions.length&&!ctx.demo?'<div class="hm-heading"><p class="hint">Keep a copy before changing browsers or devices.</p><div class="row"><button id="copies">Export photos</button><button id="backup">Backup</button></div></div>':'')+
+    (!ctx.demo?'<div class="hm-heading"><p class="hint">Keep a backup before changing devices.</p><div class="row"><button id="cloud">Drive sync</button>'+(sessions.length?'<button id="copies">Export photos</button>':'')+'<button id="backup">Backup</button></div></div>':'')+
     '<div id="records" class="stack"></div><button id="more" hidden>Show more dates</button>'
   root.querySelectorAll('canvas').forEach(c=>study(c,c.dataset.study))
   byId('new').onclick=()=>ctx.go('capture')
   if(byId('begin'))byId('begin').onclick=byId('new').onclick
-  if(byId('copies')){
-    byId('copies').onclick=()=>ctx.go('drive')
+  if(byId('cloud')){
+    byId('cloud').onclick=()=>ctx.go('sync')
+    if(byId('copies'))byId('copies').onclick=()=>ctx.go('drive')
     byId('backup').onclick=()=>ctx.go('settings')
   }
   if(resume)byId('discard').onclick=()=>message('Discard draft?','<p>Unsaved changes and draft photos will be lost. Your saved check-ins will stay.</p>','Discard',()=>mutate(ctx,next=>{next.draft=null},'journal'))
@@ -262,8 +259,9 @@ function mountJournal(root,ctx){
       const url=URL.createObjectURL(photo.blob);urls.push(url)
       const b=document.createElement('button')
       b.className='hm-thumb'
-      b.innerHTML='<figure><img loading="lazy" alt="" src="'+url+'"><figcaption>'+esc(names[view])+'</figcaption></figure>'
-      b.onclick=()=>message(names[view]+' · '+dateLabel(s.date),'<img src="'+url+'" alt="'+esc(names[view])+'">')
+      const light=photo.remote?.preview
+      b.innerHTML='<figure><img loading="lazy" alt="" src="'+url+'"><figcaption>'+esc(names[view])+(light?' · Preview':'')+'</figcaption></figure>'
+      b.onclick=()=>message(names[view]+' · '+dateLabel(s.date),'<img src="'+url+'" alt="'+esc(names[view])+'">'+(light?'<p>Local preview. Get the full photo from the Drive account used for this check-in.</p>':''),light?'Get HD from Drive':null,()=>ctx.go('sync',{fileId:photo.remote.fileId}))
       el.querySelector('.hm-strip').append(b)
     }
     const actions={
@@ -308,12 +306,15 @@ function mountSettings(root,ctx){
   root.innerHTML='<h1>Settings</h1><section class="panel stack"><h2>Private journal</h2>'+
     '<p>'+(ctx.demo?'You are exploring fictional entries held in memory. Exit the sample to open a personal journal.':'Your password encrypts this browser’s journal. Lock it when you finish. Hairmoir locks after five minutes in the background.')+'</p>'+
     '<button id="settings-lock">'+(ctx.demo?'Exit sample':'Lock journal')+'</button></section>'+
-    '<section class="panel stack"><h2>Encrypted backup</h2><p>Keep all saved photos, notes, drafts and reports together. Store the file safely and keep your password separately. It cannot be reset.</p>'+
+    '<section class="panel stack"><h2>Google Drive</h2><p>Upload new photos by date. Browse the list first and download only the photos you choose. Your notes and reviews stay in this browser.</p>'+
+    (ctx.demo?'<p class="hint">Sample photos stay in memory. Drive is available in a personal journal.</p>':'<button id="cloud">Drive sync</button>')+'</section>'+
+    '<section class="panel stack"><h2>Encrypted backup</h2><p>Includes local photos, notes, drafts and reviews. If you keep previews, only those previews go in the backup. Get HD from Drive first for a full copy. Keep your password separately. It cannot be reset.</p>'+
     '<p class="hint">Before switching devices, browsers or app addresses, download a backup. In a fresh browser profile, choose Restore an encrypted backup and use the original password.</p>'+
     '<button id="download" class="primary" '+(ctx.demo?'disabled':'')+'>Download encrypted backup</button><p id="backup-status" role="status" hidden></p></section>'+
     '<section class="panel stack"><h2>Browse photos by date</h2><p>Make readable copies organized by year, month, check-in and angle. Keep them in a local folder or Google Drive. These copies are separate from encrypted backups.</p><button id="drive">Export photos</button></section>'+
     '<section class="panel stack"><h2>Offline use</h2><p id="offline">'+(offlineReady?'The offline app is ready on this browser.':'Connect to the internet to finish offline setup, then reopen this page.')+'</p><p class="hint">To add Hairmoir to your phone, open the browser menu or Share and choose Add to Home Screen. Check for an existing journal before adding photos. Different browser profiles may have separate storage.</p></section>'
   byId('settings-lock').onclick=()=>leave(lock)
+  if(byId('cloud'))byId('cloud').onclick=()=>ctx.go('sync')
   byId('drive').onclick=()=>ctx.go('drive')
   byId('download').onclick=async e=>{
     const button=e.currentTarget,status=byId('backup-status')

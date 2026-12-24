@@ -2,7 +2,17 @@ import { VIEWS, TEMPLATES, labels, sorted, today, uid } from "./shared.mjs"
 
 const MAX_VIEWS = 16
 const MAX_JPEG_BYTES = 4 * 1024 * 1024
-const MAX_IMAGE_EDGE = 2048
+const MIN_CAPTURE_EDGE = 1600
+const PREVIEW_EDGE = 1024
+const PHOTO_QUALITY = {
+  compact: { label: "Compact", edge: 1600, jpeg: 0.86 },
+  balanced: { label: "Balanced", edge: 2560, jpeg: 0.9 },
+  detail: { label: "Detail", edge: 3200, jpeg: 0.92 }
+}
+
+function captureQuality(value) {
+  return Object.hasOwn(PHOTO_QUALITY, value) ? value : "balanced"
+}
 
 const directions = {
   front: "Face the camera and hold your hair gently away from your hairline.",
@@ -79,9 +89,20 @@ function writePreferences(journal, preferences) {
   if (preferences) Object.assign(journal.prefs, preferences)
 }
 
+function copyWithCurrentPhotos(journal, session, index) {
+  const copy = copySession(session)
+  const savedPhotos = journal.sessions[index]?.photos
+  const draftPhotos = journal.draft?.id === session.id ? journal.draft.photos : undefined
+  for (const [view, photo] of Object.entries(copy.photos)) {
+    const current = savedPhotos?.[view]?.id === photo.id ? savedPhotos[view] : draftPhotos?.[view]
+    if (current?.id === photo.id) copy.photos[view] = current
+  }
+  return copy
+}
+
 export function saveCaptureDraft(journal, session, editSource, preferences) {
-  assertDraftOwner(journal, session, editSource)
-  journal.draft = copySession(session)
+  const index = assertDraftOwner(journal, session, editSource)
+  journal.draft = copyWithCurrentPhotos(journal, session, index)
   writePreferences(journal, preferences)
 }
 
@@ -102,10 +123,10 @@ export function commitCapture(journal, session, editSource, preferences) {
     if (journal.sessions.some(item => item.id === session.id)) {
       throw new Error("This check-in was already saved.")
     }
-    journal.sessions.push(copySession(session))
+    journal.sessions.push(copyWithCurrentPhotos(journal, session, index))
   } else {
     const removed = new Set(obsoleteReports(journal, journal.sessions[index], session))
-    journal.sessions[index] = copySession(session)
+    journal.sessions[index] = copyWithCurrentPhotos(journal, session, index)
     journal.reports = journal.reports.filter(report => !removed.has(report))
   }
   journal.draft = null
@@ -123,31 +144,60 @@ export function captureReferences(journal, session, view) {
   return result
 }
 
-export async function encodeCaptureJpeg(source, width, height) {
-  if (!(width > 0 && height > 0)) throw new Error("The image is empty.")
-  const canvas = element("canvas")
+function resizeFrame(canvas, source, width, height, edge) {
+  const scale = Math.min(1, edge / Math.max(width, height))
+  canvas.width = Math.max(1, Math.round(width * scale))
+  canvas.height = Math.max(1, Math.round(height * scale))
   const context = canvas.getContext("2d", { alpha: false })
   if (!context) throw new Error("Photo processing is unavailable in this browser.")
+  context.fillStyle = "#fff"
+  context.fillRect(0, 0, canvas.width, canvas.height)
+  context.drawImage(source, 0, 0, canvas.width, canvas.height)
+}
+
+async function canvasJpeg(canvas, quality) {
+  const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", quality))
+  if (blob?.type !== "image/jpeg" || !blob.size) throw new Error("This photo could not be saved as a JPEG.")
+  return blob
+}
+
+function releaseCanvas(canvas) {
+  canvas.width = 0
+  canvas.height = 0
+}
+
+export async function encodeCaptureJpeg(source, width, height, choice = "balanced") {
+  if (!(width > 0 && height > 0)) throw new Error("The image is empty.")
+  const preset = PHOTO_QUALITY[captureQuality(choice)]
+  const edge = Math.min(preset.edge, Math.max(width, height))
+  const floor = Math.min(MIN_CAPTURE_EDGE, edge)
+  const frame = element("canvas")
+  let smaller
   try {
-    const scale = Math.min(1, MAX_IMAGE_EDGE / Math.max(width, height))
-    canvas.width = Math.max(1, Math.round(width * scale))
-    canvas.height = Math.max(1, Math.round(height * scale))
-    context.fillStyle = "#fff"
-    context.fillRect(0, 0, canvas.width, canvas.height)
-    context.drawImage(source, 0, 0, canvas.width, canvas.height)
-    for (const quality of [0.9, 0.74, 0.55, 0.4]) {
-      const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", quality))
-      if (blob?.type === "image/jpeg" && blob.size && blob.size <= MAX_JPEG_BYTES) return blob
+    // Hold the first frame so the camera can stop before asynchronous JPEG encoding finishes.
+    resizeFrame(frame, source, width, height, edge)
+    for (const quality of [preset.jpeg, ...[0.86, 0.82].filter(value => value < preset.jpeg)]) {
+      const blob = await canvasJpeg(frame, quality)
+      if (blob.size <= MAX_JPEG_BYTES) return blob
     }
-    throw new Error("This photo could not be saved as a JPEG.")
+    for (let next = edge; next > floor;) {
+      next = Math.max(floor, Math.floor(next * 0.85))
+      smaller ??= element("canvas")
+      resizeFrame(smaller, frame, frame.width, frame.height, next)
+      const blob = await canvasJpeg(smaller, 0.82)
+      if (blob.size <= MAX_JPEG_BYTES) return blob
+    }
+    throw Object.assign(new Error("This photo could not fit the 4 MiB limit. Try another photo."), {
+      code: "PHOTO_TOO_LARGE"
+    })
   } finally {
-    canvas.width = 0
-    canvas.height = 0
+    releaseCanvas(frame)
+    if (smaller) releaseCanvas(smaller)
   }
 }
 
-async function prepareImport(file, signal) {
-  signal.throwIfAborted()
+async function withDecodedPhoto(file, usePhoto, signal) {
+  signal?.throwIfAborted()
   if (typeof createImageBitmap === "function") {
     let bitmap
     try {
@@ -157,29 +207,51 @@ async function prepareImport(file, signal) {
     }
     if (bitmap) {
       try {
-        signal.throwIfAborted()
-        return await encodeCaptureJpeg(bitmap, bitmap.width, bitmap.height)
+        signal?.throwIfAborted()
+        return await usePhoto(bitmap, bitmap.width, bitmap.height)
       } finally {
         bitmap.close()
       }
     }
   }
 
-  signal.throwIfAborted()
+  signal?.throwIfAborted()
   const url = URL.createObjectURL(file)
   const image = element("img")
   const abort = () => image.removeAttribute("src")
-  signal.addEventListener("abort", abort, { once: true })
+  signal?.addEventListener("abort", abort, { once: true })
   try {
     image.src = url
     await image.decode()
-    signal.throwIfAborted()
-    return await encodeCaptureJpeg(image, image.naturalWidth, image.naturalHeight)
+    signal?.throwIfAborted()
+    return await usePhoto(image, image.naturalWidth, image.naturalHeight)
   } finally {
-    signal.removeEventListener("abort", abort)
+    signal?.removeEventListener("abort", abort)
     image.removeAttribute("src")
     URL.revokeObjectURL(url)
   }
+}
+
+export async function photoEdge(blob) {
+  return withDecodedPhoto(blob, (_source, width, height) => Math.max(width, height))
+}
+
+export function makePreview(blob) {
+  return withDecodedPhoto(blob, async (source, width, height) => {
+    if (Math.max(width, height) <= PREVIEW_EDGE) return blob
+    const canvas = element("canvas")
+    try {
+      resizeFrame(canvas, source, width, height, PREVIEW_EDGE)
+      return await canvasJpeg(canvas, 0.84)
+    } finally {
+      releaseCanvas(canvas)
+    }
+  })
+}
+
+async function prepareCapture(source, width, height, quality) {
+  const blob = await encodeCaptureJpeg(source, width, height, quality)
+  return { blob, small: Math.max(width, height) < MIN_CAPTURE_EDGE }
 }
 
 function errorText(error, fallback) {
@@ -218,14 +290,16 @@ export function mountCapture(root, ctx) {
   }
   const preferences = {
     views: (journal.prefs.views.length ? journal.prefs.views : TEMPLATES.Standard).slice(0, MAX_VIEWS),
-    custom: journal.prefs.custom.map(view => ({ ...view }))
+    custom: journal.prefs.custom.map(view => ({ ...view })),
+    quality: captureQuality(journal.prefs.quality)
   }
   const events = new AbortController()
   let active = true
   let revision = 0
   let persisted = 0
+  let draftRevision = 0
   let preferenceRevision = 0
-  let persistedPreferences = 0
+  let qualityRevision = 0
   let writeTimer
   let draftWrite
   let photoTask
@@ -292,6 +366,18 @@ export function mountCapture(root, ctx) {
   const actions = element("div", "", "capture-actions")
   const shotStatus = element("p", "", "capture-status")
   shotStatus.setAttribute("role", "status")
+  const quality = selectOptions(Object.entries(PHOTO_QUALITY).map(([id, preset]) =>
+    [id, preset.label + " · up to " + preset.edge.toLocaleString("en-US") + " px"]))
+  quality.value = preferences.quality
+  const qualityHint = element("p",
+    "Applies only to photos you add or retake. The long edge can be smaller because of the source photo or the 4 MiB limit.",
+    "hint")
+  qualityHint.id = "capture-quality-hint"
+  quality.setAttribute("aria-describedby", qualityHint.id)
+  const qualityOptions = element("details", "", "capture-quality")
+  const qualityFields = element("div", "", "capture-quality-fields")
+  qualityFields.append(field("Size for new photos", quality), qualityHint)
+  qualityOptions.append(element("summary", "Photo quality"), qualityFields)
   const fileInput = element("input")
   fileInput.type = "file"
   fileInput.accept = "image/*"
@@ -301,7 +387,7 @@ export function mountCapture(root, ctx) {
     if (processing || saving) return
     if (ctx.demo) {
       const sample = sampleFor(selected)
-      if (sample) void startPhoto(() => sample.blob)
+      if (sample) void startPhoto(() => prepareImport(sample.blob))
       return
     }
     fileInput.click()
@@ -322,7 +408,7 @@ export function mountCapture(root, ctx) {
     else date.focus()
   }, "quiet")
   actions.append(openCamera, importPhoto, remove, next)
-  shotPanel.append(shotHeading, directionsText, preview, camera, actions, shotStatus)
+  shotPanel.append(shotHeading, directionsText, preview, camera, actions, shotStatus, qualityOptions)
   if (!ctx.demo) shotPanel.append(fileInput)
 
   const date = element("input")
@@ -362,10 +448,19 @@ export function mountCapture(root, ctx) {
     return active && !events.signal.aborted && !ctx.signal?.aborted
   }
 
-  function preferenceSnapshot(version) {
-    return version > persistedPreferences ? {
-      views: [...preferences.views], custom: preferences.custom.map(view => ({ ...view }))
-    } : undefined
+  function preferenceSnapshot() {
+    const changes = {}
+    if (preferenceRevision > persisted) {
+      changes.views = [...preferences.views]
+      changes.custom = preferences.custom.map(view => ({ ...view }))
+    }
+    if (qualityRevision > persisted) changes.quality = preferences.quality
+    return changes
+  }
+
+  function prepareImport(blob) {
+    return withDecodedPhoto(blob, (source, width, height) =>
+      prepareCapture(source, width, height, preferences.quality), events.signal)
   }
 
   function draftMessage(message, allowRetry = false) {
@@ -377,24 +472,29 @@ export function mountCapture(root, ctx) {
     clearTimeout(writeTimer)
     writeTimer = undefined
     const version = revision
-    const prefVersion = preferenceRevision
-    const snapshot = copySession(draft)
-    const changes = preferenceSnapshot(prefVersion)
-    if (working()) draftMessage("Saving draft…")
+    const snapshot = draftRevision > persisted ? copySession(draft) : undefined
+    const changes = preferenceSnapshot()
+    retry.textContent = snapshot ? "Retry draft save" : "Retry saving photo quality"
+    if (working()) draftMessage(snapshot ? "Saving draft…" : "Saving photo quality…")
     const promise = (async () => {
       try {
         await ctx.update(
-          nextJournal => saveCaptureDraft(nextJournal, snapshot, original, changes),
+          nextJournal => {
+            if (snapshot) saveCaptureDraft(nextJournal, snapshot, original, changes)
+            else writePreferences(nextJournal, changes)
+          },
           { finishOnNavigation: true }
         )
         persisted = Math.max(persisted, version)
-        if (changes) persistedPreferences = Math.max(persistedPreferences, prefVersion)
         if (working() && version === revision && !saving) {
-          draftMessage(ctx.demo ? "Draft saved for this demo." : "Draft saved on this device.")
+          draftMessage(snapshot ? (ctx.demo ? "Draft saved for this demo." : "Draft saved on this device.") :
+            "Photo quality saved.")
         }
       } catch (error) {
         if (working() && version === revision && !saving) {
-          draftMessage(errorText(error, "Draft could not be saved. Retry before leaving."), true)
+          const fallback = snapshot ? "Draft could not be saved. Retry before leaving." :
+            "Photo quality could not be saved. Retry before leaving."
+          draftMessage(errorText(error, fallback), true)
         }
       }
     })()
@@ -429,6 +529,7 @@ export function mountCapture(root, ctx) {
 
   function updateDraft({ delayed = false, changedPreferences = false } = {}) {
     revision += 1
+    draftRevision = revision
     if (changedPreferences) preferenceRevision = revision
     clearTimeout(writeTimer)
     if (delayed) {
@@ -448,7 +549,7 @@ export function mountCapture(root, ctx) {
         affected > 1 ? "Saving these changes will remove " + affected + " saved reports that used the earlier check-in." : ""
     impact.hidden = !impact.textContent
     save.disabled = saving || processing || !count
-    discard.hidden = !original && revision === 0 && !journal.draft
+    discard.hidden = !original && draftRevision === 0 && !journal.draft
   }
 
   function blockedControls() {
@@ -457,6 +558,7 @@ export function mountCapture(root, ctx) {
     condition.disabled = saving
     notes.disabled = saving
     const busy = processing || saving
+    quality.disabled = busy
     for (const control of anglePanel.querySelectorAll("button, input, select")) control.disabled = busy
     if (!busy) renderTemplateEditor()
     updateShotActions()
@@ -773,8 +875,8 @@ export function mountCapture(root, ctx) {
         timerDisplay.hidden = true
         capture.textContent = "Take photo"
         capture.disabled = true
-        void startPhoto(() => ctx.demo ? sampleFor(selected).blob :
-          encodeCaptureJpeg(source, source.videoWidth, source.videoHeight)).finally(() => {
+        void startPhoto(() => ctx.demo ? prepareImport(sampleFor(selected).blob) :
+          prepareCapture(source, source.videoWidth, source.videoHeight, preferences.quality)).finally(() => {
           capture.disabled = false
         })
       }
@@ -837,8 +939,14 @@ export function mountCapture(root, ctx) {
     camera.append(opening, cancel)
     cancel.focus()
     try {
+      const edge = PHOTO_QUALITY[preferences.quality].edge
       const opened = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: "environment" } }, audio: false
+        video: {
+          facingMode: { ideal: "environment" },
+          width: { ideal: edge },
+          height: { ideal: Math.round(edge * 0.75) }
+        },
+        audio: false
       })
       if (!working() || version !== cameraVersion) {
         stopTracks(opened)
@@ -891,18 +999,20 @@ export function mountCapture(root, ctx) {
     try {
       const prepared = prepare()
       stopCamera()
-      const blob = await prepared
+      const { blob, small } = await prepared
       if (!working()) return false
       draft.photos[view] = { id: uid(), blob }
       updateDraft()
       refreshShot()
       refreshAngles()
-      shotStatus.textContent = "Photo added to draft."
+      shotStatus.textContent = small ? "Photo added to draft. The original is small and may show less detail." :
+        "Photo added to draft."
       focus = next
       return true
-    } catch {
+    } catch (error) {
       if (working()) {
-        shotStatus.textContent = "Could not prepare this photo. Try a JPEG or PNG from your library."
+        shotStatus.textContent = error?.code === "PHOTO_TOO_LARGE" ? error.message :
+          "Could not prepare this photo. Try a JPEG or PNG from your library."
       }
       return false
     } finally {
@@ -930,7 +1040,7 @@ export function mountCapture(root, ctx) {
     blockedControls()
     draftMessage(original ? "Saving changes…" : "Saving check-in…")
     const snapshot = copySession(draft)
-    const changes = preferenceSnapshot(preferenceRevision)
+    const changes = preferenceSnapshot()
     try {
       await ctx.update(nextJournal => commitCapture(nextJournal, snapshot, original, changes))
       persisted = revision
@@ -954,9 +1064,11 @@ export function mountCapture(root, ctx) {
     stopCamera()
     saving = true
     blockedControls()
+    const changes = preferenceSnapshot()
     try {
       await ctx.update(nextJournal => {
         if (nextJournal.draft?.id === draft.id) nextJournal.draft = null
+        writePreferences(nextJournal, changes)
       })
       persisted = revision
       finished = true
@@ -996,7 +1108,14 @@ export function mountCapture(root, ctx) {
   fileInput.addEventListener("change", () => {
     const file = fileInput.files?.[0]
     fileInput.value = ""
-    if (!ctx.demo && file) void startPhoto(() => prepareImport(file, events.signal))
+    if (!ctx.demo && file) void startPhoto(() => prepareImport(file))
+  }, listenerOptions)
+  quality.addEventListener("change", () => {
+    if (processing || saving || !working() || !Object.hasOwn(PHOTO_QUALITY, quality.value)) return
+    if (quality.value === preferences.quality) return
+    preferences.quality = quality.value
+    qualityRevision = ++revision
+    void persistDraft()
   }, listenerOptions)
   date.addEventListener("change", () => {
     if (!date.validity.valid || draft.date === date.value) return

@@ -4,6 +4,21 @@ import { create, exists, restore, unlock, validate } from '../src/vault.mjs'
 import { emptyJournal } from '../src/shared.mjs'
 
 const PASSWORD = 'Fictional rehearsal only'
+const SHORT_PASSWORD = 'sample'
+// Exported by the 2343675 vault with PASSWORD and one synthetic JPEG.
+const LEGACY_BACKUP = Buffer.from([
+  'SEFJUk1PMQr665czShYgGsvuxfwRLu9oODUyOGMzMGQtMGI1Zi00Y2M2LWJjYjktZDc3MmEyYzI1NzcyAAABv/ZMPq5hv2c6',
+  'SqXLUCrcEgK3QY8n/y55x2jD7GpxZmX/sFJUk9UYg2tI+UFbMPfKTs3ntS/CmqVudnw1JCnKfdy7/BjBae9Xf+CpN43OvH3',
+  'NmgT0PwMyVn2kXDE0QQjjarxDirJ+FLF4uQeMAgDOXPvlGAmukpcdROMQ/GhuBm1TrT8sPuaiK9HDg7t19Gx726BYRpb22Ek',
+  'tpJfXR2vlYblIEbeWGGcy2KTMWPB6pOz2Tw1fvpMlArpYXDAFcIF+t6/WlsOi1bAMe1IB6wtZXi/Tco7XaLz6bXYlNFgbOle',
+  'PwcTFeGF2+tcOo8TA8Vd18dYvpMvP3cNLHnap4xzuG9iLZGMPPvvvc3ORyu8lKielYSXKYyzv6NdJYGDP2OlhXWD1m7gqkHD',
+  'BA4UxkhDI0KzPKDsHhBF9pt7rMWLbR94IvRstUCo4MmcL6OwqDiE9HAq81PB9RHsM/uPwHlTiSJbtUpwKnumg//L2OHOMqK0',
+  '2MYytYFI/ZLVKlBntOgRdB8Hn/ajxit+azMnQC6efIWJGbwZKeTl3LdruN5HG2trYbDV3CZ0xszYTtHaF5436VOk7GKLgqie',
+  'nKsw3eYLu35DSUmQPcf96SoPHcPNxmwM+n8Y6cux4BpRiOaUqp1V/KFB8WqnifKMQFbYUE/4Rp8eWPjgU842CIF5NPwQ07QY',
+  'iL8RDhyoBluW8XmjeuVpAxgwecoMPBUzvrnBvn8jJADboQUk69nDI1rDXoRc5dlgRbvdl/yC+uGD5cxr8Bo++/aAqHfsu4Oc/',
+  'IboYgmiQtlFB9NJQ6wE4q9aHFfque0fFCgN/ujLSIZDW3+FeoMwgi5QYnPUvyZ/lJNQ95FVGcKEPLxw21G3WNDoY3fYbQrB',
+  'd3jkKXfQpphJcH6D9TnkE8uyAs97cktsiePR+puo+qJceKriWwYkH',
+].join(''), 'base64')
 const JPEG_BYTES = Buffer.from(
   '/9j/4AAQSkZJRgABAgAAAQABAAD//gAQTGF2YzYyLjExLjEwMAD/2wBDAAgEBAQEBAUFBQUFBQYGBgYGBgYGBgYGBgYHBwcICAgHBwcGBgcHCAgICAkJCQgICAgJCQoKCgwMCwsODg4RERT/xABKAAEAAAAAAAAAAAAAAAAAAAAAAQEAAAAAAAAAAAAAAAAAAAAAEAEAAAAAAAAAAAAAAAAAAAAAEQEAAAAAAAAAAAAAAAAAAAAA/8AAEQgACAAIAwEiAAIRAAMRAP/aAAwDAQACEQMRAD8AAA//2Q==',
   'base64',
@@ -19,6 +34,16 @@ function jpeg() {
 
 function photo() {
   return { id: crypto.randomUUID(), blob: jpeg() }
+}
+
+function remote(overrides) {
+  return {
+    fileId: 'fictional-file_001',
+    sha256: 'a1'.repeat(32),
+    sourceId: '00000000-0000-4000-8000-000000000003',
+    preview: true,
+    ...overrides,
+  }
 }
 
 function session(photos = { front: photo() }) {
@@ -195,11 +220,64 @@ test('rejects malformed data, dangling references, and unsupported photo types',
   }
 })
 
+test('accepts optional quality and Drive references and validates every field', () => {
+  const state = journal()
+  const saved = state.sessions[1].photos.front
+  saved.remote = remote({ fileId: '_' })
+  for (const quality of ['compact', 'balanced', 'detail']) {
+    state.prefs.quality = quality
+    validate(state)
+  }
+  saved.remote.fileId = 'Z'.repeat(200)
+  validate(state)
+
+  const invalidReferences = [
+    undefined, null, [], {}, remote({ providerKey: 'fictional' }),
+    remote({ fileId: '' }), remote({ fileId: 'Z'.repeat(201) }),
+    remote({ fileId: 'folder/file' }), remote({ fileId: 'id\n' }),
+    remote({ sha256: 'A1'.repeat(32) }), remote({ sha256: 'a'.repeat(63) }),
+    remote({ sha256: 'a'.repeat(64) + '\n' }), remote({ sha256: 'z'.repeat(64) }),
+    remote({ sourceId: 'filename.jpg' }), remote({ sourceId: remote().sourceId + '\n' }),
+    remote({ preview: 'true' }),
+  ]
+  const incomplete = remote()
+  delete incomplete.preview
+  invalidReferences.push(incomplete)
+  for (const reference of invalidReferences) {
+    saved.remote = reference
+    assert.throws(() => validate(state), { code: 'INVALID_JOURNAL' })
+  }
+  delete saved.remote
+  state.prefs.quality = 'original'
+  assert.throws(() => validate(state), { code: 'INVALID_JOURNAL' })
+})
+
+test('rejects mismatched Drive references for a photo ID shared with its draft', () => {
+  const state = journal()
+  const saved = state.sessions[0].photos.front
+  const draft = state.draft.photos.front
+  saved.remote = remote()
+  for (const reference of [
+    remote({ fileId: 'another_file' }), remote({ sha256: 'b'.repeat(64) }),
+    remote({ sourceId: crypto.randomUUID() }), remote({ preview: false }),
+  ]) {
+    draft.remote = reference
+    assert.throws(() => validate(state), { code: 'INVALID_JOURNAL' })
+  }
+  delete draft.remote
+  assert.throws(() => validate(state), { code: 'INVALID_JOURNAL' })
+  draft.remote = { ...saved.remote }
+  validate(state)
+  draft.id = crypto.randomUUID()
+  draft.remote.preview = false
+  validate(state)
+})
+
 test('creates encrypted independent photos, locks, and reopens with the same bytes', async () => {
   const source = journal()
   assert.equal(await exists(), false)
   await assert.rejects(unlock(PASSWORD), { code: 'MISSING' })
-  await assert.rejects(create('x'.repeat(9), source), { code: 'PASSWORD' })
+  await assert.rejects(create('x'.repeat(5), source), { code: 'PASSWORD' })
   await assert.rejects(create('x'.repeat(257), source), { code: 'PASSWORD' })
   const vault = await create(PASSWORD, source)
   assert.equal(await exists(), true)
@@ -223,6 +301,54 @@ test('creates encrypted independent photos, locks, and reopens with the same byt
   const reopened = await unlock(PASSWORD)
   await assertJournal(reopened.journal, source)
   reopened.close()
+})
+
+test('restores a backup produced by the old vault with its original password', async () => {
+  const saved = session({ front: { id: '00000000-0000-4000-8000-000000000002', blob: jpeg() } })
+  saved.id = '00000000-0000-4000-8000-000000000001'
+  const expected = {
+    sessions: [saved],
+    prefs: { views: ['front', 'top', 'crown', 'back'], custom: [], baseline: saved.id },
+    draft: null,
+    reports: [],
+  }
+  const restored = await restore(new Blob([LEGACY_BACKUP]), PASSWORD)
+  await assertJournal(restored.journal, expected)
+  restored.close()
+
+  const reopened = await unlock(PASSWORD)
+  await assertJournal(reopened.journal, expected)
+  reopened.close()
+})
+
+test('adding and removing a Drive reference keeps existing local photo objects', async () => {
+  const source = journal()
+  const vault = await create(PASSWORD, source)
+  const original = storage.stores.get('photos')
+  const updated = structuredClone(source)
+  const saved = updated.sessions[0].photos.front
+  const draft = updated.draft.photos.front
+  saved.remote = remote({ sourceId: saved.id, preview: false })
+  await assert.rejects(vault.save(updated), { code: 'INVALID_JOURNAL' })
+  draft.remote = { ...saved.remote, sourceId: 'invalid-source' }
+  await assert.rejects(vault.save(updated), { code: 'INVALID_JOURNAL' })
+  draft.remote = { ...saved.remote }
+  await vault.save(updated)
+  assert.deepEqual(storage.stores.get('photos'), original)
+
+  const reopened = await unlock(PASSWORD)
+  await assertJournal(reopened.journal, updated)
+  assert.notEqual(reopened.journal.sessions[0].photos.front.remote, reopened.journal.draft.photos.front.remote)
+  reopened.close()
+
+  delete saved.remote
+  delete draft.remote
+  await vault.save(updated)
+  vault.close()
+  const removed = await unlock(PASSWORD)
+  await assertJournal(removed.journal, source)
+  assert.deepEqual(storage.stores.get('photos'), original)
+  removed.close()
 })
 
 test('only writing a new photo or removing the last reference changes the photo store', async () => {
@@ -311,32 +437,42 @@ test('closing while a save is preparing ciphertext leaves the previous revision 
   reopened.close()
 })
 
-test('round trips the current saved journal and photo bytes into independent storage', async () => {
+test('round trips a six-character password, Drive references and photo bytes into independent storage', async () => {
   const initial = journal()
   initial.sessions.push(session())
-  const owner = await create(PASSWORD, initial)
+  const owner = await create(SHORT_PASSWORD, initial)
   const expected = structuredClone(initial)
   const deletedId = expected.sessions.pop().id
   expected.sessions[0].notes = 'Fictional notes after edit'
+  expected.prefs.quality = 'detail'
+  expected.sessions[0].photos.front.remote = remote()
+  expected.draft.photos.front.remote = { ...expected.sessions[0].photos.front.remote }
   expected.sessions[1].photos.front = {
     id: crypto.randomUUID(), blob: new Blob([SECOND_JPEG_BYTES], { type: 'image/jpeg' }),
+    remote: remote({ fileId: 'fictional-full-size', preview: false }),
   }
   expected.reports[0].photoIds[1] = expected.sessions[1].photos.front.id
   await owner.save(expected)
-  const backup = await owner.backup()
   const source = storage
   owner.close()
+  await assert.rejects(unlock('short'), { code: 'PASSWORD' })
+  const exporting = await unlock(SHORT_PASSWORD)
+  await assertJournal(exporting.journal, expected)
+  const backup = await exporting.backup()
+  assert.ok(!Buffer.from(await backup.arrayBuffer()).includes('fictional-file_001'))
+  exporting.close()
   const destination = isolatedStorage()
   assert.notEqual(source, destination)
   assert.equal(await exists(), false)
 
-  const restored = await restore(backup, PASSWORD)
+  await assert.rejects(restore(backup, 'short'), { code: 'PASSWORD' })
+  const restored = await restore(backup, SHORT_PASSWORD)
   await assertJournal(restored.journal, expected)
   restored.close()
   assert.equal(await exists(), true)
-  await assert.rejects(restore(backup, PASSWORD), { code: 'EXISTS' })
-  await assert.rejects(create(PASSWORD, emptyJournal()), { code: 'EXISTS' })
-  const reopened = await unlock(PASSWORD)
+  await assert.rejects(restore(backup, SHORT_PASSWORD), { code: 'EXISTS' })
+  await assert.rejects(create(SHORT_PASSWORD, emptyJournal()), { code: 'EXISTS' })
+  const reopened = await unlock(SHORT_PASSWORD)
   await assertJournal(reopened.journal, expected)
   assert.equal(reopened.journal.sessions.some(item => item.id === deletedId), false)
   assert.equal(source.stores.get('photos').size, 3)

@@ -4,15 +4,16 @@ An OpenDoers photo journal for revisiting the same angles over time. **V0 is a l
 
 ## Try V0
 
-Choose **Try a sample** to compare three fictional check-ins. Add April to the comparison and check the missing crown and damp hair warning. Select a single angle or multiple angles and try the split slider. The sample stays in memory and makes no AI requests.
+Choose **Try a sample** to compare three fictional check-ins. Add April to the comparison and check the missing crown and damp hair warning. Select a single angle or multiple angles and try the split slider. The sample uses the same application, components, styles, navigation and offline release as a personal journal. Only the fixture, persistence and access to external services differ. It stays in memory and makes no AI or Drive requests. Never fork or deploy the sample separately.
 
-Choose **Start a journal** to set a password of 10–256 characters. Keep it separately. There is no password recovery. In **Capture**, use Quick (3), Standard (4), Full (9) or customize your angles. One photo is enough. Set the local date for imported images, record the hair condition and add optional notes. Wait for a saved draft before closing. The saved JPEG is a re-encoded image up to 2,048 pixels on its long edge and 4 MiB. Keep your original separately if you need it.
+Choose **Start a journal** to set a password of 6–256 characters. Choose a longer unique phrase if you can and keep it separately. There is no password recovery. In **Capture**, use Quick (3), Standard (4), Full (9) or customize your angles. One photo is enough. Set the local date for imported images, record the hair condition and add optional notes. Wait for a saved draft before closing. Open **Photo quality** for Compact, Balanced (default) or Detail. New images are re-encoded as JPEGs up to 1,600, 2,560 or 3,200 pixels on the long edge and 4 MiB each. Changes apply to future photos. Keep your original separately if you need it.
 
 ## Keep your data
 
 - This browser holds one encrypted journal for this web address. Other devices, profiles and addresses have separate storage. Clearing site data or browser storage eviction can erase it. Lock after use. The app locks after five minutes in the background. A person with access to an unlocked browser can see your photos.
 - Download an **encrypted backup** in Settings after changes and before switching devices or addresses. Restore the file and its password in a fresh profile. Check photos, notes and reports there before retiring the old copy. Restore cannot merge two journals.
-- [Export photos](docs/drive.md) creates readable JPEG folders by date. Copy to a synced Drive folder or extract a ZIP. Direct Google upload requires a web client ID registered to this origin. V0 ships without a shared Google client. There is no background sync.
+- [Drive sync and photo export](docs/drive.md) let you browse dated JPEGs. Choose **Drive sync** in Journal or Settings, connect Google, confirm the account and upload selected new photos. Browse Drive by metadata and use **Get HD** for individual images. To reduce local storage, choose **Save space on this device**. Your encrypted backup and offline views include whatever resolution you keep locally.
+- For an offline export, use **Export photos** to copy a folder or extract a ZIP. To restore notes, preferences, drafts and reports use the encrypted backup.
 - [AI review](docs/ai.md) is optional. Review cropped copies and costs before sending directly to OpenAI. The app does not store your API key. Health observations are uncertain and cannot diagnose hair loss. A report can be saved locally. Changes that invalidate it can remove it.
 - The host receives normal app requests. No personal data service, tracking library or paid background task is included. After initial online setup, check offline readiness in Settings. Reopen after closing other tabs to activate an update.
 

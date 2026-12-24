@@ -1,7 +1,33 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { mountSync } from '../src/sync.mjs';
+import { connectWindow, loadGoogle, signIn } from '../src/google.mjs';
 import { mountDrive } from '../src/drive.mjs';
 import { emptyJournal } from '../src/shared.mjs';
+
+test('sign-in opens without an opener and abort closes its one-time channel', async () => {
+  let channel, opened;
+  const sent = [];
+  const host = {
+    BroadcastChannel: class {
+      constructor(name) { channel = this; this.name = name; }
+      postMessage(msg) { sent.push(msg.type); }
+      close() { this.closed = true; }
+    },
+    open(...args) { opened = args; },
+  };
+  const controller = new AbortController();
+  const pending = connectWindow('fake', controller.signal, host);
+  assert.match(opened[2], /noopener/);
+  assert.match(opened[0], /^\.\/signin\.html#[a-f0-9-]{36}$/);
+  assert.equal(channel.name, 'hairmoir-login-' + opened[0].split('#')[1]);
+  channel.onmessage({data:{type:'ready'}});
+  controller.abort();
+  await assert.rejects(pending, /canceled/);
+  assert.deepEqual(sent, ['start','close']);
+  assert.equal(channel.closed, true);
+  assert.equal(channel.onmessage, null);
+});
 
 class Element {
   constructor(tagName) {
@@ -41,7 +67,7 @@ const button = (root, title) => walk(root).find(element => element.tagName === '
 const activate = async element => {
   assert.ok(element, 'action is visible');
   assert.equal(element.disabled, false);
-  await element.events.get('click')();
+  await (element.onclick ?? element.events.get('click'))();
 };
 const text = node => walk(node).map(element => element.textContent).join(' ');
 
@@ -158,35 +184,42 @@ test('enabling sign-in loads GIS, signing in checks the account, and only a sepa
     if (String(url).includes('/about?')) {
       return Response.json({ user: { emailAddress: 'fictional@example.invalid' } });
     }
-    return new Response('', { status: 403 });
+    return Response.json({files:[]});
   });
-  fictionalPage(t, false, page);
+  const controller = new AbortController();
+  const signal = controller.signal;
+  const journal = emptyJournal();
+  const drive = {};
+  mockGlobal(t, 'document', {head, createElement: tag => new Element(tag)});
+  const cleanup = mountSync(root, {
+    get: () => journal, options: {}, drive, signal, demo: false, async assertCurrent() {},
+  }, {
+    client: '123-test.apps.googleusercontent.com',
+    authorize: async (id, pending) => {
+      await loadGoogle(pending, globalThis);
+      return signIn(id, pending, globalThis);
+    },
+  });
+  t.after(cleanup);
   assert.equal(head.children.length, 0);
   assert.equal(requests.length, 0);
   assert.equal(calls.length, 0);
   assert.equal(button(root, 'Upload 1 photo'), undefined);
 
-  const client = walk(root).find(element => element.type === 'text');
-  if (client) {
-    client.value = 'fictional.apps.googleusercontent.com';
-    client.events.get('input')();
-  }
-  await activate(button(root, 'Enable Google sign-in'));
+  assert.equal(walk(root).some(el=>el.type==='text'),false);
+  await activate(button(root, 'Connect Google Drive'));
   assert.deepEqual(scripts, ['https://accounts.google.com/gsi/client']);
-  assert.equal(calls.length, 0);
-  assert.equal(requests.length, 0);
 
-  await activate(button(root, 'Choose Google account'));
   assert.equal(calls.length, 1);
   assert.equal(calls[0].scope, 'https://www.googleapis.com/auth/drive.file');
   assert.equal(calls[0].include_granted_scopes, false);
-  assert.equal(requests.length, 1);
-  assert.match(text(root), /fictional@example\.invalid/);
-
-  await activate(button(root, 'Upload 1 photo'));
+  assert.equal(calls[0].client_id, '123-test.apps.googleusercontent.com');
   assert.equal(requests.length, 2);
-  assert.match(requests[1], /\/files\?/);
+  assert.match(requests[1], /files[?]/);
+  assert.ok(requests.every(url=>!url.includes('upload') && !url.includes('alt=media')));
+  assert.match(text(root), /fictional@example[.]invalid/);
   await activate(button(root, 'Disconnect'));
-  assert.doesNotMatch(text(root), /fictional@example\.invalid/);
+  assert.equal(drive.connection, null);
+  assert.doesNotMatch(text(root), /fictional@example[.]invalid/);
   assert.equal(button(root, 'Upload 1 photo'), undefined);
 });

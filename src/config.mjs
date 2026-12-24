@@ -1,2 +1,2 @@
-// The temporary origin has no registered OAuth client. The folder and ZIP paths work without one.
+// Only the public client identifier is injected at build time. Local builds work offline.
 export const GOOGLE_CLIENT_ID = ''
