@@ -1,4 +1,4 @@
-import {emptyJournal,writer,removeSession,comparison,esc,sorted,labels,today} from './shared.mjs'
+import {emptyJournal,writer,removeSession,comparison,esc,sorted,labels,today,backgroundLock} from './shared.mjs'
 import {create,exists,unlock,restore} from './vault.mjs'
 import {mountCapture} from './capture.mjs'
 import {mountCompare} from './compare.mjs'
@@ -19,7 +19,9 @@ const icons={
 }
 const icon=name=>'<svg aria-hidden="true" class="hm-symbol" viewBox="0 0 24 24"><path d="'+icons[name]+'"/></svg>'
 const dateLabel=date=>new Date(date+'T12:00:00').toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'})
-let account,controller,cleanup,existing=false,toastTimer,loginBusy=false,hiddenAt=0,timeoutId
+let account,controller,cleanup,existing=false,toastTimer,loginBusy=false,externalScript=false
+const checkVisibility=backgroundLock(lock,()=>account&&!account.demo)
+const changes=typeof BroadcastChannel==='function'?new BroadcastChannel('hairmoir-change'):null
 let offlineReady=false,stale=false,beforeLeave
 const navNames={journal:'Journal',capture:'Capture',compare:'Compare',insights:'Insights'}
 function notify(text){
@@ -134,33 +136,28 @@ function gate(mode=existing?'unlock':'home'){
 }
 
 function enter(vault,journal){
-  hiddenAt=0
   const current={vault,demo:!vault}
   account=current
   stale=false
   current.store=writer(vault,journal,()=>account===current&&!stale)
+  checkVisibility(document.hidden)
   go('journal')
 }
 function lock(){
   const old=account
   if(!old)return
   account=null
-  clearTimeout(timeoutId)
+  checkVisibility(document.hidden)
   old.vault?.close()
   notify('')
-  gate()
+  if(externalScript){
+    clearView()
+    bar.replaceChildren()
+    main.textContent='Journal locked. Reload to continue.'
+    location.reload()
+  }else gate()
 }
-document.addEventListener('visibilitychange',()=>{
-  if(!account || account.demo)return
-  if(document.hidden){
-    hiddenAt=Date.now()
-    timeoutId=setTimeout(lock,300000)
-  }else{
-    clearTimeout(timeoutId)
-    if(hiddenAt&&Date.now()-hiddenAt>=300000)lock()
-    hiddenAt=0
-  }
-})
+document.addEventListener('visibilitychange',()=>checkVisibility(document.hidden))
 window.addEventListener('pagehide',lock)
 function conflict(){
   stale=true
@@ -179,14 +176,41 @@ function go(page,options={}){
 }
 function showPage(page,options){
   if(!account)return
+  if(externalScript)return lock()
   clearView()
   const current=account,signal=controller.signal
+  async function assertCurrent(){
+    signal.throwIfAborted()
+    if(current.demo)return
+    await current.store.settled()
+    signal.throwIfAborted()
+    try{
+      await current.vault.assertCurrent()
+      signal.throwIfAborted()
+    }catch(error){
+      if(!signal.aborted){
+        lock()
+        notify('Journal locked. Reopen to verify the latest photos before sharing.')
+      }
+      throw error
+    }
+  }
+  if(!current.demo&&(page==='ai'||page==='drive')){
+    const recheck=()=>assertCurrent().catch(()=>{})
+    changes?.addEventListener('message',recheck,{signal})
+    window.addEventListener('focus',recheck,{signal})
+    recheck()
+  }
   const ctx={demo:current.demo,signal,options,get:current.store.get,
+    assertCurrent,externalScript:()=>{externalScript=true},
     notify:text=>{if(!signal.aborted)notify(text)},
     go:(page,options)=>{if(!signal.aborted)go(page,options)},
     beforeLeave:fn=>{if(!signal.aborted)beforeLeave=fn},
     update:async (mutator,{finishOnNavigation=false}={})=>{
-      try {await current.store.update(mutator,finishOnNavigation?undefined:signal)}
+      try {
+        await current.store.update(mutator,finishOnNavigation?undefined:signal)
+        if(!current.demo)changes?.postMessage('changed')
+      }
       catch(e){if(account===current&&e.code==='CONFLICT')conflict();throw e}
     }}
   header(page)
@@ -273,7 +297,7 @@ function mountInsights(root,ctx){
     panel.innerHTML='<h3>'+new Date(report.created).toLocaleDateString('en-US',{dateStyle:'medium'})+'</h3><p class="hm-text">'+esc(report.text)+'</p><div class="row"><button>View source photos</button><button class="danger">Delete review</button></div>'
     const views=new Set()
     for(const s of j.sessions)for(const [id,p] of Object.entries(s.photos))if(report.photoIds.includes(p.id))views.add(id)
-    panel.querySelector('button').onclick=()=>ctx.go('compare',{sessionIds:report.sessionIds,views:[...views]})
+    panel.querySelector('button').onclick=()=>ctx.go('compare',{sessionIds:report.sessionIds,views:[...views],photoIds:report.photoIds})
     panel.querySelector('.danger').onclick=()=>message('Delete this review?','<p>The selected photos will stay in your journal. This cannot be undone.</p>','Delete',()=>mutate(ctx,next=>{next.reports=next.reports.filter(r=>r.id!==report.id)},'insights'))
     root.append(panel)
   }

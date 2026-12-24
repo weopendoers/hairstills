@@ -252,7 +252,7 @@ const all = (node, predicate) => [...(predicate(node) ? [node] : []),
 const withText = (node, tag, text) => all(node, item => item.tag === tag && item.textContent === text)[0]
 const tick = () => new Promise(resolve => setImmediate(resolve))
 
-function mountFixture(t, { demo = false, fetchMock } = {}) {
+function mountFixture(t, { demo = false, fetchMock, assertCurrent = async () => {} } = {}) {
   let journal = journalFixture()
   let saves = 0
   const root = new TestNode('main')
@@ -287,7 +287,7 @@ function mountFixture(t, { demo = false, fetchMock } = {}) {
   }
   t.mock.method(globalThis, 'fetch', fetchMock ?? (() => assert.fail('External transport called')))
   const cleanup = mountAI(root, {
-    get: () => journal, demo, signal: controller.signal,
+    get: () => journal, demo, signal: controller.signal, assertCurrent,
     options: { sessionIds: ['JAN'], views: ['crown'] },
     async update(mutator) {
       const next = structuredClone(journal)
@@ -366,8 +366,8 @@ test('real AI entry point previews the modified copy, renews consent, saves once
   reviewedSend.click()
   reviewedSend.click()
   assert.equal(currentKey.value, '')
-  assert.equal(requests.length, 1)
   await tick()
+  assert.equal(requests.length, 1)
   assert.equal(journal().reports.length, 0)
   const save = withText(root, 'button', 'Save report')
   save.click()
@@ -378,6 +378,21 @@ test('real AI entry point previews the modified copy, renews consent, saves once
   assert.deepEqual(journal().reports[0].photoIds, ['PHOTO_ID_EXCLUDED_JAN_crown'])
   assert.ok(!journal().reports[0].text.includes(key))
   assert.ok(!journal().reports[0].text.includes('data:image/'))
+})
+
+test('a stale vault cannot send a previously reviewed image', async t => {
+  let sent = 0, checks = 0
+  const {root} = mountFixture(t, {
+    async assertCurrent() { checks++; throw Error('Changed elsewhere') },
+    fetchMock: () => { sent++ },
+  })
+  await preview(root)
+  enterKey(root)
+  consent(root)
+  withText(root, 'button', 'Send for analysis').click()
+  await tick()
+  assert.equal(sent, 0)
+  assert.equal(checks, 1)
 })
 
 test('failed, cancelled and stale replies preserve the journal and require fresh confirmation', async t => {
@@ -391,6 +406,7 @@ test('failed, cancelled and stale replies preserve the journal and require fresh
   enterKey(root)
   consent(root)
   withText(root, 'button', 'Send for analysis').click()
+  await tick()
   requests[0].resolve(Response.json(envelope({ findings: [] })))
   await tick()
   assert.ok(!withText(root, 'button', 'Save report'))
@@ -399,6 +415,7 @@ test('failed, cancelled and stale replies preserve the journal and require fresh
   enterKey(root)
   consent(root)
   withText(root, 'button', 'Send for analysis').click()
+  await tick()
   withText(root, 'button', 'Stop waiting').click()
   assert.equal(requests[1].options.signal.aborted, true)
   requests[1].resolve(Response.json(providerResult(requests[1].payload)))
@@ -408,6 +425,7 @@ test('failed, cancelled and stale replies preserve the journal and require fresh
   enterKey(root)
   consent(root)
   withText(root, 'button', 'Send for analysis').click()
+  await tick()
   requests[2].resolve(Response.json(providerResult(requests[2].payload)))
   await tick()
   journal().sessions.find(session => session.id === 'JAN').photos.crown.id = 'NEW_PHOTO_ID'

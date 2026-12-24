@@ -868,6 +868,9 @@ export function mountAI(root, ctx) {
       refreshAction()
       cancel.focus()
       try {
+        await ctx.assertCurrent()
+        signal.throwIfAborted()
+        ensureCurrent(ctx.get(), plan)
         const result = await requestAnalysis(review.prepared, plan, credential, signal)
         if (!current() || signal.aborted) return
         ensureCurrent(ctx.get(), plan)

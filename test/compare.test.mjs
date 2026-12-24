@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { comparisonPlan, comparisonSessions } from '../src/compare.mjs';
+import { comparisonPlan, comparisonSessions, evidenceJournal } from '../src/compare.mjs';
 import { emptyJournal } from '../src/shared.mjs';
 
 function session(id, date, created, condition, views) {
@@ -17,6 +17,17 @@ const january = session('january', '2026-01-21', 1, 'dry', ['front', 'crown', 'l
 const april = session('april', '2026-04-21', 2, 'wet', ['front', 'right-temple']);
 const july = session('july', '2026-07-21', 3, 'dry', ['front', 'crown']);
 const julyLater = session('july-later', '2026-07-21', 4, 'dry', ['crown']);
+
+test('saved review sources exclude later additions even for a matching angle and date', () => {
+  const journal = {...emptyJournal(), sessions:[january, april, july, julyLater]};
+  const photoIds = ['january-crown', 'april-front', 'july-front', 'july-crown'];
+  const filtered = evidenceJournal(journal, {sessionIds:['january', 'april', 'july'], photoIds});
+  assert.equal(filtered.sessions.length, 3);
+  const plan = comparisonPlan(filtered.sessions, ['front', 'crown']);
+  assert.equal(plan.photoCount, 4);
+  assert.equal(plan.angles[0].frames[0].photo, null);
+  assert.ok(january.photos.front);
+});
 
 test('default, single and exact multi-date selections preserve chronological order', () => {
   const journal = emptyJournal();

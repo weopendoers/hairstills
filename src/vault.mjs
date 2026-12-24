@@ -393,6 +393,16 @@ function vault(db, key, journal, header, refs) {
       }
     },
 
+    async assertCurrent() {
+      checkOpen()
+      const expected = header.revision
+      const snapshot = await readSnapshot(db, false)
+      checkOpen()
+      if (snapshot.header?.revision !== expected || header.revision !== expected) {
+        throw failure('CONFLICT', 'The journal changed. Reopen it before sharing photos.')
+      }
+    },
+
     async backup() {
       checkOpen()
       const expected = header.revision

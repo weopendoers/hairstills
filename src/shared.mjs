@@ -12,6 +12,21 @@ export function today(now=new Date()) {
   return [now.getFullYear(), String(now.getMonth()+1).padStart(2,'0'), String(now.getDate()).padStart(2,'0')].join('-')
 }
 export const uid = () => crypto.randomUUID()
+
+// Keep the original hide time even if opening the vault finishes in the background.
+export function backgroundLock(lock, isOpen, now=Date.now, schedule=setTimeout, cancel=clearTimeout){
+  let hiddenAt, timer
+  return hidden=>{
+    cancel(timer)
+    const time=now()
+    if(hidden)hiddenAt??=time
+    const remaining=hiddenAt===undefined?Infinity:300000-(time-hiddenAt)
+    if(!hidden)hiddenAt=undefined
+    if(!isOpen())return
+    if(remaining<=0)lock()
+    else if(hidden)timer=schedule(lock,remaining)
+  }
+}
 export const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]))
 export function emptyJournal(){
   return {sessions:[], prefs:{views:[...TEMPLATES.Standard], custom:[], baseline:null}, draft:null, reports:[]}

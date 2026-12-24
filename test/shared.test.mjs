@@ -1,6 +1,21 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {emptyJournal,removeSession,writer,TEMPLATES,comparison,esc,today} from '../src/shared.mjs'
+import {emptyJournal,removeSession,writer,TEMPLATES,comparison,esc,today,backgroundLock} from '../src/shared.mjs'
+test('create, unlock and restore use the initial hide time even with suspended timers',()=>{
+  for (const completed of [0,30000,301000]){
+    let time=0, open=false, delay
+    const check=backgroundLock(()=>{open=false},()=>open,()=>time,(_,ms)=>{delay=ms},()=>{})
+    check(true)
+    time=completed
+    open=true
+    check(true)
+    if(time<300000)assert.equal(delay,300000-time)
+    else assert.equal(open,false)
+    time=301000
+    check(false)
+    assert.equal(open,false)
+  }
+})
 test('capture templates and local dates',()=>{
   assert.deepEqual(Object.values(TEMPLATES).map(t=>t.length),[3,4,9])
   assert.equal(today(new Date(2026,2,5,23,59)),'2026-03-05')

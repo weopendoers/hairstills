@@ -54,7 +54,7 @@ function mockGlobal(t, key, value) {
   });
 }
 
-function fictionalPage(t, demo, { root, head }) {
+function fictionalPage(t, demo, { root, head }, assertCurrent = async () => {}) {
   mockGlobal(t, 'document', {
     head,
     createElement: tag => new Element(tag),
@@ -71,7 +71,7 @@ function fictionalPage(t, demo, { root, head }) {
     },
   }));
   const controller = new AbortController();
-  const cleanup = mountDrive(root, { get: () => journal, demo, signal: controller.signal });
+  const cleanup = mountDrive(root, { get: () => journal, demo, signal: controller.signal, assertCurrent, externalScript() {} });
   t.after(cleanup);
   return controller;
 }
@@ -95,13 +95,36 @@ test('demo previews the latest date, supports adding dates and ZIP, and cannot i
   assert.equal(button(root, 'Upload 2 photos'), undefined);
 
   await activate(button(root, 'Prepare ZIP'));
-  const archive = walk(root).find(element => element.download === 'Hairmoir-photos.zip');
+  let archive;
+  t.mock.method(document, 'createElement', tag => {
+    const element = new Element(tag);
+    element.click = () => { archive = element; };
+    return element;
+  });
+  await activate(button(root, 'Download ZIP'));
   assert.ok(archive.href.startsWith('blob:'));
-  assert.equal(archive.hidden, false);
+  assert.equal(archive.download, 'Hairmoir-photos.zip');
   assert.equal(head.children.length, 0);
   assert.equal(externalCalls, 0);
   signal.abort();
   assert.deepEqual(root.children, []);
+});
+
+test('a change in another tab blocks preparation and download of an old ZIP', async t => {
+  const page = rootAndHead();
+  let stale = true, checks = 0;
+  fictionalPage(t, false, page, async () => {
+    checks++;
+    if (stale) throw Error('stale');
+  });
+  await activate(button(page.root, 'Prepare ZIP'));
+  assert.equal(button(page.root, 'Download ZIP'), undefined);
+  stale = false;
+  await activate(button(page.root, 'Prepare ZIP'));
+  stale = true;
+  await activate(button(page.root, 'Download ZIP'));
+  assert.equal(checks, 4);
+  assert.match(text(page.root), /Could not finish/);
 });
 
 test('enabling sign-in loads GIS, signing in checks the account, and only a separate click starts upload', async t => {

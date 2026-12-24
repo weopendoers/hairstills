@@ -264,7 +264,10 @@ test('two tabs cannot overwrite one another or bring back deleted photos', async
     edit.sessions[1].notes = 'Fictional tab edit'
     const winner = deleteFirst ? deletion : edit
     const loser = deleteFirst ? edit : deletion
+    await second.assertCurrent()
     await first.save(winner)
+    await first.assertCurrent()
+    await assert.rejects(second.assertCurrent(), { code: 'CONFLICT' })
     await assert.rejects(second.save(loser), { code: 'CONFLICT' })
     await assert.rejects(second.backup(), { code: 'CONFLICT' })
     await assert.rejects(second.save(loser), { code: 'CONFLICT' })

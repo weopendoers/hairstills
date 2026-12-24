@@ -162,7 +162,7 @@ function conflict() {
   return new ExportError('An export name is already in use by a different file. Keep that copy and choose another folder or download a ZIP.');
 }
 
-export async function exportToDirectory(root, entries, signal, progress = noop) {
+export async function exportToDirectory(root, entries, signal, progress = noop, verify = noop) {
   const folders = new Map([['', root]]);
   for (const { parts, blob } of entries) {
     let directory = root;
@@ -189,6 +189,8 @@ export async function exportToDirectory(root, entries, signal, progress = noop) 
     const writer = await handle.createWritable({ mode: 'exclusive' });
     try {
       if ((await handle.getFile()).size > 0) throw conflict();
+      signal.throwIfAborted();
+      await verify();
       signal.throwIfAborted();
       await writer.write(blob);
       signal.throwIfAborted();
@@ -237,7 +239,7 @@ async function driveRequest(url, token, signal, options = {}, request = fetch) {
   }
 }
 
-export async function exportToGoogle(token, entries, signal, progress = noop, request = fetch) {
+export async function exportToGoogle(token, entries, signal, progress = noop, request = fetch, verify = noop) {
   const call = (url, options) => driveRequest(url, token, signal, options, request);
   const folders = new Map([['', 'root']]);
   const list = async (name, parent, folder) => {
@@ -293,6 +295,8 @@ export async function exportToGoogle(token, entries, signal, progress = noop, re
       blob,
       `\r\n--${boundary}--\r\n`,
     ]);
+    await verify();
+    signal.throwIfAborted();
     const file = await call(UPLOAD + '?uploadType=multipart&fields=' + FILE_FIELDS, {
       method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + boundary }, body,
     });
@@ -465,7 +469,17 @@ export function mountDrive(root, ctx) {
   const destinations = node('section', '', 'drive-destinations panel stack');
   const privacy = node('p', 'Exported JPEGs are unencrypted. Anyone with access to the destination can view them. Export copies only the photos below. Removing them from your journal does not remove exported copies.', 'hint');
   const localActions = node('div', '', 'row drive-actions');
-  const zipDownload = node('a', 'Download ZIP', 'drive-result-link');
+  const verify = demo ? noop : () => ctx.assertCurrent();
+  const zipDownload = button('Download ZIP', () => run('Checking photos…', async signal => {
+    await verify();
+    signal.throwIfAborted();
+    if (!zipURL) return;
+    const link = node('a');
+    link.href = zipURL;
+    link.download = selected.size === 1 ? 'Hairmoir-' + [...selected][0] + '.zip' : 'Hairmoir-photos.zip';
+    link.click();
+    showStatus('Download requested. Check your downloads for the ZIP.');
+  }), 'primary');
   zipDownload.hidden = true;
   const status = node('p', '', 'drive-status');
   status.hidden = true;
@@ -489,7 +503,6 @@ export function mountDrive(root, ctx) {
     if (zipURL) URL.revokeObjectURL(zipURL);
     zipURL = '';
     zipDownload.hidden = true;
-    zipDownload.removeAttribute('href');
   }
 
   function renderPreview() {
@@ -588,7 +601,10 @@ export function mountDrive(root, ctx) {
           connection = null;
           throw new ExportError('Choose your Google account again before uploading.');
         }
-        const id = await exclusive(kind, signal, () => exportToGoogle(connection.token, entries, signal, report));
+        const id = await exclusive(kind, signal, async () => {
+          await verify();
+          return exportToGoogle(connection.token, entries, signal, report, fetch, verify);
+        });
         signal.throwIfAborted();
         driveLink.href = 'https://drive.google.com/drive/folders/' + id;
         driveLink.hidden = false;
@@ -597,7 +613,10 @@ export function mountDrive(root, ctx) {
         if (!canPickFolder) return;
         const folder = await globalThis.showDirectoryPicker({ mode: 'readwrite' });
         signal.throwIfAborted();
-        await exclusive(kind, signal, () => exportToDirectory(folder, entries, signal, report));
+        await exclusive(kind, signal, async () => {
+          await verify();
+          return exportToDirectory(folder, entries, signal, report, verify);
+        });
         signal.throwIfAborted();
         showStatus(summary() + ' If you chose a synced folder, check Google Drive for desktop for sync status.');
       }
@@ -607,11 +626,11 @@ export function mountDrive(root, ctx) {
   const chooseFolder = button('Copy to a folder…', () => writePhotos('folder'), 'primary');
   const zipPrepare = button('Prepare ZIP', () => run('Preparing ZIP…', async signal => {
     clearZip();
+    await verify();
     const archive = await createPhotoZip(entries, signal);
+    await verify();
     signal.throwIfAborted();
     zipURL = URL.createObjectURL(archive);
-    zipDownload.href = zipURL;
-    zipDownload.download = selected.size === 1 ? 'Hairmoir-' + [...selected][0] + '.zip' : 'Hairmoir-photos.zip';
     zipDownload.hidden = false;
     showStatus('ZIP ready with ' + countPhotos(entries.length) + '.');
   }), canPickFolder ? '' : 'primary');
@@ -645,6 +664,7 @@ export function mountDrive(root, ctx) {
   const enableGoogle = button('Enable Google sign-in', () => {
     if (demo || !CLIENT_ID.test(clientId())) return;
     return run('Loading Google sign-in…', async signal => {
+      ctx.externalScript();
       await loadGoogle(signal);
       signal.throwIfAborted();
       googleReady = true;
@@ -678,7 +698,7 @@ export function mountDrive(root, ctx) {
   if (demo) {
     destinations.append(node('p', 'The demo offers ZIP downloads only.', 'hint'));
   } else {
-    googleOptions.append(node('p', 'Google sign-in loads code from Google. If you continue, Hairmoir requests access to files it creates or you open with it. Uploading is a separate step. Google receives the selected JPEGs and their dated folder names. This is a one-time export, with no automatic sync.', 'hint'));
+    googleOptions.append(node('p', 'Google sign-in loads code from Google. After you enable it, leaving this screen locks and reloads the journal to close that code. Hairmoir requests access to files it creates or you open with it. Uploading is a separate step. Google receives the selected JPEGs and their dated folder names. This is a one-time export, with no automatic sync.', 'hint'));
     if (!configuredClient) {
       const advanced = details('Advanced setup');
       const clientLabel = node('label', 'Google OAuth web client ID');
@@ -700,6 +720,7 @@ export function mountDrive(root, ctx) {
     for (const input of dateInputs) input.disabled = busy;
     chooseFolder.disabled = !ready;
     zipPrepare.disabled = !ready;
+    zipDownload.disabled = !ready;
     stop.hidden = !busy;
     clientInput.disabled = busy;
     enableGoogle.hidden = googleReady;

@@ -79,8 +79,18 @@ function sessionLabels(sessions) {
   }));
 }
 
+export function evidenceJournal(journal, {sessionIds, photoIds}) {
+  if (!photoIds) return journal;
+  const allowed = new Set(photoIds);
+  const sessions = journal.sessions.filter(s => sessionIds.includes(s.id)).map(session => ({
+    ...session, photos: Object.fromEntries(Object.entries(session.photos).filter(([, p]) => allowed.has(p.id))),
+  }));
+  return {...journal, sessions};
+}
+
 export function mountCompare(root, ctx) {
-  const journal = ctx.get();
+  const journal = evidenceJournal(ctx.get(), ctx.options);
+  const evidence = !!ctx.options.photoIds;
   const listeners = new AbortController();
   const { signal } = listeners;
   const urls = new Map();
@@ -103,8 +113,14 @@ export function mountCompare(root, ctx) {
 
   const page = el('div', 'compare-page stack');
   const heading = el('div', 'compare-heading row');
-  heading.append(el('h1', '', 'Compare'));
+  heading.append(el('h1', '', evidence ? 'Review sources' : 'Compare'));
   page.append(heading);
+  if (evidence) {
+    const back = button('Back to Insights');
+    back.addEventListener('click', () => ctx.go('insights'), {signal});
+    heading.append(back);
+    page.append(el('p', 'hint', 'These are the saved journal photos behind this report. Crops and covers used for the request are not saved.'));
+  }
   root.append(page);
 
   function cleanup() {
@@ -165,7 +181,7 @@ export function mountCompare(root, ctx) {
   const wetness = el('p', 'compare-wetness', 'Hair conditions differ. Damp or wet hair can clump together and make more scalp visible.');
   const photos = el('div', 'stack compare-results');
   const ai = button('Review with AI');
-  heading.append(ai);
+  if (!evidence) heading.append(ai);
   viewer.append(controls, splitHelp, wetness, photos);
   page.append(viewer);
 
@@ -214,7 +230,7 @@ export function mountCompare(root, ctx) {
   function picture(frame, view, usedUrls) {
     const viewport = el('div', 'compare-viewport');
     if (!frame.photo) {
-      viewport.append(el('p', 'compare-missing', 'No photo for this angle'));
+      viewport.append(el('p', 'compare-missing', evidence ? 'Not used in this report' : 'No photo for this angle'));
       return viewport;
     }
     const { blob } = frame.photo;
