@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { comparisonPlan, comparisonSessions, evidenceJournal } from '../src/compare.mjs';
+import { comparisonPlan, comparisonSessions, evidenceJournal, sessionLabels } from '../src/compare.mjs';
 import { emptyJournal } from '../src/shared.mjs';
 
 function session(id, date, created, condition, views) {
@@ -27,6 +27,15 @@ test('saved review sources exclude later additions even for a matching angle and
   assert.equal(plan.photoCount, 4);
   assert.equal(plan.angles[0].frames[0].photo, null);
   assert.ok(january.photos.front);
+});
+
+test('same-day review labels keep the original order across gaps', () => {
+  const third = session('third', july.date, 5, 'dry', ['crown']);
+  const journal = {sessions:[third, july, julyLater]};
+  const labels = sessionLabels(journal);
+  const filtered = evidenceJournal(journal, {sessionIds:['july','third'], photoIds:['july-crown','third-crown']});
+  assert.deepEqual(comparisonSessions(filtered, ['july','third']).map(s => labels.get(s.id)),
+    ['Jul 21, 2026 · Check-in 1','Jul 21, 2026 · Check-in 3']);
 });
 
 test('default, single and exact multi-date selections preserve chronological order', () => {

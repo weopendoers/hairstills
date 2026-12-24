@@ -67,7 +67,8 @@ function slider(min, max, value, step = 1) {
   return control;
 }
 
-function sessionLabels(sessions) {
+export function sessionLabels(journal) {
+  const sessions = sorted(journal).reverse();
   const totals = new Map();
   const seen = new Map();
   for (const { date } of sessions) totals.set(date, (totals.get(date) ?? 0) + 1);
@@ -96,7 +97,7 @@ export function mountCompare(root, ctx) {
   const urls = new Map();
   const allSessions = sorted(journal).reverse();
   const viewLabels = labels(journal);
-  const dateLabels = sessionLabels(allSessions);
+  const dateLabels = sessionLabels(ctx.get());
   const knownViews = new Set(Object.keys(viewLabels));
   for (const session of allSessions) {
     for (const view of Object.keys(session.photos)) knownViews.add(view);
@@ -250,7 +251,9 @@ export function mountCompare(root, ctx) {
   function caption(frame, isBaseline) {
     const { id, condition } = frame.session;
     const content = el('div', 'compare-caption');
-    content.append(el('strong', '', dateLabels.get(id)), el('span', 'hint', conditions[condition]));
+    const index = evidence && frame.photo ? ctx.options.photoIds.indexOf(frame.photo.id) : -1;
+    const prefix = index >= 0 ? 'P' + (index + 1) + ' · ' : '';
+    content.append(el('strong', '', prefix + dateLabels.get(id)), el('span', 'hint', conditions[condition]));
     if (isBaseline) content.append(el('span', 'compare-baseline', 'Baseline'));
     return content;
   }
