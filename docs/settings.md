@@ -11,9 +11,9 @@ Settings has four groups. Each task has one home, and sections do not link to ea
 
 On a phone, choose a section and use **Back to Settings** or Escape to return to the list. On wider screens, the list stays beside the details. Use Tab, arrow keys, Home or End in the list and Enter or Space to open a section. Escape closes Settings on desktop and from the phone list. Use the close button to return directly from any panel.
 
-**Check-in reminders** sets the interval for this browser and shows the next date, counted from the latest check-in. **About & updates** holds the version, release notes, update checks and installation help. **Provider & model**, **Usage & cost** and **Review before sending** explain how to [use AI](ai.md) and check possible charges.
+**Check-in reminders** sets the interval for this browser and shows the next date, counted from the latest check-in. The app cannot alert you while it is closed. **Add to calendar** saves an `.ics` file with a repeating event at 9:00 local time and an alert. The event is called “Photo check-in” and names neither hair nor the app. It repeats on fixed dates, so later check-ins do not move it. Change or delete it in the calendar. **About & updates** holds the version, release notes, update checks and installation help. **Provider & model**, **Usage & cost** and **Review before sending** explain how to [use AI](ai.md) and check possible charges.
 
-The sample lists only Photo quality, Export photos and About & updates, plus **Exit sample**. Everything else needs a personal journal. Controls that only affect a synced journal, such as the local photo size and the Drive sync limit, appear when Drive is available or sync is on.
+The sample lists only Export photos and About & updates, plus **Exit sample**. Everything else needs a personal journal. Drive details, the photo size kept on this device and the sync limit appear only when Drive is available or sync is on. The size of new photos has one home, in Capture settings.
 
 ## Review before sending
 
@@ -32,7 +32,7 @@ The browser stores a random preference ID per action and journal. It stays out o
 
 ## Check journal growth
 
-**Settings → Storage & sync → Drive sync limit** estimates one complete encrypted version from the journal open here. It includes earlier photos, saved reviews, preferences and encryption overhead. Each synced version counts toward Drive storage. The meter shows the app’s 256 MiB limit per version. It cannot tell how much space is free in your Google account.
+**Settings → Storage & sync → Drive sync limit** estimates one complete encrypted version from the journal open here. It includes earlier photos, saved reviews, preferences and encryption overhead. Each synced version counts toward Drive storage. The meter shows the app’s 256 MiB limit per version, written as MB on screen. It cannot tell how much space is free in your Google account.
 
 The warning appears at 80% or sooner if another average check-in would exceed the limit. That average includes saved check-ins and their photo history. Your next set may differ. Exactly 256 MiB fits. Above that, the current version cannot sync. Open **Backups & export** to download and verify a copy before adding photos. The warning never deletes, moves or resizes anything.
 
@@ -75,7 +75,7 @@ Delete individual check-ins in Journal. To remove all saved reviews or all entri
 
 The shell imports `mountSettings(root, ctx)` from [settings.mjs](../src/settings.mjs) and links [settings.css](../src/settings.css) after the base styles. Call the returned synchronous cleanup on navigation. The normal [view context](integration.md) supplies journal access and navigation. Pass `closeSettings()`, `vault`, `settled()`, `lock()`, `checkUpdate()`, `updateNow()`, `whatsNew()`, `getUpdates()` and `refreshUpdates()`. Include `settingsBusy(account?.vault)` in the update guard alongside pending saves. The shell retains ownership of update status and the update banner.
 
-Set `ctx.options.section` to `storage`, `backups`, `delete`, `access`, `privacy`, `activity`, `ai`, `review`, `usage`, `chats`, `reminders` or `updates` for direct entry. `about` still opens `updates`. Personal sections require `openAccess(root)` and `openAISettings(root)`. The shell can also provide `openBackupImport(root)`. Each receives its own empty element and can return synchronous cleanup. Settings mounts the [private lists and usage](private-data.md) from `ctx.privateData`. It invokes cleanup when switching sections as well as when leaving. The required `logOut()` and optional `switchAccount()` handle their own navigation guards like `lock()`. The sample accepts only `storage`, `backups` and `updates`. Any other section opens the list on a phone or the first section on desktop. It skips all personal callbacks and storage operations.
+Set `ctx.options.section` to `storage`, `backups`, `delete`, `access`, `privacy`, `activity`, `ai`, `review`, `usage`, `chats`, `reminders` or `updates` for direct entry. `about` still opens `updates`. Personal sections require `openAccess(root)` and `openAISettings(root)`. The shell can also provide `openBackupImport(root)`. Each receives its own empty element and can return synchronous cleanup. Settings mounts the [private lists and usage](private-data.md) from `ctx.privateData`. It invokes cleanup when switching sections as well as when leaving. The required `logOut()` and optional `switchAccount()` handle their own navigation guards like `lock()`. The sample accepts only `backups` and `updates`. Any other section opens the list on a phone or the first section on desktop. It skips all personal callbacks and storage operations.
 
 After a successful import, call `ctx.go('settings', { section: 'backups' })` to remount the section with the committed counts and a fresh download snapshot. Later changes still invalidate that snapshot.
 
