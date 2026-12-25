@@ -427,9 +427,10 @@ test('pending status appears immediately and a saved edit during upload waits fo
   const connect = (...args) => {
     const api = cloud.api(...args);
     return { ...api, async publishJournal(...input) {
+      const saved = await api.publishJournal(...input);
       start();
       await continueUpload;
-      return api.publishJournal(...input);
+      return saved;
     } };
   };
   const engine = createJournalSync({ vault: local.vault, store: local.store, drive,
@@ -551,7 +552,7 @@ test('rejects a shared or moved journal folder before writing encrypted bytes', 
   }
 });
 
-for (const interruptedAt of ['after installing the merge', 'while preparing the merge upload']) {
+for (const interruptedAt of ['after installing the merge', 'while preparing the merge upload', 'before sending the merge']) {
   test('a saved revert after interruption ' + interruptedAt + ' stays reverted on both devices', async () => {
     const cloud = simulatedDrive();
     const firstDB = globalThis.indexedDB = memoryDatabase();
@@ -568,7 +569,12 @@ for (const interruptedAt of ['after installing the merge', 'while preparing the 
 
     const stop = () => { throw new Error('Fictional interruption after merge'); };
     const interrupted = interruptedAt === 'after installing the merge' ?
-      { onRemoteChange: stop } : {
+      { onRemoteChange: stop } : interruptedAt === 'before sending the merge' ? {
+        api: { ...cloud.api(), publishJournal(...args) {
+          if (second.vault.syncMarker) stop();
+          return cloud.api().publishJournal(...args);
+        } },
+      } : {
         api: { ...cloud.api(), async reserveJournalId() {
           if (second.vault.syncMarker) stop();
           return cloud.api().reserveJournalId();
@@ -577,7 +583,8 @@ for (const interruptedAt of ['after installing the merge', 'while preparing the 
     await assert.rejects(second.sync(undefined, interrupted), /Fictional interruption after merge/);
     const saved = await second.persistence.read();
     const parents = saved.applying?.lineage.parents ?? saved.mergeParents;
-    assert.equal(saved.pending, null);
+    if (interruptedAt === 'before sending the merge') assert.deepEqual(saved.pending.record.parents, parents);
+    else assert.equal(saved.pending, null);
     assert.equal(parents.length, 2);
     assert.equal(second.store.get().sessions[0].notes, 'First device edit');
     assert.equal(JSON.stringify(saved).includes('First device edit'), false);
@@ -590,6 +597,7 @@ for (const interruptedAt of ['after installing the merge', 'while preparing the 
     assert.equal((await reopened.sync()).kind, 'again');
     assert.equal((await reopened.sync()).kind, 'synced');
     assert.equal((await first.sync()).kind, 'synced');
+    assert.equal(cloud.puts.length, 4);
     const latest = [...cloud.files.values()].at(-1);
     assert.deepEqual([latest.appProperties.parent1, latest.appProperties.parent2], parents);
     for (const store of [first.store, reopened.store]) {
@@ -654,4 +662,127 @@ test('an apply intent without a committed vault marker cannot become the base fo
   assert.deepEqual(first.store.get().sessions.map(item => item.notes), ['First device edit', 'Second device edit']);
   first.vault.close();
   reopened.vault.close();
+});
+
+function failBeforeSend(cloud) {
+  return { ...cloud.api(), async publishJournal() {
+    throw Object.assign(new Error('Fictional interruption before upload'), { code: 'REQUEST_FAILED' });
+  } };
+}
+
+async function savedCounts(cloud, vault) {
+  const counts = [];
+  for (const file of cloud.files.values()) {
+    const journal = await vault.readBackup(new Blob([file.bytes], { type: binary }));
+    counts.push(journal.sessions.length);
+    assert.equal(journal.draft, null);
+  }
+  return counts;
+}
+
+for (const accepted of [false, true]) {
+  test('deletion after ' + (accepted ? 'a lost reply' : 'an unsent write') + ' never retransmits the photo', async () => {
+    const cloud = simulatedDrive();
+    const database = globalThis.indexedDB = memoryDatabase();
+    const first = await device(await create(password, emptyJournal()), database, cloud, null);
+    await first.sync();
+    const base = (await first.persistence.read()).head;
+    await first.store.update(next => { next.sessions.push(session('01', 'Fictional check-in')); });
+    if (accepted) cloud.interrupt();
+    await assert.rejects(first.sync(undefined, accepted ? {} : { api: failBeforeSend(cloud) }), { code: 'REQUEST_FAILED' });
+    const { record } = (await first.persistence.read()).pending;
+    await first.store.update(next => { next.sessions = []; });
+    first.vault.close();
+    const local = await device(await unlock(password), database, cloud);
+    try {
+      cloud.recover();
+      const offset = cloud.requests.length;
+      const api = cloud.api();
+      const attempts = [];
+      const step = await local.sync(undefined, { api: { ...api, publishJournal(...args) {
+        attempts.push(args[0].id);
+        return api.publishJournal(...args);
+      } } });
+      assert.deepEqual(await savedCounts(cloud, local.vault), accepted ? [0, 1, 0] : [0]);
+      assert.equal(cloud.requests[offset].id, record.id);
+      assert.ok(!attempts.includes(record.id));
+      assert.equal(step.kind, 'synced');
+      const state = await local.persistence.read();
+      assert.equal(state.pending, null);
+      assert.equal(state.revision, local.vault.revision);
+      if (accepted) assert.equal(cloud.files.get(state.head).appProperties.parent1, record.id);
+      else assert.equal(state.head, base);
+    } finally {
+      local.vault.close();
+    }
+  });
+}
+
+test('the final transport guard rejects a deletion saved after snapshot preparation', async () => {
+  const cloud = simulatedDrive();
+  const database = globalThis.indexedDB = memoryDatabase();
+  const local = await device(await create(password, emptyJournal()), database, cloud, null);
+  try {
+    await local.sync();
+    await local.store.update(next => { next.sessions.push(session('02', 'Fictional check-in')); });
+    const api = cloud.api();
+    await assert.rejects(local.sync(undefined, { api: { ...api, async publishJournal(...args) {
+      await local.store.update(next => { next.sessions = []; });
+      return api.publishJournal(...args);
+    } } }), { code: 'LOCAL_EDIT' });
+    assert.equal((await local.sync()).kind, 'synced');
+    assert.deepEqual(await savedCounts(cloud, local.vault), [0]);
+  } finally {
+    local.vault.close();
+  }
+});
+
+test('a delayed commit cannot resurrect a deleted photo after a retry saw no file', async () => {
+  const cloud = simulatedDrive();
+  const database = globalThis.indexedDB = memoryDatabase();
+  const local = await device(await create(password, emptyJournal()), database, cloud, null);
+  try {
+    await local.sync();
+    await local.store.update(next => { next.sessions.push(session('02', 'Fictional check-in')); });
+    cloud.interrupt();
+    await assert.rejects(local.sync(), { code: 'REQUEST_FAILED' });
+    const { record } = (await local.persistence.read()).pending;
+    await local.store.update(next => { next.sessions = []; });
+    await local.sync();
+    assert.equal((await local.persistence.read()).pending, null);
+    assert.equal(cloud.puts.length, 2);
+    cloud.recover();
+    assert.equal((await local.sync()).kind, 'again');
+    assert.equal((await local.sync()).kind, 'synced');
+    assert.deepEqual(local.store.get().sessions, []);
+    assert.deepEqual(await savedCounts(cloud, local.vault), [0, 1, 0]);
+    assert.ok((await cloud.api().listJournals()).at(-1).parents.includes(record.id));
+  } finally {
+    local.vault.close();
+  }
+});
+
+test('a mismatched reservation or failed ID lookup keeps pending evidence and blocks writes', async () => {
+  const cloud = simulatedDrive();
+  const database = globalThis.indexedDB = memoryDatabase();
+  const local = await device(await create(password, emptyJournal()), database, cloud, null);
+  try {
+    await local.sync();
+    await local.store.update(next => { next.sessions.push(session('02', 'Fictional check-in')); });
+    await assert.rejects(local.sync(undefined, { api: failBeforeSend(cloud) }), { code: 'REQUEST_FAILED' });
+    const { record } = (await local.persistence.read()).pending;
+    await local.store.update(next => { next.sessions = []; });
+    for (const mismatch of [{ revision: crypto.randomUUID() }, { parents: [] }, { sha256: 'a'.repeat(64) }, null]) {
+      const api = { ...cloud.api(), async journalFile(id) {
+        assert.equal(id, record.id);
+        if (!mismatch) throw Object.assign(new Error('Offline'), { code: 'REQUEST_FAILED' });
+        return { ...record, ...mismatch };
+      } };
+      await assert.rejects(local.sync(undefined, { api }), { code: mismatch ? 'JOURNAL_REMOTE' : 'REQUEST_FAILED' });
+      assert.deepEqual((await local.persistence.read()).pending.record, record);
+      assert.equal(cloud.puts.length, 1);
+    }
+  } finally {
+    local.vault.close();
+  }
 });

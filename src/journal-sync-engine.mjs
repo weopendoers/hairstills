@@ -6,6 +6,14 @@ const missingVersion = () => new JournalSyncError('MISSING_VERSION',
   'A version needed for sync is missing in Drive. Restore the encrypted file from Drive Trash, then retry.');
 const localEdit = () => new JournalSyncError('LOCAL_EDIT', 'New changes were saved here. Checking again…');
 
+function checkVersion(saved, record) {
+  if (saved?.id !== record.id || saved.journalId !== record.journalId ||
+      saved.revision !== record.revision || saved.size !== record.size ||
+      saved.sha256 !== record.sha256 || !equivalent(saved.parents, record.parents)) {
+    throw new JournalSyncError('JOURNAL_REMOTE', 'The Drive version differs from the expected upload. Check the encrypted files before retrying.');
+  }
+}
+
 export async function journalGraph(api, journalId, pinned = []) {
   const files = new Map();
   function add(record) {
@@ -16,7 +24,7 @@ export async function journalGraph(api, journalId, pinned = []) {
   async function get(id) {
     if (files.has(id)) return;
     const record = await api.journalFile(id);
-    if (!record) throw missingVersion();
+    if (record?.id !== id) throw missingVersion();
     add(record);
   }
   for (const id of [pinned].flat().filter(Boolean)) await get(id);
@@ -138,19 +146,29 @@ export async function reconcileJournal({
     signal.throwIfAborted();
     state = await persistence.write(state, { ...state, ...fields }, signal);
   }
-  async function confirmPending() {
-    const { record, blob, fingerprint } = state.pending;
-    await verify();
-    for (const id of record.parents) {
-      const parent = await api.journalFile(id);
-      if (parent?.journalId !== journalId) throw missingVersion();
-    }
-    progress('Uploading encrypted journal…');
-    const saved = await api.publishJournal(record, blob, verify, (sent, total) => {
-      progress('Uploading encrypted journal · ' + Math.round(100 * sent / total) + '%');
-    });
+  async function acknowledge(saved) {
+    const { record, fingerprint } = state.pending;
+    checkVersion(saved, record);
     await save({ head: saved.id, equivalentHead: null, revision: record.revision, fingerprint,
       pending: null, mergeParents: null, lastSynced: Date.now() });
+  }
+  async function publishPending() {
+    const { record, blob } = state.pending;
+    async function beforeSend() {
+      await store.settled();
+      await verify();
+      if (vault.revision !== record.revision || store.get().draft) throw localEdit();
+    }
+    for (const id of record.parents) {
+      const parent = await api.journalFile(id);
+      if (parent?.id !== id || parent.journalId !== journalId) throw missingVersion();
+    }
+    await beforeSend();
+    progress('Uploading encrypted journal…');
+    const saved = await api.publishJournal(record, blob, beforeSend, (sent, total) => {
+      progress('Uploading encrypted journal · ' + Math.round(100 * sent / total) + '%');
+    });
+    await acknowledge(saved);
   }
   async function upload(parents, revision) {
     progress('Preparing encrypted journal…');
@@ -166,7 +184,7 @@ export async function reconcileJournal({
     await verify();
     if (vault.revision !== revision || store.get().draft) throw localEdit();
     await save({ pending: { record, blob, fingerprint } });
-    await confirmPending();
+    await publishPending();
   }
   async function read(record) {
     progress('Downloading encrypted journal…');
@@ -224,8 +242,8 @@ export async function reconcileJournal({
   await store.settled();
   await verify();
   await finishApply();
-  async function inspectDrive() {
-    const graph = await journalGraph(api, journalId, [state.head, ...(state.mergeParents ?? [])]);
+  async function inspectDrive(pin) {
+    const graph = await journalGraph(api, journalId, [state.head, state.equivalentHead, ...(state.mergeParents ?? []), pin]);
     signal.throwIfAborted();
     const bytes = [...graph.files.values()].reduce((total, file) => total + file.size, 0);
     onInventory({ count: graph.files.size, bytes });
@@ -233,11 +251,42 @@ export async function reconcileJournal({
   }
   if (store.get().draft) return { kind: 'draft' };
   progress('Checking for journal changes…');
-  let graph = await inspectDrive();
-  if (state.pending) {
-    await confirmPending();
-    graph = await inspectDrive();
+  // A lost reply can hide a committed parent from the listing. Check the
+  // reserved ID before deciding whether the pending bytes are still needed.
+  const pending = state.pending;
+  const known = pending && await api.journalFile(pending.record.id);
+  if (known) checkVersion(known, pending.record);
+  let graph = await inspectDrive(known?.id);
+  if (pending) {
+    const { record } = pending;
+    const saved = graph.files.get(record.id);
+    if (saved) {
+      await acknowledge(saved);
+    } else if (vault.revision !== record.revision) {
+      // Keep both original merge parents, never the obsolete encrypted body.
+      // Remember metadata in case the timed-out write becomes visible later.
+      await save({ pending: null, superseded: [...(state.superseded ?? []), record] });
+    } else {
+      await publishPending();
+      graph = await inspectDrive();
+    }
   }
+  async function recoverLateWrite() {
+    const late = state.superseded?.find(record => graph.files.has(record.id));
+    if (!late) return false;
+    checkVersion(graph.files.get(late.id), late);
+    // The local journal already supersedes this device's old operation.
+    // Join only that exact version. Edits by other devices remain separate.
+    const parents = [state.head, state.equivalentHead].filter(Boolean);
+    if (parents.length === 2) {
+      await save({ mergeParents: parents });
+    } else {
+      await save({ mergeParents: [...parents, late.id],
+        superseded: state.superseded.filter(record => record.id !== late.id) });
+    }
+    return true;
+  }
+  if (!state.mergeParents) await recoverLateWrite();
   if (state.mergeParents) {
     if (resolve) throw localEdit();
     await upload(state.mergeParents, vault.revision);
@@ -271,6 +320,7 @@ export async function reconcileJournal({
     const parents = [state.head, state.equivalentHead].filter(Boolean);
     await upload(parents, revision);
     graph = await inspectDrive();
+    if (await recoverLateWrite()) return { kind: 'again' };
     revision = vault.revision;
   }
   if (revision !== state.revision) throw localEdit();
