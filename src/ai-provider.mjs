@@ -13,6 +13,23 @@ export function invalidReply() {
   return Error('OpenAI returned an incomplete or unsupported result. No report was saved. Check usage before trying again.')
 }
 
+// Accept one completed assistant message. Some responses omit item-level
+// status, but an explicit failure always overrides the outer status.
+export function structuredOutput(reply) {
+  if (reply?.status !== 'completed' || reply.error != null || reply.incomplete_details != null ||
+      !Array.isArray(reply.output) || reply.output.some(item =>
+        !['message', 'reasoning'].includes(item?.type) ||
+        (Object.hasOwn(item, 'status') && item.status !== 'completed'))) throw invalidReply()
+  const messages = reply.output.filter(item => item.type === 'message')
+  const message = messages[0]
+  if (messages.length !== 1 || (Object.hasOwn(message, 'role') && message.role !== 'assistant') ||
+      !Array.isArray(message.content) || message.content.length !== 1) throw invalidReply()
+  const [part] = message.content
+  if (part?.type === 'refusal') throw Error('The model declined this request. Check usage before trying again.')
+  if (part?.type !== 'output_text') throw invalidReply()
+  return parseUniqueJSON(part.text)
+}
+
 export function parseUniqueJSON(source) {
   if (typeof source !== 'string' || source.length > 40_000) throw invalidReply()
   // Native parsing accepts duplicate keys. Check decoded names in every object

@@ -409,3 +409,58 @@ test('an Insights handoff rejects retakes, changes of date or condition and newl
     assert.match(text(root), /Nothing sent/)
   }
 })
+
+test('a pasted key is erased on input and cannot reopen as a temporary draft', t => {
+  const aiSession = {}
+  const chat = mount(t, { aiSession })
+  const input = find(chat.root, 'textarea')
+  type(input, 'Question with ' + key + ' pasted by mistake')
+  assert.equal(input.value, '')
+  assert.equal(aiSession.readAI().chat.draft, '')
+  assert.equal(action(chat.root, 'Review before sending').disabled, true)
+  assert.equal(text(chat.root).includes(key), false)
+  chat.cleanup()
+  const reopened = mount(t, { aiSession })
+  assert.equal(find(reopened.root, 'textarea').value, '')
+  assert.equal(text(reopened.root).includes(key), false)
+})
+
+test('a completed envelope cannot override a failed or incomplete message or append a chat turn', async t => {
+  const aiSession = {}
+  const { root } = mount(t, { aiSession, fetchMock: async () => {
+    const result = envelope('{"tips":["focus"]}')
+    result.output[0].status = 'incomplete'
+    return Response.json(result)
+  } })
+  review(root)
+  authorize(root)
+  await tick()
+  assert.equal(aiSession.readAI().chat.turns.length, 0)
+  assert.equal(find(root, 'textarea').value, 'QUESTION_ONE')
+  assert.match(text(root), /No usable reply/)
+  const valid = envelope('{"tips":["focus"]}')
+  Object.assign(valid.output[0], { role: 'assistant', status: 'completed' })
+  for (const mutate of [
+    result => { result.output[0].status = 'failed' },
+    result => { result.output[0].role = 'user' },
+    result => { result.output.push({ type: 'tool_call' }) },
+    result => { result.output[0].content.push({ type: 'refusal' }) },
+    result => { result.incomplete_details = { reason: 'max_output_tokens' } },
+    result => { result.error = { message: 'PRIVATE_ERROR' } },
+  ]) {
+    const result = structuredClone(valid)
+    mutate(result)
+    assert.throws(() => readChat(result, []), /unsupported result/)
+  }
+  assert.match(readChat(valid, []), /Steady your phone/)
+})
+
+test('two selected versions can reference the same immutable photo bytes', async t => {
+  const initial = fixture()
+  initial.sessions[1].photos.crown.blob = initial.sessions[0].photos.crown.blob
+  const options = { sessionIds: ['PRIVATE_1', 'PRIVATE_2'], views: ['crown'] }
+  const { root } = mount(t, { initial, options })
+  review(root)
+  await tick()
+  assert.deepEqual(all(root, node => node.tag === 'img').map(node => node.src), [jpeg('NEW'), jpeg('NEW')])
+})

@@ -1,3 +1,4 @@
+import { cloneJournal } from '../src/shared.mjs'
 import assert from 'node:assert/strict'
 
 const jpeg = marker => 'data:image/jpeg;base64,/9j/' + Buffer.from(marker).toString('base64')
@@ -50,7 +51,7 @@ const withText = (node, tag, text) => all(node, item => item.tag === tag && item
 const tick = () => new Promise(resolve => setImmediate(resolve))
 
 export function mountScreen(t, mount, {
-  demo = false, fetchMock, assertCurrent = async () => {}, options, go, initial, aiSession = {}, drive = {},
+  demo = false, fetchMock, assertCurrent = async () => {}, options, go, initial, aiSession = {}, drive = {}, beforeUpdate,
 } = {}) {
   let journal = initial
   let saves = 0
@@ -92,7 +93,8 @@ export function mountScreen(t, mount, {
     get: () => journal, demo, signal: controller.signal, assertCurrent,
     options, go,
     async update(mutator) {
-      const next = structuredClone(journal)
+      beforeUpdate?.()
+      const next = cloneJournal(journal)
       mutator(next)
       journal = next
       saves++

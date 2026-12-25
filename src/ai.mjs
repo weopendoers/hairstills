@@ -1,5 +1,5 @@
 import { bindSelection, reviewNames } from './ai-selection.mjs'
-import { EFFORTS, MODELS, OPENAI_ENDPOINT, hasKeys, invalidReply, parseUniqueJSON, postOpenAI, usageSummary } from './ai-provider.mjs'
+import { EFFORTS, MODELS, OPENAI_ENDPOINT, hasKeys, invalidReply, structuredOutput, postOpenAI, usageSummary } from './ai-provider.mjs'
 import { MAX_JPEG_CHARS, PHOTO_URL, photoCaption, photoReview, sessionTitles } from './ai-photos.mjs'
 import { button, checkbox, element, panel, selectField } from './ai-ui.mjs'
 import { isCurrent, reviewControls, sessionFor, trackRequest } from './ai-settings.mjs'
@@ -82,7 +82,7 @@ export function planAnalysis(journal, { sessionIds, views, metrics, baselineId }
       const photo = available.get(date.id)
       const item = {
         ref: 'p' + (photos.length + 1), id: photo.id, blob: photo.blob,
-        sessionId: date.id, title: date.title, date: date.date, condition: date.condition,
+        view, sessionId: date.id, title: date.title, date: date.date, condition: date.condition,
         angle: Object.hasOwn(VIEWS, view) ? view : 'custom', viewName: viewNames[view],
       }
       photos.push(item)
@@ -115,7 +115,9 @@ export function planAnalysis(journal, { sessionIds, views, metrics, baselineId }
 
 function ensureCurrent(journal, plan) {
   const sessions = new Map(journal.sessions.map(session => [session.id, session]))
-  if (plan.dates.some(date => {
+  const names = reviewNames(journal)
+  if (plan.photos.some(photo => names[photo.view] !== photo.viewName ||
+    sessions.get(photo.sessionId)?.photos[photo.view]?.blob !== photo.blob) || plan.dates.some(date => {
     const current = sessions.get(date.id)
     return current?.date !== date.date || current.condition !== date.condition
   }) || plan.slots.some(({ sessionId, view, photoId }) =>
@@ -229,14 +231,7 @@ function validFinding(finding, check, mode, identical, blocker) {
 }
 
 export function readAnalysis(reply, plan, prepared) {
-  if (reply?.status !== 'completed' || !Array.isArray(reply.output)) throw invalidReply()
-  const parts = reply.output.filter(item => item?.type === 'message')
-    .flatMap(item => Array.isArray(item.content) ? item.content : [])
-  if (parts.some(item => item?.type === 'refusal'))
-    throw Error('The model declined to analyze these photos. No report was saved.')
-  const texts = parts.filter(item => item?.type === 'output_text')
-  if (texts.length !== 1) throw invalidReply()
-  const parsed = parseUniqueJSON(texts[0].text)
+  const parsed = structuredOutput(reply)
   if (!hasKeys(parsed, ['findings']) || !Array.isArray(parsed.findings) || parsed.findings.length !== plan.checks.length)
     throw invalidReply()
 
@@ -251,9 +246,11 @@ export function readAnalysis(reply, plan, prepared) {
   return plan.checks.map(check => accepted.get(check.ref))
 }
 
-export async function requestAnalysis(prepared, plan, key, signal, request = fetch) {
+export async function requestAnalysis(prepared, plan, key, signal, request = fetch, onUsage) {
   const reply = await postOpenAI(prepared, key, signal, request)
-  return { findings: readAnalysis(reply, plan, prepared), usage: usageSummary(reply.usage, prepared.model, prepared.maxOutput) }
+  const usage = usageSummary(reply?.usage, prepared.model, prepared.maxOutput)
+  onUsage?.(usage)
+  return { findings: readAnalysis(reply, plan, prepared), usage }
 }
 
 function describeOutcome(finding, check) {
@@ -745,15 +742,13 @@ export function mountAI(root, ctx) {
           finish(sampleFindings(plan), '', ctx.demo)
       } else void sendAnalysis()
     }, 'primary')
-    const cancel = button('Stop waiting', () => {
-      review.attempt?.abort()
-      status.textContent = 'Stopping…'
-      cancel.disabled = true
-    })
+    const cancel = button('Stop waiting', () => review.attempt?.abort())
     cancel.hidden = true
     actions.append(back, send, cancel)
 
     function refreshAction() {
+      consent.input.disabled = !!review.attempt || !review.prepared
+      if (consent.input.disabled) consent.input.checked = false
       send.disabled = !!review.attempt || review.copies.size !== plan.photos.length ||
         (!ctx.demo && !onlyLimits && (!review.prepared || !consent.input.checked || !controls.ready()))
     }
@@ -789,7 +784,8 @@ export function mountAI(root, ctx) {
       const timeout = AbortSignal.timeout(100_000)
       const signal = AbortSignal.any([attempt.signal, timeout, review.controller.signal])
       review.attempt = attempt
-      const credential = controls.take()
+      let credential = controls.take()
+      let dispatched = false
       const prepared = review.prepared
       controls.disable(true)
       consent.input.checked = false
@@ -797,42 +793,57 @@ export function mountAI(root, ctx) {
       photosPanel.inert = true
       for (const retake of conditionGuides) retake.disabled = true
       cancel.hidden = false
-      status.textContent = 'Waiting for OpenAI…'
+      status.textContent = 'Checking your selection…'
       refreshAction()
       cancel.focus()
+      const pending = () => current() && review.attempt === attempt
+      function release() {
+        if (!pending()) return
+        review.attempt = null
+        credential = ''
+        back.disabled = false
+        controls.disable(false)
+        photosPanel.inert = false
+        for (const retake of conditionGuides) retake.disabled = false
+        refreshAction()
+        if (document.activeElement === cancel) {
+          if (controls.ready()) consent.input.focus()
+          else controls.focus()
+        }
+        cancel.hidden = true
+      }
+      function stopped() {
+        if (!pending()) return
+        status.textContent = !dispatched ? 'Nothing sent. Review your photos before trying again.'
+          : timeout.aborted ? 'The request timed out. Check OpenAI usage before trying again.'
+            : 'Stopped waiting. Check OpenAI usage before making a new request.'
+        release()
+      }
+      signal.addEventListener('abort', stopped, { once: true })
       try {
         await ctx.assertCurrent()
         signal.throwIfAborted()
         ensureCurrent(ctx.get(), plan)
         if (!controls.current() || review.prepared !== prepared) throw Error('Review the AI settings again.')
+        status.textContent = 'Waiting for OpenAI…'
         const complete = trackRequest(ctx, 'Analysis', model)
         void ctx.privateData?.record('ai')
-        const result = await requestAnalysis(prepared, plan, credential, signal)
+        dispatched = true
+        const result = await requestAnalysis(prepared, plan, credential, signal, fetch, usage => {
+          if (pending() && controls.current()) complete(usage)
+        })
         signal.throwIfAborted()
         await ctx.assertCurrent()
         signal.throwIfAborted()
         if (!current()) return
         ensureCurrent(ctx.get(), plan)
         if (!controls.current()) throw Error('The account changed. Check your OpenAI usage.')
-        complete(result.usage)
         finish(result.findings, result.usage, false)
       } catch (error) {
-        if (!current()) return
-        status.textContent = attempt.signal.aborted
-          ? 'Stopped waiting. Check OpenAI usage before making a new request.'
-          : timeout.aborted ? 'The request timed out. Check OpenAI usage before trying again.' : error.message
+        if (pending()) status.textContent = error.message
       } finally {
-        if (current()) {
-          review.attempt = null
-          back.disabled = consent.input.disabled = false
-          controls.disable(false)
-          photosPanel.inert = false
-          for (const retake of conditionGuides) retake.disabled = false
-          if (page.contains(cancel) && document.activeElement === cancel) controls.focus()
-          cancel.hidden = true
-          cancel.disabled = false
-          refreshAction()
-        }
+        signal.removeEventListener('abort', stopped)
+        release()
       }
     }
 
@@ -964,17 +975,21 @@ export function mountAI(root, ctx) {
       go.hidden = !result.saved
       const save = button('Save report', async () => {
         if (save.disabled || !active || ctx.signal?.aborted) return
+        if (!isCurrent(ctx, session)) {
+          status.textContent = 'The account changed. Reopen analysis before saving.'
+          return
+        }
         save.disabled = back.disabled = true
         for (const control of navigation) control.disabled = true
         status.textContent = 'Saving to your journal…'
         try {
           await ctx.update(journal => {
-            ctx.signal?.throwIfAborted()
+            if (!active || !isCurrent(ctx, session)) throw Error('This review closed.')
             ensureCurrent(journal, plan)
             if (report.text.length > 12_000) throw Error('Report too long.')
             if (!journal.reports.some(item => item.id === report.id)) journal.reports.push(report)
           })
-          if (!active) return
+          if (!active || !isCurrent(ctx, session)) return
           result.saved = true
           const updatedCoverage = coveragePanel(plan, findings)
           updatedCoverage.open = coverage.open

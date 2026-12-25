@@ -102,14 +102,18 @@ export function mountChat(root, ctx) {
     const chosen = element('ul', '', 'ai-list hint')
     const status = element('p', blocked || chat.notice, 'ai-status')
     status.setAttribute('role', 'status')
+    function rejectKey() {
+      if (!/sk-[a-zA-Z0-9_-]{20,}/.test(input.value)) return false
+      input.value = chat.draft = ''
+      status.textContent = 'A project key was removed. Enter it only in the key field.'
+      update()
+      return true
+    }
     const next = button('Review before sending', () => {
       if (!page.contains(next) || blocked) return
       if (!current()) return compose()
       if (!input.value.trim()) { input.focus(); return }
-      if (/sk-[a-zA-Z0-9_-]{20,}/.test(input.value)) {
-        status.textContent = 'Remove the project key from your question. Key entry is separate.'
-        return
-      }
+      if (rejectKey()) return
       chat.draft = input.value
       const photos = [...selected].map((photo, index) => ({ ...photo, ref: 'p' + (index + 1) }))
       try {
@@ -137,7 +141,7 @@ export function mountChat(root, ctx) {
       next.disabled = !!blocked || !input.value.trim()
     }
     input.addEventListener('input', () => {
-      if (!current() || !page.contains(input)) return
+      if (!current() || !page.contains(input) || rejectKey()) return
       chat.draft = input.value
       update()
     })

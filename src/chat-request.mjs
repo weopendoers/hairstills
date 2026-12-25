@@ -1,7 +1,7 @@
 import { reviewNames } from './ai-selection.mjs'
 import { sorted, VIEWS } from './shared.mjs'
 import { MAX_JPEG_CHARS, PHOTO_URL, sessionTitles } from './ai-photos.mjs'
-import { EFFORTS, MODELS, hasKeys, invalidReply, parseUniqueJSON } from './ai-provider.mjs'
+import { EFFORTS, MODELS, hasKeys, invalidReply, structuredOutput } from './ai-provider.mjs'
 
 export const MAX_IMAGES = 8
 export const MAX_PRIOR = 3
@@ -107,13 +107,7 @@ export function prepareChat(question, prior, photos, copies, { model, effort }) 
 }
 
 export function readChat(reply, photos) {
-  if (reply?.status !== 'completed' || !Array.isArray(reply.output) ||
-      reply.output.some(item => !['message', 'reasoning'].includes(item?.type))) throw invalidReply()
-  const messages = reply.output.filter(item => item.type === 'message')
-  const content = messages[0]?.content
-  if (messages.length !== 1 || !Array.isArray(content) || content.length !== 1 ||
-      content[0]?.type !== 'output_text') throw invalidReply()
-  const result = parseUniqueJSON(content[0].text)
+  const result = structuredOutput(reply)
   if (!hasKeys(result, ['tips', ...photos.map(photo => photo.ref)]) || !Array.isArray(result.tips) ||
       !result.tips.length || result.tips.length > 4 || new Set(result.tips).size !== result.tips.length ||
       result.tips.some(code => typeof code !== 'string' || !Object.hasOwn(guidance, code))) throw invalidReply()

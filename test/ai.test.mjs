@@ -812,6 +812,7 @@ test('Compare and Insights handoffs preserve selected check-ins, exact custom an
 test('AI refuses a changed handoff before even preparing a replacement or newly filled gap', async t => {
   for (const edit of [
     sessions => { sessions.find(row => row.id === 'JAN').photos.crown.id = 'RETAKE' },
+    sessions => { sessions.find(row => row.id === 'JAN').photos.crown.blob = new Blob(['replacement']) },
     sessions => { sessions.find(row => row.id === 'APR').photos.crown = { id: 'AVAILABLE' } },
   ]) {
     const initial = journalFixture()
@@ -823,5 +824,127 @@ test('AI refuses a changed handoff before even preparing a replacement or newly 
     assert.equal(all(root, node => node.tag === 'img').length, 0)
     const refreshed = mountFixture(t, { initial, options })
     assert.ok(withText(refreshed.root, 'h2', 'Check your selection'))
+  }
+})
+
+test('analysis save checks account and AI session before queueing and inside the writer', async t => {
+  for (const timing of ['before', 'queued']) {
+    for (const change of ['account', 'clear']) {
+      await t.test(timing + ' · ' + change, async t => {
+        const aiSession = {}
+        const drive = { connection: { accountId: 'fictional-a' } }
+        const invalidate = () => {
+          if (change === 'account') drive.connection.accountId = 'fictional-b'
+          else clearAISession(aiSession)
+        }
+        let queued = 0
+        const { root, journal, saves } = mountFixture(t, {
+          aiSession, drive,
+          fetchMock: async (_, options) => Response.json(providerResult(JSON.parse(options.body))),
+          beforeUpdate() {
+            queued++
+            if (timing === 'queued') invalidate()
+          },
+        })
+        await preview(root)
+        enterKey(root)
+        consent(root)
+        withText(root, 'button', 'Send for analysis').click()
+        await tick()
+        if (timing === 'before') invalidate()
+        withText(root, 'button', 'Save report').click()
+        await tick()
+        assert.equal(queued, timing === 'queued' ? 1 : 0)
+        assert.equal(journal().reports.length, 0)
+        assert.equal(saves(), 0)
+      })
+    }
+  }
+})
+
+test('analysis denies contradictory message completion while retaining validated usage for rejected replies', async t => {
+  const aiSession = {}
+  let calls = 0
+  const { root } = mountFixture(t, { aiSession, fetchMock: async (_, options) => {
+    const body = providerResult(JSON.parse(options.body))
+    body.usage = { input_tokens: 1200, output_tokens: 220, total_tokens: 1420 }
+    if (++calls === 1) body.output[0].status = 'incomplete'
+    else body.output[0].content[0].text = '{"findings":[]}'
+    return Response.json(body)
+  } })
+  await preview(root)
+  for (let index = 1; index <= 2; index++) {
+    enterKey(root)
+    consent(root)
+    withText(root, 'button', 'Send for analysis').click()
+    await tick()
+    assert.equal(calls, index)
+    assert.equal(withText(root, 'button', 'Save report'), undefined)
+    const entries = aiSession.readAI().usage
+    assert.equal(entries.length, index)
+    assert.match(entries[0].usage, /1,200 input tokens and 220 output tokens/)
+  }
+})
+
+test('consent must follow preparation and a stopped preflight releases controls before its check settles', async t => {
+  const checks = []
+  let requests = 0
+  const { root } = mountFixture(t, {
+    assertCurrent: () => new Promise(resolve => checks.push(resolve)),
+    fetchMock: () => { requests++ },
+  })
+  withText(root, 'button', 'Prepare photo preview').click()
+  enterKey(root)
+  const agreement = consent(root)
+  assert.equal(agreement.disabled, true)
+  assert.equal(agreement.checked, false)
+  await tick()
+  const send = withText(root, 'button', 'Send for analysis')
+  const back = withText(root, 'button', 'Edit selection')
+  const stop = withText(root, 'button', 'Stop waiting')
+  assert.equal(agreement.disabled, false)
+  assert.equal(send.disabled, true)
+  consent(root)
+  send.click()
+  assert.equal(back.disabled, true)
+  stop.click()
+  assert.equal(back.disabled, false)
+  assert.equal(agreement.disabled, false)
+  assert.equal(stop.hidden, true)
+  assert.equal(send.disabled, true)
+  enterKey(root)
+  consent(root)
+  send.click()
+  checks[0]()
+  await tick()
+  assert.equal(back.disabled, true)
+  assert.equal(stop.hidden, false)
+  stop.click()
+  back.click()
+  checks[1]()
+  await tick()
+  assert.equal(requests, 0)
+  assert.ok(withText(root, 'button', 'Prepare photo preview'))
+})
+
+test('analysis rejects changed Blob identity and custom labels after preparation even with the same photo ID', async t => {
+  for (const change of ['blob', 'label']) {
+    const initial = journalFixture()
+    let requests = 0
+    const { root } = mountFixture(t, {
+      initial, options: { sessionIds: ['JAN'], views: [custom], metrics: ['10'] },
+      assertCurrent: async () => {
+        if (change === 'label') initial.prefs.custom[0].label = 'A different angle'
+        else initial.sessions.find(row => row.id === 'JAN').photos[custom].blob = new Blob(['different'])
+      },
+      fetchMock: () => { requests++ },
+    })
+    await preview(root)
+    enterKey(root)
+    consent(root)
+    withText(root, 'button', 'Send for analysis').click()
+    await tick()
+    assert.equal(requests, 0)
+    assert.ok(all(root, node => node.textContent.includes('photo changed')).length)
   }
 })

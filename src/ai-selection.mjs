@@ -40,19 +40,23 @@ export function bindSelection(journal, options) {
     for (const view of views) {
       if (!Object.hasOwn(names, view)) throw changed()
       const photo = row.photos[view]
-      if (photo) photoIds.push(photo.id)
-      else gaps.push(titles.get(id) + ' · ' + names[view])
-      slots.push({ id, date: row.date, condition: row.condition, view, photoId: photo?.id })
+      if (photo) {
+        if (!(photo.blob instanceof Blob)) throw changed()
+        photoIds.push(photo.id)
+      } else gaps.push(titles.get(id) + ' · ' + names[view])
+      // Keep only identity for a refresh. Two IDs may legitimately share one immutable Blob.
+      const source = photo ? new WeakSet([photo.blob]) : null
+      slots.push({ id, date: row.date, condition: row.condition, view, photoId: photo?.id, source })
     }
   }
   if (!valid(photoIds)) throw changed()
   function check(current) {
     const rows = new Map(current.sessions.map(row => [row.id, row]))
     const currentNames = reviewNames(current)
-    for (const { id, date, condition, view, photoId } of slots) {
+    for (const { id, date, condition, view, photoId, source } of slots) {
       const row = rows.get(id)
       if (!row || row.date !== date || row.condition !== condition || currentNames[view] !== names[view] ||
-          row.photos[view]?.id !== photoId) throw changed()
+          row.photos[view]?.id !== photoId || (source && !source.has(row.photos[view].blob))) throw changed()
     }
   }
   const snapshot = { photoIds, gaps, check }
