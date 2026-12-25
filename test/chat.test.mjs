@@ -602,7 +602,7 @@ test('the model chosen in Chat survives a lock, before anything can be sent dire
   const ctx = { vault, aiSession: {}, demo: false }
   sessionFor(ctx).key = key
   reviewChoice(ctx, 'text').remember()
-  const first = mount(t, { ...ctx, privateData: { chatModel } })
+  const first = mount(t, { ...ctx, privateData: { ...savedChats(), chatModel } })
   await tick()
   sheet(first.root, 'Context')
   action(first.root, 'Context').click()
@@ -613,7 +613,7 @@ test('the model chosen in Chat survives a lock, before anything can be sent dire
   assert.equal(stored.value.model, 'gpt-6-luna')
   clearAISession(ctx.aiSession)
   sessionFor(ctx).key = key
-  const later = mount(t, { ...ctx, privateData: { chatModel: { ...chatModel, read: () => gate.promise } } })
+  const later = mount(t, { ...ctx, privateData: { ...savedChats(), chatModel: { ...chatModel, read: () => gate.promise } } })
   type(find(later.root, 'textarea'), 'QUESTION')
   assert.ok(action(later.root, 'Review before sending'))
   gate.resolve(stored)
