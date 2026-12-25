@@ -2,6 +2,21 @@
 
 The owner requested a standalone application with familiar Menumoir workflows. The baseline is 9dc6f32. Keep app versions in the 0.x series until the owner declares the formal launch. Existing data identifiers, including internal format revisions, are compatibility contracts.
 
+## Second prelaunch review on 0.5.0
+
+Started at `fa0da19`. The first round was carried into `6b624a8` with the same source, tests and shell `99e6064e302f` as the earlier temporary combination. The second round ended at application revision `a805503`. No sign-in, journal format, backup format or provider changes.
+
+| Area | Local commits | Reproduction and verification |
+| --- | --- | --- |
+| [Photo review](comparison.md) | `098cdc6`, `ebc7b99` | Returning from Chat used to replace an April and January Top pair with five angles from July and January. The in-app browser confirmed the original pair, the April filter and keyboard focus on return. Overview also kept its angle. An independent review found that manually refreshing after a sync could revive an unchecked date. A simulated pull now requires a new selection before review or export. Saved review sources remain restricted. |
+| [Capture](capture.md) | `a1ac8fe`, `a3f6a9b`, `d6fa23a`, `ebc7b99` | Confirmed that restoring a removed photo after navigation preserves other edits. An invalid measurement blocked ordinary navigation but allowed locking. Reopening preserved the last valid draft. The reviewer reproduced a stale tab dropping notes. Two local tabs then confirmed the corrected behavior. Unsaved text remained available to copy and the other tab retained the committed baseline. |
+| [Private data](private-data.md) | `8d9325a`, `d6fa23a` | Switching away after applying the chat limit retained the confirmed choice. Returned it to Off with no exchanges. Simulated a database close, focus checks, competing revisions, a pending clear, lock and an interrupted download. Removed the unconditional focus redraw and the outdated integration example. |
+| [Updates](updates.md) | `38c2fed`, `a805503` | Saving a draft left a stale update warning. Verified the banner cleared without reloading and the explicit switch retained the fictional photo, edited notes and baseline. The reviewer also found a pending sync message that outlived the operation. Simulated sync and backup completion, failure and overlap cleared task warnings without retrying activation. |
+
+Local in-app browser checks covered 320, 390, 1400 and 1600 CSS pixels across the review. Local 0.5.0 shells advanced from `4114a074` to `16135d99`, `d0d322cd` and `fdb77a86`. The final browser verified its offline files and repeated the April comparison. The unconfigured build passed all 724 tests without skips on Node 24.13.0. SHA256SUMS digest `7c6db30b776e0e47b31e10ddfc1f658ff469e7e3e82b280555d498d068724026`.
+
+No publication or deployment. Physical camera and installed phone updates, live Google Drive operations, cross-device recovery and paid provider calls remain unverified.
+
 ## Journal entry simplification in 0.5.0
 
 Based on `3f9d3c1`. Entry revision `749e5d9` retains the journal and backup formats used by the reviewed 0.2.0 through 0.4.0 clients. The [entry view](../src/entry.mjs) separates first use, setup, file restore and return visits. Saved journals open with one unlock form. Drive options and password help expand on demand. A failed photo check leads to a separate repair step with the same consent choice. The original unlock field remains available on return. No storage format, recovery permission or sync change.
