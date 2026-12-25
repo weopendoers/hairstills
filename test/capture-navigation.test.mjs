@@ -426,3 +426,125 @@ test("the retake notice explains manual observation removal and undo restores th
   assert.deepEqual(app.journal().draft.observations, [...original.observations].reverse())
   assert.equal(notice.hidden, false)
 })
+
+function selectField(app, label, value) {
+  const input = app.root.querySelectorAll("label")
+    .find(node => node.firstElementChild.textContent === label).querySelector("select")
+  input.value = value
+  input.dispatchEvent(new Event("change"))
+  return input
+}
+
+test("camera and import precede optional setup and one shot enables the dated save action", async context => {
+  const journal = emptyJournal()
+  journal.sessions.push(checkIn())
+  const app = fixture(context, journal, true)
+  mockLibraryCodec(context, app, async () => ({ width: 720, height: 540, close() {} }))
+  const form = app.root.querySelector("form")
+  const [panels, footer] = form.children
+  const [shot, settings, details] = panels.children
+  assert.ok(shot.querySelectorAll("button").includes(app.button("Try camera")))
+  assert.ok(shot.querySelectorAll("button").includes(app.button("Add sample photo")))
+  assert.ok(shot.querySelectorAll("p").some(node => node.textContent === "0 of 4 angles"))
+  assert.ok(settings.querySelectorAll("summary").some(node => node.textContent === "Customize angles"))
+  const save = app.button("Save check-in")
+  assert.ok(footer.querySelectorAll("button").includes(save))
+  assert.equal(save.disabled, true)
+  app.button("Add sample photo").click()
+  await tick()
+  assert.equal(app.button("Front").disabled, true)
+  app.updates[0].commit()
+  await tick()
+  assert.equal(save.disabled, false)
+  assert.ok(shot.querySelectorAll("p").some(node => node.textContent === "1 of 4 angles"))
+  app.button(app.journal().draft.date).click()
+  assert.equal(app.document.focused, details.querySelector("input"))
+})
+
+test("a timed shutter takes exactly one photo, then offers a live retake with matching guides", async context => {
+  context.mock.timers.enable({ apis: ["setInterval"] })
+  const journal = emptyJournal()
+  journal.sessions.push(checkIn())
+  const app = fixture(context, journal, true)
+  mockLibraryCodec(context, app, async () => ({ width: 720, height: 540, close() {} }))
+  app.button("Try camera").click()
+  const framing = selectField(app, "Framing", "grid")
+  const guide = app.root.querySelectorAll("div").find(node => node.className === "capture-guide")
+  assert.equal(guide.dataset.framing, "grid")
+  const timer = selectField(app, "Timer", "3")
+  assert.deepEqual(timer.children.map(node => node.value), ["0", "3", "5", "10"])
+  const shutter = app.button("Take in 3s")
+  shutter.click()
+  assert.equal(app.button("Cancel timer"), shutter)
+  const countdown = app.root.querySelectorAll("div").find(node => node.className === "capture-countdown")
+  assert.equal(countdown.getAttribute("role"), "status")
+  assert.equal(countdown.textContent, "3s")
+  context.mock.timers.tick(2000)
+  assert.equal(countdown.textContent, "1s")
+  assert.equal(app.updates.length, 0)
+  context.mock.timers.tick(1000)
+  await tick()
+  assert.equal(app.updates.length, 1)
+  assert.equal(app.activeAngle(), "front")
+  app.updates[0].commit()
+  await tick()
+  const first = app.journal().draft.photos.front.id
+  assert.equal(app.activeAngle(), "top")
+  assert.equal(app.button("Take in 3s"), shutter)
+  shutter.click()
+  app.button("Retake Front").click()
+  context.mock.timers.tick(12000)
+  await tick()
+  assert.equal(app.updates.length, 1)
+  assert.equal(app.activeAngle(), "front")
+  assert.equal(app.document.focused, shutter)
+  assert.equal(selectField(app, "Framing", "none"), framing)
+  assert.equal(guide.dataset.framing, "none")
+  assert.ok(app.root.querySelectorAll("option").some(option => option.textContent.startsWith("Photo being replaced")))
+  selectField(app, "Timer", "0")
+  shutter.click()
+  await tick()
+  app.updates[1].commit()
+  await tick()
+  assert.notEqual(app.journal().draft.photos.front.id, first)
+  app.button("Undo").click()
+  app.updates[2].commit()
+  await tick()
+  assert.equal(app.journal().draft.photos.front.id, first)
+})
+
+test("canceling a timer cannot leave a delayed shot behind", async context => {
+  for (const action of ["cancel", "escape", "change timer", "angle", "close", "hide", "leave"]) {
+    await context.test(action, async child => {
+      child.mock.timers.enable({ apis: ["setInterval"] })
+      const journal = emptyJournal()
+      journal.sessions.push(checkIn())
+      const app = fixture(child, journal, true)
+      let decoded = 0
+      mockLibraryCodec(child, app, async () => {
+        decoded++
+        return { width: 720, height: 540, close() {} }
+      })
+      app.button("Try camera").click()
+      selectField(app, "Timer", "10")
+      app.button("Take in 10s").click()
+      child.mock.timers.tick(2500)
+      if (action === "cancel") app.button("Cancel timer").click()
+      if (action === "escape") app.document.dispatchEvent(Object.assign(new Event("keydown"), { key: "Escape" }))
+      if (action === "change timer") selectField(app, "Timer", "5")
+      if (action === "angle") app.button("Top").click()
+      if (action === "close") app.button("Close camera").click()
+      if (action === "hide") {
+        app.document.visibilityState = "hidden"
+        app.document.dispatchEvent(new Event("visibilitychange"))
+        app.document.visibilityState = "visible"
+      }
+      if (action === "leave") assert.equal(await app.leave(), true)
+      child.mock.timers.tick(15000)
+      await tick()
+      assert.equal(decoded, 0)
+      assert.equal(app.updates.length, 0)
+      assert.equal(app.button("Cancel timer"), undefined)
+    })
+  }
+})

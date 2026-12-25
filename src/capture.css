@@ -6,10 +6,35 @@
   margin: -7px 0 14px;
 }
 
-.capture-layout {
+.capture-panels {
   display: grid;
   gap: 14px;
   grid-template-columns: minmax(0, 1fr);
+}
+
+.capture-layout :is(button, input, select, textarea, summary, h2) {
+  scroll-margin-bottom: 9rem;
+  overflow-wrap: anywhere;
+}
+
+.capture-shot-header,
+.capture-save-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+}
+
+.capture-save-actions > button.quiet {
+  padding-inline: 4px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.capture-save-actions > button.primary {
+  flex: 1 1 9rem;
+  max-width: 22rem;
 }
 
 .capture-angles,
@@ -169,7 +194,7 @@
 .capture-angle-list {
   display: flex;
   flex-wrap: wrap;
-  gap: 7px;
+  gap: 6px;
 }
 
 .capture-angle-list > li {
@@ -177,13 +202,14 @@
 }
 
 .capture-angle-list button {
-  padding-inline: 11px;
+  padding-inline: 9px;
   text-align: left;
   overflow-wrap: anywhere;
 }
 
 .capture-angle-list button[aria-pressed="true"] {
   border-color: var(--green);
+  box-shadow: inset 0 0 0 1px var(--green);
 }
 
 .capture-angle-filled::before {
@@ -195,13 +221,16 @@
   border-radius: 50%;
 }
 
-.capture-progress {
-  margin-top: -3px;
+.capture-shot > .capture-actions > button:not(.quiet),
+.capture-camera-controls > button {
+  flex: 1 1 8rem;
+  min-height: 48px;
+  padding-inline: 8px;
 }
 
 .capture-instruction {
   display: grid;
-  justify-items: start;
+  justify-items: center;
   gap: 8px;
 }
 
@@ -232,6 +261,71 @@
 .capture-camera {
   display: grid;
   gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.capture-camera-tools {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.capture-frame {
+  scroll-margin-top: 12px;
+  display: grid;
+  place-items: center;
+  container-type: size;
+  grid-template: 100% / 100%;
+  height: min(48vh, 420px);
+}
+
+.capture-frame > video,
+.capture-frame > img,
+.capture-image-area {
+  grid-area: 1 / 1;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
+
+.capture-image-area {
+  position: relative;
+  width: 100%;
+  width: min(100%, 100cqh * var(--ratio, 1));
+  height: min(100%, 100cqw / var(--ratio, 1));
+  pointer-events: none;
+}
+
+.capture-current-angle {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  max-width: calc(100% - 16px);
+  padding: 3px 9px;
+  border-radius: 8px;
+  color: white;
+  background: #14281ed9;
+  overflow-wrap: anywhere;
+  z-index: 2;
+}
+
+.capture-shot-feedback {
+  display: contents;
+}
+
+.capture-countdown:not(:empty) {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 2;
+  font-size: 2.5rem;
+  font-weight: 650;
+  color: white;
+  background: #14281ed9;
+  padding: 4px 20px;
+  border-radius: 18px;
+  pointer-events: none;
 }
 
 .capture-live-guide {
@@ -253,6 +347,34 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
+}
+
+.capture-reference {
+  height: 100%;
+}
+
+.capture-guide[data-framing="none"] {
+  display: none;
+}
+
+.capture-guide[data-framing="grid"] {
+  inset: calc(100% / 3);
+  border-radius: 0;
+  border: 0;
+}
+
+.capture-guide[data-framing="grid"]::before,
+.capture-guide[data-framing="grid"]::after {
+  content: "";
+  position: absolute;
+  inset: -100% 0;
+  border-inline: 1px solid #ffffffa8;
+}
+
+.capture-guide[data-framing="grid"]::after {
+  inset: 0 -100%;
+  border-inline: none;
+  border-block: 1px solid #ffffffa8;
 }
 
 .capture-guide {
@@ -289,8 +411,31 @@
 
 .capture-footer {
   display: grid;
-  gap: 8px;
-  justify-items: start;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  position: sticky;
+  z-index: 3;
+  bottom: var(--capture-bottom, 0px);
+  margin-top: 14px;
+  padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  box-shadow: 0 -4px 16px #183c310d;
+}
+
+.capture-footer p {
+  font-size: .9rem;
+}
+
+.capture-footer > button {
+  justify-self: start;
+}
+
+@media (max-height: 440px) {
+  .capture-footer {
+    position: static;
+  }
 }
 
 .capture-discard-confirmation {
@@ -300,25 +445,15 @@
 }
 
 @media (min-width: 750px) {
-  .capture-layout {
-    grid-template-columns: minmax(235px, 0.78fr) minmax(0, 1.4fr);
+  .capture-panels {
+    grid-template-columns: minmax(0, 1.4fr) minmax(280px, 1fr);
     grid-template-areas:
-      "angles shot"
-      "angles details"
-      "angles footer";
+      "shot angles"
+      "shot details";
     align-items: start;
   }
 
   .capture-angles { grid-area: angles; }
   .capture-shot { grid-area: shot; }
-  .capture-details {
-    grid-area: details;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .capture-details > h2,
-  .capture-notes,
-  .capture-optional {
-    grid-column: 1 / -1;
-  }
-  .capture-footer { grid-area: footer; }
+  .capture-details { grid-area: details; }
 }

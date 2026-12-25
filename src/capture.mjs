@@ -359,12 +359,16 @@ export function mountCapture(root, ctx) {
   let cameraVersion = 0
   let cameraSource
   let cameraCapture
+  let cameraAngle
   let referenceLayer
   let referenceControls
   let referenceUrl
   let sampleUrl
   let previewUrl
   let referenceOpacity = 35
+  let delay = "0"
+  let framing = "outline"
+  let cancelCountdown
   let customMode = false
   let focusedCapture = Boolean(target)
   let lastPhotoChange
@@ -398,9 +402,11 @@ export function mountCapture(root, ctx) {
   root.append(title)
   if (ctx.demo) root.append(element("p", "Try a check-in with sample photos.", "hint capture-demo"))
   root.append(form)
-  form.append(anglePanel, shotPanel, detailsPanel, footer)
+  const panels = element("div", "", "capture-panels")
+  panels.append(shotPanel, anglePanel, detailsPanel)
+  form.append(panels, footer)
 
-  const angleHeading = element("h2", "Angles")
+  const angleHeading = element("h2", "Capture settings")
   const template = selectOptions([
     ...Object.entries(TEMPLATES).map(([key, views]) => [key, key + " · " + views.length + " angles"]),
     ["Custom", "Custom"]
@@ -418,6 +424,7 @@ export function mountCapture(root, ctx) {
   const templateEditor = element("details", "", "capture-template-editor")
   const templateContent = element("div", "", "capture-template-content")
   const angleList = element("ul", "", "capture-angle-list")
+  angleList.setAttribute("aria-label", "Angles")
   const progress = element("p", "", "hint capture-progress")
   templateEditor.append(element("summary", "Customize angles"), templateContent)
   const guided = element("details", "", "capture-guided")
@@ -454,10 +461,12 @@ export function mountCapture(root, ctx) {
   })
   guidedFields.append(goalList, suggestions, useSuggestions)
   guided.append(element("summary", "AI Guided Capture"), guidedFields)
-  anglePanel.append(angleHeading, templateField, templateEditor, guided, otherAngles, angleList, progress)
+  anglePanel.append(angleHeading, templateField, templateEditor, guided, otherAngles)
 
   const shotHeading = element("h2")
   shotHeading.tabIndex = -1
+  const shotHeader = element("div", "", "capture-shot-header")
+  shotHeader.append(shotHeading, progress)
   function placementDiagram() {
     const image = element("img", "", "capture-diagram")
     image.alt = ""
@@ -493,6 +502,7 @@ export function mountCapture(root, ctx) {
   const qualityFields = element("div", "", "capture-quality-fields")
   qualityFields.append(field("Size for new photos", quality), qualityHint)
   qualityOptions.append(element("summary", "Photo quality"), qualityFields)
+  anglePanel.append(qualityOptions)
   let fileView
   const fileInput = element("input")
   fileInput.type = "file"
@@ -501,6 +511,7 @@ export function mountCapture(root, ctx) {
   const openCamera = button(ctx.demo ? "Try camera" : "Use camera", () => void startCamera(), "primary")
   const importPhoto = button(ctx.demo ? "Add sample photo" : "Choose photo", () => {
     if (processing || saving) return
+    stopCamera()
     if (ctx.demo) {
       const sample = sampleFor(selected)
       if (sample) void startPhoto(() => prepareImport(sample.blob))
@@ -549,10 +560,25 @@ export function mountCapture(root, ctx) {
     chooseAngle(view, true)
     shotStatus.textContent = hint ?? ""
   }, "quiet")
+  const retake = button("Retake", () => {
+    if (processing || saving || !cameraSource || !lastPhotoChange || !draft.photos[lastPhotoChange.view]) return
+    cancelCountdown?.()
+    selected = lastPhotoChange.view
+    if (ctx.demo) setSamplePreview(cameraSource)
+    showReference()
+    shotStatus.textContent = ""
+    refresh()
+    cameraCapture.focus()
+  })
   const recovery = element("div", "", "capture-actions")
-  recovery.append(review, undo)
-  actions.append(openCamera, importPhoto, remove, next)
-  shotPanel.append(shotHeading, instruction, preview, camera, shotStatus, recovery, observationNotice, actions, qualityOptions)
+  recovery.append(review, retake, undo)
+  const secondary = element("div", "", "capture-actions")
+  secondary.append(remove, next)
+  const shotFeedback = element("div", "", "capture-shot-feedback")
+  const firstShotHint = element("p", "One photo is enough to save a check-in.", "hint")
+  actions.append(openCamera, importPhoto)
+  shotPanel.append(shotHeader, angleList, observationNotice, camera, actions, firstShotHint, shotFeedback,
+    preview, instruction, secondary)
   if (!ctx.demo) shotPanel.append(fileInput)
 
   const date = element("input")
@@ -668,7 +694,14 @@ export function mountCapture(root, ctx) {
     button(original ? "Discard changes" : "Discard draft", () => finalize(discardDraft), "danger")
   )
   discard.append(element("summary", original ? "Discard changes" : "Discard draft"), discardConfirmation)
-  footer.append(impact, feedback, retry, save, discard)
+  detailsPanel.append(discard)
+  const saveDate = button("", () => {
+    cancelCountdown?.()
+    date.focus()
+  }, "quiet")
+  const saveActions = element("div", "", "capture-save-actions")
+  saveActions.append(saveDate, save)
+  footer.append(impact, feedback, retry, saveActions)
 
   function working() {
     return active && !events.signal.aborted && !ctx.signal?.aborted
@@ -731,6 +764,7 @@ export function mountCapture(root, ctx) {
   }
 
   async function beforeLeave() {
+    cancelCountdown?.()
     if (finished || !working()) return true
     if (finalization) {
       departureWaitingForFinalization = true
@@ -775,13 +809,15 @@ export function mountCapture(root, ctx) {
     const observations = photoObservations(source).filter(({ view }) =>
       source.photos[view]?.id !== draft.photos[view]?.id).length
     const warnings = []
-    if (!count) warnings.push("Add at least one photo to save your check-in.")
     if (affected) warnings.push("Saving these changes removes " + affected +
       (affected === 1 ? " report" : " reports") + " affected by photo removal or a change to the date or hair condition.")
     if (observations) warnings.push("Saving these changes clears " + observations +
       (observations === 1 ? " manual observation for a changed photo." : " manual observations for changed photos."))
     impact.textContent = warnings.join(" ")
     impact.hidden = !impact.textContent
+    saveDate.textContent = date.value || "Choose date"
+    saveDate.setAttribute("aria-label", "Edit check-in date, " + saveDate.textContent)
+    saveDate.disabled = saving
     save.disabled = saving || processing || !count
     discard.hidden = !original && draftRevision === 0 && !journal.draft
   }
@@ -791,6 +827,7 @@ export function mountCapture(root, ctx) {
     for (const control of detailsPanel.querySelectorAll("button, input, select, textarea")) control.disabled = saving
     const busy = processing || saving
     quality.disabled = busy
+    for (const control of angleList.querySelectorAll("button")) control.disabled = busy
     for (const control of anglePanel.querySelectorAll("button, input, select")) control.disabled = busy
     if (!busy) {
       renderTemplateEditor()
@@ -808,6 +845,7 @@ export function mountCapture(root, ctx) {
 
   function setViews(views, focusLabel) {
     if (processing || saving) return
+    cancelCountdown?.()
     preferences.views = views
     if (!allAngles().includes(selected)) {
       stopCamera()
@@ -958,7 +996,8 @@ export function mountCapture(root, ctx) {
       angleList.append(item)
     }
     const count = Object.keys(draft.photos).length
-    progress.textContent = count + " of " + allAngles().length + " angles photographed"
+    const total = allAngles().length
+    progress.textContent = count + " of " + total + (total === 1 ? " angle" : " angles")
   }
 
   function sampleFor(view) {
@@ -975,6 +1014,7 @@ export function mountCapture(root, ctx) {
   function updateShotActions() {
     const sampleMissing = ctx.demo && !sampleFor(selected)
     const busy = saving || processing
+    firstShotHint.hidden = !camera.hidden || Boolean(Object.keys(draft.photos).length)
     openCamera.disabled = busy || sampleMissing
     importPhoto.disabled = busy || sampleMissing
     undo.disabled = busy
@@ -983,8 +1023,11 @@ export function mountCapture(root, ctx) {
     review.disabled = busy
     review.hidden = !lastPhotoChange || selected === lastPhotoChange.view || !draft.photos[lastPhotoChange.view]
     if (!review.hidden) review.textContent = "Review " + name(lastPhotoChange.view)
+    retake.hidden = review.hidden || !cameraSource
+    retake.disabled = busy
+    if (!retake.hidden) retake.textContent = "Retake " + name(lastPhotoChange.view)
     recovery.hidden = undo.hidden && review.hidden
-    if (cameraCapture) cameraCapture.disabled = busy || (!ctx.demo && cameraSource.readyState < 2)
+    if (cameraCapture) cameraCapture.disabled = busy || (!cancelCountdown && !ctx.demo && cameraSource.readyState < 2)
     openCamera.hidden = !camera.hidden
     openCamera.textContent = ctx.demo ? "Try camera" :
       draft.photos[selected] ? "Retake with camera" : "Use camera"
@@ -996,6 +1039,7 @@ export function mountCapture(root, ctx) {
     next.textContent = !nextUnfilledAngle() ? "Check-in details" :
       draft.photos[selected] ? "Next angle" : "Skip angle"
     shotHeading.textContent = name(selected)
+    if (cameraAngle) cameraAngle.textContent = name(selected)
   }
 
   function refreshInstructions() {
@@ -1056,6 +1100,7 @@ export function mountCapture(root, ctx) {
   }
 
   function stopCamera() {
+    cancelCountdown?.()
     cameraVersion += 1
     cameraEvents?.abort()
     cameraEvents = undefined
@@ -1069,8 +1114,9 @@ export function mountCapture(root, ctx) {
     if (referenceUrl) URL.revokeObjectURL(referenceUrl)
     if (sampleUrl) URL.revokeObjectURL(sampleUrl)
     referenceUrl = sampleUrl = undefined
-    cameraSource = cameraCapture = referenceLayer = referenceControls = undefined
+    cameraSource = cameraCapture = cameraAngle = referenceLayer = referenceControls = undefined
     camera.replaceChildren()
+    shotFeedback.replaceChildren(shotStatus, recovery)
     camera.hidden = true
     liveGuide.open = false
     preview.hidden = !draft.photos[selected]
@@ -1130,11 +1176,76 @@ export function mountCapture(root, ctx) {
     referenceControls = element("div", "", "capture-reference-controls")
     const guide = element("div", "", "capture-guide")
     guide.setAttribute("aria-hidden", "true")
-    frame.append(source, referenceLayer, guide)
-    const capture = button("Take photo", () => {
-      if (processing || saving || (!ctx.demo && source.readyState < 2)) return
+    const imageArea = element("div", "", "capture-image-area")
+    imageArea.append(guide)
+    function fitGuide() {
+      const width = source.videoWidth || source.naturalWidth
+      const height = source.videoHeight || source.naturalHeight
+      if (width && height) imageArea.style.setProperty("--ratio", String(width / height))
+    }
+    source.addEventListener(ctx.demo ? "load" : "resize", fitGuide)
+    fitGuide()
+    cameraAngle = element("strong", "", "capture-current-angle")
+    cameraAngle.setAttribute("aria-live", "polite")
+    const countdown = element("div", "", "capture-countdown")
+    countdown.setAttribute("role", "status")
+    countdown.setAttribute("aria-atomic", "true")
+    frame.append(source, referenceLayer, imageArea, cameraAngle, countdown)
+    const timer = selectOptions([["0", "Off"], ["3", "3 seconds"], ["5", "5 seconds"], ["10", "10 seconds"]])
+    timer.value = delay
+    const lines = selectOptions([["outline", "Outline"], ["grid", "Grid"], ["none", "Off"]])
+    lines.value = framing
+    guide.dataset.framing = framing
+    lines.addEventListener("change", () => {
+      framing = lines.value
+      guide.dataset.framing = framing
+    })
+    const take = () => {
+      if (processing || saving || !working() || source !== cameraSource || document.visibilityState === "hidden") return
+      if (!ctx.demo && source.readyState < 2) {
+        shotStatus.textContent = "The camera lost the preview. Wait for the picture and try again."
+        return
+      }
       void startPhoto(() => ctx.demo ? prepareImport(sampleFor(selected).blob) :
         prepareCapture(source, source.videoWidth, source.videoHeight, preferences.quality))
+    }
+    const shutterLabel = () => delay === "0" ? "Take photo" : "Take in " + delay + "s"
+    timer.addEventListener("change", () => {
+      cancelCountdown?.()
+      delay = timer.value
+      capture.textContent = shutterLabel()
+    })
+    const capture = button(shutterLabel(), () => {
+      if (cancelCountdown) return cancelCountdown()
+      if (processing || saving || !working() || source !== cameraSource) return
+      let seconds = Number(delay)
+      if (!seconds) return take()
+      const interval = setInterval(tick, 1000)
+      function reset() {
+        clearInterval(interval)
+        cancelCountdown = undefined
+        countdown.textContent = ""
+        capture.textContent = shutterLabel()
+      }
+      function cancel() {
+        reset()
+        shotStatus.textContent = "Timer canceled."
+      }
+      function tick() {
+        if (cancelCountdown !== cancel) return
+        if (!working() || document.visibilityState === "hidden") return cancel()
+        if (!seconds) {
+          reset()
+          take()
+          return
+        }
+        countdown.textContent = seconds + "s"
+        seconds--
+      }
+      cancelCountdown = cancel
+      capture.textContent = "Cancel timer"
+      shotStatus.textContent = ""
+      tick()
     }, "primary")
     cameraCapture = capture
     const close = button("Close camera", () => {
@@ -1143,10 +1254,14 @@ export function mountCapture(root, ctx) {
     }, "quiet")
     const controls = element("div", "", "capture-camera-controls")
     controls.append(capture, close)
-    camera.append(frame, controls, liveGuide, referenceControls)
+    const tools = element("div", "", "capture-camera-tools")
+    tools.append(field("Timer", timer), field("Framing", lines))
+    shotFeedback.replaceChildren()
+    camera.append(frame, controls, recovery, shotStatus, tools, liveGuide, referenceControls)
     showReference()
     refreshInstructions()
     updateShotActions()
+    frame.scrollIntoView?.({ block: "start" })
     if (capture.disabled) {
       source.addEventListener("loadeddata", () => {
         updateShotActions()
@@ -1320,6 +1435,7 @@ export function mountCapture(root, ctx) {
   }
 
   async function saveSession() {
+    cancelCountdown?.()
     if (!date.reportValidity() || !Object.keys(draft.photos).length) return false
     if (!length.validity.valid) {
       optional.open = true
@@ -1420,6 +1536,7 @@ export function mountCapture(root, ctx) {
   date.addEventListener("change", () => {
     if (!date.validity.valid || draft.date === date.value) return
     draft.date = date.value
+    if (cameraSource) showReference()
     updateDraft()
   }, listenerOptions)
   condition.addEventListener("change", () => {
@@ -1436,6 +1553,13 @@ export function mountCapture(root, ctx) {
   form.addEventListener("submit", event => {
     event.preventDefault()
     finalize(saveSession)
+  }, listenerOptions)
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && cancelCountdown) {
+      event.preventDefault()
+      cancelCountdown()
+      cameraCapture.focus()
+    }
   }, listenerOptions)
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") {
