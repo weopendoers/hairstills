@@ -464,3 +464,29 @@ test('two selected versions can reference the same immutable photo bytes', async
   await tick()
   assert.deepEqual(all(root, node => node.tag === 'img').map(node => node.src), [jpeg('NEW'), jpeg('NEW')])
 })
+
+test('chat history choice freezes at send and completed answers survive navigation only within an unlock', async t=>{
+  const preflight=Promise.withResolvers(), receipt=Promise.withResolvers(), rows=[], notices=[]
+  let started=0
+  const privateData={
+    history:async()=>({limit:5}),
+    beginChat:()=>{started++;return receipt.promise},
+  }
+  const {root,controller}=mount(t,{privateData,assertCurrent:()=>preflight.promise,fetchMock:async()=>reply(),sessionNotice:m=>notices.push(m)})
+  review(root)
+  await tick()
+  toggle(root,'Save this question')
+  authorize(root)
+  assert.equal(started,1)
+  const label=all(root,node=>node.tag==='label'&&node.children.some(child=>child.textContent.includes('Save this question')))[0]
+  assert.equal(label.children[0].disabled,true)
+  preflight.resolve()
+  await tick()
+  assert.match(text(root),/QUESTION_ONE/)
+  controller.abort()
+  receipt.resolve(async row=>{rows.push(row);return true})
+  await tick()
+  assert.equal(rows.length,1)
+  assert.equal(rows[0].question,'QUESTION_ONE')
+  assert.equal(notices.length,1)
+})

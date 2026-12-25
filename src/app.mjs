@@ -497,6 +497,7 @@ function showPage(page,options){
     }),
     switchAccount:GOOGLE_CLIENT_ID?()=>leave(()=>{lock();googleStart()}):null,
     openAccess:root=>accessPanel(root,ctx),openAISettings:root=>mountAISettings(root,ctx),
+    sessionNotice:text=>{if(account===current)notify(text)},
     privateData:current.privateData,openPrivateData:root=>mountPrivateData(root,ctx),
     openBackupImport:root=>mountBackupImport(root,ctx),
     checkUpdate:()=>updates.check({manual:true}),updateNow:updates.updateNow,whatsNew,

@@ -186,7 +186,7 @@ export function mountPrivateData(root, ctx) {
     'Keep up to 50 actions and their time to the minute, including Drive syncs, downloads and AI sends. Actions during startup may be skipped. No names, photos or message contents. A request can still fail after sending.',
     data.activity, activityControls)
   panel('chats', 'Chat history',
-    'Keep completed questions and answers as text. Text can describe photos. Photos and temporary chats are excluded. Saved exchanges are never added to new requests automatically. The oldest exchange drops off when you reach your limit.',
+    'Choose a limit here, then check Save for each reply you want to keep. Clearing the temporary conversation leaves saved text here. Text can describe photos. Photos and temporary chats are excluded. Saved exchanges are never added to new requests automatically. The oldest exchange drops off when you reach your limit.',
     data.history, historyControls)
   return cleanup
 }

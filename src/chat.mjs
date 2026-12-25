@@ -305,6 +305,8 @@ export function mountChat(root, ctx) {
         return
       }
       if (!controls.ready() || !stage.prepared) return
+      if (stage.saveChoice) stage.saveChoice.disabled = true
+      const saveText = keep ? ctx.privateData.beginChat({ temporary: false }).catch(() => null) : null
       const prepared = stage.prepared
       const model = settings.model
       const key = controls.take()
@@ -326,8 +328,6 @@ export function mountChat(root, ctx) {
         verify()
         status.textContent = 'Waiting for OpenAI…'
         const complete = trackRequest(ctx, 'Chat', model)
-        if (stage.saveChoice) stage.saveChoice.disabled = true
-        const saveText = keep ? ctx.privateData.beginChat({ temporary: false }).catch(() => null) : null
         stage.dispatched = true
         const reply = await postOpenAI(prepared, key, signal)
         verify()
@@ -338,10 +338,19 @@ export function mountChat(root, ctx) {
         const answer = readChat(reply, photos)
         finish(answer, usage || 'Usage unavailable. Check OpenAI billing.')
         if (saveText) void saveText.then(async save => {
-          if (!current()) return
-          if (!save || !await save({ question, answer })) ctx.notify('Reply received. Text was not saved.')
-          else ctx.notify('Text saved in this browser. Manage it in Privacy.')
-        }).catch(() => ctx.notify('Reply received. Could not save text.'))
+          // A completed exchange belongs to this unlock, even if the user
+          // immediately visits another tab in the app. Never cross accounts.
+          const owned = () => !ctx.privateData.signal?.aborted && ctx.aiSession?.readAI?.() === session &&
+            session.account === ctx.drive?.connection?.accountId
+          if (!owned()) return
+          const report = ctx.sessionNotice ?? ctx.notify
+          try {
+            const stored = save && await save({ question, answer })
+            if (owned()) report(stored ? 'Text saved in this browser. Manage it in Privacy.' : 'Reply received. Text was not saved.')
+          } catch {
+            if (owned()) report('Reply received. Could not save text.')
+          }
+        })
       } catch {
         if (!live()) return
         cancel(stage.dispatched

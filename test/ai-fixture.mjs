@@ -51,7 +51,7 @@ const withText = (node, tag, text) => all(node, item => item.tag === tag && item
 const tick = () => new Promise(resolve => setImmediate(resolve))
 
 export function mountScreen(t, mount, {
-  demo = false, fetchMock, assertCurrent = async () => {}, options, go, initial, aiSession = {}, drive = {}, beforeUpdate,
+  demo = false, fetchMock, assertCurrent = async () => {}, options, go, initial, aiSession = {}, drive = {}, beforeUpdate, privateData, sessionNotice,
 } = {}) {
   let journal = initial
   let saves = 0
@@ -89,7 +89,7 @@ export function mountScreen(t, mount, {
   }
   t.mock.method(globalThis, 'fetch', fetchMock ?? (() => assert.fail('External transport called')))
   cleanup = mount(root, {
-    aiSession, drive,
+    aiSession, drive, privateData, sessionNotice,
     get: () => journal, demo, signal: controller.signal, assertCurrent,
     options, go,
     async update(mutator) {
