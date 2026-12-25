@@ -18,3 +18,10 @@ test('the sample never locks', async ({ page }) => {
   await page.clock.runFor(20 * 60_000);
   await expect(page).toHaveTitle('Hair Stills · Overview');
 });
+
+test('after locking on a computer, typing goes to the password', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'A phone keeps its keyboard closed');
+  await createJournal(page);
+  await page.getByRole('button', { name: 'Lock', exact: false }).first().click();
+  await expect(page.locator('#password')).toBeFocused();
+});

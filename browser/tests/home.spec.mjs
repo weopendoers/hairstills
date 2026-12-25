@@ -76,3 +76,14 @@ test('an earlier check-in appears among the others after saving', async ({ page 
   await expect(page.locator('#records .hm-record')).toHaveCount(2);
   await expect(page.getByText('Saved in this browser')).toBeInViewport();
 });
+
+test('a saved hair length shows with its check-in', async ({ page }) => {
+  await createJournal(page);
+  await visit(page, 'Capture');
+  await importPhotos(page, [await syntheticPhoto(page)]);
+  const length = page.getByLabel(/Hair length/);
+  if (!await length.isVisible()) await page.locator('details', { has: length }).last().locator('summary').first().click();
+  await length.fill('18.5');
+  await page.getByRole('button', { name: 'Save check-in' }).click();
+  await expect(page.locator('#records')).toContainText('18.5 cm long');
+});

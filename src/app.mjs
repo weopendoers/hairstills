@@ -711,6 +711,8 @@ function lock(){
   if(!account)return
   closeSession()
   gate()
+  // With a keyboard, typing can start at once. On a phone it would pop up over the page.
+  if(window.matchMedia?.('(pointer: fine)').matches)byId('password')?.focus()
 }
 document.addEventListener('visibilitychange',()=>{
   checkVisibility(document.hidden)
@@ -998,10 +1000,12 @@ function mountJournal(root,ctx){
     const receipt=savedId===s.id?'<span class="hm-tag" role="status">'+(ctx.demo?'Sample saved':'Saved in this browser')+'</span>':''
     const events=(s.events??[]).map(event=>'<p class="hm-event"><strong>'+esc(EVENT_NAMES[event.type])+'</strong>'+
       (event.note?'<span class="hm-text">'+esc(event.note)+'</span>':'')+'</p>').join('')
-    const condition=s.condition==='unknown'?'':s.condition[0].toUpperCase()+s.condition.slice(1)+' hair'
+    const length=s.observations?.find(item=>item.metric==='32'&&item.view==='')?.value
+    const facts=[length===undefined?'':length+' cm long',
+      s.condition==='unknown'?'':s.condition[0].toUpperCase()+s.condition.slice(1)+' hair'].filter(Boolean).join(' · ')
     el.innerHTML=`<div class="record-heading">
         <div class="row"><h2>${title}</h2>${receipt}${pinned?'<span class="hm-tag">Baseline</span>':''}
-          ${condition?'<small>'+esc(condition)+'</small>':''}</div>
+          ${facts?'<small>'+esc(facts)+'</small>':''}</div>
         <details class="hm-record-tools" name="check-in-actions">
           <summary aria-label="Check-in options · ${title}" title="Check-in options">${icon('more')}</summary>
           <div class="row">

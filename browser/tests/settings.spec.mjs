@@ -94,7 +94,7 @@ test('a backup restores the same photo and notes in a clean browser, before and 
   await createJournal(page);
   await visit(page, 'Capture');
   await importPhotos(page, [await syntheticPhoto(page)]);
-  await page.getByText(/Add details/).click();
+  await page.locator('.capture-details > summary').click();
   await page.getByLabel('Notes (optional)', { exact: true }).fill(note);
   await page.getByRole('button', { name: 'Save check-in' }).click();
   await expect(page).toHaveTitle('Hair Stills · Journal');
