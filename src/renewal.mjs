@@ -147,10 +147,32 @@ export function createRenewal({ enabled = false, clientId, win = globalThis, sen
     return { token: data.token, expires: startedAt + data.seconds * 1000, accountId, email: data.email };
   }
 
+  async function renewSaved(saved) {
+    let exchanging = false;
+    try {
+      return await saved.serialize(async () => {
+        if (!active()) throw reconnect();
+        // The initial snapshot identifies the session. Only follow rotations
+        // within that session, never a new sign-in after another tab forgot it.
+        const latest = await saved.load(true);
+        if (!active() || latest.binding !== credentials.binding || !opaque(latest.ticket)) throw reconnect();
+        exchanging = true;
+        return request({ binding: latest.binding, ticket: latest.ticket });
+      });
+    } catch (error) {
+      if (exchanging) throw error;
+      close();
+      throw reconnect();
+    }
+  }
+
   function renew() {
     if (!active() || !credentials) return Promise.reject(reconnect());
     if (saving) return Promise.reject(storageError());
-    if (!inflight) inflight = request(credentials).finally(() => { inflight = undefined; });
+    if (!inflight) {
+      const work = store ? renewSaved(store) : request(credentials);
+      inflight = work.finally(() => { inflight = undefined; });
+    }
     return inflight;
   }
 

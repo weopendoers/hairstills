@@ -14,7 +14,13 @@ export function protectedSlot(win, client, journalId, accountId, key) {
   let snapshot = read();
   return {
     current: () => snapshot !== null && read() === snapshot,
-    async load() {
+    // A rotating grant must be exchanged and replaced before another tab
+    // can spend it. Forget uses only the short storage lock below.
+    serialize(exchange) {
+      return win.navigator.locks.request(slot + ':exchange', exchange);
+    },
+    async load(latest = false) {
+      if (latest) snapshot = read();
       if (!snapshot || snapshot.length > 16000) throw Error();
       const data = Uint8Array.from(atob(snapshot), c => c.charCodeAt(0));
       const plain = await crypto.subtle.decrypt(params(data.slice(0, 12)), key, data.slice(12));

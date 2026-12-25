@@ -38,11 +38,12 @@ function storage() {
 function fixture() {
   const localStorage = storage(), sessionStorage = storage();
   const posts = [], responses = [], calls = [];
-  let queue = Promise.resolve();
+  const queues = new Map();
   const locks = {
-    request(_slot, fn) {
-      const work = queue.then(fn);
-      queue = work.catch(() => {});
+    request(slot, fn) {
+      if (slot.endsWith(':exchange')) locks.onExchange?.();
+      const work = (queues.get(slot) ?? Promise.resolve()).then(fn);
+      queues.set(slot, work.catch(() => {}));
       return work;
     },
   };
@@ -57,7 +58,7 @@ function fixture() {
     async send(url, options) {
       calls.push({ url, options });
       if (url.includes('/about?')) return Response.json({ user: mock.user });
-      return mock.reply ? mock.reply() : Response.json(mock.token);
+      return mock.reply ? mock.reply(options.body) : Response.json(mock.token);
     },
   };
   async function send(url, options) {
@@ -314,8 +315,10 @@ test('a delayed reply cannot renew after lock or recreate access cleared by anot
     await controller.remember({ ...trust, consent: true });
     const before = [...f.localStorage.values.values()];
     const delayed = Promise.withResolvers();
-    f.mock.reply = () => delayed.promise;
+    const sent = Promise.withResolvers();
+    f.mock.reply = () => { sent.resolve(); return delayed.promise; };
     const renewing = controller.renew();
+    await sent.promise;
     if (action === 'close') controller.close();
     else await f.auth().forget();
     delayed.resolve(Response.json(sample));
@@ -366,4 +369,77 @@ test('interrupted navigation, blocked storage and missing locks do not silently 
   assert.equal(f.win.location.destination, undefined);
   await assert.rejects(f.auth().forget(), /storage/);
   assert.equal(f.localStorage.values.size, 0);
+});
+
+test('two tabs restore and renew serially even if a duplicate would be rejected before the first reply', async () => {
+  const f = fixture();
+  const trust = await device();
+  const controller = await f.connect();
+  await controller.remember({ ...trust, consent: true });
+  controller.close();
+  const tabs = [f.auth(), f.auth()];
+  let expected = sample.refresh_token;
+  let count = 0;
+  for (const phase of ['resume', 'renew']) {
+    const first = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const queued = Promise.withResolvers();
+    let attempts = 0;
+    f.win.navigator.locks.onExchange = () => {
+      if (++attempts === 2) queued.resolve();
+    };
+    const submitted = [];
+    f.mock.reply = async body => {
+      const token = body.get('refresh_token');
+      submitted.push(token);
+      if (token !== expected) {
+        // A duplicate is rejected immediately while the valid rotated reply is in flight.
+        return Response.json({ error: 'invalid_grant' }, { status: 400 });
+      }
+      const next = 'rotation-' + ++count;
+      expected = next;
+      if (submitted.length === 1) {
+        first.resolve();
+        await release.promise;
+      }
+      return Response.json({ ...sample, refresh_token: next });
+    };
+    const previous = expected;
+    const work = Promise.allSettled(tabs.map(tab => phase === 'resume' ? tab.resume(trust) : tab.renew()));
+    await Promise.all([first.promise, queued.promise]);
+    assert.deepEqual(submitted, [previous]);
+    release.resolve();
+    const results = await work;
+    assert.deepEqual(results.map(result => result.status), ['fulfilled', 'fulfilled']);
+    assert.deepEqual(submitted, [previous, 'rotation-' + (count - 1)]);
+    assert.equal(f.localStorage.values.size, 1);
+  }
+  await f.auth().resume(trust);
+  assert.equal(count, 5);
+});
+
+test('forget bypasses a blocked exchange, queued tabs cannot adopt a replacement session', async () => {
+  const f = fixture();
+  const trust = await device();
+  const original = await f.connect();
+  await original.remember({ ...trust, consent: true });
+  const sent = Promise.withResolvers(), delayed = Promise.withResolvers();
+  f.mock.reply = () => { sent.resolve(); return delayed.promise; };
+  const active = original.renew();
+  await sent.promise;
+  const queued = Promise.withResolvers();
+  f.win.navigator.locks.onExchange = queued.resolve;
+  const waiting = f.auth().resume(trust);
+  const results = Promise.allSettled([active, waiting]);
+  await queued.promise;
+  await f.auth().forget();
+  f.mock.reply = null;
+  const replacement = await f.connect();
+  await replacement.remember({ ...trust, consent: true });
+  const before = [...f.localStorage.values.values()];
+  delayed.resolve(Response.json({ error: 'invalid_grant' }, { status: 400 }));
+  assert.deepEqual((await results).map(result => result.status), ['rejected', 'rejected']);
+  assert.equal(f.posts.length, 3);
+  assert.deepEqual([...f.localStorage.values.values()], before);
+  await replacement.renew();
 });
