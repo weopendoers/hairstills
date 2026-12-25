@@ -89,6 +89,15 @@
   font-size: .91rem;
   width: fit-content;
   overflow-wrap: anywhere;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding-inline: .8rem;
+  background: var(--white);
+}
+
+.compare-alignment {
+  margin-block-start: .4rem;
+  scroll-margin-block-end: 6rem;
 }
 
 .compare-alignment[open] {
@@ -363,7 +372,8 @@ figcaption.compare-pair > .compare-caption:last-child {
 .compare-split-divider::after {
   content: "‹ ›";
   position: absolute;
-  inset-block-start: calc(50% - 18px);
+  /* Low enough to leave the middle of the photo clear. */
+  inset-block-end: 10%;
   inset-inline-start: calc(50% - 18px);
   display: grid;
   place-items: center;

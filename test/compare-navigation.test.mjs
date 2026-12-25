@@ -156,6 +156,26 @@ test('alignment follows only the exact pair across split mode and resets separat
   assert.deepEqual(journal, original);
 });
 
+test('alignment carries into the timeline and a later visit, and the split warns only about its own dates', t => {
+  const { root, ctx, cleanup } = fixture(t, { sessionIds: ids, views: ['crown'] });
+  const align = root.one('.compare-alignment');
+  align.dispatchEvent(new Event('toggle'));
+  align.one('input').change(17, 'input');
+  root.one('select').change('timeline');
+  assert.equal(root.one('.compare-card').style['--compare-shift-x'], '17%');
+  assert.ok(root.one('.compare-card').querySelectorAll('span').some(node => node.textContent === 'Aligned'));
+  root.one('.compare-playback').one('input').change(3, 'input');
+  assert.equal(root.one('.compare-card').style['--compare-shift-x'], undefined, 'the baseline never moves');
+  root.one('select').change('split');
+  assert.equal(root.one('.compare-wetness').hidden, false, 'wet April is shown');
+  root.querySelectorAll('select').at(-1).change('jan');
+  assert.equal(root.one('.compare-wetness').hidden, true);
+  cleanup();
+  const release = mountCompare(root, ctx);
+  assert.match(root.one('.compare-alignment').one('summary').textContent, /^Adjusted/);
+  release();
+});
+
 test('saved evidence has no history shortcuts or review actions and uses the archived source', t => {
   const { root } = fixture(t, { sessionIds: ids, views: [custom], photoIds: ['archived', 'jul-custom'] });
   assert.equal(root.button('Previous'), undefined);

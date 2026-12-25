@@ -1,5 +1,5 @@
 import { previewComparison } from './compare-export.mjs';
-import { alignPhoto } from './compare-adjust.mjs';
+import { alignmentFor, alignPhoto, showAlignment } from './compare-adjust.mjs';
 import { photoZoom } from './compare-zoom.mjs';
 import { startOfRange } from './insights-data.mjs';
 import { chronologicalSessions, openSelection, selectionSource, sessionLabels } from './compare-selection.mjs';
@@ -165,7 +165,6 @@ export function mountCompare(root, ctx) {
   let mode;
   let {splitSessionId, timelineSessionId} = options;
   let timer;
-  const alignments = new Map();
 
   const page = el('div', 'compare-page stack');
   const heading = el('div', 'compare-heading row');
@@ -452,7 +451,14 @@ export function mountCompare(root, ctx) {
     section.append(title);
     if (mode === 'timeline') {
       const frame = frames.find(({ session }) => session.id === timelineSessionId);
-      section.append(photoCard(frame, view, baseline, usedUrls));
+      const card = photoCard(frame, view, baseline, usedUrls);
+      const reference = frames.find(({ session }) => session === baseline);
+      if (frame !== reference && usable(frame) && usable(reference)) {
+        const alignment = alignmentFor(reference.photo, frame.photo);
+        showAlignment(card, alignment);
+        if (Object.keys(alignment).length) card.querySelectorAll('.compare-caption')[0].append(el('span', 'hint', 'Aligned'));
+      }
+      section.append(card);
       return section;
     }
     if (!pairs.length) {
@@ -486,9 +492,7 @@ export function mountCompare(root, ctx) {
         section.append(pair);
       }
       if (complete) {
-        const key = base.photo.id + '/' + other.photo.id;
-        if (!alignments.has(key)) alignments.set(key, {});
-        section.append(alignPhoto(target, alignments.get(key), dateLabels.get(other.session.id)));
+        section.append(alignPhoto(target, alignmentFor(base.photo, other.photo), dateLabels.get(other.session.id)));
       }
     }
     return section;
@@ -532,11 +536,14 @@ export function mountCompare(root, ctx) {
     splitControl.hidden = !hasSplit;
     splitHelp.hidden = mode !== 'split' || !views.length;
     splitHelp.textContent = hasSplit
-      ? 'Drag the round handle. The baseline is on the left. If the heads are not lined up, use Align below the photo.'
+      ? 'Drag the handle on the photo. The baseline is on the left. If the heads are not lined up, use Align below the photo.'
       : 'The split view needs a photo from each check-in at the same angle.';
     zoom.bar.hidden = !photoCount;
     playback.hidden = mode !== 'timeline';
-    wetness.hidden = !mixedWetness;
+    // Only two of the selected dates are on screen in the split view.
+    wetness.hidden = !(hasSplit ? comparisonPlan(
+      sessions.filter(session => session === baseline || session.id === splitSessionId), views, baseline.id,
+    ).mixedWetness : mixedWetness);
     if (reviewButton) reviewButton.disabled = !photoCount;
     exportButton.disabled = ai.disabled = chat.disabled = photoCount === 0 || savingBaseline;
     const total = photoCount === 1 ? '1 photo' : photoCount + ' photos';

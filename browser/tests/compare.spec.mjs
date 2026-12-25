@@ -175,6 +175,11 @@ test('manual alignment and export still work with zoom', async ({ page }) => {
   await page.locator('.compare-alignment summary').first().click();
   const align = page.locator('.compare-alignment').first();
   await align.getByRole('slider', { name: 'Left / right' }).fill('20');
+  await expect(align).toBeInViewport({ ratio: 1 });
+  await expect(align.locator('summary')).toContainText('Adjusted');
+  await visit(page, 'Journal');
+  await visit(page, 'Compare');
+  await page.getByLabel('View mode').selectOption('split');
   await expect(align.locator('summary')).toContainText('Adjusted');
   await page.getByRole('button', { name: 'Zoom in' }).click();
   const images = page.locator('.compare-split-stage').first().locator('img');

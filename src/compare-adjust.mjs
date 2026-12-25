@@ -1,5 +1,22 @@
 // Apply only to the viewer. Each slider changes a CSS variable on the target,
 // so dragging never reopens a photo or changes evidence used for a review.
+// Keyed by the images in the open journal, so an adjustment outlasts a visit to
+// another page and disappears when the journal closes. Nothing is saved.
+const byPair = new WeakMap();
+export function alignmentFor(baseline, photo) {
+  if (!byPair.has(baseline.blob)) byPair.set(baseline.blob, new WeakMap());
+  const photos = byPair.get(baseline.blob);
+  if (!photos.has(photo.blob)) photos.set(photo.blob, {});
+  return photos.get(photo.blob);
+}
+
+function show(target, key, value) {
+  target.style.setProperty('--compare-' + key, key === 'scale' ? value / 100 : value + '%');
+}
+export function showAlignment(target, values) {
+  for (const [key, value] of Object.entries(values)) show(target, key, value);
+}
+
 function adjustments(target, values, fields, onChange) {
   const group = document.createElement('div');
   group.className = 'compare-toolbar';
@@ -20,7 +37,7 @@ function adjustments(target, values, fields, onChange) {
       const value = input.valueAsNumber;
       if (value === initial) delete values[key];
       else values[key] = value;
-      target.style.setProperty('--compare-' + key, key === 'scale' ? value / 100 : value + '%');
+      show(target, key, value);
       display.textContent = value + '%';
       input.setAttribute('aria-valuetext', value + ' percent');
       onChange();
@@ -49,7 +66,7 @@ export function alignPhoto(target, values, date) {
   function mountControls() {
     const hint = document.createElement('p');
     hint.className = 'hint';
-    hint.textContent = 'Move this photo to match the baseline. Only this view changes. Reset to undo.';
+    hint.textContent = 'Move this photo to match the baseline. Your saved photo does not change. Reset to undo.';
     details.append(hint, adjustments(target, values, [
       ['shift-x', 'Left / right', -50, 50, 0, 1],
       ['shift-y', 'Up / down', -50, 50, 0, 1],
@@ -62,5 +79,7 @@ export function alignPhoto(target, values, date) {
   // saved in-memory adjustment that needs to be applied on this render.
   if (Object.keys(values).length) mountControls();
   else details.addEventListener('toggle', mountControls, { once: true });
+  // After the controls exist, so the scroll makes room for them.
+  details.addEventListener('toggle', () => { if (details.open) details.scrollIntoView({ block: 'nearest' }); });
   return details;
 }
