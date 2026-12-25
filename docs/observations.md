@@ -61,9 +61,13 @@ The suggested views are the minimum useful context to try, subject to adequate q
 
 ## Trends in 0.2.0
 
-Open **Trends** to see chart cards in the order saved under **Customize**. The first six also appear on Overview. Switch a chart with **Change metric**, or use **Customize** to add, remove or reorder charts. The first view uses the latest year. Select a preset, open the date range, or step by a day. Dates are inclusive local check-in dates. **All** includes the full record. Monthly review below the charts has its own calendar month.
+Open **Trends** to see chart cards in the order saved under **Customize**. Overview shows the first six charts with usable readings. Switch a chart with **Change metric**, or use **Customize** to add, remove or reorder charts. The first view uses the latest year. Select a preset, open the date range, or step by a day. Dates are inclusive local check-in dates. **All** includes the full record. Monthly review below the charts has its own calendar month.
 
-**Record value** adds or updates a value on an eligible check-in. **View readings** includes the individual entries, their sources and available photo comparisons. Select a column to open the exact reading. Choose a category to inspect the dates that contribute to its count. Click an event below a chart to inspect the event. For long series, scroll the chart horizontally. Each slot represents a check-in or a comparison. Equal horizontal spacing does not imply a constant time interval.
+**Record value** adds or updates a reading on an eligible check-in. For photo readings the picker favors the chart’s hair condition and shows the condition beside each date. Use **+ Add** in a manual chart to fill a gap on that exact check-in. A grid or ratio gap requires the corresponding measurement. Missing photos, different conditions and gaps in AI estimates stay separate. Use **Show all dates** to find eligible check-ins outside the selected period. Events added from Trends use the selected period. Events added from Monthly review use its calendar month.
+
+**View readings** lists the observations, sources, measurements and available photo comparisons. Select a column or reading to inspect it, then **Edit entry** to correct a manual value. Cancel a removal to return to the unfinished edit. If Capture has conflicting changes, finish that draft first. Choose a category to inspect the dates that contribute to its count. Select an event below a chart to inspect it. Scroll long charts horizontally. Each slot represents a check-in or a comparison. Equal spacing does not imply equal time intervals.
+
+**Sources.** For the same topic, angle and exact photos, the newest review from each model supplies its own reading. Older reports without a model name share one source. All saved reviews remain available. Charts favor series with more usable readings. Among equally populated comparisons, the most recent usable end date takes priority, followed by the most recent routine date.
 
 ### What the numbers mean
 

@@ -108,11 +108,13 @@ export function chartSeries(data, id) {
       }
     } else if (item.metric === id || HISTORY_INPUTS[id]?.includes(item.metric)) add(item, 'change', value)
   }
-  // Prefer a series with repeat readings. For ties prefer measurements and
-  // self-reports, leaving every other source explicitly selectable.
-  return [...series.values()].map(group => ({
-    ...group, usable: group.points.filter(point => point.value !== null).length,
-  })).sort((a, b) => b.usable - a.usable || Number(a.kind === 'change') - Number(b.kind === 'change') ||
+  // Prefer repeated readings, then the most recent usable evidence. A routine
+  // usually has just one pair, so insertion order would favor the oldest event.
+  return [...series.values()].map(group => {
+    const valid = group.points.filter(point => point.value !== null)
+    return { ...group, usable: valid.length, latestDate: valid.at(-1)?.entry.session.date ?? '' }
+  }).sort((a, b) => b.usable - a.usable || Number(a.kind === 'change') - Number(b.kind === 'change') ||
+    b.latestDate.localeCompare(a.latestDate) || (b.event?.session.date ?? '').localeCompare(a.event?.session.date ?? '') ||
     Number(b.kind === 'percent') - Number(a.kind === 'percent'))
 }
 

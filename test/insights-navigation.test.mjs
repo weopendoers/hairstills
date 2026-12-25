@@ -511,3 +511,178 @@ test('topic actions update the same chart order as Customize and keep the final 
   assert.equal(root.querySelectorAll('.tr-card').length, 1)
   assert.deepEqual(messages, ['Chart added.', 'Chart removed.'])
 })
+
+const settle = () => new Promise(resolve => setImmediate(resolve))
+const submitForm = async form => {
+  form.dispatchEvent(new Event('submit', { cancelable: true }))
+  await settle()
+}
+
+test('a manual chart fills only eligible gaps on the exact same-day check-in and shows the corrected sample in history', async t => {
+  const journal = emptyJournal()
+  journal.prefs.favorites = ['02']
+  journal.sessions = ['a', 'b', 'c', 'd'].map((id, i) => ({
+    id, date: i ? '2026-02-03' : '2026-01-03', created: i, condition: i === 3 ? 'wet' : 'dry',
+    photos: { [i === 2 ? 'crown' : 'top']: { id, blob: new Blob(['sample']) } },
+    events: i === 1 ? [{ type: 'cut', note: '' }] : [],
+    observations: i === 0 ? [{ metric: '02', view: 'top', value: 2, measure: { points: [3] } }]
+      : i === 1 ? [{ metric: '02', view: 'top', value: 0 }] : [],
+  }))
+  const { root, journal: current } = mountFixture(t, journal)
+  const source = root.querySelector('.tr-controls').querySelectorAll('select').at(-1)
+  source.value = source.options.find(o => o.textContent.includes('Grid sample')).value
+  source.dispatchEvent(new Event('change'))
+  const columns = root.querySelectorAll('.tr-column')
+  assert.equal(columns[1].disabled, false)
+  assert.match(columns[1]['aria-label'], /Check-in 1.*Add/)
+  assert.equal(columns[1].querySelector('.tr-date-detail').textContent, '#1')
+  assert.equal(columns[2].querySelector('.tr-date-detail').textContent, '#2')
+  assert.ok(columns[1].querySelector('.tr-mark'))
+  assert.equal(columns[2].querySelector('.tr-mark'), undefined)
+  assert.ok(columns[2].disabled && columns[3].disabled)
+  columns[1].dispatchEvent(new Event('click'))
+  const form = root.querySelector('form')
+  const [date, level] = form.querySelectorAll('select')
+  assert.equal(date.disabled, true)
+  assert.equal(date.value, 'b')
+  assert.equal(level.value, '0')
+  await submitForm(form)
+  assert.match(form.querySelector('.problem').textContent, /grid/)
+  assert.equal(root.querySelector('dialog').open, true)
+  const enable = form.querySelector('input')
+  enable.checked = true
+  enable.dispatchEvent(new Event('change'))
+  form.querySelector('.tr-grid').children[5].dispatchEvent(new Event('click'))
+  await submitForm(form)
+  assert.deepEqual(current().sessions[1].observations, [{ metric: '02', view: 'top', value: 0, measure: { points: [5] } }])
+  assert.deepEqual(current().sessions[0].observations[0].measure.points, [3])
+  click(root, 'View readings')
+  assert.match(root.querySelector('.hm-insights-point-source').textContent, /4%/)
+  click(root, 'Back to chart')
+  assert.equal(document.activeElement.dataset.insightsFocus, 'chart-02')
+})
+
+test('empty windows offer older check-ins before capture and empty length charts start with Overall', t => {
+  const journal = emptyJournal()
+  journal.prefs.favorites = ['32', '10']
+  journal.sessions = [
+    { id: 'a', date: '2024-06-01', created: 1, condition: 'dry', photos: { crown: { id: 'c', blob: new Blob() } } },
+    { id: 'b', date: '2026-06-01', created: 2, condition: 'dry', photos: { back: { id: 'b', blob: new Blob() } } },
+  ]
+  const { root } = mountFixture(t, journal)
+  const [length, crown] = root.querySelectorAll('.tr-card')
+  assert.equal(length.querySelector('.tr-controls').querySelector('select').value, '')
+  click(crown, 'Show all dates')
+  click(root.querySelectorAll('.tr-card')[1], 'Record value')
+  assert.equal(root.querySelector('form').querySelector('select').value, 'a')
+})
+
+test('filtered event entry never defaults to a check-in outside the requested period', t => {
+  const journal = findingJournal()
+  const { root } = mountFixture(t, journal)
+  click(root, '‹')
+  click(root, 'Add event')
+  const picker = root.querySelector('form').querySelector('select')
+  assert.deepEqual(picker.options.map(option => option.value), ['a'])
+})
+
+test('history distinguishes models for the same photos, with no manual recording on AI gaps', t => {
+  const journal = findingJournal()
+  journal.prefs.favorites = ['29', '10']
+  const [a] = journal.reports
+  a.model = 'A'
+  const b = structuredClone(a)
+  Object.assign(b, { id: 'second', model: 'B', created: 4 })
+  b.findings[0].value = 4
+  b.findings.push({ ...b.findings[0], photoIds: ['a-crown'], comparability: 'single' })
+  journal.reports.push(b)
+  const { root } = mountFixture(t, journal)
+  const cards = root.querySelectorAll('.tr-card')
+  assert.ok(cards[1].querySelectorAll('.tr-column')[1].disabled)
+  click(cards[0], 'Compare dates')
+  const detail = root.querySelector('.hm-insights-detail')
+  const rows = detail.querySelectorAll('.hm-insights-point-source')
+  assert.ok(rows.some(row => row.textContent.includes(' · A')))
+  assert.ok(rows.some(row => row.textContent.includes(' · B')))
+  click(detail, 'AI estimate · A · No clear difference')
+  assert.ok(labeled(root.querySelector('dialog'), 'p', 'A'))
+})
+
+test('cancelling removal keeps the correction and a draft moved to another day blocks both writes', async t => {
+  const journal = findingJournal()
+  journal.prefs.favorites = ['32']
+  journal.sessions[1].observations = [{ metric: '32', view: '', value: 10 }]
+  journal.draft = structuredClone(journal.sessions[1])
+  journal.draft.date = '2026-06-04'
+  const { root, journal: current } = mountFixture(t, journal)
+  click(root, 'Record value')
+  const dialog = root.querySelector('dialog')
+  dialog.querySelector('input').value = '10.5'
+  click(dialog, 'Remove entry')
+  click(dialog, 'Cancel')
+  assert.ok(dialog.open)
+  assert.equal(dialog.querySelector('input').value, '10.5')
+  await submitForm(dialog.querySelector('form'))
+  assert.match(dialog.querySelector('.problem').textContent, /changes in Capture/)
+  assert.equal(current().sessions[1].observations[0].value, 10)
+  assert.equal(current().draft.observations[0].value, 10)
+})
+
+test('history pagination focuses the first newly revealed reading and preserves a scrolled chart', async t => {
+  const journal = emptyJournal()
+  journal.prefs.favorites = ['32']
+  journal.sessions = Array.from({ length: 8 }, (_, i) => ({
+    id: 'check-' + i, date: '2026-03-0' + (i + 1), created: i, condition: 'dry',
+    photos: { top: { id: 'top-' + i, blob: new Blob() } },
+    observations: [{ metric: '32', view: '', value: i }],
+  }))
+  const { root } = mountFixture(t, journal)
+  await settle()
+  root.querySelector('.tr-bars').scrollLeft = 42
+  click(root, 'View readings')
+  await settle()
+  click(root, 'Show older entries')
+  await settle()
+  const entries = root.querySelectorAll('.hm-insights-point')
+  assert.equal(entries.length, 8)
+  assert.equal(document.activeElement === entries[6], true)
+  assert.equal(root.querySelector('.tr-bars').scrollLeft, 42)
+})
+
+test('Record value prefers the chart condition and identifies other conditions before writing', async t => {
+  const journal = emptyJournal()
+  journal.prefs.favorites = ['10']
+  journal.sessions = ['dry', 'dry', 'wet'].map((condition, i) => ({
+    id: 'date-' + i, date: '2026-02-0' + (i + 1), condition, created: i,
+    photos: { crown: { id: 'crown-' + i, blob: new Blob() } },
+    observations: [{ metric: '10', view: 'crown', value: i }],
+  }))
+  const { root, journal: current } = mountFixture(t, journal)
+  click(root, 'Record value')
+  const form = root.querySelector('form')
+  const [picker, value] = form.querySelectorAll('select')
+  assert.equal(picker.value, 'date-1')
+  assert.match(picker.options[0].textContent, /Wet hair/)
+  assert.match(picker.options[1].textContent, /Dry hair/)
+  value.value = '4'
+  await submitForm(form)
+  assert.deepEqual(current().sessions.map(item => item.observations[0].value), [0, 4, 2])
+})
+
+test('confirmed removal clears the exact manual reading and keeps other metrics and draft notes', async t => {
+  const journal = findingJournal()
+  journal.prefs.favorites = ['32']
+  const latest = journal.sessions[1]
+  latest.observations = [{ metric: '21', view: '', value: 0 }, { metric: '32', view: '', value: 13 }]
+  journal.draft = structuredClone(latest)
+  journal.draft.notes = 'Fictional draft note'
+  const { root, journal: current, messages } = mountFixture(t, journal)
+  click(root, 'Record value')
+  click(root, 'Remove entry')
+  click(root, 'Remove entry')
+  await settle()
+  assert.deepEqual(messages, ['Entry removed.'])
+  assert.deepEqual(current().sessions[1].observations, [latest.observations[0]])
+  assert.deepEqual(current().draft.observations, [latest.observations[0]])
+  assert.equal(current().draft.notes, 'Fictional draft note')
+})

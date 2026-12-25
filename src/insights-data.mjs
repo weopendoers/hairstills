@@ -56,7 +56,7 @@ export function insightsData(journal) {
     }
   }
 
-  // A repeated review of the exact same evidence adds no independent trend point.
+  // Keep the newest review per model and exact evidence. Older reports without a model share one series.
   const seen = new Set()
   const reports = [...journal.reports].sort((a, b) => b.created - a.created)
   const bySession = new Map(sessions.map(session => [session.id, session]))
@@ -73,7 +73,7 @@ export function insightsData(journal) {
       if (second && !['matched', 'limited', 'unusable'].includes(comparability)) continue
       if (definition.views.length && !definition.views.includes(view) && !view.startsWith('custom-')) continue
 
-      const key = [metric, view, ...photoIds].join(':')
+      const key = JSON.stringify([report.model, metric, view, ...photoIds])
       if (seen.has(key)) continue
       seen.add(key)
       const valid = second ? Number.isInteger(value) && value >= 0 && value <= 4 :

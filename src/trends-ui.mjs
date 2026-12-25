@@ -193,6 +193,8 @@ function graph(series, range, actions) {
     return chart
   }
   const paired = kind === 'change'
+  const manual = !paired && !points[0].entry.report
+  const metric = METRIC_BY_ID[id]
   const top = kind === 'ordinal' ? 5 : paired ? series.unit === 'levels' ? 4 : series.unit === 'pp'
     ? points.reduce((limit, point) => Math.max(limit, Math.ceil(Math.abs(point.value))), 1) : 2 :
     points.reduce((max, p) => Math.max(max, Math.ceil(p.value ?? 0)), kind === 'percent' ? 100 : 1)
@@ -204,22 +206,30 @@ function graph(series, range, actions) {
   const slots = paired ? points.map(p => [p.entry.session, p]) :
     range.sessions.map(s => [s, bySession.get(s.id)])
   const crossesYears = range.sessions[0]?.date.slice(0, 4) !== range.sessions.at(-1)?.date.slice(0, 4)
-  const eventDates = new Set()
-  for (const event of range.events) {
-    eventDates.add(event.session.date)
-  }
+  const eventSessions = new Set(range.events.map(event => event.session.id))
+  const sameDay = new Map()
+  let ordinal = 1
+  range.sessions.forEach((session, i) => {
+    ordinal = range.sessions[i - 1]?.date === session.date ? ordinal + 1 : 1
+    if (ordinal > 1 || range.sessions[i + 1]?.date === session.date) sameDay.set(session.id, ordinal)
+  })
   for (const [session, point] of slots) {
     const { entry, value } = point ?? {}
     const valid = value != null
-    const date = session.date
     const label = !valid ? '—' : (paired && value > 0 ? '+' : '') + number(value) +
       (kind === 'percent' ? '%' : '')
-    const caption = paired ? entry.frames.map(frame => shortDate(frame.date)).join(' → ') : shortDate(date)
-    const action = button('', () => actions.showEntry(entry), 'tr-column')
-    action.disabled = !entry
-    action.setAttribute('aria-label', (paired ? entry.frames.map(f => f.date).join(' to ') : actions.sessionName(session)) +
-      ' · ' + (valid ? label + ' ' + (kind === 'length' ? 'cm' : kind === 'percent' ? 'sample' : paired ? pairedLabel(entry) : reading(entry))
-      : entry ? 'Insufficient evidence' : 'No reading'))
+    const canFill = !entry && manual && (!series.condition || series.condition === session.condition) &&
+      actions.canRecord(metric, series.view, session)
+    const action = button('', () => {
+      if (entry) actions.showEntry(entry)
+      else if (canFill) actions.edit(metric, series.view, { fixedSession: session, requireMeasure: kind === 'percent' })
+    }, 'tr-column')
+    action.disabled = !entry && !canFill
+    const unit = !valid ? '' : kind === 'length' ? 'cm' : kind === 'percent' ? GRID_FEATURE[id] ? 'grid sample' : 'landmark ratio' :
+      paired ? pairedLabel(entry) : reading(entry)
+    const description = valid ? label + ' ' + unit : entry ? 'Insufficient evidence' : canFill ? 'Add reading' : 'No reading'
+    const dates = paired ? entry.frames.map(actions.frameName).join(' to ') : actions.sessionName(session)
+    action.setAttribute('aria-label', dates + ' · ' + description)
     const area = node('span', undefined, 'tr-area')
     const height = !valid ? 0 : Math.abs(value) / top * (paired ? 50 : 100)
     const base = paired ? value < 0 ? 50 - height : 50 : 0
@@ -230,12 +240,18 @@ function graph(series, range, actions) {
       if (value < 0) bar.classList.add('tr-negative')
       area.append(bar)
     }
-    const text = node('strong', label)
+    const text = node('strong', canFill ? '+ Add' : label, canFill ? 'tr-add' : '')
     text.style.setProperty('--position', (base + height) + '%')
     area.append(text)
-    const tick = node('span', caption, 'tr-tick')
-    if (crossesYears && !paired) tick.append(node('span', date.slice(0, 4), 'tr-year'))
-    if (eventDates.has(date)) tick.classList.add('tr-mark')
+    const tick = node('span', undefined, 'tr-tick')
+    for (const [index, item] of (paired ? entry.frames : [session]).entries()) {
+      const line = node('span', (index ? '→ ' : '') + shortDate(item.date))
+      const checkIn = sameDay.get(paired ? item.sessionId : item.id)
+      const detail = [crossesYears && item.date.slice(0, 4), checkIn && '#' + checkIn].filter(Boolean)
+      if (detail.length) line.append(node('span', detail.join(' · '), 'tr-date-detail'))
+      tick.append(line)
+    }
+    if (eventSessions.has(session.id)) tick.classList.add('tr-mark')
     action.append(area, tick)
     plot.append(action)
   }
@@ -269,7 +285,11 @@ function graph(series, range, actions) {
     if (dragged && event.detail) event.stopPropagation()
     dragged = false
   }, true)
-  queueMicrotask(() => { plot.scrollLeft = plot.scrollWidth })
+  // Rebuilding the page after a correction or history navigation should
+  // return to the same columns. New series and date ranges start at the end.
+  plot.dataset.series = JSON.stringify([id, series.key, actions.start, actions.end])
+  const offset = actions.offsets.get(plot.dataset.series)
+  queueMicrotask(() => { plot.scrollLeft = offset ?? plot.scrollWidth })
   return chart
 }
 
@@ -295,11 +315,15 @@ export function trendCard({ id, ids, data, range, choices, actions }) {
   const selected = choices.get(id) ?? {}
   const visible = chartSeries(range, id)
   const views = [...new Set([...series.map(item => item.view), ...actions.views(metric)])]
-  const angle = selected.view ?? visible[0]?.view ?? series[0]?.view ?? views.find(v => range.sessions.some(s => s.photos[v])) ?? views[0]
+  const fallback = views.includes('') ? '' : views.find(v => range.sessions.some(s => s.photos[v])) ?? views[0]
+  const angle = selected.view ?? visible[0]?.view ?? series[0]?.view ?? fallback
   const available = series.filter(s => s.view === angle)
   const chosen = available.find(item => item.key === selected.key) ??
     visible.find(item => item.view === angle) ?? available[0]
   const group = chosen && visible.find(item => item.key === chosen.key)
+  const eligible = session => actions.canRecord(metric, angle, session)
+  const canEdit = range.sessions.some(eligible)
+  const outsideRange = !canEdit && data.sessions.some(eligible)
   const card = node('section', undefined, 'panel tr-card')
   card.setAttribute('aria-label', metric.name)
   const header = node('div', undefined, 'hm-insights-heading')
@@ -358,23 +382,30 @@ export function trendCard({ id, ids, data, range, choices, actions }) {
         card.append(node('p', 'Add another date for this selection to see a trend.', 'hint'))
       }
     } else card.append(node('p', 'Insufficient evidence. Check the original readings and conditions below.'))
-  } else if (chosen) {
-    card.append(node('p', 'No readings for this selection in this period.'), button('Show all dates', actions.all))
+  } else if (chosen || outsideRange) {
+    card.append(node('p', outsideRange ? 'Matching check-ins are outside this period.' :
+      'No readings for this selection in this period.'), button('Show all dates', () => actions.all(id)))
   } else {
-    card.append(node('p', metric.kind === 'change'
-      ? 'Compare matching photos from different dates to see a change.' : 'No readings yet. Add your first observation to start tracking.'))
+    const message = id === '33' ? 'Choose a routine event between two check-ins with matching photos.' :
+      metric.kind === 'change' ? 'Compare matching photos from different dates to see a change.' :
+      canEdit ? 'No readings yet. Record a value on a saved check-in.' :
+      metric.source === 'photo' && angle?.startsWith('custom-') ? 'Choose a standard angle for manual readings.' :
+      metric.source === 'photo' ? 'Save a check-in with a ' + actions.viewName(angle) + ' photo to record a value.' :
+      'Save a check-in to record a value.'
+    card.append(node('p', message))
   }
   if (range.events.length && group?.usable) {
     const events = node('div', undefined, 'tr-events')
-    for (const event of range.events) events.append(button(EVENT_NAMES[event.type] + ' · ' + actions.dateLabel(event.session.date),
+    for (const event of range.events) events.append(button(EVENT_NAMES[event.type] + ' · ' + actions.sessionName(event.session),
       () => actions.event(event), 'quiet'))
     card.append(events)
   }
   const row = node('div', undefined, 'row tr-actions')
   row.append(button(metric.kind === 'change' ? 'Compare dates' : 'View readings', open, 'quiet'))
-  if (metric.kind !== 'change' && actions.canEdit(metric, angle)) {
-    row.append(button('Record value', () => actions.edit(metric, angle), 'quiet'))
-  } else if (metric.kind !== 'change') row.append(button('Capture', () => actions.capture(angle), 'quiet'))
+  if (canEdit) row.append(button('Record value', () => actions.edit(metric, angle, { condition: group?.condition }), 'quiet'))
+  else if (metric.kind !== 'change' && !outsideRange && !angle?.startsWith('custom-')) {
+    row.append(button(actions.draft ? 'Resume check-in' : 'Capture', () => actions.capture(angle), 'quiet'))
+  }
   card.append(row)
   return card
 }

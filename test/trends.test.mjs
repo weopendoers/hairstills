@@ -160,3 +160,39 @@ test('ratio differences and routine comparisons skip category-only rows while pr
     assert.deepEqual(series.points[0].entry.frames.map(frame => frame.sessionId), [first.id, last.id])
   }
 })
+
+test('a repeat replaces only the same model’s reading on the same evidence', () => {
+  const journal = emptyJournal()
+  const [first, last] = journal.sessions = [session('2026-01-10'), session('2026-02-10')]
+  const photoIds = [first.photos.top.id, last.photos.top.id]
+  const review = (model, created, value) => ({
+    id: crypto.randomUUID(), model, created, sessionIds: [first.id, last.id], photoIds, text: 'Fictional',
+    findings: ['single', 'matched'].map((comparability, index) => ({
+      metric: '02', view: 'top', value, comparability, uncertainty: 'low', issues: [],
+      photoIds: photoIds.slice(0, index + 1),
+    })),
+  })
+  journal.reports = [review('A', 1, 1), review('B', 2, 4), review('A', 3, 0)]
+  validate(journal)
+  const data = insightsData(journal)
+  for (const items of [data.entries, data.changes]) {
+    assert.deepEqual(items.map(entry => [entry.report.model, entry.value]), [['A', 0], ['B', 4]])
+  }
+  const series = chartSeries(data, '02')
+  assert.equal(series.length, 4)
+  for (const group of series) assert.equal(group.points.length, 1)
+})
+
+test('equally populated routine charts open on the most recent usable interval, including Overview', () => {
+  const journal = emptyJournal()
+  journal.prefs.favorites = ['33']
+  journal.sessions = [1, 2, 3, 4, 5].map(month => {
+    const checkIn = session('2026-0' + month + '-08')
+    if (month % 2) checkIn.observations = [{ metric: '02', view: 'top', value: month - 1 }]
+    else checkIn.events = [{ type: 'routine', note: '' }]
+    return checkIn
+  })
+  assert.equal(trendSummaries(journal)[0].date, '2026-05-08')
+  const range = windowData(insightsData(journal), '2026-01-01', '2026-04-30')
+  assert.equal(chartSeries(range, '33')[0].event.session.date, '2026-02-08')
+})
