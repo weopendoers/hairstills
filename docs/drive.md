@@ -1,14 +1,35 @@
-# Drive photo sync and export
+# Google Drive and photo exports
 
-## Using the hosted application
+## Sync your encrypted journal
 
-Choose **Drive sync** in Journal or Settings. Choose **Connect Google Drive** to load Google sign-in, then **Choose Google account**. Check the account shown before selecting any photos. No Google Cloud setup is needed for visitors to the configured site. The sample uses the same application with an in-memory journal and no account connection.
+Choose **Continue with Google** on a new device. Check the Google account and use the journal password to restore a saved journal, or create a password and start a new one. **Restore and sync journal** and **Create and sync journal** turn on sync for that account. **This browser only** and restoring a downloaded backup work without a Google account. To link an existing local journal, open **Drive sync**, connect your account and choose **Turn on journal sync**.
 
-1. **Upload** sends only the new photos you select. Open **Export photos** first if you want to start from selected dates. Keep the transfer screen open. Refresh after interruption. A fresh listing detects existing photos before writing. If access expires, reconnect. An ambiguous result needs review before retrying.
-2. **Refresh list** gets file metadata without downloading photo bytes. To use another device, start a journal there, connect the same account and choose **Get HD** on each desired date and angle. Custom labels and hair conditions stay local. Imported photos use neutral labels and unknown hair conditions.
-3. **Save space on this device** offers individual photo previews. Choose **Keep preview** only when you can retain the Drive copy. The app verifies local bytes against the Drive checksum and rechecks remote privacy and metadata before replacing the local image with a smaller preview. A full photo is kept if the preview is no smaller. Select **Get HD** to store the saved resolution locally again.
+Hairmoir saves changes in this browser first. Sync covers committed check-ins, saved photos at their local resolution, previous photo versions, preferences, notes and reports. Sync waits while you have an unfinished draft. Save or discard the draft to resume. Local encrypted backups still include drafts. Google sees the size, upload time and opaque journal and version identifiers for each encrypted file. Your journal password opens the data. Passwords, OAuth access tokens and AI provider keys stay out of synced files.
 
-The browser saves edits locally first. Drive transfers are user initiated. They do not copy notes, passwords, AI reports, API keys or drafts. This is a photo library, not a full journal restore. Use the separate encrypted backup to carry the rest of your journal. Backups, local exports and offline views use the local resolution. Retrieve HD before creating a full-resolution backup. Older V0 backups can be restored into this version. Use the current version for new backups.
+Watch the sync status in Journal or Drive sync. A saved edit shows as pending until Drive confirms it. Hairmoir batches edits and checks for versions while unlocked and connected. Reconnect the same Google account after locking, reopening or letting access expire. A brief network failure can retry automatically. **Sync now** checks again after a longer interruption. **Pause journal sync** saves your choice for this browser. **Disconnect** clears the current connection. Drive keeps files it has already accepted.
+
+When devices edit separate check-ins offline, sync can combine their changes and preserve deletions. When edits conflict, both encrypted versions remain in Drive. In **Review competing versions**, download either version before choosing which one to continue with. Choosing applies that version to the local journal and creates a new current version for other devices. Older versions can still contain deleted photos or notes. If a version that sync needs is missing, look for it in Drive Trash. The app pauses and leaves your local journal available.
+
+Use **Encrypted backup** in Settings for an independent, downloadable copy. Each synced version is a full encrypted file, up to 256 MiB. These versions use your Drive storage and can grow with frequent edits and large journals. They use the same format as a downloaded journal backup. Restore older versions in a separate browser profile or device.
+
+## Export readable JPEGs
+
+**Export photos** lets you choose dates and preview the images before export. **Copy to a folder** uses the directory picker where supported. Choose a locally synced folder to use Drive for desktop. **Prepare ZIP** works offline for up to 128 MB of JPEGs. Extract the ZIP to browse by date.
+
+Choose **Choose JPEGs for Google Drive** to review the selected dates in Drive sync. Check which Google account is connected and confirm **Upload**. Only selected new photos at least 1,600 px on the long edge can upload. Google receives JPEG bytes, dates, times, angle codes, sizes and photo identifiers. These files can be opened as ordinary JPEGs and have no journal encryption.
+
+Transfers continue as you move around the unlocked journal. The Drive sync screen shows confirmations and sizes. Choose **Stop photo transfer** to stop an ongoing transfer. Confirmed copies stay in Drive and their links are recorded individually. After an interruption, use **Refresh photo list** to check which files reached Drive before trying again.
+
+- **Get HD** downloads the selected saved JPEG. If it creates a new check-in, the check-in starts with an unknown hair condition and blank notes.
+- **Save space on this device** offers a smaller local preview for each verified Drive photo. The app checks that the full copy is private, owned by the connected account and matches the saved file. If the preview would save space, it becomes the version used by your journal, analysis, backups and exports. Use **Get HD** to bring back the saved resolution before making a full-resolution backup.
+
+Readable photo exports remain separate from encrypted sync. Removing or editing a check-in leaves its exported copies behind. Manage those copies directly in Drive. Keep export folders private. The visible tree uses stable session and photo identifiers, for example
+
+```text
+Hairmoir/2026/2026-10/2026-10-14/session-8000000000000001/crown-8000000000000002.jpg
+```
+
+Date corrections leave exported folder names intact. A Drive photo added to an existing check-in uses that check-in's current date. Files uploaded manually may be outside the app's file-specific permission.
 
 ## Quality
 
@@ -19,26 +40,14 @@ The browser saves edits locally first. Drive transfers are user initiated. They 
 | Detail | 3,200 px | 0.92 |
 | Local preview | 1,024 px | 0.84 |
 
-Camera and imported photos are re-encoded. Small images are never enlarged. Capture tries JPEG quality down to 0.82 before reducing the long edge toward 1,600 px to fit 4 MiB. Photos below the 1,600 px threshold remain usable locally and in manual exports. HD refers to the saved JPEG. Keep camera originals separately if needed.
-
-## Browse and recover
-
-The visible Drive tree follows the local date and stable session and photo identifiers. A fictional path could be
-
-```text
-Hairmoir/2026/2026-10/2026-10-14/session-8000000000000001/crown-8000000000000002.jpg
-```
-
-Readable JPEGs have no application encryption on Drive. Year, month, day, time, angle codes, dimensions and opaque identifiers are shared. The browser uses Drive's private file properties to locate linked files. Keep folders private. Uploaded copies and older retakes stay in Drive even after deleting a local record. Changes to local notes and dates do not rename previously exported folders. No remote deletes or automatic overwrites. If two devices create conflicting copies, check Drive before retrying. Preserve all copies until verified.
-
-On another device, the first downloaded angle establishes the local check-in date. Later angles with the same check-in ID and creation time can fill empty slots. When their Drive dates differ, the app shows the local date it will keep.
-
-**Copy to a folder** uses the browser's directory picker on supported devices. Choose a locally synced folder for Drive for desktop. **Prepare ZIP** works offline and supports up to 128 MB of JPEGs. Extract it first to browse by date. Folders uploaded manually do not necessarily appear in the app under the file-specific permission.
+Camera and imported photos are re-encoded. Small images keep their original dimensions. Capture lowers JPEG quality before reducing the long edge toward 1,600 px to fit 4 MiB. Smaller photos remain usable locally, in encrypted sync and in manual exports. HD means the JPEG resolution saved by Hairmoir. Keep camera originals separately if needed.
 
 ## Maintainer setup
 
-Use a dedicated Google Cloud project and enable the Drive API. Configure the OAuth audience, user support, public home and privacy links and only the [drive.file scope](https://developers.google.com/workspace/drive/api/guides/api-specific-auth). Register the exact HTTPS origin on a Web OAuth client. The popup token flow uses no client secret or refresh token. An independent sign-in window uses no opener and a one-time channel. It closes after connection. Tokens and account identity live only in memory. Disconnect or lock to clear them. Revocation and remote file deletion are separate actions in Google.
+Use a dedicated Google Cloud project and enable the Drive API. Configure the OAuth audience, user support, public home and privacy links. Use a Web OAuth client registered for the exact HTTPS origin and the [drive.file scope](https://developers.google.com/workspace/drive/api/guides/api-specific-auth). The one-time sign-in window has no opener. Grants and email addresses live in memory. IndexedDB keeps an opaque account identifier and sync checkpoints, including an encrypted file while a journal upload is pending. Revocation and remote file deletion are Google account actions.
 
-Supply the public web client ID in the build environment as GOOGLE_CLIENT_ID. A build without this variable still supports the complete local journal and manual exports. Never place a client secret, user token or personal test data in the build. Serve the generated headers, script types and clean HTML routes. The worker caches only the application shell. The privacy page and sign-in window use normal network requests. Check release.txt against the clean build version after deployment.
+Supply the public web client ID as `GOOGLE_CLIENT_ID`. The build can also run without Google configuration for local journals and manual exports. Keep client secrets, tokens and personal test data out of builds. The sample stays in memory and has no Google connection.
 
-Use npm run verify for synthetic tests. Exercise account switching, stale tabs, refusal of shared files, duplicate retries, read-only list refresh, per-photo retrieval and recovery before relying on a new site.
+The encrypted format uses immutable Drive files with one or two parent IDs. Drive-generated file IDs are saved locally before upload so retries can check the same file after a lost reply. A checksum validates downloaded bytes before the vault authenticates and opens them. Equal concurrent merges reuse both versions as parents of the next real edit. Whole snapshots prioritize recovery and interoperability. Photos within a snapshot are sent again after a committed change. A larger journal may reach browser memory or storage limits before the Drive sync ceiling.
+
+Use the synthetic Node tests to exercise cross-device restore, concurrent edits and deletions, account changes and interrupted transfers. A configured site still needs end-to-end OAuth and Drive verification with a dedicated test account.
