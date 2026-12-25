@@ -1,0 +1,36 @@
+.hs-settings{gap:22px;overflow-wrap:anywhere}
+.hs-setting-layout{display:grid;grid-template-columns:minmax(15rem,30%) minmax(0,1fr);gap:clamp(20px,4vw,44px);align-items:start}
+.hs-setting-layout :is(button,summary){min-height:44px}
+.hs-setting-index,.hs-setting-group,.hs-setting-label,.hs-setting-list{min-width:0}
+.hs-setting-index{gap:22px}
+.hs-setting-group h2{margin:0 0 8px 12px}
+.hs-setting-list{display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
+.hs-setting-link{justify-content:space-between;text-align:left;width:100%;padding:12px 14px;border:1px solid transparent;background:transparent;color:var(--ink)}
+.hs-setting-link[aria-current]{background:var(--mint);border-color:#c5d9c5;color:var(--green)}
+.hs-setting-label{display:grid;gap:4px;font-size:1rem}
+.hs-setting-label small{font-weight:400}
+.hs-setting-chevron{font-size:1.5rem;font-weight:400;color:var(--green);line-height:1}
+.hs-setting-panel{gap:18px}
+#hs-setting-title{outline-offset:5px;scroll-margin-top:6rem}
+.hs-setting-panel button:not(.primary){justify-self:start}
+.hs-setting-panel .hs-setting-back{padding:0}
+.hs-setting-block,.hs-setting-panel details>.stack{gap:12px}
+.hs-setting-block+.hs-setting-block,.hs-setting-panel details{border-top:1px solid var(--line);padding-top:16px}
+.hs-setting-panel summary{font-weight:600;color:var(--green);padding-block:10px}
+.hs-setting-panel details{padding-top:6px}
+.hs-setting-panel details[open]>summary{margin-bottom:8px}
+.hs-setting-panel details+details{margin-top:-10px}
+.hs-setting-status:empty{display:none}
+.hs-setting-status:not(:empty){background:var(--bg);padding:12px;border-radius:10px;color:var(--ink)}
+.hs-setting-choice{display:flex;gap:10px;align-items:flex-start;cursor:pointer}
+.hs-setting-choice input{flex:none;width:1.15rem;height:1.15rem;margin:3px 0}
+.hs-setting-picker{display:grid;gap:8px;grid-template-columns:minmax(0,1fr);font-weight:600;margin-top:8px}
+.hs-setting-picker input{font-weight:400;width:100%;padding:9px}
+.hs-setting-confirm{background:#fff6f2;border:1px solid #ead2c8;border-radius:12px;padding:14px}
+@media(max-width:800px){
+ .hs-setting-layout{grid-template-columns:minmax(0,1fr)}
+ .hs-setting-link{border-color:var(--line);background:var(--white)}
+ .hs-setting-list{gap:6px}
+ .hs-setting-panel{gap:14px}
+ .hs-setting-group h2{margin-left:4px}
+}

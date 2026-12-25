@@ -1,0 +1,247 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { mountSettings, settingsBusy } from '../src/settings.mjs'
+import { emptyJournal, writer } from '../src/shared.mjs'
+
+class Element extends EventTarget {
+  children = []
+  hidden = false
+  attributes = {}
+  constructor(tag) {
+    super()
+    this.tag = tag
+    this.textContent = ''
+  }
+  append(...items) {
+    for (const item of items) {
+      this.children.push(item)
+      item.parent = this
+    }
+  }
+  replaceChildren(...items) {
+    this.children = []
+    this.append(...items)
+  }
+  setAttribute(key, value) { this.attributes[key] = value }
+  removeAttribute(key) { delete this.attributes[key] }
+  focus() { document.activeElement = this }
+  contains(el) { return !!el && (el === this || this.contains(el.parent)) }
+  click() {
+    if (this.tag === 'a') document.downloads.push(this)
+    if (!this.disabled) return this.onclick?.()
+  }
+}
+const walk = node => [node, ...node.children.flatMap(walk)]
+const plain = node => walk(node).map(item => item.textContent).join(' ')
+const key = name => Object.assign(new Event('keydown', { cancelable: true }), { key: name })
+
+function page(t, { phone = false, section, demo = false, ...overrides } = {}) {
+  const media = Object.assign(new EventTarget(), { matches: phone })
+  globalThis.matchMedia = () => media
+  globalThis.document = { createElement: tag => new Element(tag), downloads: [] }
+  const root = new Element('main')
+  const lifetime = new AbortController()
+  const journal = emptyJournal()
+  journal.draft = { photos: {} }
+  const calls = []
+  const hook = name => target => {
+    assert.ok(root.contains(target))
+    calls.push(name)
+    return () => calls.push('close ' + name)
+  }
+  const ctx = {
+    ...writer(null, journal, () => true), vault: demo ? null : {}, demo, signal: lifetime.signal, options: { section },
+    getUpdates: () => ({ ready: true, offlineReady: true }),
+    refreshUpdates: () => calls.push('refresh'), whatsNew: () => calls.push('news'),
+    checkUpdate: () => calls.push('check'), updateNow: () => calls.push('update'),
+    lock: () => calls.push('lock'), logOut: () => calls.push('logout'), switchAccount: () => calls.push('switch'),
+    go: name => calls.push(name), assertCurrent: async () => {},
+    openAccess: hook('access'), openAISettings: hook('ai'),
+    openBackupImport: hook('import'), openPrivateData: hook('private'), ...overrides,
+  }
+  const cleanup = mountSettings(root, ctx)
+  t.after(() => {
+    cleanup()
+    delete globalThis.document
+    delete globalThis.matchMedia
+  })
+  const find = predicate => walk(root).find(predicate)
+  const byId = id => find(el => el.id === id)
+  const button = text => find(el => el.tag === 'button' && el.textContent === text)
+  const link = text => find(el => el.className === 'hs-setting-link' && plain(el).includes(text))
+  const nav = find(el => el.tag === 'nav')
+  return { ctx, root, calls, media, byId, button, link, nav, find, lifetime, cleanup }
+}
+
+test('phone list, deep links, Escape and resize keep focus and clean up each extension', async t => {
+  const { root, nav, byId, media, link, calls, lifetime, cleanup } = page(t, { phone: true, section: 'privacy' })
+  await Promise.resolve()
+  const title = byId('hs-setting-title')
+  assert.equal(document.activeElement, title)
+  assert.equal(nav.hidden, true)
+  assert.equal(title.textContent, 'Privacy center')
+  root.dispatchEvent(key('Escape'))
+  assert.equal(nav.hidden, false)
+  assert.equal(document.activeElement, link('Privacy center'))
+  link('AI settings').click()
+  assert.equal(title.textContent, 'AI settings')
+  assert.equal(document.activeElement, title)
+  media.matches = false
+  media.dispatchEvent(new Event('change'))
+  assert.equal(nav.hidden, false)
+  root.dispatchEvent(key('Escape'))
+  assert.equal(document.activeElement, link('AI settings'))
+  link('AI settings').click()
+  link('Backups & export').click()
+  lifetime.abort()
+  cleanup()
+  assert.deepEqual(calls, ['private', 'close private', 'ai', 'close ai', 'import', 'close import'])
+  assert.equal(root.children.length, 0)
+})
+
+test('desktop defaults to storage, mobile returns to categories and update controls delegate to the shell', t => {
+  const { nav, byId, link, calls, media, button } = page(t)
+  const title = byId('hs-setting-title')
+  assert.equal(nav.hidden, false)
+  assert.equal(title.textContent, 'Storage & sync')
+  link('Journal access').click()
+  button('Log out').click()
+  button('Switch account').click()
+  byId('settings-lock').click()
+  link('Install & updates').click()
+  for (const id of ['offline', 'update-settings-status']) assert.ok(byId(id))
+  for (const id of ['update-check', 'settings-update-now', 'settings-whats-new']) byId(id).click()
+  assert.deepEqual(calls, ['access', 'logout', 'switch', 'lock', 'close access', 'refresh', 'check', 'update', 'news'])
+  media.matches = true
+  media.dispatchEvent(new Event('change'))
+  button('‹ Back to Settings').click()
+  assert.equal(nav.hidden, false)
+  assert.equal(byId('hs-setting-detail').hidden, true)
+  assert.equal(document.activeElement, link('Install & updates'))
+})
+
+test('sample avoids personal services, storage and account actions even on deep links', t => {
+  const unexpected = () => assert.fail('Touched personal state')
+  const { calls, byId, link, button } = page(t, {
+    demo: true, section: 'backups', get: unexpected, sync: { read: unexpected, subscribe: unexpected },
+  })
+  assert.equal(byId('download'), undefined)
+  button('Export sample photos').click()
+  for (const name of ['Storage & sync', 'AI settings', 'Privacy center', 'Journal access']) link(name).click()
+  assert.equal(button('Switch account'), undefined)
+  byId('settings-lock').click()
+  assert.deepEqual(calls, ['drive', 'lock'])
+})
+
+test('deletion requires a second action and cancel is safe', async t => {
+  const { ctx, root, button } = page(t, { section: 'privacy' })
+  button('Delete all entries…').click()
+  assert.equal(document.activeElement, button('Cancel'))
+  button('Cancel').click()
+  assert.ok(ctx.get().draft)
+  button('Delete all entries…').click()
+  await button('Delete all entries').click()
+  assert.equal(ctx.get().draft, null)
+  assert.match(plain(root), /Entries deleted here/)
+  assert.ok(button('Delete all entries…').disabled)
+})
+
+test('backup request, verified file and safe failures have distinct receipts, with no filename or raw error', async t => {
+  const vault = {
+    backup: async () => new Blob(['synthetic']),
+    readBackup: async file => {
+      if (!file.size) throw new Error('private error')
+      return emptyJournal()
+    },
+  }
+  const { byId, root, find, link } = page(t, { section: 'backups', vault })
+  await byId('download').click()
+  assert.equal(document.downloads.length, 1)
+  assert.match(document.downloads[0].download, /^Hair-Stills-\d{4}-\d\d-\d\d\.enc$/)
+  assert.match(byId('backup-status').textContent, /Download requested/)
+  assert.doesNotMatch(plain(root), /File verified/)
+  const picker = find(item => item.type === 'file')
+  picker.files = [new File([], 'personal-name.enc')]
+  await picker.onchange()
+  assert.match(plain(root), /Could not verify/)
+  picker.files = [new File(['fixture'], 'personal-name.enc')]
+  await picker.onchange()
+  assert.equal(picker.value, '')
+  assert.match(plain(root), /File verified/)
+  link('Privacy center').click()
+  assert.match(plain(root), /File verified/)
+  assert.doesNotMatch(plain(root), /private error|personal-name/)
+})
+
+test('new writes and leaving during a download both prevent stale data from being released', async t => {
+  const gate = Promise.withResolvers()
+  const vault = { backup: () => gate.promise }
+  const { byId, ctx, link, button, root } = page(t, { section: 'backups', vault })
+  await ctx.update(journal => { journal.draft = null })
+  await button('Download CSV').click()
+  assert.match(plain(root), /journal changed/i)
+  link('AI settings').click()
+  link('Backups & export').click()
+  const pending = byId('download').click()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(settingsBusy(vault), true)
+  link('AI settings').click()
+  gate.resolve(new Blob(['fixture']))
+  await pending
+  assert.equal(settingsBusy(vault), false)
+  assert.equal(document.downloads.length, 0)
+})
+
+test('phone starts with category list, storage reports low space and persistence requires an explicit action', async t => {
+  let requests = 0
+  const storage = {
+    estimate: async () => ({ usage: 950, quota: 1000 }),
+    persisted: async () => false,
+    persist: async () => { requests++; return true },
+  }
+  Object.defineProperty(navigator, 'storage', { configurable: true, value: storage })
+  t.after(() => { delete navigator.storage })
+  const { root, link, button, byId } = page(t, { phone: true })
+  assert.equal(byId('hs-setting-detail').hidden, true)
+  link('Storage & sync').click()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.match(plain(root), /Space is running low/)
+  assert.equal(requests, 0)
+  const keep = button('Request persistent storage')
+  assert.equal(keep.hidden, false)
+  await keep.click()
+  assert.equal(keep.hidden, true)
+  assert.equal(requests, 1)
+  assert.match(plain(root), /Persistent storage granted/)
+})
+
+test('sync state separates connection, enabled sync and remote confirmation', async t => {
+  const drive = { connection: null }
+  let info = { enabled: false, result: { kind: 'off' } }
+  const listeners = new Set()
+  const sync = {
+    read: () => info,
+    subscribe(listener, signal) {
+      listeners.add(listener)
+      signal.addEventListener('abort', () => listeners.delete(listener))
+      listener()
+    },
+    mountStatus() {},
+  }
+  const { link, cleanup } = page(t, { drive, sync })
+  const storage = link('Storage & sync')
+  const check = (kind, pattern) => {
+    info = { enabled: true, result: { kind } }
+    for (const refresh of listeners) refresh()
+    assert.match(plain(storage), pattern)
+  }
+  assert.match(plain(storage), /sync off/)
+  check('reconnect', /Reconnect Google Drive/)
+  drive.connection = {}
+  check('waiting', /Sync pending/)
+  check('synced', /Synced/)
+  check('offline', /offline/)
+  check('conflict', /Review Drive versions/)
+  cleanup()
+  assert.equal(listeners.size, 0)
+})

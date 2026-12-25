@@ -1,0 +1,41 @@
+# Settings and data controls
+
+On a phone, choose a section and use **Back to Settings** or Escape to return to the list. On wider screens, the list stays beside the details. Use Tab, arrow keys, Home or End in the list and Enter or Space to open a section. Escape returns focus to the selected row on desktop.
+
+## Keep a recoverable copy
+
+1. Open **Storage & sync**. Check for pending edits or a paused connection. The browser estimate covers site storage, including app files. The photo size counts each saved image once even if the draft reuses it. Persistent storage, when granted, still allows you to clear site data. See [Drive sync and readable photos](drive.md).
+2. Open **Backups & export**. If you need full photos and have previews here, get the full copies first. Choose **Download encrypted backup**. Keep the file and original password separately. A download request cannot confirm that a file reached your disk.
+3. Under **Verify a downloaded backup**, choose the saved file. Hair Stills uses the unlocked journal to check the encrypted manifest and photo objects locally. The check works on earlier files from the same journal with the same key. Verification leaves the active journal untouched. It cannot establish that the chosen file contains your latest edits or full-resolution copies.
+4. Before retiring a device, restore a copy in a separate, fresh browser profile. Use the original password and compare dates, photos, notes, drafts and reviews. Keep the original profile until the restored copy is usable.
+
+## Readable files
+
+**Export readable data** offers UTF-8 JSON and CSV. Anyone with the file can read it. Saved dates, observations, measurements, events, photo references and review findings can be sensitive even with the text option off. Enable the checkbox to include notes, event descriptions, custom angle names and review text. These files omit drafts, image bytes, settings, credentials and Drive file references. Use **Export photos** for separate JPEGs. Only the encrypted backup supports full journal recovery.
+
+JSON uses the format identifier `hair-stills-records-v1` with an `includesText` flag and a `records` array. CSV has one header row and the same record types. Read identifiers as strings to preserve leading zeros. CSV arrays use `|` between items. Fields are quoted and embedded quotes are doubled. A leading apostrophe protects formula-like text in spreadsheets. Use JSON for the original text and native types. Empty CSV values can indicate an absent field, an empty string or a null finding.
+
+| Record type | How to read it |
+| --- | --- |
+| session | One saved check-in per `sessionId`. The local `date` is YYYY-MM-DD. `createdMs` is the creation instant in milliseconds since the Unix epoch. The original time zone is unavailable. Same-day check-ins have separate IDs. |
+| photo, earlierPhoto | Join on `sessionId`. Each `photoId` identifies a saved version. Earlier photos retain their original date and condition. A true `preview` flags a reduced local copy. `view` is the stable angle ID. Missing views have no row. |
+| observation | A manual entry. Join on `sessionId`. An empty `view` means the whole check-in. Measured length uses centimeters. Other values are zero-based label indices. Category indices have no rank. |
+| event | Join on `sessionId`. The event code describes a cut, color change, routine change or other event. |
+| report | `reportId` identifies the saved review. Follow `sessionIds` and `photoIds` to the selected evidence. Older reports may omit model or finding data. |
+| finding | Join on `reportId`. Follow `photoIds` in order to the exact current or earlier photos. A pair uses a change scale. A null assessment has the label “Could not assess”. Zero remains a valid value. Check comparability, uncertainty and issues before using the result. |
+
+For a length change, filter observations to metric `32` and the same view. Join sessions by ID and order by date, then creation instant. Subtract the earlier centimeter value from the later one. Leave missing measurements unknown. See [observation meanings](observations.md).
+
+## Privacy and deletion
+
+**Privacy center** shows data destinations and the latest Settings receipts for this unlocked session. These receipts stay in memory and omit filenames, accounts and record content. Locking ends access to them. Verification counts describe the checked file. They can differ from your open journal.
+
+Delete individual check-ins in Journal. To remove all saved reviews or all entries, review the scope in Privacy center and confirm or cancel. Deleting all entries also clears the draft, earlier photos, events, observations and pinned baseline. Access, custom angles and other preferences remain. A newer journal revision requires another review. Deletions can sync. Earlier Drive versions, exported files, backups and provider-held copies require separate attention. Follow the guidance in **Remove copies when leaving Hair Stills**.
+
+## Shell integration
+
+The shell imports `mountSettings(root, ctx)` from [settings.mjs](../src/settings.mjs) and links [settings.css](../src/settings.css) after the base styles. Call the returned synchronous cleanup on navigation. The normal [view context](integration.md) supplies journal access and navigation. Pass `vault`, `settled()`, `lock()`, `checkUpdate()`, `updateNow()`, `whatsNew()`, `getUpdates()` and `refreshUpdates()`. Include `settingsBusy(account?.vault)` in the update guard alongside pending saves. The shell retains ownership of update status and the update banner.
+
+Set `ctx.options.section` to `storage`, `backups`, `privacy`, `access`, `ai` or `updates` for direct entry. Personal sections accept optional mount callbacks `openBackupImport(root)`, `openPrivateData(root)`, `openAccess(root)` and `openAISettings(root)`. Each receives its own empty element and can return synchronous cleanup. Settings invokes cleanup when switching sections as well as when leaving. Optional `logOut()` and `switchAccount()` handle their own navigation guards like `lock()`. The sample skips all personal callbacks and storage operations.
+
+For integration checks, open each link on a phone and desktop. Verify focus return, resizing, text scaling, narrow controls, update status, unavailable Drive and offline use. Check that switching panels during preparation cancels download delivery. With synthetic data, compare a fresh restore to the verified file and confirm that only the reviewed deletion scope changes.
