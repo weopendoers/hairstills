@@ -67,16 +67,20 @@ export function createPrivateData(vault, signal) {
 
   async function transact(kind, mode, visit) {
     check()
+    const opening = connection ??= open(name)
     let db
     try {
-      connection ??= open(name)
-      db = await connection
+      db = await opening
     } catch {
-      connection = null
+      if (connection === opening) connection = null
       throw unavailable()
     }
     check()
-    db.onversionchange = () => { db.close(); connection = null }
+    // Reopen on the next operation. Never replay an interrupted write.
+    db.onclose = db.onversionchange = () => {
+      db.close()
+      if (connection === opening) connection = null
+    }
     return new Promise((resolve, reject) => {
       const tx = db.transaction(storeName, mode, { durability: 'strict' })
       const store = tx.objectStore(storeName)

@@ -8,56 +8,17 @@ The [module](../src/private-data.mjs) provides two independent, opt-in lists for
 
 ## Integration
 
-Add these methods inside the object returned by `vault()` in [vault.mjs](../src/vault.mjs). They reuse its existing key, random nonce, authenticated purpose, encoder, decoder and lock guard. Use the same device storage identity for encryption and database selection. The slot includes the list name and its revision. The key stays in the vault.
+The [vault](../src/vault.mjs) owns `sealPrivate` and `openPrivate`. Both use the local storage identity and an authenticated slot containing the list name and revision. The key stays in the vault. Keep the vault's existing reader for earlier local keys.
 
-```js
-async sealPrivate(slot, value) {
-  checkOpen()
-  const blob = await seal(key, 'private', (this.storageId ?? this.journalId) + '/' + slot, encoder.encode(JSON.stringify(value)))
-  checkOpen()
-  return blob
-},
+The [shell](../src/app.mjs) calls `createPrivateData(vault, lifetime.signal)` once per real unlock and primes activity with a read. Lock aborts the account lifetime before closing the vault. The demo stays disconnected. [Settings](../src/settings.mjs) mounts `mountPrivateData(root, ctx)` under Privacy center and runs its cleanup on navigation.
 
-async openPrivate(slot, blob) {
-  checkOpen()
-  const bytes = await unseal(key, 'private', (this.storageId ?? this.journalId) + '/' + slot, blob)
-  checkOpen()
-  return JSON.parse(decoder.decode(bytes))
-},
-```
+Once a user applies a choice or confirms a deletion, switching Settings panels lets it finish if the journal check passes. A session notice reports the result after the panel closes. Leaving Settings during that check can interrupt it. Reopen Privacy center to check the current choice after a failure. Lock cancels pending work and suppresses notices for the previous unlock. Leaving the panel cancels any readable download that has yet to start.
 
-Import both functions from `./private-data.mjs`. In the shell's `enter` function, inside the real vault branch, use the account lifetime signal. Abort that signal before closing the vault. Pass `privateData: current.privateData` to page contexts. Route a Settings link to `mountPrivateData(root, ctx)` and run the returned cleanup on navigation. Leave the demo disconnected.
-
-```js
-current.privateData = createPrivateData(vault, lifetime.signal)
-void current.privateData.activity().catch(() => {})
-```
-
-Consent must already be known when an event occurs. Until the first successful read or setting change, each list skips recording. A skipped attempt can refresh the choice for future events. Never replay skipped events. If the shell prepares the session before completing unlock, it can record `unlock` at completion when the above read has already succeeded. An immediate `record('unlock')` on a new session always skips that unlock. Keep unlocking independent of storage availability.
+Consent must already be known when an event occurs. Until the first successful read or setting change, each list skips recording. A skipped attempt can refresh the choice for future events. Never replay skipped events. If the shell prepares the session before completing unlock, it can record `unlock` at completion when the initial read has already succeeded. An immediate `record('unlock')` on a new session always skips that unlock. Keep unlocking independent of storage availability.
 
 Call `void ctx.privateData?.record(action)` at the event itself. Only `unlock`, `sync` (completed Drive sync), `backup` (encrypted backup requested), `export` (journal export requested), `ai` (AI dispatched) and `chat-export` are accepted. The private data page already records its own download request. Do not pass event details. Skip temporary chats. Recording returns a promise of a boolean and never needs to delay the main task. False covers off, cancellation, unknown action or failure. A storage failure sets a session warning on the activity panel.
 
-In Chat, read `await ctx.privateData.history()` before offering the save checkbox in the request review. Use only its `limit` to decide whether to offer saving. Keep the checkbox off by default. Call `beginChat` only when the user opts in, at the start of that send. Bind it to that single exchange and its explicit temporary flag. Missing or non-boolean flags default to no history. Keep any storage errors separate from the provider request. For example, capture a promise without awaiting it on the send path.
-
-```js
-const pendingSave = ctx.privateData?.beginChat({ temporary }).catch(() => {
-  ctx.notify('Chat history is unavailable. This exchange will not be saved.')
-  return null
-})
-```
-
-Only on a successful, complete reply for that same request, after the normal cancellation and stale-result checks, use the captured question and final answer. Do not retry a provider call because a local write failed.
-
-```js
-const save = await pendingSave
-if (save && !ctx.signal.aborted) {
-  try {
-    if (!await save({ question, answer })) ctx.notify('This exchange was not saved.')
-  } catch {
-    ctx.notify('Could not save this exchange. Check browser storage.')
-  }
-}
-```
+[Chat](../src/chat.mjs) reads `history()` before offering the save checkbox. Only the limit determines whether the option is available. The checkbox starts off. For an opted-in exchange, capture `beginChat({ temporary: false })` at send time. Missing or non-boolean temporary flags default to no history. Use the returned function only after validating the complete reply for that same request. A completed exchange can finish saving after navigation within the same unlock and account. Keep storage errors separate from the provider request. Never retry a provider call because a local save failed.
 
 Each field must be nonblank plain text up to 32,000 UTF-16 code units. The writer projects onto just the two strings plus an ID and minute timestamp. It rejects common inline image and binary encodings. Extra fields are ignored. There is no reason to read previous exchanges when creating a request. Use the private data page to browse saved text.
 
@@ -71,4 +32,6 @@ Both lists retain the newest event minutes, independent of storage delays. Chat 
 
 `activity()` and `history()` return fresh snapshots including `revision` and `rows`. Pass the displayed revision to `setActivity(enabled, revision)`, `clearActivity(revision)`, `setHistoryLimit(limit, revision)`, `deleteChat(id, revision)`, `clearHistory(revision)` or `exportHistory(revision, deliver)`. Downloads use a synchronous Blob receiver during the final read transaction. A stale revision fails with `CHANGED`. Explicit changes rotate the consent generation, so outstanding appends cannot undo deletion or a change of consent. Competing appends can retry within one generation. Other conflicts require reviewing the latest list. BroadcastChannel and window focus refresh open panels. Transactions enforce the checks independently of notifications.
 
-Run `node --test test/private-data.test.mjs` with Node 24.13+. The [tests](../test/private-data.test.mjs) use synthetic storage, DOM and download receivers with Web Crypto. On the integrated build, verify that a normal send is saved only after opt-in, a temporary send is absent, and no earlier text enters a new request. Check both lists after lock and unlock, a second tab's clear during a pending reply, a canceled export, the contents of an actual download and narrow-screen keyboard navigation. Confirm that the demo and the journal backup contain neither list.
+On focus, the panel checks the revision and recording warning in the background. Unchanged lists keep their controls, pending selection, expanded text and feedback. If another tab commits during decryption, the panel retries the read once. An unexpected database close releases the cached connection so the next operation can reopen storage. Neither recovery path repeats a user action.
+
+Run `node --test test/private-data.test.mjs test/settings.test.mjs test/chat.test.mjs` with Node 24.13+. The [tests](../test/private-data.test.mjs) use synthetic storage, DOM and download receivers with Web Crypto. On the integrated build, verify that a normal send is saved only after opt-in, a temporary send is absent, and no earlier text enters a new request. Check both lists after lock and unlock, a second tab's clear during a pending reply, a canceled export, the contents of an actual download and narrow-screen keyboard navigation. Confirm that the demo and the journal backup contain neither list.

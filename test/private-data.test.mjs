@@ -51,6 +51,11 @@ function storage() {
             return tx
           },
         }
+        const connection = request.result
+        database.disconnect = () => {
+          connection.close()
+          connection.onclose?.()
+        }
         request.onsuccess()
       })
       return request
@@ -361,7 +366,7 @@ class Element {
   }
 }
 
-function page(t, data, demo = false) {
+function page(t, data, demo = false, context = {}) {
   const root = new Element('main')
   const controller = new AbortController()
   const prompts = [], files = [], revoked = []
@@ -374,9 +379,10 @@ function page(t, data, demo = false) {
     return node
   } })
   replace(t, 'URL', { createObjectURL: () => 'blob:fixture', revokeObjectURL: url => revoked.push(url) })
-  const cleanup = mountPrivateData(root, { demo, privateData: data, signal: controller.signal })
+  const cleanup = mountPrivateData(root, { demo, privateData: data, signal: controller.signal, ...context })
   t.after(cleanup)
   return Object.assign(ui, {
+    closePanel: cleanup,
     leave: () => controller.abort(),
     async limit(n) {
       const select = root.find('select')
@@ -454,6 +460,138 @@ test('failed settings writes stay off, stale controls cannot download and unmoun
   block.resume()
   await second.history()
   assert.equal(root.children.length, 0)
+})
+
+test('an unexpected database close lets the next stop and clear reopen storage', async t => {
+  const { first, tab, db } = await setup(t)
+  await first.setActivity(true, null)
+  await first.setHistoryLimit(5, null)
+  await save(first, 1)
+  const pending = await start(first)
+  const activity = await first.activity()
+  const history = await first.history()
+  db.disconnect()
+  await first.setActivity(false, activity.revision)
+  await first.clearHistory(history.revision)
+  assert.equal(await pending(exchange(2)), false)
+  const reopened = tab()
+  assert.equal((await reopened.activity()).enabled, false)
+  assert.deepEqual((await reopened.history()).rows, [])
+})
+
+test('returning to unchanged lists preserves edits, expanded text and failed stop feedback', async t => {
+  const { db, first, second } = await setup(t)
+  await first.setActivity(true, null)
+  await first.setHistoryLimit(5, null)
+  await save(first, 1)
+  let reads = 0
+  const tracked = read => async () => {
+    const result = await read()
+    reads++
+    return result
+  }
+  const { root } = page(t, { ...first, activity: tracked(first.activity), history: tracked(first.history) })
+  await t.waitFor(() => assert.ok(root.find('Stop recording') && root.find('select')))
+  db.fail = true
+  await root.click('Stop recording')
+  db.fail = false
+  assert.match(root.text(), /Could not finish/)
+  const select = root.find('select')
+  select.value = '0'
+  select.onchange()
+  const details = root.find('details')
+  details.open = true
+  reads = 0
+  window.dispatchEvent(new Event('focus'))
+  await t.waitFor(() => assert.equal(reads, 2))
+  assert.equal(root.find('select') === select, true)
+  assert.equal(root.find('details').open, true)
+  assert.equal(root.find('Apply').disabled, false)
+  assert.match(root.text(), /Could not finish/)
+  const slow = pause(first.vault, 'openPrivate')
+  window.dispatchEvent(new Event('focus'))
+  await slow.waiting
+  await second.clearHistory((await second.history()).revision)
+  slow.resume()
+  await t.waitFor(() => assert.ok(root.find('No saved exchanges.') || root.find('Try again')))
+  assert.ok(root.find('No saved exchanges.'))
+  assert.equal(root.find('select').value, '5')
+  assert.doesNotMatch(root.text(), /Fictional answer/)
+})
+
+test('focus after a transient read error restores the actual choice', async t => {
+  const { first } = await setup(t)
+  await first.setHistoryLimit(20, null)
+  let available = false
+  const { root } = page(t, { ...first, history: async () => {
+    if (!available) throw new Error()
+    return first.history()
+  } })
+  await t.waitFor(() => assert.ok(root.find('Try again')))
+  available = true
+  window.dispatchEvent(new Event('focus'))
+  await t.waitFor(() => assert.equal(root.find('select')?.value, '20'))
+})
+
+for (const fail of [false, true]) test('confirmed stop survives leaving the panel and reports the result, fail=' + fail, async t => {
+  const { db, first, second } = await setup(t)
+  await first.setActivity(true, null)
+  const gate = Promise.withResolvers(), notices = []
+  const ui = page(t, first, false, { assertCurrent: () => gate.promise, sessionNotice: text => notices.push(text) })
+  await t.waitFor(() => assert.ok(ui.root.find('Stop recording')))
+  const stopping = ui.root.click('Stop recording')
+  ui.closePanel()
+  db.fail = fail
+  gate.resolve()
+  await stopping
+  assert.equal((await second.activity()).enabled, fail)
+  assert.equal(ui.root.children.length, 0)
+  assert.equal(notices.length, 1)
+  assert.match(notices[0], fail ? /Could not finish/ : /Recording stopped/)
+})
+
+test('leaving cancels a pending readable download even when the journal stays open', async t => {
+  const { first, second } = await setup(t)
+  await first.setHistoryLimit(5, null)
+  await save(first, 1)
+  const gate = Promise.withResolvers(), notices = []
+  const context = { assertCurrent: () => gate.promise, sessionNotice: text => notices.push(text) }
+  const ui = page(t, first, false, context)
+  ui.accept = true
+  await t.waitFor(() => assert.ok(ui.root.find('Download readable JSON')))
+  const download = ui.root.click('Download readable JSON')
+  ui.closePanel()
+  gate.resolve()
+  await download
+  assert.deepEqual(ui.files, [])
+  assert.deepEqual(notices, [])
+  assert.equal((await second.history()).rows.length, 1)
+})
+
+for (const lock of [false, true]) test('leaving during a confirmed clear respects the active unlock, lock=' + lock, async t => {
+  const { first, second } = await setup(t)
+  await first.setHistoryLimit(5, null)
+  await save(first, 1)
+  const pending = await start(first)
+  const gate = Promise.withResolvers(), notices = []
+  const ui = page(t, first, false, { assertCurrent: () => gate.promise, sessionNotice: text => notices.push(text) })
+  ui.accept = true
+  await t.waitFor(() => assert.ok(ui.root.find('Clear chat history')))
+  const clearing = ui.root.click('Clear chat history')
+  ui.closePanel()
+  if (lock) first.lock()
+  gate.resolve()
+  await clearing
+  if (lock) {
+    assert.deepEqual(notices, [])
+    await assert.rejects(pending(exchange(2)), { name: 'AbortError' })
+  } else {
+    assert.match(notices[0], /Chat history cleared/)
+    assert.equal(await pending(exchange(2)), false)
+  }
+  const { limit, rows } = await second.history()
+  assert.equal(limit, 5)
+  assert.deepEqual(rows.map(row => row.question), lock ? [exchange(1).question] : [])
 })
 
 test('demo never opens private storage', async t => {

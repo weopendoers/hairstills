@@ -81,7 +81,7 @@ function historyControls(body, data, { limit, rows, revision }, run, download) {
   const transfers = node('div', '', 'row')
   transfers.append(button('Download readable JSON', () => {
     if (confirm('Download all saved questions and answers as an unencrypted file? Anyone with the file can read it. Keep it somewhere private.'))
-      return run(() => data.exportHistory(revision, download), 'Download requested. Check your downloads.')
+      return run(() => data.exportHistory(revision, download), 'Download requested. Check your downloads.', { download: true })
   }), button('Clear chat history', () => {
     if (confirm('Delete all saved exchanges? This cannot be undone. Your saving choice and downloaded copies will remain.'))
       return run(() => data.clearHistory(revision), 'Chat history cleared.')
@@ -131,24 +131,36 @@ export function mountPrivateData(root, ctx) {
     const body = node('div', '', 'stack')
     section.append(node('h2', title), node('p', description), status, body)
     view.append(section)
-    let version = 0, busy = false
-    async function refresh(message = '', focus = false) {
+    let version = 0, busy = false, displayed
+    async function refresh({ message = '', focus = false, background = false, retry = true } = {}) {
       if (signal.aborted || busy) return
       const request = ++version
-      body.replaceChildren()
-      status.hidden = false
-      status.textContent = 'Checking…'
+      if (!background) {
+        displayed = undefined
+        body.replaceChildren()
+        status.hidden = false
+        status.textContent = 'Checking…'
+      }
       try {
         const state = await read()
         if (signal.aborted || version !== request) return
+        // A focus check should not close an exchange or reset a pending choice.
+        if (displayed && state.revision === displayed.revision && state.missed === displayed.missed) return
+        body.replaceChildren()
         render(body, data, state, run, download)
+        displayed = { revision: state.revision, missed: state.missed }
         status.textContent = message
         status.hidden = !message
       } catch (error) {
         if (signal.aborted || version !== request) return
+        displayed = null
+        body.replaceChildren()
+        // A competing write can land during decryption. Only retry the read.
+        if (error.code === 'CHANGED' && retry) return refresh({ focus, retry: false })
         status.hidden = false
-        status.textContent = 'Could not read this list. Check browser storage and try again.'
-        body.append(button('Try again', () => refresh('', true)))
+        status.textContent = error.code === 'CHANGED' ? 'This list changed. Try again.' :
+          'Could not read this list. Check browser storage and try again.'
+        body.append(button('Try again', () => refresh({ focus: true })))
         if (error.code === 'DAMAGED') body.append(button('Delete unreadable list and turn off', () => {
           if (confirm('Delete this unreadable list and stop saving? This cannot be undone.'))
             return run(() => data.resetDamaged(kind, error.revision), 'List deleted. Saving is off.')
@@ -159,17 +171,20 @@ export function mountPrivateData(root, ctx) {
         status.focus()
       }
     }
-    async function run(work, success) {
+    async function run(work, success, { download = false } = {}) {
       if (signal.aborted || busy) return
       const finish = ctx.beginTask?.()
       busy = true
       version++
+      displayed = undefined
       status.hidden = false
       status.textContent = 'Working…'
       body.replaceChildren()
       try {
         await ctx.assertCurrent?.()
-        signal.throwIfAborted()
+        // Confirmed changes belong to the unlock. Readable files require this view.
+        if (download) signal.throwIfAborted()
+        data.signal.throwIfAborted()
         await work()
       } catch (error) {
         success = error.code === 'CHANGED' ? 'This list changed. Review it and try again.' :
@@ -177,11 +192,15 @@ export function mountPrivateData(root, ctx) {
       } finally {
         finish?.()
         busy = false
-        await refresh(success, true)
+        await refresh({ message: success, focus: true })
+        if (signal.aborted && !download && !data.signal.aborted) ctx.sessionNotice?.(title + ' · ' + success)
       }
     }
     data.events.addEventListener(kind, () => refresh(), { signal })
-    window.addEventListener('focus', () => refresh(), { signal })
+    window.addEventListener('focus', () => {
+      // An error panel (null) can recover. Leave an initial or post-action read alone.
+      if (displayed !== undefined) void refresh({ background: true })
+    }, { signal })
     void refresh()
   }
   panel('activity', 'Local activity',
