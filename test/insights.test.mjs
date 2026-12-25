@@ -6,7 +6,8 @@ import { validate } from '../src/vault.mjs'
 import { comparisonPlan, evidenceJournal, sessionLabels } from '../src/compare.mjs'
 import { emptyJournal, removeHistoryPhoto } from '../src/shared.mjs'
 import { sample } from '../src/sample.mjs'
-import { insightsData, insightsRange, latestLengthInterval, manualDifference, monthlyReview, reading, startOfRange } from '../src/insights-data.mjs'
+import { insightsData, latestLengthInterval, manualDifference, monthlyReview, reading, startOfRange } from '../src/insights-data.mjs'
+import { windowData } from '../src/trends.mjs'
 
 const photo = id => ({ id, blob: new Blob(['fictional'], { type: 'image/jpeg' }) })
 const session = (id, date, condition = 'dry', observations = []) => ({
@@ -29,9 +30,10 @@ test('calendar ranges clamp month ends and require both dates of a comparison', 
   journal.reports = [report('first-review', 1, [early.id, late.id],
     [finding('29', 'crown', 2, [early.photos.crown.id, late.photos.crown.id])])]
   const data = insightsData(journal)
-  assert.equal(insightsRange(data, '2026-05-31', 3).changes.length, 0)
-  assert.deepEqual(insightsRange(data, '2026-05-31', 6).sessions.map(item => item.id), [early.id, late.id])
-  assert.equal(insightsRange(data, '2026-05-31', 6).changes.length, 1)
+  const windowFor = months => windowData(data, startOfRange(late.date, months), late.date)
+  assert.equal(windowFor(3).changes.length, 0)
+  assert.deepEqual(windowFor(6).sessions.map(item => item.id), [early.id, late.id])
+  assert.equal(windowFor(6).changes.length, 1)
 })
 
 test('latest repeat of the same evidence replaces its trend point and does not merge with manual observations', () => {

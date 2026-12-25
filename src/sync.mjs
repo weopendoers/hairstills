@@ -1,6 +1,6 @@
 import { mountPassword } from './access.mjs'
 import { GOOGLE_CLIENT_ID } from './config.mjs'
-import { beginGoogle, connectWindow, ExportError } from './google.mjs'
+import { beginGoogle, sealSelection, ExportError } from './google.mjs'
 import { createCloud, sha256 } from './cloud.mjs'
 import { inventory, verifyInventory, PREVIEW_MIN_EDGE, prepareUploads, rememberUploads, getHD, keepPreview, SyncError } from './photo-sync.mjs'
 import { emptyJournal, angleNames } from './shared.mjs'
@@ -76,7 +76,7 @@ function photoView(drive,options,pending){
   return view
 }
 
-export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=connectWindow,connect=createCloud,measure}={}){
+export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogle,connect=createCloud,measure}={}){
   root.className='stack hm-settings hm-sync'
   const {drive,signal,sync,options={}}=ctx
   const status=el('p','','hint')
@@ -283,14 +283,14 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=connectWin
     if(!drive.connection){
       const intro=panel('Connect your Drive')
       intro.append(el('p','Connect to sync your encrypted journal or manage readable photo copies.'),
-        hint('Google grants access to files used with Hair Stills. Choose which feature to use after checking the account below.'))
-      intro.append(button('Connect Google Drive',()=>run('Choose your account in the sign-in window…',async pending=>{
-        const account=await authorize(client,pending)
+        hint('Google opens in this tab. Unlock this journal again after choosing your account. Only files used with Hair Stills are accessible.'))
+      intro.append(button('Connect Google Drive',()=>run('Opening Google…',async pending=>{
+        await ctx.assertCurrent()
         pending.throwIfAborted()
-        if(sync)await sync.connected(account)
-        else drive.connection=account
-        waitForExpiry()
-        return refresh(pending)
+        const selection=await sealSelection(ctx.vault,options)
+        pending.throwIfAborted()
+        await authorize(client,pending,ctx.resumeSlot??'browser',globalThis,selection)
+        return 'Opening Google…'
       }),'primary'))
       content.append(intro)
       return
@@ -536,7 +536,7 @@ function mountJournalControls(root,sync,drive,signal,run){
   let lastConflict
   const connected=el('strong')
   root.append(el('h2','Encrypted journal sync'),connected,
-    hint('Sync saved check-ins, photos, preferences and reports. Drafts stay here. Changes to a draft’s source wait until you finish or discard it. Keep your password or earlier recovery key to unlock the files.'),
+    hint('Sync saved check-ins, photos, preferences and reports. Drafts stay here. Changes to a draft’s source wait until you finish or discard it. Keep your password to unlock the files.'),
     hint('My Drive/OpenDoers/HairStills/Journals holds a full encrypted copy per version, including saved photos. All versions count toward your Drive storage. Earlier copies can include photos you later delete.'),
     status,storage,check,actions,review)
   actions.append(enable,retry,pause)
@@ -601,7 +601,7 @@ function mountJournalControls(root,sync,drive,signal,run){
 export function mountGoogleStart(root,{
   signal,onOpen,onBack,client=GOOGLE_CLIENT_ID,authorize=beginGoogle,connect=createCloud,returned,
   createVault,restoreVault,getCheckpoint=checkpoint,
-  autoStart=false,onAccount=async()=>false,
+  autoStart=false,copyOnly=false,onAccount=async()=>false,
 }){
   root.className='stack hm-settings hm-sync'
   const status=hint('')
@@ -629,9 +629,6 @@ export function mountGoogleStart(root,{
           if(await onAccount(account,pending))return
           pending.throwIfAborted()
           await findVersions()
-        }catch(error){
-          if(error?.canceled&&!pending.aborted&&onBack)return onBack()
-          throw error
         }finally{
           content.hidden=leaving
         }
@@ -707,8 +704,30 @@ export function mountGoogleStart(root,{
       render(true)
     },'quiet')
     content.replaceChildren(el('strong',account.email))
+    if(copyOnly){
+      if(!current.length&&!snapshots.length){
+        content.append(hint('No recoverable encrypted journals were found.'))
+      }else{
+        content.append(hint('Restore a separate journal in empty browser-only storage. Sync starts off. Enabling it later can reconnect this copy to the same Drive history.'))
+        showForm([...current,...snapshots].sort(latest),true)
+      }
+      return
+    }
     if(!files.length&&!incomplete.size)showForm([])
-    if(current.length)showForm(current.sort(latest))
+    if(current.length){
+      showForm(current.sort(latest))
+      if(!incomplete.size&&!hasObjectHistory){
+        content.append(button('Start a separate journal',()=>{
+          content.replaceChildren(el('strong',account.email),
+            hint('A new journal uses a separate password. Existing Drive journals stay in place and need their original password.'))
+          showForm([])
+          content.append(button('Back to journals',()=>{
+            setupController?.abort()
+            return open('Checking journals…',findVersions)
+          },'quiet'),change)
+        },'quiet'))
+      }
+    }
     if(incomplete.size){
       content.append(el('h2','Incomplete Drive history'),
         hint('Some versions are missing or unavailable. Check Drive Trash and sharing to resume sync.'))
@@ -749,9 +768,9 @@ export function mountGoogleStart(root,{
       content.append(setup)
       setupController=new AbortController()
       const signal=AbortSignal.any([pending,setupController.signal])
-      mountPassword(setup,{signal,action,disclosure,onReady:async secret=>{
+      mountPassword(setup,{signal,action,disclosure,onReady:async password=>{
         signal.throwIfAborted()
-        await open('Creating encrypted journal…',()=>save(secret),true)
+        await open('Creating encrypted journal…',()=>save(password),true)
       }})
       return
     }
@@ -772,7 +791,6 @@ export function mountGoogleStart(root,{
       form.append(hint('Choose the version you want to open. Drive keeps the other versions available.'))
     }else form.append(hint('Saved '+versionDate(versions[0])))
     const password=input(form,'Password','current-password')
-    form.append(hint('If you have an earlier recovery key, enter it here with the hyphens.'))
     const submit=el('button',action,'primary')
     submit.type='submit'
     form.append(hint(localOnly?
@@ -795,12 +813,12 @@ export function mountGoogleStart(root,{
     status.textContent='Google Drive access expired. Change Google account to reconnect.'
     return false
   }
-  async function save(secret,selected=null,localOnly=false){
+  async function save(password,selected=null,localOnly=false){
     if(!checkAccess())throw new ExportError(status.textContent)
     let vault
     if(!selected){
       back.disabled=true
-      vault=createVault?await createVault(secret,emptyJournal(),account):await create(secret,emptyJournal())
+      vault=createVault?await createVault(password,emptyJournal(),account):await create(password,emptyJournal())
     }else{
       // Never silently resume an old checkpoint when recovering a disconnected copy.
       if(localOnly&&await getCheckpoint(selected.journalId).read()){
@@ -813,7 +831,7 @@ export function mountGoogleStart(root,{
       pending.throwIfAborted()
       status.textContent='Unlocking and saving journal…'
       back.disabled=true
-      vault=restoreVault?await restoreVault(blob,secret,account):await restore(blob,secret)
+      vault=restoreVault?await restoreVault(blob,password,account):await restore(blob,password)
     }
     if(pending.aborted){vault.close();return}
     if(selected&&(selected.journalId!==vault.journalId||selected.revision!==vault.revision)){

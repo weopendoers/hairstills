@@ -1,6 +1,6 @@
 import {vaultDatabase} from './accounts.mjs'
 import {mountPassword} from './access.mjs'
-import {returnGoogle} from './google.mjs'
+import {returnGoogle,openSelection as openDriveSelection} from './google.mjs'
 import {deviceAvailable} from './passkey.mjs'
 import {mountDeviceSettings} from './access-device.mjs'
 import {knownSlots,signedOut,signOut,lockMinutes,setLockMinutes,chooseProfile,previousProfile,rememberProfile} from './profiles.mjs'
@@ -129,7 +129,7 @@ byId('dismiss').onclick=()=>dialog.close()
 dialog.onclose=()=>{if(!dialog.open){byId('msg-body').replaceChildren();byId('accept').onclick=null}}
 byId('privacy').onclick=()=>message('Your photos and data',
   '<p>Hair Stills stores an encrypted journal in this browser. You can use it without an account. The hosting service receives web requests when you load or update the app.</p>'+
-  '<p>Keep your password or earlier recovery key. Google and OpenDoers cannot reset it. Clearing site data, changing the web address or losing this device can make the journal unavailable. Keep an encrypted backup elsewhere.</p>'+
+  '<p>Keep your password. Google and OpenDoers cannot reset it. Clearing site data, changing the web address or losing this device can make the journal unavailable. Keep an encrypted backup elsewhere.</p>'+
   '<p>Optional journal sync stores encrypted journal versions in your Google Drive. They can include saved photos, notes and reviews. Drafts stay in this browser until saved or discarded. Your journal password unlocks them. Deletions sync to other devices, and older Drive versions can still contain deleted data.</p>'+
   '<p>Photo exports make readable JPEG copies in the destination you choose. Deleting a check-in leaves separately exported files and downloaded backups in place.</p>'+
   '<p>Optional AI sends only the reviewed selection to OpenAI using your own key. Charges and provider retention can apply. The key stays in memory for this session. Chat shares your question and chosen context. Optional saved text and activity stay encrypted in this browser, outside backups and sync. Manage them in Privacy center.</p>'+
@@ -155,7 +155,7 @@ function header(page){
   })
   if(status){
     const button=byId('global-sync'), label=byId('global-sync-label'), sync=account.sync
-    button.onclick=()=>{if(page!=='sync')go('sync')}
+    button.onclick=()=>{if(activeView?.gate!=='google'&&page!=='sync')go('sync')}
     refreshBadge=()=>{
       const state=sync.read()
       const [short,detail]=syncBadge({...state,stale})
@@ -180,7 +180,7 @@ function clearView(){
   main.replaceChildren()
   window.scrollTo(0,0)
 }
-function gate(mode=existing?'unlock':'home',connection=null){
+function gate(mode=existing?'unlock':'home',connection=null,resumeSync=false){
   clearView()
   activeView={gate:mode}
   header()
@@ -198,16 +198,17 @@ function gate(mode=existing?'unlock':'home',connection=null){
       '<button class="primary" id="start">Start a journal '+icon('arrow')+'</button>')+'</div>'+
     '<div class="row hm-start-links"><button class="quiet" id="sample">Try a sample</button><button class="quiet" id="restore">Restore an encrypted backup</button></div>':
     '<h1>'+(fresh?'Create your journal':importing?'Restore your journal':'Welcome back')+'</h1>'+
-    (fresh?'<p>Your journal stays encrypted in this browser. Clearing site data can erase it. Download a backup after saving photos.</p><div id="setup-key"></div>':
+    (fresh?'<p>Your journal stays encrypted in this browser. Clearing site data can erase it. Download a backup after saving photos.</p><div id="setup-password"></div>':
     (connection?'<p>Connected to '+esc(connection.email)+'. Unlock the saved journal on this device.</p>':
       existing&&GOOGLE_CLIENT_ID?'<button class="primary" id="google">Continue with Google</button>':'')+
-    '<p>'+(importing?'Choose an encrypted backup and use its original password or recovery key.':'This browser has a saved journal. You can unlock it offline.')+'</p>'+
+    '<p>'+(importing?'Choose an encrypted backup and use its original password.':'This browser has a saved journal. You can unlock it offline.')+'</p>'+
     (!importing?'<button id="device" hidden>Unlock with passkey</button>':'')+
     '<form id="auth" class="stack">'+
     (importing?'<label>Backup file<input type="file" required id="file"></label>':'')+
     '<label>Password<input type="password" autocomplete="current-password" id="password" required minlength="6" maxlength="256" autocapitalize="off" spellcheck="false"></label>'+
     '<p class="problem" role="alert" id="problem" hidden></p><button class="primary">'+(importing?'Restore backup':'Unlock journal')+'</button></form>'+
-    '<details><summary>Need help unlocking?</summary><p class="hint">If you saved a recovery key earlier, enter it here with the hyphens. Google can find your files but can’t reset your password. If you set up a passkey, try it on that device.</p></details>')+
+    '<details><summary>Need help unlocking?</summary><p class="hint">Enter the password you saved for this journal. Google can find your files but can’t reset your password. If you set up a passkey, try it on that device.</p></details>')+
+    (profile.slot&&connection&&!resumeSync?'<button class="quiet" id="drive-copy" hidden>Restore a separate copy from Drive</button>':'')+
     (existing?'<button class="quiet" id="sample">Explore the sample journal</button>'+
       (profile.slot&&!connection?'<button class="quiet" id="original">Open browser-only storage</button>':'')+
       (connection?'<button class="quiet" id="back">Disconnect and go back</button>':''):
@@ -235,6 +236,15 @@ function gate(mode=existing?'unlock':'home',connection=null){
     })
     main.querySelector('.hm-auth').append(selector)
   }
+  const copy=byId('drive-copy')
+  if(copy){
+    exists({}).then(saved=>{if(!viewSignal.aborted&&!saved)copy.hidden=false}).catch(()=>{})
+    copy.onclick=()=>attempt(async()=>{
+      if(await exists({}))return notify('Browser-only storage already has a journal.')
+      viewSignal.throwIfAborted()
+      googleStart(connection,true)
+    })
+  }
   if(byId('device')&&!signedOut(profile)&&vaultStore.hasDeviceUnlock){
     const signal=controller.signal, button=byId('device')
     Promise.all([vaultStore.hasDeviceUnlock(profile),deviceAvailable()]).then(([ready,available])=>{
@@ -243,7 +253,7 @@ function gate(mode=existing?'unlock':'home',connection=null){
     button.onclick=()=>attempt(async()=>{
       const vault=await vaultStore.unlockWithDevice({...profile,signal})
       if(signal.aborted||signedOut(profile)){vault.close();return}
-      enter(vault,vault.journal,connection?.expires>Date.now()?connection:null)
+      enter(vault,vault.journal,connection?.expires>Date.now()?connection:null,resumeSync)
     })
   }
   if(home){
@@ -260,11 +270,11 @@ function gate(mode=existing?'unlock':'home',connection=null){
   })
   if(fresh){
     const signal=controller.signal
-    cleanup=mountPassword(byId('setup-key'),{signal,onReady:async secret=>{
+    cleanup=mountPassword(byId('setup-password'),{signal,onReady:async password=>{
       if(loginBusy)throw Error()
       loginBusy=true
       try{
-        const vault=await create(secret,emptyJournal(),profile)
+        const vault=await create(password,emptyJournal(),profile)
         if(signal.aborted){vault.close();void refreshOpening();return}
         existing=true
         enter(vault,vault.journal)
@@ -305,7 +315,7 @@ function gate(mode=existing?'unlock':'home',connection=null){
       const vault=importing?await restore(byId('file').files[0],password,profile):await unlock(password,profile)
       if(signal.aborted){vault.close();void refreshOpening();return}
       existing=true
-      enter(vault,vault.journal,connection?.expires>Date.now()?connection:null)
+      enter(vault,vault.journal,connection?.expires>Date.now()?connection:null,resumeSync)
       if(importing) navigator.storage?.persist?.().catch(()=>{})
     })
   }
@@ -318,7 +328,7 @@ function restoreSelection(){
   existing=priorGoogleSelection.existing
   priorGoogleSelection=null
 }
-function googleStart(returned){
+function googleStart(returned,copyOnly=false){
   priorGoogleSelection={profile,existing}
   clearView()
   activeView={gate:'google'}
@@ -328,8 +338,11 @@ function googleStart(returned){
   main.append(outlet)
   let target={}
   cleanup=mountGoogleStart(outlet,{
-    signal,autoStart:true,returned,
+    signal,autoStart:true,returned,copyOnly,
     async onAccount(connection,pending){
+      // Recovery writes only to an empty browser-only slot. The normal
+      // account journal and its Drive settings stay untouched.
+      if(copyOnly)return false
       const selection=await chooseProfile(connection,{exists,originalId:vaultStore.originalId,checkpoint})
       pending.throwIfAborted()
       target=selection.options
@@ -339,8 +352,8 @@ function googleStart(returned){
       gate('unlock',connection)
       return true
     },
-    createVault:(key,journal)=>create(key,journal,target),
-    restoreVault:(file,key)=>restore(file,key,target),
+    createVault:(password,journal)=>create(password,journal,target),
+    restoreVault:(file,password)=>restore(file,password,target),
     getCheckpoint:id=>checkpoint(target.slot?vaultDatabase(target)+':'+id:id),
     onBack:()=>{if(!signal.aborted){restoreSelection();gate()}},
     onOpen:(vault,connection)=>{
@@ -354,11 +367,11 @@ function googleStart(returned){
   main.focus({preventScroll:true})
 }
 
-function enter(vault,journal,connection){
+function enter(vault,journal,connection,resumeSync=false){
   priorGoogleSelection=null
   const lifetime=new AbortController()
   const aiSession={}
-  let grant=connection
+  let grant=resumeSync?null:connection
   const drive={
     get connection(){return grant},
     set connection(value){
@@ -397,13 +410,30 @@ function enter(vault,journal,connection){
     }
   }
   checkVisibility(document.hidden)
-  go('overview')
+  if(!resumeSync)return go('overview')
+  clearView()
+  activeView={gate:'google'}
+  header()
+  main.textContent='Reconnecting Drive…'
+  const resume=async()=>{
+    if(!connection)throw Error()
+    await current.sync.connected(connection)
+    let options={}
+    try{options=await openDriveSelection(vault,resumeSync.selection)}
+    catch{if(account===current)notify('Select your photos again. Your journal is unchanged.')}
+    if(account===current&&activeView?.gate==='google')go('sync',options)
+  }
+  void resume().catch(()=>{
+    if(account!==current)return
+    notify('Could not reconnect. Choose the original Google account and try again.')
+    if(activeView?.gate==='google')go('sync')
+  })
 }
 function accessPanel(root,ctx){
   root.innerHTML='<div class="stack"><label>Lock after time in the background<select id="lock-delay">'+
     [1,5,15].map(n=>'<option value="'+n+'">'+n+' minute'+(n===1?'':'s')+'</option>').join('')+
     '</select></label><p class="hint">Applies to all journals in this browser. Closing the page locks immediately.</p>'+
-    '<div id="device-panel"></div><p class="hint">Lock keeps your passkey shortcut. Log out also pauses that shortcut until you enter your password or earlier recovery key. Both end this tab’s Google connection. Saved journals and your Google sign-in outside Hair Stills stay in place.</p></div>'
+    '<div id="device-panel"></div><p class="hint">Lock keeps your passkey shortcut. Log out also pauses that shortcut until you enter your password. Both end this tab’s Google connection. Saved journals and your Google sign-in outside Hair Stills stay in place.</p></div>'
   const delay=root.querySelector('#lock-delay')
   delay.value=String(lockMinutes())
   delay.onchange=()=>{
@@ -507,7 +537,7 @@ function showPage(page,options){
   }
   const ctx={demo:current.demo,signal,options,get:current.store.get,
     assertCurrent,drive:current.drive,sync:current.sync,
-    vault:current.vault,settled:current.store.settled,aiSession:current.aiSession,chatAvailable:true,
+    vault:current.vault,settled:current.store.settled,aiSession:current.aiSession,resumeSlot:profile.slot,
     lock:()=>leave(lock),logOut:()=>leave(()=>{
       const paused=signOut(profile)
       lock()
@@ -738,9 +768,29 @@ async function loadProfile(){
   // Leaving this page while the callback or storage check is in flight
   // already reset the gate. Never resume that superseded Google attempt.
   if(activeView)return
+  if(result.connection&&result.resume){
+    const target=result.resume==='browser'?{}:{slot:result.resume}
+    const available=await exists(target)
+    if(available&&!target.slot){
+      const id=await vaultStore.originalId()
+      const savedLink=id&&await checkpoint(id).read()
+      if(activeView)return
+      if(savedLink?.enabled&&savedLink.accountId!==result.connection.accountId){
+        gate()
+        notify('Choose the Google account linked to this journal.')
+        return
+      }
+    }
+    if(activeView)return
+    if(!available){gate();notify('Journal unavailable. Reopen the journal and try again.');return}
+    priorGoogleSelection={profile,existing}
+    profile=target
+    existing=true
+    return gate('unlock',result.connection,{selection:result.selection})
+  }
   if(result.connection)return googleStart(result.connection)
   gate()
-  if(result.canceled)notify('Google sign-in was canceled or expired. Try again when ready.')
+  if(result.error)notify(result.error)
 }
 loadProfile().catch(()=>{
   main.innerHTML='<h1>Storage is unavailable</h1><p>Allow local site data or use a regular browser window, then reload. Your data has not been replaced.</p><button>Retry</button>'

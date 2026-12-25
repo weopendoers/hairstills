@@ -158,7 +158,6 @@ export function mountOverview(root, ctx, icon) {
     button.onclick = go('insights',{metric:item.id,view:item.view})
     find('.reading-list').append(button)
   }
-  if (!trends.length) find('.reading-list').textContent = 'Choose measurements to follow over time.'
   for (const row of sessions.slice(0,4)) {
     const button = document.createElement('button')
     button.innerHTML = '<span>'+esc(labels.get(row.id))+'<small>'+esc(Object.keys(row.photos).length===1?'1 photo':Object.keys(row.photos).length+' photos')+'</small></span>›'

@@ -4,7 +4,6 @@ import { deviceAvailable } from '../src/passkey.mjs'
 import { create, exists, hasDeviceUnlock, restore, unlock, unlockWithDevice, validate } from '../src/vault.mjs'
 import { archiveRetakes, emptyJournal, removeHistoryPhoto, writer } from '../src/shared.mjs'
 import { accountSlot } from '../src/accounts.mjs'
-import { generateRecoveryKey } from '../src/recovery.mjs'
 import { initialBackup } from './fixtures/hair-stills-backups.mjs'
 
 const PASSWORD = 'Fictional rehearsal only'
@@ -788,7 +787,7 @@ test('account slots isolate journals, checkpoint IDs and photo objects without c
   }
   const local = await create(PASSWORD, journal())
   const expected = journalWithObservations()
-  const secret = generateRecoveryKey()
+  const secret = 'Fictional account password'
   const source = await create(secret, expected, first)
   assert.equal(local.storageId, local.journalId)
   assert.notEqual(source.journalId, local.journalId)
@@ -858,7 +857,7 @@ function mockPlatform(t) {
 test('explicit device setup and local revocation leave journal, backup and manual access intact', async t => {
   const platform = mockPlatform(t)
   const expected = journalWithObservations()
-  const password = generateRecoveryKey()
+  const password = 'Fictional device password'
   const owner = await create(password, expected)
   const before = await owner.backup()
   assert.equal(await deviceAvailable(), true)
@@ -1003,8 +1002,8 @@ test('dispatch starts only on the current durable revision and an active signal'
   other.close()
 })
 
-test('a separate password copy restores legacy data including drafts without changing the source or its backups', async () => {
-  const original = generateRecoveryKey()
+test('a password copy preserves the original hyphenated password, drafts and backups', async () => {
+  const original = 'TEST-TEST-TEST-TEST-TEST-TEST-TEST-TEST'
   const state = journal()
   const source = await create(original, state)
   const before = await source.backup()
@@ -1015,9 +1014,15 @@ test('a separate password copy restores legacy data including drafts without cha
   await assert.rejects(source.readBackup(copy), { code: 'DIFFERENT_JOURNAL' })
   source.close()
   await assert.rejects(unlock(PASSWORD), { code: 'AUTH' })
+  await assert.rejects(unlock(original.replaceAll('-', '')), { code: 'AUTH' })
+  await assert.rejects(unlock(original.toLowerCase()), { code: 'AUTH' })
   const reopened = await unlock(original)
   await assertJournal(reopened.journal, state)
   reopened.close()
+  storage = isolatedStorage()
+  const originalBackup = await restore(before, original)
+  await assertJournal(originalBackup.journal, state)
+  originalBackup.close()
   storage = isolatedStorage()
   await assert.rejects(restore(copy, original), { code: 'AUTH' })
   const restored = await restore(copy, PASSWORD)

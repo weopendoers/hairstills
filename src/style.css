@@ -50,7 +50,7 @@ button.danger,.problem{color:#982d1c}
 .hm-update{margin-top:10px;padding:4px 12px;font-size:.9rem}
 .hm-update .hm-heading>div:first-child{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .hm-update button{min-height:40px;padding:6px 10px}
-.hm-update .hint:empty,.hm-update-status:empty{display:none}
+.hm-update .hint:empty{display:none}
 .hm-journal-change{margin-bottom:18px}
 #storage-mode{overflow-wrap:anywhere}
 .hm-eyebrow{font-size:.76rem;font-weight:660;letter-spacing:.12em;color:var(--green);text-transform:uppercase}
@@ -75,7 +75,6 @@ button.danger,.problem{color:#982d1c}
 .hm-start input{width:100%}
 .hm-start form button{width:100%}
 .hm-start .problem{font-size:.95rem}
-.hm-blank{margin-block:38px}
 .hm-empty{padding:32px 0;max-width:640px;margin:auto}
 .hm-empty h2{font-size:2rem}
 .hm-empty .hm-pair{margin-block:8px}
@@ -172,8 +171,6 @@ button.danger,.problem{color:#982d1c}
 
 }
 
-.hm-start #setup-key input[type=checkbox]{width:auto;margin-right:8px}
-.hm-start #setup-key label:has(input[type=checkbox]){display:block}
 .hm-start summary{color:var(--green);font-weight:550;padding:8px 0}
 
 .hm-journal-tools select{min-width:0;max-width:58%;min-height:44px}

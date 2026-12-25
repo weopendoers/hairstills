@@ -2,7 +2,7 @@ import { mountPassword } from './access.mjs'
 import { deviceAvailable } from './passkey.mjs'
 
 // Mount only in Settings for the active personal vault. No credential prompt
-// until the user explicitly submits the form with their current secret.
+// until the user explicitly submits the form with their current password.
 export function mountDeviceSettings(container, { signal, vault, beginTask, assertCurrent, privateData }) {
   if (signal?.aborted) return () => {}
   const controller = new AbortController()
@@ -23,7 +23,7 @@ export function mountDeviceSettings(container, { signal, vault, beginTask, asser
   const form = element('form')
   form.className = 'stack'
   form.autocomplete = 'off'
-  const label = element('label', 'Password or earlier recovery key')
+  const label = element('label', 'Password')
   const input = element('input')
   input.type = 'password'
   input.required = true
@@ -38,13 +38,13 @@ export function mountDeviceSettings(container, { signal, vault, beginTask, asser
   panel.append(title, status)
   container.replaceChildren(panel)
 
-  // Offer a separate, offline path out of a legacy key without rewriting the
+  // Offer an offline copy with a new password without rewriting the
   // live journal or its backups, advancing Drive, or changing any passkey.
   let copy
   if (vault.passwordCopy) {
     copy = element('details')
     const summary = element('summary', 'Save a copy with a new password')
-    const info = element('p', 'This creates a separate encrypted journal. Your current password or recovery key, Drive sync and earlier backups stay unchanged. The copy includes drafts and saved photos at their current quality. Get HD first if you need full photos.')
+    const info = element('p', 'This creates a separate encrypted journal. Your current password, Drive sync and earlier backups stay unchanged. The copy includes drafts and saved photos at their current quality. Get HD first if you need full photos.')
     const setup = element('div')
     const result = element('p')
     result.setAttribute('role', 'status')
@@ -104,13 +104,13 @@ export function mountDeviceSettings(container, { signal, vault, beginTask, asser
       const available = enabled || await deviceAvailable()
       if (operation.aborted) return
       if (!available) {
-        status.textContent = 'Device unlock is unavailable here. Use your password or earlier recovery key.'
+        status.textContent = 'Device unlock is unavailable here. Use your password.'
         return
       }
       status.textContent = enabled ? 'On in this browser.' : 'Off in this browser.'
       details.textContent = enabled
-        ? 'Turning this off removes the protected key here. Your passkey may remain in your password manager. Other devices and open sessions stay unchanged.'
-        : 'Only use a private device. A passkey protects a local copy of your journal key. Anyone who can use that passkey and verify with your screen lock may open this journal. Keep your password or earlier recovery key.'
+        ? 'Turning this off removes the unlock shortcut here. Your passkey may remain in your password manager. Other devices and open sessions stay unchanged.'
+        : 'Only use a private device. Anyone who can use this passkey and verify with your screen lock may open this journal. Keep your password for backups and other devices.'
       action.textContent = enabled ? 'Turn off device unlock' : 'Set up device unlock'
       submit.textContent = enabled ? 'Confirm and turn off' : 'Create and verify a passkey'
       action.onclick = () => {
@@ -136,9 +136,9 @@ export function mountDeviceSettings(container, { signal, vault, beginTask, asser
         } catch (error) {
           if (operation.aborted) return
           status.textContent = ['PASSWORD', 'AUTH'].includes(error?.code)
-            ? 'Check your password or earlier recovery key and try again.'
+            ? 'Check your password and try again.'
             : error?.code === 'CONFLICT' ? 'Settings changed. Reopen this journal.'
-              : 'Couldn’t change device unlock. You can still use your password or earlier recovery key.'
+              : 'Couldn’t change device unlock. You can still use your password.'
         } finally {
           finish?.()
           input.value = ''

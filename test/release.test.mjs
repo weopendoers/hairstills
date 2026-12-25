@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { checkApproval, checkDist, checkMain, checkTarget, publish } from '../.github/deploy/release.mjs';
+import { onRequest as relay } from '../functions/oauth-return.js';
+import { onRequest as session } from '../functions/oauth/session.js';
 
 const sha = 'a'.repeat(40);
 const stale = 'b'.repeat(40);
@@ -22,10 +24,20 @@ const approved = {
   APPROVED_SHA: sha,
 };
 const main = { ref: 'refs/heads/main', object: { type: 'commit', sha } };
+const clientId = '123-abc.apps.googleusercontent.com';
+const bindings = {
+  GOOGLE_CLIENT_ID: { type: 'plain_text', value: clientId },
+  GOOGLE_CLIENT_SECRET: { type: 'secret_text' },
+};
+const functions = {
+  'functions/oauth-return.js': 'export const onRequest = () => new Response(null, {status: 303});',
+  'functions/oauth/session.js': 'export const onRequest = () => new Response(null, {status: 405});',
+};
 const target = {
   name: 'hairmoir-v0', subdomain: 'hairmoir-v0.pages.dev', production_branch: 'main', source: null,
   domains: ['hairmoir-v0.pages.dev', 'hairstills.weopendoers.org'],
   canonical_deployment: { id: previous },
+  deployment_configs: { production: { env_vars: bindings }, preview: { env_vars: {} } },
 };
 const deployed = {
   ...target,
@@ -56,14 +68,14 @@ test('requires both local HEAD and the GitHub main ref to match the approval', (
   }
 });
 
-test('binds publication to the pre-existing static Pages target and records the previous deployment', () => {
-  assert.equal(checkTarget(target), previous);
+test('binds publication to the pre-existing Pages target and records the previous deployment', () => {
+  assert.equal(checkTarget(target, clientId), previous);
   for (const change of [
     { name: 'different-project' }, { subdomain: 'different.pages.dev' }, { production_branch: 'preview' },
     { source: { type: 'github' } }, { canonical_deployment: undefined },
     { canonical_deployment: { id: 'unrecognized' } },
   ]) {
-    assert.throws(() => checkTarget({ ...target, ...change }));
+    assert.throws(() => checkTarget({ ...target, ...change }, clientId));
   }
 });
 
@@ -75,7 +87,6 @@ function fixture(t) {
   const files = {
     'index.html': ['Fictional homepage', 'text/html; charset=utf-8'],
     'privacy.html': ['Fictional privacy page', 'text/html'],
-    'signin.html': ['Fictional sign-in page', 'text/html'],
     'manifest.webmanifest': ['{}', 'application/manifest+json'],
     'app.mjs': ['import "./update.mjs";', 'text/javascript; charset=utf-8'],
     'update.mjs': ['export {};', 'application/javascript'],
@@ -108,7 +119,7 @@ test('checks complete dist hashes and rejects altered files, Workers, Functions 
   writeFileSync(join(dist, 'extra.mjs'), 'unlisted');
   assert.throws(() => checkDist(dist), /absent from SHA256SUMS/);
   rmSync(join(dist, 'extra.mjs'));
-  for (const path of ['_worker.js', '_routes.json', '.assetsignore', 'wrangler.toml']) {
+  for (const path of ['_worker.js', '_routes.json', '_redirects', '.assetsignore', 'wrangler.toml']) {
     writeFileSync(join(dist, path), 'fictional');
     assert.throws(() => checkDist(dist), /unsupported entry/);
     rmSync(join(dist, path));
@@ -122,10 +133,21 @@ test('checks complete dist hashes and rejects altered files, Workers, Functions 
   writeFileSync(join(dist, 'app.mjs'), 'altered');
   assert.throws(() => checkDist(dist), /checksums do not match/);
   writeFileSync(join(dist, 'app.mjs'), files['app.mjs'][0]);
-  files['config.mjs'][0] = 'export const GOOGLE_CLIENT_ID = "";\n';
-  writeFileSync(join(dist, 'config.mjs'), files['config.mjs'][0]);
+  for (const invalid of ['export const GOOGLE_CLIENT_ID = "";\n',
+    `export const GOOGLE_CLIENT_ID = "${clientId}";\nexport const EXTRA = true;\n`]) {
+    files['config.mjs'][0] = invalid;
+    writeFileSync(join(dist, 'config.mjs'), invalid);
+    writeManifest();
+    assert.throws(() => checkDist(dist), /public Google client ID/);
+  }
+});
+
+test('rejects retired branding in public assets even when the manifest matches', t => {
+  const { dist, files, writeManifest } = fixture(t);
+  files['app.mjs'][0] = `export const origin = "https://${target.subdomain}";`;
+  writeFileSync(join(dist, 'app.mjs'), files['app.mjs'][0]);
   writeManifest();
-  assert.throws(() => checkDist(dist), /public Google client ID/);
+  assert.throws(() => checkDist(dist), /retired product name/);
 });
 
 function rehearsal(t, options = {}) {
@@ -135,20 +157,48 @@ function rehearsal(t, options = {}) {
     CLOUDFLARE_PROJECT_NAME: 'hairmoir-v0' };
   const calls = [];
   const messages = [];
+  mkdirSync(join(root, 'functions'));
+  writeFileSync(join(root, 'functions/unreviewed.js'), 'unreviewed');
+  writeFileSync(join(root, 'wrangler.toml'), 'unreviewed');
   let uploads = 0;
   let postUploadReads = 0;
   const execute = (file, args, config) => {
     if (file === 'git') {
+      if (args[0] === 'cat-file') {
+        const path = args[2].slice(sha.length + 1);
+        assert.ok(Object.hasOwn(functions, path));
+        assert.deepEqual(args, ['cat-file', 'blob', `${sha}:${path}`]);
+        assert.equal(config.cwd, root);
+        calls.push(path);
+        if (options.missingFunction === path) throw new Error('missing');
+        return Buffer.from(functions[path]);
+      }
       calls.push('local revision');
       assert.deepEqual(args, ['rev-parse', 'HEAD']);
       return `${options.head ?? sha}\n`;
     }
     assert.equal(file, join(root, '.github/deploy/node_modules/.bin/wrangler'));
-    assert.deepEqual(args, ['pages', 'deploy', dist, '--no-bundle', '--project-name', 'hairmoir-v0',
+    const output = join(config.cwd, 'public');
+    assert.deepEqual(args, ['pages', 'deploy', output, '--project-name', 'hairmoir-v0',
       '--branch', 'main', '--commit-hash', sha, '--commit-message', `Hair Stills ${sha.slice(0, 12)} prior Pages ${previous}`]);
-    assert.deepEqual(readdirSync(config.cwd), []);
+    assert.deepEqual(readdirSync(config.cwd).sort(), ['functions', 'public']);
+    assert.deepEqual(readdirSync(join(config.cwd, 'functions'), { recursive: true }).sort(),
+      ['oauth', 'oauth-return.js', 'oauth/session.js']);
+    for (const [path, contents] of Object.entries(functions)) {
+      assert.equal(readFileSync(join(config.cwd, path), 'utf8'), contents);
+    }
+    assert.deepEqual(readdirSync(output, { recursive: true }).sort(),
+      [...Object.keys(files), 'parts', '_routes.json', '_redirects'].sort());
+    assert.equal(readdirSync(dist).includes('_routes.json'), false);
+    assert.equal(readdirSync(dist).includes('_redirects'), false);
+    assert.equal(readFileSync(join(output, '_redirects'), 'utf8'),
+      `https://${target.subdomain}/* https://hairstills.weopendoers.org/:splat 301\n`);
+    assert.deepEqual(JSON.parse(readFileSync(join(output, '_routes.json'), 'utf8')),
+      { version: 1, include: ['/oauth-return', '/oauth/session'], exclude: [] });
+    for (const path of Object.keys(files)) assert.deepEqual(readFileSync(join(output, path)), Buffer.from(files[path][0]));
     assert.equal(config.env.CLOUDFLARE_API_TOKEN, env.CLOUDFLARE_API_TOKEN);
     assert.equal(config.env.GH_TOKEN, undefined);
+    assert.equal(config.env.GOOGLE_CLIENT_SECRET, undefined);
     assert.equal(config.env.WRANGLER_SEND_METRICS, 'false');
     calls.push('upload');
     uploads++;
@@ -156,6 +206,34 @@ function rehearsal(t, options = {}) {
     return 'fictional upload output';
   };
   const send = async (url, config) => {
+    if (config.redirect === 'manual') {
+      assert.equal(config.method, 'GET');
+      assert.equal(config.cache, 'no-store');
+      assert.equal(config.body, undefined);
+      assert.equal(config.headers, undefined);
+      const { origin, pathname } = new URL(url);
+      if (origin === `https://${target.subdomain}`) {
+        assert.ok(['/', '/app.mjs'].includes(pathname));
+        assert.equal(url, origin + pathname);
+        calls.push('hosting' + pathname);
+        return new Response(null, { status: options.redirectStatus ?? 301,
+          headers: { location: options.redirectDestination ?? 'https://hairstills.weopendoers.org' + pathname } });
+      }
+      assert.equal(origin, 'https://hairstills.weopendoers.org');
+      calls.push(pathname);
+      const context = { request: new Request(url, config),
+        env: { GOOGLE_CLIENT_ID: clientId, GOOGLE_CLIENT_SECRET: 'fictional' } };
+      if (pathname === '/oauth-return') {
+        assert.match(url, /^https:\/\/hairstills\.weopendoers\.org\/oauth-return\?state=[a-f0-9]{64}&error=access_denied$/);
+        const response = await relay(context);
+        return new Response(response.body, { status: options.callbackStatus ?? response.status,
+          headers: { ...Object.fromEntries(response.headers), ...options.callbackHeaders } });
+      }
+      assert.equal(url, 'https://hairstills.weopendoers.org/oauth/session');
+      const response = await session(context);
+      return new Response(response.body, { status: options.sessionStatus ?? response.status,
+        headers: { ...Object.fromEntries(response.headers), ...options.sessionHeaders } });
+    }
     assert.equal(config.redirect, 'error');
     if (url === `https://api.cloudflare.com/client/v4/accounts/${env.CLOUDFLARE_ACCOUNT_ID}/pages/projects/hairmoir-v0`) {
       assert.equal(config.headers.Authorization, `Bearer ${env.CLOUDFLARE_API_TOKEN}`);
@@ -175,7 +253,7 @@ function rehearsal(t, options = {}) {
     const { origin, pathname } = new URL(url);
     assert.equal(origin, 'https://hairstills.weopendoers.org');
     calls.push(pathname);
-    const path = { '/': 'index.html', '/signin': 'signin.html', '/privacy': 'privacy.html' }[pathname]
+    const path = { '/': 'index.html', '/privacy': 'privacy.html' }[pathname]
       ?? decodeURIComponent(pathname.slice(1));
     assert.notEqual(path, '_headers');
     if (pathname === options.missingRoute) return new Response(null, { status: 404 });
@@ -185,16 +263,19 @@ function rehearsal(t, options = {}) {
   };
   const run = config => publish({ ...env, ...config }, { send, execute, directory: root,
     pause: async () => calls.push('pause'), log: message => messages.push(message) });
-  return { run, calls, messages };
+  return { run, calls, messages, root };
 }
 
 test('publishes once after checking main and verifies the active revision and live files', async t => {
-  const { run, calls, messages } = rehearsal(t, { staleReads: 1 });
+  const { run, calls, messages, root } = rehearsal(t, { staleReads: 1 });
   await run();
-  assert.deepEqual(calls, ['Pages target', 'local revision', 'remote main', 'upload', 'Pages target',
-    'pause', 'Pages target', '/SHA256SUMS', '/', '/privacy', '/signin', '/manifest.webmanifest', '/app.mjs',
-    '/update.mjs', '/sw.js', '/style.css', '/icon.png', '/parts/angled%20view.svg', '/release.txt', '/config.mjs']);
+  assert.deepEqual(calls, ['Pages target', 'local revision', ...Object.keys(functions), 'remote main', 'upload', 'Pages target',
+    'pause', 'Pages target', '/SHA256SUMS', '/', '/privacy', '/manifest.webmanifest', '/app.mjs',
+    '/update.mjs', '/sw.js', '/style.css', '/icon.png', '/parts/angled%20view.svg', '/release.txt', '/config.mjs',
+    'hosting/', 'hosting/app.mjs', '/oauth-return', '/oauth/session']);
   assert.match(messages[0], new RegExp(`${sha}, manifest sha256:[a-f0-9]{64}`));
+  assert.match(messages[0], new RegExp(`${previous} → ${next}`));
+  assert.deepEqual(readdirSync(root).sort(), ['dist', 'functions', 'wrangler.toml']);
 });
 
 test('rejects invalid identity or environment before reading any remote state', async t => {
@@ -207,15 +288,33 @@ test('rejects invalid identity or environment before reading any remote state', 
 
 test('does not upload when the project, checkout or GitHub tip fails verification', async t => {
   for (const [options, message] of [
-    [{ target: { ...target, name: 'different-project' } }, /existing hairmoir-v0/],
+    [{ target: { ...target, name: 'different-project' } }, /approved direct-upload Pages project/],
     [{ target: { ...target, domains: ['different.example.invalid'] } }, /Attach hairstills\.weopendoers\.org/],
     [{ head: stale }, /approved SHA/],
     [{ main: { ...main, object: { ...main.object, sha: stale } } }, /approved SHA/],
     [{ githubStatus: 403 }, /GitHub main request failed \(HTTP 403\)/],
+    [{ missingFunction: 'functions/oauth/session.js' }, /Cannot read approved Pages Function/],
+    [{ missingFunction: 'functions/oauth-return.js' }, /Cannot read approved Pages Function/],
   ]) {
     const { run, calls } = rehearsal(t, options);
     await assert.rejects(run(), message);
     assert.equal(calls.includes('upload'), false);
+  }
+});
+
+test('requires a matching public client and encrypted secret only in production before staging', async t => {
+  for (const [production, preview, message] of [
+    [undefined, {}, /same Google client ID/],
+    [{ ...bindings, GOOGLE_CLIENT_ID: { type: 'plain_text', value: '456-def.apps.googleusercontent.com' } }, {}, /same Google client ID/],
+    [{ ...bindings, GOOGLE_CLIENT_SECRET: undefined }, {}, /encrypted Google client secret/],
+    [{ ...bindings, GOOGLE_CLIENT_SECRET: { type: 'plain_text' } }, {}, /encrypted Google client secret/],
+    [bindings, { GOOGLE_CLIENT_SECRET: bindings.GOOGLE_CLIENT_SECRET }, /production only/],
+    [bindings, { GOOGLE_CLIENT_ID: bindings.GOOGLE_CLIENT_ID }, /production only/],
+  ]) {
+    const deployment_configs = { production: { env_vars: production }, preview: { env_vars: preview } };
+    const { run, calls } = rehearsal(t, { target: { ...target, deployment_configs } });
+    await assert.rejects(run(), message);
+    assert.deepEqual(calls, ['Pages target']);
   }
 });
 
@@ -232,6 +331,14 @@ test('fails after bounded read retries when production still differs from the re
     [{ differentRoute: '/sw.js' }, /content mismatch for \/sw.js/],
     [{ differentRoute: '/parts/angled%20view.svg' }, /content mismatch for \/parts\/angled%20view.svg/],
     [{ contentTypes: { '/icon.png': 'text/plain' } }, /wrong content type for \/icon.png/],
+    [{ redirectStatus: 200 }, /hosting domain/],
+    [{ redirectDestination: 'https://hairstills.weopendoers.org/' }, /hosting domain/],
+    [{ callbackStatus: 302 }, /OAuth cancellation/],
+    [{ callbackHeaders: { location: 'https:\/\/example.invalid/' } }, /OAuth cancellation/],
+    [{ callbackHeaders: { 'Cache-Control': 'public' } }, /OAuth privacy/],
+    [{ sessionStatus: 200 }, /OAuth session/],
+    [{ sessionHeaders: { Allow: 'GET' } }, /OAuth session/],
+    [{ sessionHeaders: { 'Referrer-Policy': 'origin' } }, /OAuth privacy/],
   ]) {
     const { run, calls, messages } = rehearsal(t, options);
     await assert.rejects(run(), message);

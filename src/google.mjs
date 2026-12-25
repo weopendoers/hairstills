@@ -1,198 +1,99 @@
-import * as config from './config.mjs'
-import { createRenewal } from './renewal.mjs'
+import { accountSlot } from './accounts.mjs'
 
-const SCOPE = 'https://www.googleapis.com/auth/drive.file';
-const GIS_URL = 'https://accounts.google.com/gsi/client';
-const API = 'https://www.googleapis.com/drive/v3';
+const origin = 'https://hairstills.weopendoers.org'
+const callback = origin + '/oauth-return'
+const pending = 'hair-stills:oauth:v2'
+const valid = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
+const digest = async text => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))
+const hex = bytes => Array.from(bytes, n => n.toString(16).padStart(2,'0')).join('')
 export class ExportError extends Error {}
 
-const validAccountId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
-
-async function driveRequest(url, token, signal, options = {}, request = fetch) {
-  signal.throwIfAborted();
-  try {
-    const response = await request(url, {
-      ...options,
-      headers: { ...options.headers, Authorization: 'Bearer ' + token },
-      cache: 'no-store',
-      credentials: 'omit',
-      redirect: 'error',
-      referrerPolicy: 'no-referrer',
-      signal: AbortSignal.any([signal, AbortSignal.timeout(45000)]),
-    });
-    if (response.status === 401) {
-      const error = new ExportError('Google Drive access expired. Choose your Google account again.');
-      error.reconnect = true;
-      throw error;
-    }
-    if (!response.ok) {
-      throw new ExportError('Google Drive could not complete the request. Check your connection, access and available storage, then try again.');
-    }
-    return await response.json();
-  } catch (error) {
-    signal.throwIfAborted();
-    if (error instanceof ExportError) throw error;
-    throw new ExportError('Could not confirm the Google Drive request. Check Drive and try again to skip copies already there.');
-  }
+// Only the initiating tab can finish the exchange. A reconnect remembers which
+// encrypted journal to unlock, never its password, contents or a Drive grant.
+export async function sealSelection(vault, options) {
+  if (!options.fileId && !options.dates) return null
+  const fields = options.fileId ? {fileId:options.fileId} : {dates:options.dates,photoIds:options.photoIds}
+  const blob = await vault.sealPrivate('drive-selection',fields)
+  if (blob.size > 512*1024) throw new ExportError('Choose fewer photos or connect from Drive sync first.')
+  return btoa(Array.from(new Uint8Array(await blob.arrayBuffer()),b=>String.fromCharCode(b)).join(''))
 }
 
-function oauth(win) {
-  const api = win.google?.accounts?.oauth2;
-  return typeof api?.initTokenClient === 'function' ? api : null;
+export async function openSelection(vault, selection) {
+  if (!selection) return {}
+  if (typeof selection !== 'string' || selection.length > 700000) throw Error()
+  const blob = new Blob([Uint8Array.from(atob(selection),c=>c.charCodeAt(0))])
+  return vault.openPrivate('drive-selection',blob)
 }
 
-export function loadGoogle(signal, win) {
-  signal.throwIfAborted();
-  if (oauth(win)) return Promise.resolve();
-  return new Promise((resolve, reject) => {
-    const script = win.document.createElement('script');
-    const deadline = AbortSignal.any([signal, AbortSignal.timeout(20000)]);
-    const finish = error => {
-      deadline.removeEventListener('abort', failed);
-      script.onload = null;
-      script.onerror = null;
-      script.remove();
-      if (error) reject(error);
-      else resolve();
-    };
-    const failed = () => finish(new ExportError('Google sign-in could not load. Check your connection and try again.'));
-    deadline.addEventListener('abort', failed, { once: true });
-    script.src = GIS_URL;
-    script.referrerPolicy = 'strict-origin-when-cross-origin';
-    script.onload = () => oauth(win) ? finish() : failed();
-    script.onerror = failed;
-    win.document.head.append(script);
-  });
-}
-
-function requestGoogleToken(clientId, signal, win) {
-  signal.throwIfAborted();
-  return new Promise((resolve, reject) => {
-    const api = oauth(win);
-    if (!api) {
-      reject(new ExportError('Enable Google sign-in before choosing your account.'));
-      return;
-    }
-    const deadline = AbortSignal.any([signal, AbortSignal.timeout(120000)]);
-    const finish = (error, connection) => {
-      if (settled) return;
-      settled = true;
-      deadline.removeEventListener('abort', canceled);
-      if (error) reject(error);
-      else resolve(connection);
-    };
-    const canceled = () => finish(new ExportError('Google sign-in ended before access was granted.'));
-    let settled = false;
-    deadline.addEventListener('abort', canceled, { once: true });
-    try {
-      api.initTokenClient({
-        client_id: clientId, scope: SCOPE, include_granted_scopes: false,
-        callback(response) {
-          const seconds = Number(response?.expires_in);
-          if (!response?.access_token || !Number.isFinite(seconds) || seconds <= 0 ||
-              !api.hasGrantedAllScopes(response, SCOPE)) {
-            finish(new ExportError('Google Drive access was not granted.'));
-            return;
-          }
-          finish(null, { token: response.access_token, expires: Date.now() + seconds * 1000 });
-        },
-        error_callback(error) {
-          if (error?.type === 'popup_closed') {
-            finish(Object.assign(new ExportError('Google sign-in canceled.'), { canceled: true }));
-          } else finish(new ExportError('Your browser blocked the Google window. Continue below to try again.'));
-        },
-      }).requestAccessToken({ prompt: 'select_account' });
-    } catch {
-      finish(new ExportError('Google sign-in could not open. Check the setup and try again.'));
-    }
-  });
-}
-
-export async function signIn(clientId, signal, win) {
-  const grant = await requestGoogleToken(clientId, signal, win);
-  const profile = await driveRequest(API + '/about?fields=user(emailAddress,permissionId)', grant.token, signal);
-  signal.throwIfAborted();
-  const email = profile?.user?.emailAddress;
-  const accountId = profile?.user?.permissionId;
-  if (typeof email !== 'string' || !email || !validAccountId(accountId)) {
-    throw new ExportError('Could not verify the Google account. Try again.');
-  }
-  return { ...grant, email, accountId };
-}
-
-// Use an unguessable channel for one login. Never put the access token in a URL,
-// local storage, the journal or a message addressed to an arbitrary window.
-export function connectWindow(client, signal, host=window) {
+export async function beginGoogle(client, signal, resume = null, win = window, selection = null) {
   signal.throwIfAborted()
-  if (!client || !host.BroadcastChannel) throw new ExportError('Use a browser with support for sign-in windows.')
-  const nonce=crypto.randomUUID()
-  const channel=new host.BroadcastChannel('hair-stills-login-'+nonce)
-  return new Promise((resolve,reject)=>{
-    let timeout, settled=false
-    const finish=(error,result)=>{
-      if(settled)return
-      settled=true
-      channel.onmessage=null
-      signal.removeEventListener('abort',cancel)
-      clearTimeout(timeout)
-      channel.postMessage({type:'close'})
-      channel.close()
-      if(error)reject(error)
-      else resolve(result)
-    }
-    const cancel=()=>finish(Object.assign(new ExportError('Google sign-in canceled.'),{canceled:true}))
-    const expire=()=>finish(new ExportError('Could not connect. Allow pop-ups for this site and try again.'))
-    signal.addEventListener('abort',cancel,{once:true})
-    channel.onmessage=({data})=>{
-      if(data?.type==='ready'){
-        clearTimeout(timeout)
-        timeout=setTimeout(expire,150000)
-        channel.postMessage({type:'start'})
-      }else if(data?.type==='connected'){
-        const {token,expires,email,accountId}=data
-        if(typeof token!=='string'||!token||typeof email!=='string'||!email||
-           !validAccountId(accountId)||!Number.isFinite(expires)||expires<=Date.now())return expire()
-        finish(null,{token,expires,email,accountId})
-      }else if(data?.type==='cancel')cancel()
-    }
-    timeout=setTimeout(expire,16000)
-    try {host.open('./signin.html#'+nonce,'_blank','noopener,noreferrer,popup,width=490,height=680')}
-    catch {expire()}
+  if (win.location.origin !== origin || !/^\d+-[a-z0-9-]+\.apps\.googleusercontent\.com$/i.test(client))
+    throw new ExportError('Open Hair Stills on its official site to connect Google Drive.')
+  if (win.navigator.onLine === false) throw new ExportError('Reconnect to the internet to sign in.')
+  const verifier = hex(crypto.getRandomValues(new Uint8Array(32)))
+  const state = hex(await digest('hair-stills:v2:' + verifier))
+  const challenge = btoa(String.fromCharCode(...await digest(verifier)))
+    .replaceAll('+','-').replaceAll('/','_').replaceAll('=','')
+  const query = new URLSearchParams({
+    client_id: client, redirect_uri: callback, response_type: 'code',
+    scope: 'https://www.googleapis.com/auth/drive.file', include_granted_scopes: 'false',
+    prompt: 'select_account', access_type: 'online', state,
+    code_challenge: challenge, code_challenge_method: 'S256',
   })
-}
-
-// Only a configured production build can use the fixed callback. Connecting
-// from inside an unlocked journal still uses the isolated window so drafts,
-// pending writes and photo selections never have to cross a page navigation.
-export async function beginGoogle(clientId, signal, win = window, enabled = config.GOOGLE_SAME_TAB) {
   signal.throwIfAborted()
-  const auth = createRenewal({ enabled, clientId, win })
-  if (!auth.available) return connectWindow(clientId, signal, win)
-  const stop = () => auth.close()
-  signal.addEventListener('abort', stop, { once: true })
   try {
-    await auth.begin({ renewable: false })
-    // Navigation owns the result. No local setup until the matching return.
-    return null
+    win.sessionStorage.setItem(pending, JSON.stringify({client, state, verifier, resume, selection, until:Date.now()+600000}))
+    win.location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + query)
   } catch {
-    throw new ExportError('Could not open Google. Check your connection and browser storage, then try again.')
-  } finally {
-    signal.removeEventListener('abort', stop)
-    auth.close()
+    try { win.sessionStorage.removeItem(pending) } catch {}
+    throw new ExportError('Could not open Google. Allow storage in this tab and try again.')
   }
 }
 
-export async function returnGoogle(clientId, win = window, enabled = config.GOOGLE_SAME_TAB, send = fetch) {
-  const auth = createRenewal({ enabled, clientId, win, send })
-  const stop = () => auth.close()
-  win.addEventListener('pagehide', stop, { once: true })
+export async function returnGoogle(client, win = window, send = fetch) {
+  if (win.location?.origin !== origin) return {}
+  const fragment = win.location.hash
+  if (!fragment?.startsWith('#hsreturn=')) {
+    try { win.sessionStorage.removeItem(pending) } catch {}
+    return {}
+  }
+  const retry = {error:'Google sign-in was canceled or expired. Please try again.'}
+  const ctrl = new AbortController()
+  const stop = () => ctrl.abort()
+  win.addEventListener('pagehide',stop,{once:true})
   try {
-    const connection = await auth.returning()
-    return connection ? { connection } : {}
+    win.history.replaceState(null,'','/')
+    const raw = win.sessionStorage.getItem(pending)
+    win.sessionStorage.removeItem(pending)
+    const flow = JSON.parse(raw)
+    const params = new URLSearchParams(fragment.slice(1))
+    const code = params.get('code')
+    const state = params.get('hsreturn')
+    if (!client || params.size !== 2 || !code || !/^[!-~]{1,4096}$/.test(code) ||
+        !valid(state) || flow?.state !== state || flow.client !== client || !valid(flow.verifier) ||
+        !Number.isSafeInteger(flow.until) || flow.until <= Date.now() || flow.until > Date.now()+600000 ||
+        !(flow.resume === null || flow.resume === 'browser' || valid(flow.resume))) return retry
+    const response = await send(origin+'/oauth/session',{
+      method:'POST', headers:{'Content-Type':'application/json'},
+      credentials:'omit', cache:'no-store', redirect:'error', referrerPolicy:'origin',
+      signal:AbortSignal.any([ctrl.signal,AbortSignal.timeout(25000)]),
+      body:JSON.stringify({client,code,state,verifier:flow.verifier}),
+    })
+    if (response.status===401) return retry
+    if (response.status===403) return {error:'Google Drive permission is needed. Please sign in again.'}
+    if (!response.ok) throw Error()
+    const {token,expires,email,accountId} = await response.json()
+    if (typeof token!=='string'|| !/^[!-~]{1,4096}$/.test(token) ||
+        !Number.isSafeInteger(expires)||expires<=Date.now()||expires>Date.now()+86400000 ||
+        typeof email!=='string'|| !/^[!-~]{1,320}$/.test(email) ||
+        typeof accountId!=='string'|| !/^[\w-]{1,128}$/.test(accountId)) throw Error()
+    if (valid(flow.resume) && await accountSlot(accountId)!==flow.resume)
+      return {error:'Choose the Google account linked to this journal.'}
+    ctrl.signal.throwIfAborted()
+    return {connection:{token,expires,email,accountId},resume:flow.resume,selection:flow.selection}
   } catch {
-    return { canceled: true }
+    return {error:'Could not finish Google sign-in. Check your connection and try again.'}
   } finally {
-    win.removeEventListener('pagehide', stop)
-    auth.close()
+    win.removeEventListener('pagehide',stop)
   }
 }

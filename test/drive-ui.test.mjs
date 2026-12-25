@@ -1,37 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createJournalSync, mountGoogleStart, mountSync } from '../src/sync.mjs';
-import { connectWindow, loadGoogle, signIn } from '../src/google.mjs';
 import { mountDrive } from '../src/drive.mjs';
 import { initialBackup } from './fixtures/hair-stills-backups.mjs';
 import { mockDrive } from './fixtures/photo-drive.mjs';
 import { create, exists, restore, unlock } from '../src/vault.mjs';
 import { sha256, createCloud } from '../src/cloud.mjs';
 import { emptyJournal, writer } from '../src/shared.mjs';
-
-test('sign-in opens without an opener and abort closes its one-time channel', async () => {
-  let channel, opened;
-  const sent = [];
-  const host = {
-    BroadcastChannel: class {
-      constructor(name) { channel = this; this.name = name; }
-      postMessage(msg) { sent.push(msg.type); }
-      close() { this.closed = true; }
-    },
-    open(...args) { opened = args; },
-  };
-  const controller = new AbortController();
-  const pending = connectWindow('fake', controller.signal, host);
-  assert.match(opened[2], /noopener/);
-  assert.match(opened[0], /^\.\/signin\.html#[a-f0-9-]{36}$/);
-  assert.equal(channel.name, 'hair-stills-login-' + opened[0].split('#')[1]);
-  channel.onmessage({data:{type:'ready'}});
-  controller.abort();
-  await assert.rejects(pending, { canceled: true, message: 'Google sign-in canceled.' });
-  assert.deepEqual(sent, ['start','close']);
-  assert.equal(channel.closed, true);
-  assert.equal(channel.onmessage, null);
-});
 
 class Element {
   constructor(tagName) {
@@ -157,37 +132,13 @@ test('a change in another tab blocks preparation and download of an old ZIP', as
   assert.match(text(page.root), /Could not finish/);
 });
 
-test('enabling sign-in loads GIS, signing in checks the account, and only a separate click starts upload', async t => {
+test('connecting a verified account only reads metadata until a separate upload action', async t => {
   const page = rootAndHead();
   const { root, head } = page;
   const requests = [];
   const calls = [];
-  const scripts = [];
-  const fakeGoogle = {
-    accounts: { oauth2: {
-      initTokenClient(options) {
-        calls.push(options);
-        return { requestAccessToken() {
-          options.callback({ access_token: 'fictional-token', expires_in: 3600 });
-        } };
-      },
-      hasGrantedAllScopes: (_response, scope) => scope === 'https://www.googleapis.com/auth/drive.file',
-    } },
-  };
-  mockGlobal(t, 'google', undefined);
-  head.append = script => {
-    Element.prototype.append.call(head, script);
-    scripts.push(script.src);
-    queueMicrotask(() => {
-      globalThis.google = fakeGoogle;
-      script.onload();
-    });
-  };
   mockGlobal(t, 'fetch', async url => {
     requests.push(String(url));
-    if (String(url).includes('/about?')) {
-      return Response.json({ user: { emailAddress: 'fictional@example.invalid', permissionId: 'fictional-account' } });
-    }
     return Response.json({files:[]});
   });
   const controller = new AbortController();
@@ -195,16 +146,13 @@ test('enabling sign-in loads GIS, signing in checks the account, and only a sepa
   const journal = emptyJournal();
   const drive = {};
   mockGlobal(t, 'document', {head, createElement: tag => new Element(tag)});
-  const cleanup = mountSync(root, {
+  const open = () => mountSync(root, {
     get: () => journal, options: {}, drive, signal, demo: false, async assertCurrent() {},
   }, {
     client: '123-test.apps.googleusercontent.com',
-    authorize: async (id, pending) => {
-      await loadGoogle(pending, globalThis);
-      return signIn(id, pending, globalThis);
-    },
+    authorize: async (id, pending, slot) => { calls.push([id, slot]) },
   });
-  t.after(cleanup);
+  const leaveForGoogle = open();
   assert.equal(head.children.length, 0);
   assert.equal(requests.length, 0);
   assert.equal(calls.length, 0);
@@ -212,14 +160,13 @@ test('enabling sign-in loads GIS, signing in checks the account, and only a sepa
 
   assert.equal(walk(root).some(el=>el.type==='text'),false);
   await activate(button(root, 'Connect Google Drive'));
-  assert.deepEqual(scripts, ['https://accounts.google.com/gsi/client']);
-
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].scope, 'https://www.googleapis.com/auth/drive.file');
-  assert.equal(calls[0].include_granted_scopes, false);
-  assert.equal(calls[0].client_id, '123-test.apps.googleusercontent.com');
-  assert.equal(requests.length, 2);
-  assert.match(requests[1], /files[?]/);
+  assert.deepEqual(calls,[['123-test.apps.googleusercontent.com','browser']]);
+  assert.equal(requests.length, 0);
+  leaveForGoogle();
+  drive.connection = fictionalAccount();
+  t.after(open());
+  await t.waitFor(() => assert.equal(requests.length, 1));
+  assert.match(requests[0], /files[?]/);
   assert.ok(requests.every(url=>!url.includes('upload') && !url.includes('alt=media')));
   assert.match(text(root), /fictional@example[.]invalid/);
   await activate(button(root, 'Disconnect'));
@@ -559,11 +506,15 @@ test('export review through real cloud upload keeps selection, receipts and conf
     }
     return server.request(url, init);
   });
-  const cleanup = mountSync(root, { ...ctx, options }, {
-    client: 'fictional', authorize: async () => owner, connect, measure: async () => 512,
-  });
-  t.after(cleanup);
-  await activate(button(root, 'Connect Google Drive'));
+  let close;
+  async function reconnect() {
+    close?.();
+    await sync.connected(owner);
+    close = mountSync(root, { ...ctx, options }, { client: 'fictional', connect, measure: async () => 512 });
+    await t.waitFor(() => assert.ok(button(root, 'Refresh photo list') && !walk(root).some(node => node.inert)));
+  }
+  t.after(() => close?.());
+  await reconnect();
   assert.match(text(root), /Encrypted journal sync/);
   assert.match(text(root), /Readable JPEG exports/);
   assert.ok(button(root, 'Upload 3 photos'));
@@ -594,12 +545,12 @@ test('export review through real cloud upload keeps selection, receipts and conf
   await activate(button(root, 'Disconnect'));
   assert.doesNotMatch(text(root), /fictional@example.invalid|Last export/);
   owner = { ...fictionalAccount(), accountId: 'another-account', email: 'another@example.invalid' };
-  await activate(button(root, 'Connect Google Drive'));
+  await reconnect();
   assert.equal(button(root, 'Upload 0 photos').disabled, true);
   assert.doesNotMatch(text(root), /fictional@example.invalid|Last export/);
   await activate(button(root, 'Disconnect'));
   owner = fictionalAccount();
-  await activate(button(root, 'Connect Google Drive'));
+  await reconnect();
   assert.ok(button(root, 'Upload 1 photo'));
   assert.match(text(root), /Last export to fictional@example.invalid/);
   assert.equal(server.state.writes.filter(item => item.bytes).length, 2);
@@ -779,17 +730,17 @@ test('pause takes effect before a pending photo list returns',async t=>{
   wait.resolve([])
 })
 
-test('a Google return never triggers a second sign-in and cancel returns to the locked view', async t => {
+test('a Google return never triggers a second sign-in and an explicit switch clears the password', async t => {
   const { root } = rootAndHead();
   mockGlobal(t, 'document', { createElement: tag => new Element(tag) });
   const account = fictionalAccount();
-  let requests = 0, backs = 0;
+  let requests = 0;
   const cleanup = mountGoogleStart(root, {
     signal: new AbortController().signal, client: 'fictional', autoStart: true,
     returned: account,
-    async authorize() { requests++; throw Object.assign(Error(), { canceled: true }); },
+    async authorize() { requests++; },
     connect: () => ({ listJournals: async () => [] }),
-    onBack() { backs++; },
+    onBack() {},
   });
   t.after(cleanup);
   await new Promise(setImmediate);
@@ -801,52 +752,32 @@ test('a Google return never triggers a second sign-in and cancel returns to the 
   await new Promise(setImmediate);
   assert.equal(password.value, '');
   assert.equal(requests, 1);
-  assert.equal(backs, 1);
+  assert.doesNotMatch(text(root), /could not open/i);
 });
 
-test('an isolated sign-in window opens Google immediately and exposes retry only if blocked', async t => {
-  const { registerHooks } = await import('node:module');
-  const source = new URL('../src/signin.mjs', import.meta.url);
-  const hooks = registerHooks({ resolve(specifier, context, next) {
-    if (context.parentURL === source.href && specifier === './config.mjs') {
-      return { shortCircuit: true, url: 'data:text/javascript,export const GOOGLE_CLIENT_ID="fictional"' };
-    }
-    return next(specifier, context);
-  } });
-  t.after(() => hooks.deregister());
-  const states = { state: {}, choose: { disabled: true, hidden: true }, cancel: {} };
-  let channel, calls = 0, closed = false;
-  const sent = [];
-  mockGlobal(t, 'location', { hash: '#' + crypto.randomUUID(), pathname: '/signin' });
-  mockGlobal(t, 'document', { getElementById: id => states[id] });
-  mockGlobal(t, 'history', { replaceState() {} });
-  mockGlobal(t, 'BroadcastChannel', class {
-    constructor() { channel = this; }
-    postMessage({ type }) { sent.push(type); }
-    close() { closed = true; }
-  });
-  mockGlobal(t, 'window', Object.assign(new EventTarget(), {
-    close() {},
-    google: { accounts: { oauth2: {
-      initTokenClient(options) {
-        return { requestAccessToken() {
-          calls++;
-          options.error_callback({ type: calls === 1 ? 'popup_failed_to_open' : 'popup_closed' });
-        } };
-      },
-    } } },
-  }));
-  await import(source.href);
-  t.after(() => states.cancel.onclick());
-  assert.deepEqual(sent, ['ready']);
-  assert.equal(calls, 0);
-  await channel.onmessage({ data: { type: 'start' } });
-  assert.equal(calls, 1);
-  assert.equal(states.choose.hidden, false);
-  await channel.onmessage({ data: { type: 'start' } });
-  assert.equal(calls, 1);
-  await states.choose.onclick();
-  assert.equal(calls, 2);
-  assert.equal(closed, true);
-  assert.deepEqual(sent, ['ready', 'cancel']);
-});
+test('an independent local recovery downloads the chosen Drive snapshot without linking or replacing the account journal', async t => {
+  mockGlobal(t,'document',{createElement:tag=>new Element(tag)})
+  const {root}=rootAndHead()
+  const identity=await backupIdentity(initialBackup)
+  const file={...identity,id:'saved',parents:[],created:1}
+  let opened,downloads=0
+  const clean=mountGoogleStart(root,{
+    client:'fixture',signal:new AbortController().signal,copyOnly:true,returned:fictionalAccount(),autoStart:true,
+    connect:()=>({listJournals:async()=>[file],downloadJournal:async row=>{
+      assert.equal(row.id,file.id)
+      downloads++
+      return initialBackup
+    }}),
+    restoreVault:async blob=>{assert.equal(blob,initialBackup);return identity},
+    getCheckpoint:()=>({read:async()=>null}),
+    onOpen:(...args)=>{opened=args},
+  })
+  t.after(clean)
+  await t.waitFor(()=>assert.ok(button(root,'Verify and save locally')))
+  assert.equal(button(root,'Create and sync journal'),undefined)
+  assert.equal(button(root,'Restore and sync journal'),undefined)
+  assert.equal(downloads,0)
+  await submit(root)
+  assert.equal(downloads,1)
+  assert.deepEqual(opened,[identity,null])
+})

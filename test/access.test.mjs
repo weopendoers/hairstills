@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { mountDeviceSettings } from '../src/access-device.mjs'
 import { mountPassword } from '../src/access.mjs'
 
-// Exercise the DOM lifecycle without a browser or saving generated keys.
+// Exercise form cleanup and cancellation without a browser.
 function element(tag) {
   return {
     tag, ownerDocument: { createElement: element }, children: [],
@@ -109,6 +109,7 @@ test('device settings require explicit confirmation, clear inputs and ignore a l
   action.onclick()
   const [, , form, status] = panel.children
   const [label, submit, cancel] = form.children
+  assert.equal(label.textContent, 'Password')
   const [input] = label.children
   const event = { preventDefault() {} }
   input.value = 'Synthetic entry'

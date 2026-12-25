@@ -92,6 +92,7 @@ export function createJournalSync({
   }
   async function connected(account) {
     active.throwIfAborted();
+    await ready;
     state = await persistence.read();
     active.throwIfAborted();
     if (stale) throw new JournalSyncError('CONFLICT', statusText());

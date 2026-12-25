@@ -689,7 +689,7 @@ export function mountInsights(root, ctx) {
       actions.append(button('Compare source photos', () => showEvidence(frames, 'Source photos')),
         button('Prepare AI review', () => openSelection(ctx, rendered, 'ai', [first, second], [selectedView],
           { metrics: [topicId], baselineId: first.id })))
-      if (ctx.chatAvailable) actions.append(button('Ask in chat', () =>
+      actions.append(button('Ask in chat', () =>
         openSelection(ctx, rendered, 'chat', [first, second], [selectedView])))
       result.append(actions)
     }
@@ -816,22 +816,21 @@ export function mountInsights(root, ctx) {
     return [...new Set([...metric.views, ...history, ...custom])]
   }
 
-  function detailPanel(metric, favorite) {
+  function detailPanel(metric, charted) {
     const section = node('section', undefined, 'panel stack hm-insights-detail')
     const header = node('div', undefined, 'hm-insights-heading')
     const title = heading(metric.name)
     title.dataset.insightsFocus = 'metric-detail'
-    const star = button(favorite ? '★ Favorited' : '☆ Favorite', async () => {
+    const toggleChart = button(charted ? 'Remove chart' : 'Add chart', async () => {
       if (saving) return
-      star.disabled = true
+      toggleChart.disabled = true
       await save(next => {
-        next.prefs.favorites = ids.includes(metric.id) ? ids.filter(id => id !== metric.id) : [...ids, metric.id]
-      }, favorite ? 'Removed from favorites.' : 'Added to favorites.', 'favorite')
-      star.disabled = false
-    }, undefined, 'favorite')
-    star.disabled = favorite && ids.length === 1
-    star.setAttribute('aria-pressed', String(favorite))
-    header.append(title, star)
+        next.prefs.favorites = charted ? ids.filter(id => id !== metric.id) : [...ids, metric.id]
+      }, charted ? 'Chart removed.' : 'Chart added.', 'toggle-chart')
+      toggleChart.disabled = false
+    }, undefined, 'toggle-chart')
+    toggleChart.disabled = charted && ids.length === 1
+    header.append(title, toggleChart)
     section.append(header)
 
     if (metric.id === '33') {

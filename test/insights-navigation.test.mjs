@@ -66,7 +66,7 @@ function choose(root, label, value) {
   select.dispatchEvent(new Event('change'))
 }
 
-function mountFixture(t, initial, chatAvailable = false) {
+function mountFixture(t, initial) {
   const root = new Element('main')
   const controller = new AbortController()
   const prior = Object.getOwnPropertyDescriptor(globalThis, 'document')
@@ -81,7 +81,7 @@ function mountFixture(t, initial, chatAvailable = false) {
   const navigation = []
   const messages = []
   const cleanup = mountInsights(root, {
-    demo: true, chatAvailable, get: () => journal, signal: controller.signal,
+    demo: true, get: () => journal, signal: controller.signal,
     go: (page, options) => navigation.push([page, options]),
     notify: message => messages.push(message),
     async update(mutator) {
@@ -95,7 +95,7 @@ function mountFixture(t, initial, chatAvailable = false) {
   return { root, journal: () => journal, navigation, messages }
 }
 
-test('Insights edits a sample measurement and scopes a routine review to the exact dates and angle', async t => {
+test('Trends edits a sample measurement and scopes a routine review to the exact dates and angle', async t => {
   const journal = emptyJournal()
   journal.prefs.favorites = ['32', '33']
   const dates = ['2026-01-08', '2026-04-09', '2026-07-08']
@@ -108,7 +108,7 @@ test('Insights edits a sample measurement and scopes a routine review to the exa
   }))
   journal.draft = structuredClone(journal.sessions[2])
   journal.draft.notes = 'Unsaved note in Capture'
-  const { root, journal: current, navigation, messages } = mountFixture(t, journal, true)
+  const { root, journal: current, navigation, messages } = mountFixture(t, journal)
   click(root, 'Measured hair length')
   click(root, 'Add entry')
   const form = root.querySelector('form')
@@ -135,7 +135,7 @@ test('Insights edits a sample measurement and scopes a routine review to the exa
   }], ['chat', { sessionIds: ['date-0', 'date-2'], views: ['top'] }]])
 })
 
-test('Insights shows custom-angle findings and discloses the moisture clarification', t => {
+test('Trends shows custom-angle findings and discloses the moisture clarification', t => {
   const journal = emptyJournal()
   const custom = 'custom-11111111-1111-4111-8111-111111111111'
   const oldDate = new Date()
@@ -167,7 +167,7 @@ test('Insights shows custom-angle findings and discloses the moisture clarificat
   assert.ok(labeled(root, 'p', 'Hair condition clarified for this review · Dry hair'))
 })
 
-test('Insights uses new Capture for a historical photo and edit Capture for today', t => {
+test('Trends uses new Capture for a historical photo and edit Capture for today', t => {
   const journal = emptyJournal()
   const custom = 'custom-11111111-1111-4111-8111-111111111111'
   const oldDate = new Date()
@@ -348,7 +348,7 @@ test('a saved review keeps earlier versions and blocks a missing historical phot
   assert.match(messages[0], /Refresh/)
 })
 
-test('Insights rejects a renamed custom angle and changed same-ID Blob before handoff', t => {
+test('Trends rejects a renamed custom angle and changed same-ID Blob before handoff', t => {
   const journal = emptyJournal()
   const custom = 'custom-11111111-1111-4111-8111-111111111111'
   journal.prefs.custom = [{ id: custom, label: 'Left detail' }]
@@ -358,7 +358,7 @@ test('Insights rejects a renamed custom angle and changed same-ID Blob before ha
     photos: { [custom]: { id: 'frame-' + id, blob: new Blob(['fictional'], { type: 'image/jpeg' }) } },
     events: i === 1 ? [{ type: 'routine', note: '' }] : [],
   }))
-  const { root, messages, navigation } = mountFixture(t, journal, true)
+  const { root, messages, navigation } = mountFixture(t, journal)
   click(root, 'Visible change around a routine')
   choose(root, 'Routine event', '0')
   choose(root, 'Matching angle', custom)
@@ -491,4 +491,23 @@ test('Trends respects the selected date window and uses the matching condition, 
   const picker = root.querySelector('form').querySelector('select')
   assert.deepEqual(picker.options.map(opt => opt.value), ['session-1', 'session-0'])
   assert.equal(picker.value, 'session-1')
+})
+
+test('topic actions update the same chart order as Customize and keep the final chart', async t => {
+  const journal = emptyJournal()
+  journal.prefs.favorites = ['32']
+  const { root, journal: current, messages } = mountFixture(t, journal)
+  click(root, 'Measured hair length')
+  assert.equal(labeled(root, 'button', 'Remove chart').disabled, true)
+  click(root, 'Coverage and density')
+  click(root, 'Scalp visibility')
+  click(root, 'Add chart')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(current().prefs.favorites, ['32', '02'])
+  assert.equal(root.querySelectorAll('.tr-card').length, 2)
+  click(root, 'Remove chart')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(current().prefs.favorites, ['32'])
+  assert.equal(root.querySelectorAll('.tr-card').length, 1)
+  assert.deepEqual(messages, ['Chart added.', 'Chart removed.'])
 })

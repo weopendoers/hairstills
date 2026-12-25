@@ -259,7 +259,7 @@ function backupDetails(root, ctx, signal, summaries) {
       if (output === verified) {
         const reason = error?.code === 'DIFFERENT_JOURNAL' ?
           'Choose a file made from this journal.' :
-          'Check that the download is complete and uses this journal’s key.'
+          'Check that the download is complete and uses this journal’s password.'
         output.textContent = receipt(vault, 'verification', 'Could not verify this file. ' + reason + ' Nothing was restored.', false)
         summaries()
       } else {
@@ -406,16 +406,13 @@ function extension(root, mount) {
   return mount(target)
 }
 
-function accessDetails(root, ctx, show) {
-  const actions = row()
-  if (ctx.logOut) actions.append(button('Log out', () => ctx.logOut()))
+function accessDetails(root, ctx) {
+  const actions = row(button('Log out', () => ctx.logOut()))
   if (ctx.switchAccount) actions.append(button('Switch account', () => ctx.switchAccount()))
   root.append(hint('Lock your journal before sharing this device.'))
-  const cleanup = extension(root, ctx.openAccess)
-  if (!ctx.openAccess) root.append(node('p', 'Your password encrypts the journal here. Keep it separately. You need it to unlock a backup.'),
-    button('Backups & export', () => show('backups')))
-  if (ctx.logOut || ctx.switchAccount) root.append(actions)
-  return cleanup
+  const panel = group('stack')
+  root.append(panel, actions)
+  return ctx.openAccess(panel)
 }
 
 function updateDetails(root, ctx) {
@@ -550,11 +547,9 @@ export function mountSettings(root, ctx) {
       privacyDetails(content, ctx, show, detail, summaries)
       cleanup = extension(content, ctx.openPrivateData)
     } else if (id === 'access') {
-      cleanup = accessDetails(content, ctx, show)
+      cleanup = accessDetails(content, ctx)
     } else if (id === 'ai') {
-      if (ctx.openAISettings) cleanup = ctx.openAISettings(content)
-      else content.append(node('p', 'Manual check-ins and comparisons work without AI. For an optional review, choose the photos and check the recipient, privacy terms and cost before sending.'),
-        button('Open AI review', () => ctx.go('ai')))
+      cleanup = ctx.openAISettings(content)
     }
     if (focus) title.focus()
   }

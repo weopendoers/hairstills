@@ -289,7 +289,7 @@ function requirePassword(password) {
   // Reject unpaired UTF-16 surrogates before TextEncoder can replace them.
   const unpairedSurrogate = /[\uD800-\uDFFF]/u
   if (typeof password !== 'string' || password.length < 6 || password.length > 256 || unpairedSurrogate.test(password)) {
-    throw failure('PASSWORD', 'Enter your password or earlier recovery key (6 to 256 characters).')
+    throw failure('PASSWORD', 'Enter your password (6 to 256 characters).')
   }
 }
 
@@ -389,7 +389,7 @@ async function readManifest(key, header) {
   try {
     bytes = await unseal(key, 'manifest', header.revision, header.ciphertext)
   } catch {
-    throw failure('AUTH', 'Check your password or earlier recovery key and try again.')
+    throw failure('AUTH', 'Check your password and try again.')
   }
   try {
     const manifest = JSON.parse(decoder.decode(bytes))

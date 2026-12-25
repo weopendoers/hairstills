@@ -226,8 +226,7 @@ export function mountDrive(root, ctx, { client = GOOGLE_CLIENT_ID } = {}) {
   const journal = ctx.get();
   const sessions = journal.sessions.filter(session => Object.keys(session.photos).length);
   const dates = [...new Set(sessions.map(session => session.date).filter(validDate))].sort().reverse();
-  const initialDate = dates.includes(ctx.options?.date) ? ctx.options.date : dates[0];
-  const selected = new Set(initialDate ? [initialDate] : []);
+  const selected = new Set(dates.slice(0, 1));
   const viewLabels = angleNames(journal);
   const demo = Boolean(ctx.demo);
   const canPickFolder = !demo && typeof globalThis.showDirectoryPicker === 'function';

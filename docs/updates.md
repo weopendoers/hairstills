@@ -6,7 +6,6 @@ A verified offline copy lets the manual journal open without a network connectio
 
 The browser installs service workers on its own schedule. After the first installation with version choices, closing the last window lets a new worker activate while the selected app files stay in use. A worker from before this mechanism can upgrade once when its windows close. Its cache lacks a manifest for verified rollback.
 
-A previously installed Hairmoir pilot can request its first upgrade with `hairmoir-activate` from the app entry page. The waiting worker verifies its own files and checks that the sender is the only window in scope. Once Hair Stills has a saved selection, this message cannot change it. This compatibility step only activates the app. It leaves pilot journals and caches untouched.
 
 - **Update now** and **Use previous build** require a single Hair Stills window. Finish active work first. The app checks again before reloading. A controller change by itself never requests a reload.
 - **Later** hides the banner for a day. **Skip this build** hides it until a different build arrives. A manual check brings back the choice. These preferences use only a build ID, skip flag and expiry under a scope-specific local storage key. If storage is unavailable, the choice lasts for the window.
@@ -15,7 +14,7 @@ A previously installed Hairmoir pilot can request its first upgrade with `hairmo
 
 ## Upgrading from 0.1 to 0.2
 
-Before recording measurements, sync your devices, finish drafts and export a verified encrypted backup. Update every device that opens this journal. Version 0.2 can read 0.1 data. Older clients may reject newer measurements. A previous backup still needs its original password or recovery key.
+Before recording measurements, sync your devices, finish drafts and export a verified encrypted backup. Update every device that opens this journal. Version 0.2 can read 0.1 data. Older clients may reject newer measurements. A previous backup still needs its original password.
 
 The 0.2 worker can serve the verified format 1 shell until you choose **Update now**. Closing the last window, checking for updates or canceling a reload leaves your selection intact. Once you switch to format 2, **Use previous build** and automatic recovery can only return to another format 2 build. If the change is interrupted before the format marker advances, open the old selection and retry. If the marker changed but the selection did not finish saving, follow **Verify and open the downloaded build** in a single window. Keep the site data intact.
 

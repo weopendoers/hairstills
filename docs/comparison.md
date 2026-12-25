@@ -29,7 +29,9 @@ The file excludes notes, custom labels, review text, identifiers, credentials an
 
 ## Trends
 
-**Monthly review** starts with the latest month containing check-ins. It uses saved dates, independently of the trend range below it. Same-day check-ins count separately but contribute one day. Photo totals count current versions. A single date cannot establish a trend.
+Under **Browse topics**, open a metric and choose **Add chart** or **Remove chart**. **Customize** manages the same list and sets the order. Keep at least one chart. The first six appear on Overview.
+
+**Monthly review** starts with the latest month containing check-ins. It uses saved dates, independently of the chart range above it. Same-day check-ins count separately but contribute one day. Photo totals count current versions. A single date cannot establish a trend.
 
 - Open **Check-ins and angles** to inspect a check-in or compare one angle across the month, including missing slots.
 - Choose **Add event** in the month panel to record a haircut, color change, routine change or other event on one of that month's check-ins. Expand **Events** to edit a record or see the photos from that visit. Timing alone cannot establish a cause.
@@ -39,6 +41,6 @@ The file excludes notes, custom labels, review text, identifiers, credentials an
 
 Compare and Trends use the existing mount and cleanup interfaces. Trends passes only the selected `photoIds` and an optional `photoNumbers` object mapping those IDs to one-based report references. Compare uses the selected frames for its own export preview and the shell's `ctx.assertCurrent()` before download. It requires no Settings export of the full journal.
 
-Set `ctx.chatAvailable` to enable the optional chat action in Compare and in a Trends pair review. Both call `ctx.go('chat', { sessionIds, views })`. The destination must review the selection and require separate confirmation before sending. No notes, shared files, credentials or provider calls are part of this navigation.
+Choosing **Ask in chat** in Compare or a Trends pair review calls `ctx.go('chat', { sessionIds, views })`. Compare omits chat and AI review actions when viewing saved evidence. The destination must review the selection and require separate confirmation before sending. No notes, shared files, credentials or provider calls are part of this navigation.
 
-Run `node --test test/compare*.test.mjs test/insights*.test.mjs` with Node 24.13 or newer on the 24 line. In the integrated shell, check 320 px, 390 × 844 and desktop layouts. Verify the first pair is visible before scrolling, controls wrap at larger text sizes, and the keyboard can select dates, reset alignment, stop playback and return from a source photo.
+Run `node --test test/compare*.test.mjs test/insights*.test.mjs test/trends.test.mjs` with Node 24.13 or newer on the 24 line. In the integrated shell, check 320 px, 390 × 844 and desktop layouts. Verify the first pair is visible before scrolling, controls wrap at larger text sizes, and the keyboard can select dates, reset alignment, stop playback and return from a source photo.

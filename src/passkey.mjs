@@ -2,9 +2,9 @@
 // must reproduce the PRF secret used to encrypt the local copy of its key.
 const random = length => crypto.getRandomValues(new Uint8Array(length))
 const unavailable = () => Object.assign(
-  new Error('Device unlock is unavailable. Use your password or earlier recovery key.'), { code: 'DEVICE' })
+  new Error('Device unlock is unavailable. Use your password.'), { code: 'DEVICE' })
 const canceled = () => Object.assign(
-  new Error('Device verification did not finish. Try again or use your password or earlier recovery key.'), { code: 'DEVICE_CANCELED' })
+  new Error('Device verification did not finish. Try again or use your password.'), { code: 'DEVICE_CANCELED' })
 
 export async function deviceAvailable() {
   try {

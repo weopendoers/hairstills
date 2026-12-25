@@ -2,7 +2,6 @@ const version = BUILD_VERSION;
 const manifest = BUILD_MANIFEST;
 const offered = { version, manifest };
 const initialSelection = { current: offered };
-const pilotActivation = 'hairmoir-activate';
 const scope = self.registration.scope;
 const prefix = `hair-stills-shell:${encodeURIComponent(scope)}:`;
 const settings = `hair-stills-updates:${encodeURIComponent(scope)}`;
@@ -175,20 +174,12 @@ async function handleMessage(data, source) {
       offered: identity(offered), offlineReady, updateReady, previousReady, recovered: !!state.recovered,
     };
   }
-  const pilot = data.type === pilotActivation;
-  if (pilot) {
-    // The pilot can request only its first upgrade, before a Hair Stills selection exists.
-    const page = new URL(source.url);
-    page.search = page.hash = '';
-    if (state !== initialSelection || !self.registration.active || !self.registration.waiting ||
-        Object.keys(data).length !== 1 || (page.href !== scope && page.href !== indexURL)) return 'unavailable';
-  }
   const rollback = data.type === 'hair-stills-rollback';
   const target = rollback ? state.previous : offered;
   // The original client sent activation without an ID on its first upgrade.
   if (!target || (data.id !== target.version && (data.id !== undefined || state.worker))) return 'unavailable';
   try { await verify(target); }
-  catch { return pilot ? 'unavailable' : 'damaged'; }
+  catch { return 'damaged'; }
   const windows = await windowsInScope();
   if (windows.length !== 1 || windows[0].id !== source.id) return 'other-tabs';
 
@@ -222,7 +213,7 @@ self.addEventListener('message', event => {
     }));
     return;
   }
-  if (!reply || ![pilotActivation, 'hair-stills-status', 'hair-stills-verify',
+  if (!reply || !['hair-stills-status', 'hair-stills-verify',
     'hair-stills-activate', 'hair-stills-rollback'].includes(data?.type)) return;
   event.waitUntil(serialized(() => handleMessage(data, source))
     .then(result => reply.postMessage(result), () => reply.postMessage('unavailable')));

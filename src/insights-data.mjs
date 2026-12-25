@@ -2,7 +2,6 @@ import { chronologicalSessions } from './compare-selection.mjs'
 import { METRIC_BY_ID, validObservationValue } from './metrics.mjs'
 
 export const EVENT_NAMES = { cut: 'Haircut', color: 'Color change', routine: 'Routine change', other: 'Other event' }
-export const CHANGE_TOPICS = { '29': ['01', '02', '03', '04', '05', '06'], '30': ['08'], '31': ['16'] }
 
 const knownConditions = new Set(['dry', 'damp', 'wet'])
 const chronological = (a, b) => a.date.localeCompare(b.date) || a.created - b.created
@@ -100,17 +99,6 @@ export function insightsData(journal) {
   changes.sort((a, b) => chronological(a.session, b.session))
   history.sort((a, b) => b.date.localeCompare(a.date))
   return { sessions, photos, history, entries, changes, events, reports }
-}
-
-export function insightsRange(data, end, months) {
-  const start = startOfRange(end, months)
-  const within = date => !months || (date >= start && date <= end)
-  return {
-    sessions: data.sessions.filter(session => within(session.date)),
-    entries: data.entries.filter(entry => within(entry.session.date)),
-    changes: data.changes.filter(entry => entry.frames.every(frame => within(frame.date))),
-    events: data.events.filter(event => within(event.session.date)),
-  }
 }
 
 // A calendar month follows saved check-in dates, regardless of when the

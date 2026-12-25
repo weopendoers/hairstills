@@ -16,12 +16,12 @@ export const contentTypes = {
 export const securityHeaders = {
   'Content-Security-Policy': [
     "default-src 'self'",
-    "script-src 'self' https://accounts.google.com/gsi/client",
-    "style-src 'self' 'unsafe-inline' https://accounts.google.com",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
     "img-src 'self' blob: data:",
     "media-src 'self' blob:",
-    "connect-src 'self' https://api.openai.com https://www.googleapis.com https://accounts.google.com",
-    "frame-src https://accounts.google.com",
+    "connect-src 'self' https://api.openai.com https://www.googleapis.com",
+    "frame-src 'none'",
     "worker-src 'self'",
     "object-src 'none'",
     "base-uri 'none'",
@@ -29,7 +29,7 @@ export const securityHeaders = {
     "frame-ancestors 'none'",
   ].join('; '),
   'Cache-Control': 'no-cache, no-transform',
-  'Cross-Origin-Opener-Policy': 'same-origin-allow-popups',
+  'Cross-Origin-Opener-Policy': 'same-origin',
   'Permissions-Policy': 'camera=(self), microphone=(), geolocation=()',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
   'X-Content-Type-Options': 'nosniff',
@@ -83,17 +83,15 @@ async function build() {
     if (!/^[0-9]+-[a-z0-9-]+\.apps\.googleusercontent\.com$/i.test(client)) {
       throw new Error('Expected a public Google web client ID.');
     }
-    const sameTab = process.env.HAIR_STILLS_SAME_TAB === 'enabled';
-    output.set('config.mjs', 'export const GOOGLE_CLIENT_ID = ' + JSON.stringify(client) + ';\n' +
-      (sameTab ? 'export const GOOGLE_SAME_TAB = true;\n' : ''));
+    output.set('config.mjs', 'export const GOOGLE_CLIENT_ID = ' + JSON.stringify(client) + ';\n');
   }
   const worker = output.get('sw.js').toString('utf8');
   output.delete('sw.js');
   const headers = '/*\n' + Object.entries(securityHeaders)
     .map(([name, value]) => `  ${name}: ${value}\n`).join('')
     + `\n/*.mjs\n  Content-Type: ${contentTypes['.mjs']}\n`;
-  // Sign-in is online only. Pages also redirects .html paths to the clean URL.
-  const assets = [...output].filter(([path]) => !['signin.html','privacy.html'].includes(path)).map(([path, bytes]) => [
+  // Pages redirects the privacy document to its clean URL.
+  const assets = [...output].filter(([path]) => path !== 'privacy.html').map(([path, bytes]) => [
     path === 'index.html' ? './' : './' + path.split('/').map(encodeURIComponent).join('/'),
     'sha256-' + hash(bytes, 'base64'),
   ]);

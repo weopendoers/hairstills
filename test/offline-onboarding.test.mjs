@@ -136,7 +136,7 @@ test('publisher credits open the OpenDoers homepage independently of the journal
   const css=await readFile(new URL('../src/style.css',import.meta.url),'utf8')
   assert.match(css,/\.hm-byline\s*\{\s*text-decoration:\s*none/)
   assert.doesNotMatch(css,/\.hm-byline[^{}]*::after/)
-  for(const file of ['index.html','signin.html','privacy.html']){
+  for(const file of ['index.html','privacy.html']){
     const html=await readFile(new URL('../src/'+file,import.meta.url),'utf8')
     assert.ok(html.includes('<a class="hm-byline" href="https://weopendoers.org/" target="_blank" rel="noopener noreferrer">by OpenDoers</a>'))
   }
@@ -235,9 +235,9 @@ test('a remote pull refreshes an idle home but keeps active views and pending in
 test('pagehide leaves setup and discards a late Google journal',async t=>{
   const app=await fixture(t,{configured:true})
   app.get('start').onclick()
-  assert.ok(app.get('setup-key'))
+  assert.ok(app.get('setup-password'))
   window.dispatchEvent(new Event('pagehide'))
-  assert.equal(app.get('setup-key'),undefined)
+  assert.equal(app.get('setup-password'),undefined)
   app.get('google').onclick()
   window.dispatchEvent(new Event('pagehide'))
   let closed=false

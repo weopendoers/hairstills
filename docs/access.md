@@ -9,8 +9,8 @@ Mount [mountPassword](../src/access.mjs) in an empty element outside any form. U
 ```js
 const cleanup = mountPassword(outlet, {
   signal,
-  async onReady(secret) {
-    const vault = await create(secret, emptyJournal(), options)
+  async onReady(password) {
+    const vault = await create(password, emptyJournal(), options)
     if (signal.aborted) return vault.close()
     enter(vault, vault.journal)
   },
@@ -23,31 +23,31 @@ For Drive, review the connected account and storage disclosure before **Create a
 
 ## Google selection
 
-The [sign-in adapter](../src/google.mjs) uses the [same-tab callback](renewal.md) for the entrance on explicitly configured official builds. It asks only for online access to Drive files used with Hair Stills. The callback resumes account selection without another prompt. Cancel or expired authorization leaves the journal locked. An account that already has a local journal proceeds to unlock. A new device checks Drive before offering creation.
+[Continue with Google](../src/google.mjs) requests online Drive file access only. Google returns to the fixed [relay](../functions/oauth-return.js) on the official origin. A 303 sends the code and state to a fragment at the journal root. The client removes it, consumes the ten-minute tab proof once and sends a same-origin JSON POST to the [session endpoint](../functions/oauth/session.js). Google verifies PKCE. The function checks the exact client, scope and Drive identity. Credentials stay in memory during the unlock. A canceled or failed attempt leaves the journal locked. Never log the callback URL, request body, provider credentials or response.
 
-Static builds and connections from an unlocked journal use an isolated window. This keeps Google scripts outside the journal document and preserves in-progress selections. The window requests the Google account chooser automatically. Only a blocked or unsuccessful request needs a manual retry. Closing it cancels the attempt. A disabled login build still supports local creation, offline unlock, backups and the sample.
+Reconnecting from Drive sync waits for pending writes. The tab remembers the local slot for the return. A saved journal must be unlocked again. A connected account with a saved account journal can restore a separate Drive copy if browser-only storage is empty. The copy retains the journal identity. It opens disconnected and can rejoin the original Drive history if the user enables sync later. A new device checks Drive before offering creation. A separate new journal has its own password and identity. See [release setup](release.md) for runtime bindings.
 
-## Move from an earlier key
+## Save a separate journal with a new password
 
-Enter the original key, including case and hyphens, in **Password**. If you can still open the journal using a passkey, you can also save a new copy from that unlocked device.
+Open your journal with its current password or a passkey you previously set up on this device.
 
 1. Finish any pending changes. Use **Get HD** for photos you need at full quality.
 2. In **Settings → Journal access → Save a copy with a new password**, choose and confirm your new password. Download the encrypted copy. This creates a separate journal with a fresh identity. Your existing device, original backups and Drive journal keep their old credentials.
 3. In a fresh profile choose **Restore an encrypted backup** and enter the new password. Verify check-ins, earlier photos, drafts, notes and reports. Keep the original until you have checked every item you need.
 
-The copy includes photos at the quality stored locally and preserves references to existing JPEG exports. It excludes device credentials, sync checkpoints, private chat history and API keys. Restoring the copy leaves sync off. It cannot be merged into the original with **Add from a backup**. Enabling sync later starts a separate history. Keep the old password or key for the original backup files.
+The copy includes photos at the quality stored locally and preserves references to existing JPEG exports. It excludes device credentials, sync checkpoints, private chat history and API keys. Restoring the copy leaves sync off. It cannot be merged into the original with **Add from a backup**. Enabling sync later starts a separate history. Keep the password you used for earlier backups.
 
 ## Existing storage and account selection
 
-- Omit options for the original local database, including legacy journals with sync enabled. Keep existing password input exact, including spaces and Unicode. Use [unlock, restore and create](../src/vault.mjs) with the original signatures. A local encrypted backup still needs the key or password used at export.
-- For a new, explicitly selected account slot, use `const options = { slot: await accountSlot(connection.accountId) }` from [accounts.mjs](../src/accounts.mjs) after verifying the Drive permission ID. Call `exists(options)`, `unlock(secret, options)`, `restore(file, secret, options)` or `create(secret, journal, options)`. An existing slot must be opened before any merge. Never select by email or fall back to the local journal on errors.
+- Omit options for the original local database, including legacy journals with sync enabled. Keep existing password input exact, including spaces and Unicode. Use [unlock, restore and create](../src/vault.mjs) with the original signatures. A local encrypted backup still needs the password used at export.
+- For a new, explicitly selected account slot, use `const options = { slot: await accountSlot(connection.accountId) }` from [accounts.mjs](../src/accounts.mjs) after verifying the Drive permission ID. Call `exists(options)`, `unlock(password, options)`, `restore(file, password, options)` or `create(password, journal, options)`. An existing slot must be opened before any merge. Never select by email or fall back to the local journal on errors.
 - Keep a way to select existing slots offline before enabling account slots. The host may remember an opaque slot identifier after successful activation. It is a local selector, never proof of account ownership. Stop work on the old account, abort its signal, close the vault and drop Google grants before switching. Recheck account identity before sync.
 - Use `vault.storageId` for local sync checkpoints, per-photo progress, local settings and notifications, including the initial checkpoint after Google setup. It equals `vault.journalId` for default storage. Keep `vault.journalId` for remote identity, fingerprinting and remote write coordination. Do not enable account switching until the sync owner has wired and tested both namespaces. The same backup can exist in two slots.
-- No implicit migration, password rotation or linking. For a deliberate copy, finish pending edits, save a separate encrypted backup and restore into an empty slot with explicit consent. Reopen with the original secret and verify records and photos. Retain the source. Reconcile remote links and the original account before allowing sync. Avoid independent writers to the same Drive journal. A password change would require a separate, reviewed migration for all encrypted objects and clients.
+- No implicit migration, password rotation or linking. For a deliberate copy, finish pending edits, save a separate encrypted backup and restore into an empty slot with explicit consent. Reopen with the original password and verify records and photos. Retain the source. Reconcile remote links and the original account before allowing sync. Avoid independent writers to the same Drive journal. A password change would require a separate, reviewed migration for all encrypted objects and clients.
 
 ## Optional device unlock
 
-Mount [mountDeviceSettings](../src/access-device.mjs) with `mountDeviceSettings(outlet, { vault, signal, assertCurrent })` outside another form in personal Settings. It returns synchronous cleanup. The open vault exposes `hasDeviceUnlock()`, `enableDeviceUnlock(secret, { signal })` and `revokeDeviceUnlock(secret, { signal })`. Both changes require the current recovery key or password. Enrollment never replaces an existing record. Revoke first to switch credentials.
+Mount [mountDeviceSettings](../src/access-device.mjs) with `mountDeviceSettings(outlet, { vault, signal, assertCurrent })` outside another form in personal Settings. It returns synchronous cleanup. The open vault exposes `hasDeviceUnlock()`, `enableDeviceUnlock(password, { signal })` and `revokeDeviceUnlock(password, { signal })`. Both changes require the current password. Enrollment never replaces an existing record. Revoke first to switch credentials.
 
 On the locked screen, check `await hasDeviceUnlock(options)` from [vault.mjs](../src/vault.mjs) and `await deviceAvailable()` from [passkey.mjs](../src/passkey.mjs). Offer an explicit button. From its click handler call `await unlockWithDevice({ ...options, signal })` and enter the returned vault only if the view is still current. Close late results. Keep manual unlock visible through any failure. Show a generic retry for DEVICE or DEVICE_CANCELED, refresh on CONFLICT and suppress messages after leaving. Avoid automatic prompts and enrollment.
 
@@ -57,4 +57,4 @@ On the locked screen, check `await hasDeviceUnlock(options)` from [vault.mjs](..
 
 ## Verification
 
-Run `node --test test/access.test.mjs test/vault.test.mjs test/release-recovery.test.mjs test/drive-ui.test.mjs test/renewal.test.mjs test/offline-onboarding.test.mjs` with Node 24.13 or later on the 24 line. The tests use simulated DOM, IndexedDB and WebAuthn with real Web Crypto. Before release, exercise both entry paths with fictional data, keyboard and narrow screens. Check password mismatch and confirmation, earlier keys, independent copies, aborted setup, offline restart, password fallback, successful platform PRF verification, prompt cancellation, local revocation, two isolated accounts and restore on a fresh profile. Never capture key material in screenshots or reports.
+Run `node --test test/access.test.mjs test/vault.test.mjs test/release-recovery.test.mjs test/drive-ui.test.mjs test/oauth-service.test.mjs test/google.test.mjs test/offline-onboarding.test.mjs` with Node 24.13 or later on the 24 line. The tests use simulated DOM, IndexedDB and WebAuthn with real Web Crypto. Before release, exercise both entry paths with fictional data, keyboard and narrow screens. Check password mismatch and confirmation, existing passwords, independent copies, aborted setup, offline restart, password fallback, successful platform PRF verification, prompt cancellation, local revocation, two isolated accounts and restore on a fresh profile. Never capture key material in screenshots or reports.

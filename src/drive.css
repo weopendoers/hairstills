@@ -76,27 +76,6 @@
   max-width: 62ch;
 }
 
-.drive-google {
-  border-top: 1px solid var(--line);
-  padding-top: 8px;
-}
-
-.drive-google p,
-.drive-google .drive-actions {
-  margin-top: 8px;
-}
-
-.drive-google details {
-  margin-top: 8px;
-}
-
-.drive-google label {
-  display: grid;
-  gap: 5px;
-  max-width: 440px;
-  margin-top: 10px;
-}
-
 .drive-result-link {
   display: inline-flex;
   align-items: center;

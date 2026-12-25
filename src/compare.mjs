@@ -246,8 +246,7 @@ export function mountCompare(root, ctx) {
   const chat = button('Ask in chat');
   const scope = el('p');
   const actions = el('div', 'row');
-  actions.append(ai);
-  if (ctx.chatAvailable) actions.append(chat);
+  actions.append(ai, chat);
   const reviewButton = evidence ? null : tool('review', 'Review', scope, actions,
     el('p', 'hint', 'You’ll review what to share before sending. Zoom and alignment stay here.'));
 
@@ -606,7 +605,7 @@ export function mountCompare(root, ctx) {
   }
   if (!evidence) {
     ai.addEventListener('click', () => prepare('ai'), { signal });
-    if (ctx.chatAvailable) chat.addEventListener('click', () => prepare('chat'), { signal });
+    chat.addEventListener('click', () => prepare('chat'), { signal });
   }
 
   renderSelection();

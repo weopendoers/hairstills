@@ -40,7 +40,7 @@ class Element extends EventTarget {
 const custom = 'custom-11111111-1111-4111-8111-111111111111';
 const photo = id => ({ id, blob: new Blob([id], { type: 'image/jpeg' }) });
 const ids = ['jan', 'apr', 'jul'];
-function fixture(t, options = { sessionIds: ids, views: [custom] }, chatAvailable = true) {
+function fixture(t, options = { sessionIds: ids, views: [custom] }) {
   const prior = globalThis.document;
   globalThis.document = new Element('document');
   document.createElement = tag => new Element(tag);
@@ -57,7 +57,7 @@ function fixture(t, options = { sessionIds: ids, views: [custom] }, chatAvailabl
   const root = new Element('main');
   const navigation = [], notices = [];
   const ctx = {
-    options, chatAvailable, signal: controller.signal,
+    options, signal: controller.signal,
     get: () => journal, update: async fn => fn(journal),
     go: (...args) => navigation.push(args), notify: message => notices.push(message),
   };
@@ -130,9 +130,9 @@ test('timeline includes missing slots, pauses on hide and scrub, stops at the en
 });
 
 test('alignment follows only the exact pair across split mode and resets separately from zoom', t => {
-  const { root, journal } = fixture(t, { sessionIds: ids, views: ['crown'] }, false);
+  const { root, journal } = fixture(t, { sessionIds: ids, views: ['crown'] });
   const original = structuredClone(journal);
-  assert.equal(root.button('Ask in chat'), undefined);
+  assert.ok(root.button('Ask in chat'));
   assert.equal(root.one('.compare-wetness').hidden, false);
   root.button('Zoom').click();
   root.one('.compare-toolbar').one('input').change(150, 'input');

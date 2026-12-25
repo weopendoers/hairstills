@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { lstatSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
-import { extname, join, resolve } from 'node:path';
+import { createHash, randomBytes } from 'node:crypto';
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, extname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const repository = 'weopendoers/hairstills';
@@ -12,8 +12,9 @@ const project = 'hairmoir-v0';
 const pagesHostname = `${project}.pages.dev`;
 const hostname = 'hairstills.weopendoers.org';
 const checksumFile = 'SHA256SUMS';
+const routes = ['/oauth-return', '/oauth/session'];
 
-const requiredFiles = ['index.html', 'privacy.html', 'signin.html', 'manifest.webmanifest', 'app.mjs',
+const requiredFiles = ['index.html', 'privacy.html', 'manifest.webmanifest', 'app.mjs',
   'sw.js', 'release.txt', checksumFile, '_headers', 'config.mjs'];
 const javascript = ['text/javascript', 'application/javascript'];
 const contentTypes = {
@@ -49,15 +50,24 @@ export function checkMain(sha, head, remote) {
     && remote.object.sha === sha, 'Checked-out or remote main differs from the approved SHA.');
 }
 
-export function checkTarget(target) {
+export function checkTarget(target, clientId) {
   check(target?.name === project && target.subdomain === pagesHostname
     && target.production_branch === 'main' && target.source == null,
-  'Expected the existing hairmoir-v0 direct-upload Pages project with production branch main.');
+  'Expected the approved direct-upload Pages project with production branch main.');
   check(Array.isArray(target.domains) && target.domains.includes(hostname),
     `Attach ${hostname} to the approved Pages project before publishing.`);
   const id = target.canonical_deployment?.id;
   check(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id),
     'Expected an identifiable existing Pages production deployment.');
+  const bindings = target.deployment_configs?.production?.env_vars;
+  check(clientId && bindings?.GOOGLE_CLIENT_ID?.type === 'plain_text'
+    && bindings.GOOGLE_CLIENT_ID.value === clientId,
+  'Production Pages must use the same Google client ID as the build.');
+  check(bindings.GOOGLE_CLIENT_SECRET?.type === 'secret_text',
+    'Production Pages requires an encrypted Google client secret.');
+  const preview = target.deployment_configs?.preview?.env_vars ?? {};
+  check(!Object.hasOwn(preview, 'GOOGLE_CLIENT_ID') && !Object.hasOwn(preview, 'GOOGLE_CLIENT_SECRET'),
+    'Keep Google bindings in production only.');
   return id;
 }
 
@@ -91,17 +101,49 @@ export function checkDist(dir) {
   const manifest = read(checksumFile);
   const manifestHash = hash(manifest);
   const servedHashes = new Map([[checksumFile, manifestHash]]);
+  const assets = new Map([[checksumFile, manifest]]);
   files.delete(checksumFile);
   for (const line of manifest.toString('utf8').trimEnd().split('\n')) {
     const entry = /^([0-9a-f]{64})  (.+)$/.exec(line);
-    check(entry && files.delete(entry[2]) && hash(read(entry[2])) === entry[1],
-      'Production asset checksums do not match dist.');
+    check(entry && files.delete(entry[2]), 'Production asset checksums do not match dist.');
+    const bytes = read(entry[2]);
+    check(hash(bytes) === entry[1], 'Production asset checksums do not match dist.');
+    assets.set(entry[2], bytes);
     if (entry[2] !== '_headers') servedHashes.set(entry[2], entry[1]);
   }
   check(files.size === 0, 'dist includes files absent from SHA256SUMS.');
-  check(/^export const GOOGLE_CLIENT_ID = "[0-9]+-[a-z0-9-]+\.apps\.googleusercontent\.com";\s*$/i
-    .test(read('config.mjs').toString('utf8')), 'Expected the public Google client ID in the production build.');
-  return { servedHashes, manifestHash };
+  for (const bytes of assets.values()) {
+    check(!/hair[ _-]*moir/i.test(bytes.toString('utf8')), 'Production assets contain a retired product name.');
+  }
+  const config = /^export const GOOGLE_CLIENT_ID = "([0-9]+-[a-z0-9-]+\.apps\.googleusercontent\.com)";\s*$/i
+    .exec(assets.get('config.mjs').toString('utf8'));
+  check(config, 'Expected the public Google client ID in the production build.');
+  return { servedHashes, manifestHash, assets, clientId: config[1] };
+}
+
+function stageUpload(workspace, assets, directory, sha, execute) {
+  const output = join(workspace, 'public');
+  const write = (path, bytes) => {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, bytes, { flag: 'wx' });
+  };
+  for (const [file, bytes] of assets) write(join(output, file), bytes);
+  write(join(output, '_routes.json'), JSON.stringify({ version: 1, include: routes, exclude: [] }));
+  write(join(output, '_redirects'), `https://${pagesHostname}/* https://${hostname}/:splat 301\n`);
+  // Read only the approved Git blobs. Never copy a working tree or follow a source link.
+  for (const route of routes) {
+    const file = `functions${route}.js`;
+    let bytes;
+    try {
+      bytes = execute('git', ['cat-file', 'blob', `${sha}:${file}`], {
+        cwd: directory, stdio: 'pipe', timeout: 10000,
+      });
+    } catch {
+      throw new Error(`Cannot read approved Pages Function ${file}.`);
+    }
+    write(join(workspace, file), bytes);
+  }
+  return output;
 }
 
 async function requestJson(send, url, headers, label) {
@@ -151,18 +193,56 @@ export async function verifySite(servedHashes, send = fetch) {
   }
 }
 
-async function verifyPublished(getTarget, previous, sha, servedHashes, send, pause) {
+async function probe(url, send) {
+  try {
+    return await send(url, {
+      method: 'GET', redirect: 'manual', cache: 'no-store', signal: AbortSignal.timeout(10000),
+    });
+  } catch {
+    throw new Error('Live route request failed.');
+  }
+}
+
+async function verifyRedirects(send) {
+  for (const path of ['/', '/app.mjs']) {
+    const response = await probe(`https://${pagesHostname}${path}`, send);
+    check(response.status === 301 && response.headers.get('location') === `https://${hostname}${path}`,
+      'The hosting domain must redirect static requests to the official domain.');
+  }
+}
+
+async function verifyOAuth(send) {
+  const state = randomBytes(32).toString('hex');
+  const callback = `https://${hostname}/oauth-return?state=${state}&error=access_denied`;
+  const session = `https://${hostname}/oauth/session`;
+  for (const url of [callback, session]) {
+    const { status, headers } = await probe(url, send);
+    if (url === callback) {
+      check(status === 303 && headers.get('location') === `https://${hostname}/#hsreturn=${state}&code=`,
+        'Live OAuth cancellation did not return to the approved app.');
+    } else {
+      check(status === 405 && headers.get('allow') === 'POST' && !headers.has('location'),
+        'Live OAuth session route did not reject GET.');
+    }
+    check(headers.get('cache-control') === 'no-store' && headers.get('referrer-policy') === 'no-referrer'
+      && headers.get('x-content-type-options') === 'nosniff', 'Live OAuth privacy headers are missing.');
+  }
+}
+
+async function verifyPublished(getTarget, previous, sha, build, send, pause) {
   for (let attempt = 1; attempt <= 6; attempt++) {
     try {
       const current = await getTarget();
-      const id = checkTarget(current);
+      const id = checkTarget(current, build.clientId);
       const live = current.canonical_deployment;
       const metadata = live.deployment_trigger?.metadata;
       check(id !== previous && live.environment === 'production'
         && metadata?.branch === 'main' && metadata.commit_hash === sha,
       'Cloudflare production has not reported the approved commit.');
-      await verifySite(servedHashes, send);
-      return;
+      await verifySite(build.servedHashes, send);
+      await verifyRedirects(send);
+      await verifyOAuth(send);
+      return id;
     } catch (error) {
       if (attempt === 6) throw error;
       await pause(attempt * 5000);
@@ -178,26 +258,27 @@ export async function publish(env, { send = fetch, execute = execFileSync, pause
     'Check production Pages variables and release credentials.');
 
   const dist = resolve(directory, 'dist');
-  const { servedHashes, manifestHash } = checkDist(dist);
+  const build = checkDist(dist);
   const getTarget = async () => {
     const url = `https://api.cloudflare.com/client/v4/accounts/${account}/pages/projects/${project}`;
     const body = await requestJson(send, url, { Authorization: `Bearer ${token}` }, 'Cloudflare Pages');
     check(body?.success === true && body.result, 'Cloudflare Pages returned no project details.');
     return body.result;
   };
-  const previous = checkTarget(await getTarget());
+  const previous = checkTarget(await getTarget(), build.clientId);
   const head = execute('git', ['rev-parse', 'HEAD'], { cwd: directory, encoding: 'utf8', timeout: 10000 }).trim();
   const wrangler = resolve(directory, '.github/deploy/node_modules/.bin/wrangler');
-  // An empty workspace keeps repository Functions and Wrangler configuration out of the upload.
+  // Isolate Wrangler from repository configuration and unrelated Functions.
   const workspace = mkdtempSync(join(env.RUNNER_TEMP, 'hair-stills-pages-'));
   try {
+    const output = stageUpload(workspace, build.assets, directory, sha, execute);
     const main = await requestJson(send, `https://api.github.com/repos/${repository}/git/ref/heads/main`, {
       Accept: 'application/vnd.github+json',
       Authorization: `Bearer ${gitToken}`,
     }, 'GitHub main');
     checkMain(sha, head, main);
     try {
-      execute(wrangler, ['pages', 'deploy', dist, '--no-bundle', '--project-name', project,
+      execute(wrangler, ['pages', 'deploy', output, '--project-name', project,
         '--branch', 'main', '--commit-hash', sha, '--commit-message', `Hair Stills ${sha.slice(0, 12)} prior Pages ${previous}`], {
         cwd: workspace,
         encoding: 'utf8',
@@ -215,8 +296,8 @@ export async function publish(env, { send = fetch, execute = execFileSync, pause
     } catch {
       throw new Error('Pages upload failed or timed out. Inspect Cloudflare deployment history before a fresh approval.');
     }
-    await verifyPublished(getTarget, previous, sha, servedHashes, send, pause);
-    log(`Verified Hair Stills production commit ${sha}, manifest sha256:${manifestHash}.`);
+    const current = await verifyPublished(getTarget, previous, sha, build, send, pause);
+    log(`Verified Hair Stills production commit ${sha}, manifest sha256:${build.manifestHash}. Pages ${previous} → ${current}.`);
   } finally {
     rmSync(workspace, { recursive: true, force: true });
   }

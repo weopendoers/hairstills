@@ -220,7 +220,7 @@ test('serves an offline subpath, rejects mixed releases and keeps an open tab on
   assert.equal(current.request('./app.mjs', { headers: { Authorization: 'Bearer fictional' } }), undefined);
   assert.equal(current.request('./journal/photo.png'), undefined);
   assert.equal(current.request('https://api.openai.com/v1/responses'), undefined);
-  assert.equal(current.request('https://accounts.google.com/gsi/client'), undefined);
+  assert.equal(current.request('https://accounts.google.com/o/oauth2/v2/auth'), undefined);
   assert.equal(current.request('blob:https://fixture.invalid/fictional'), undefined);
   assert.equal(current.request('../', { mode: 'navigate' }), undefined);
   assert.equal(requests.length, first.files.size);
@@ -297,56 +297,10 @@ test('grants explicit activation to a sole window in scope', async t => {
   assert.equal(status.previous, undefined, 'The first upgrade has no verified predecessor');
 });
 
-test('the pilot can activate a verified first upgrade only from its sole app window', async t => {
-  const { deployment } = await fixture(t);
-  const release = await deployment();
-  const scope = 'https://fixture.invalid/pilot/';
-  const env = workerEnvironment();
-  env.deploy(scope, release);
-  const replacing = { active: { state: 'activated' }, waiting: { state: 'installed' } };
-  const waiting = env.worker(release.worker, scope, replacing);
-  await waiting.lifecycle('install');
-  env.goOffline();
-  const tab = { id: 'main', type: 'window', url: scope + 'index.html?installed=1#journal' };
-  const other = { ...tab, id: 'other', url: scope };
-  const outside = { ...other, url: 'https://fixture.invalid/pilot-other/' };
-  const pilot = { type: 'hairmoir-activate' };
-  const [shell] = env.stored.values();
-  const original = shell.get(scope + 'app.mjs');
-  shell.set(scope + 'app.mjs', new Response('damaged'));
-  assert.deepEqual(await waiting.activateFrom(tab, [tab], pilot), ['unavailable']);
-  shell.set(scope + 'app.mjs', original);
-  assert.deepEqual(await waiting.activateFrom(tab, [tab, other], pilot), ['other-tabs']);
-  assert.deepEqual(await waiting.activateFrom(tab, [other], pilot), ['other-tabs']);
-  assert.deepEqual(await waiting.activateFrom(tab, [tab], pilot, false), []);
-  assert.deepEqual(await waiting.activateFrom(outside, [outside], pilot), []);
-  assert.deepEqual(await waiting.activateFrom({ ...tab, type: 'worker' }, [tab], pilot), []);
-  assert.deepEqual(await waiting.activateFrom({ ...tab, url: scope + 'signin' }, [tab], pilot), ['unavailable']);
-  assert.deepEqual(await waiting.activateFrom(tab, [tab], { ...pilot, id: 'stale' }), ['unavailable']);
-  assert.deepEqual(await waiting.activateFrom(tab, [tab], { type: 'hairmoir-rollback' }), []);
-  for (const registration of [{}, { active: {} }, { waiting: {} }]) {
-    const fresh = env.worker(release.worker, scope, registration);
-    assert.deepEqual(await fresh.activateFrom(tab, [tab], pilot), ['unavailable']);
-    assert.equal(fresh.activations, 0);
-  }
-  assert.equal(waiting.activations, 0);
-  assert.deepEqual(await waiting.activateFrom(tab, [tab, outside], pilot), ['activating']);
-  assert.equal(waiting.activations, 1);
-  await waiting.lifecycle('activate');
-  assert.equal(await waiting.request('./', { mode: 'navigate' }), source['index.html']);
-  const [status] = await waiting.activateFrom(tab, [tab], { type: 'hair-stills-status' });
-  assert.equal(status.offlineReady, true);
-  assert.equal(status.previous, undefined);
-});
-
-test('pilot messages cannot override a stored selection or replace current switch confirmation', async t => {
+test('a stored selection requires an explicit switch with the current offer', async t => {
   const { scope, offered, current, message, second: candidate } = await pair(t);
   const tab = { id: 'main', type: 'window', url: scope };
-  const pilot = { type: 'hairmoir-activate' };
-  assert.deepEqual(await candidate.activateFrom(tab, [tab], pilot), ['unavailable']);
-  assert.deepEqual(await candidate.activateFrom(tab, [tab], {
-    ...pilot, id: offered.id, attempt: crypto.randomUUID(),
-  }), ['unavailable']);
+  assert.deepEqual(await candidate.activateFrom(tab, [tab], {type:'obsolete-activate'}), []);
   assert.deepEqual(await candidate.activateFrom(tab, [tab], { type: 'hair-stills-activate' }), ['unavailable']);
   assert.equal(candidate.activations, 0);
   assert.equal((await message(candidate, 'status')).current.id, current.id);
@@ -380,14 +334,14 @@ test('preview serves dist and enforces matching headers at root and subpath', as
   const page = await previewRequest(server, '/');
   assert.equal(page.status, 200);
   assert.equal(page.body, source['index.html']);
-  assert.equal(page.headers['Cross-Origin-Opener-Policy'], 'same-origin-allow-popups');
+  assert.equal(page.headers['Cross-Origin-Opener-Policy'], 'same-origin');
 
   const csp = page.headers['Content-Security-Policy'];
-  assert.match(csp, /script-src 'self' https:\/\/accounts\.google\.com\/gsi\/client;/);
+  assert.match(csp, /script-src 'self';/);
   assert.match(csp, /style-src [^;]*'unsafe-inline'/);
   assert.match(csp, /img-src 'self' blob: data:;/);
   assert.match(csp, /media-src 'self' blob:;/);
-  assert.match(csp, /connect-src 'self' https:\/\/api\.openai\.com https:\/\/www\.googleapis\.com https:\/\/accounts\.google\.com;/);
+  assert.match(csp, /connect-src 'self' https:\/\/api\.openai\.com https:\/\/www\.googleapis\.com;/);
   const headers = await readDist('_headers');
   assert.match(headers, /^\/\*\n(?:  [^\n]+\n)*  Cache-Control: no-cache, no-transform$/m);
   for (const [name, value] of Object.entries(page.headers)) {

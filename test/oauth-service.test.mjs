@@ -1,0 +1,146 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { onRequest as relay } from '../functions/oauth-return.js';
+import { session, onRequest as endpoint } from '../functions/oauth/session.js';
+
+const origin = 'https://hairstills.weopendoers.org';
+const gateway = origin + '/oauth-return';
+const url = origin + '/oauth/session';
+const scope = 'https://www.googleapis.com/auth/drive.file';
+const client = '123-fictional.apps.googleusercontent.com';
+const env = { GOOGLE_CLIENT_ID: client, GOOGLE_CLIENT_SECRET: 'fictional-secret' };
+const verifier = 'ab'.repeat(32);
+const state = createHash('sha256').update('hair-stills:v2:' + verifier).digest('hex');
+const code = 'fictional/one+use?x=1&y=2#end';
+const input = { client, code, state, verifier };
+const grant = { scope, token_type: 'Bearer', access_token: 'fictional-access', expires_in: 3600 };
+const user = { permissionId: 'synthetic-account', emailAddress: 'fake@example.invalid' };
+
+function redirect(params, configuration = env, target = gateway) {
+  return relay({ request: new Request(target + '?' + new URLSearchParams(params)), env: configuration });
+}
+function request(body = input, headers = {}, target = url) {
+  return new Request(target, { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body),
+    headers: { Origin: origin, 'Content-Type': 'application/json', ...headers } });
+}
+function check(response, status) {
+  assert.equal(response.status, status);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
+  assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(response.headers.get('access-control-allow-origin'), null);
+  assert.equal(response.headers.get('set-cookie'), null);
+  if (status !== 303) assert.equal(response.headers.get('location'), null);
+  if (status !== 200) assert.equal(response.body, null);
+}
+
+test('fixed gateway forwards only state and encoded code, including a safe cancellation probe', () => {
+  const ok = redirect({ state, code, next: 'https://other.invalid', scope });
+  check(ok, 303);
+  assert.equal(ok.headers.get('location'), origin + '/#' + new URLSearchParams({ hsreturn: state, code }));
+  for (const extra of [{}, { code, error_description: 'private' }]) {
+    const cancel = redirect({ state, error: 'access_denied', ...extra });
+    check(cancel, 303);
+    assert.equal(cancel.headers.get('location'), origin + '/#hsreturn=' + state + '&code=');
+  }
+});
+
+test('deployment probes distinguish routes, methods and missing production configuration', async () => {
+  const get = await endpoint({ request: new Request(url), env });
+  check(get, 405);
+  assert.equal(get.headers.get('allow'), 'POST');
+  const post = relay({ request: request({}, {}, gateway), env });
+  check(post, 405);
+  assert.equal(post.headers.get('allow'), 'GET');
+  for (const invalid of [{}, { ...env, GOOGLE_CLIENT_ID: 'other' }, { ...env, GOOGLE_CLIENT_SECRET: '' }]) {
+    check(redirect({ state, error: 'access_denied' }, invalid), 503);
+    check(await endpoint({ request: request(), env: invalid }), 503);
+  }
+});
+
+test('gateway rejects foreign paths, ambiguous codes, malformed bytes and mixed state', () => {
+  for (const site of [origin + '/other', gateway + '/', 'https://other.invalid/oauth-return']) {
+    check(redirect({ state, code }, env, site), 400);
+  }
+  for (const params of [
+    { state }, { code }, { state: 'a'.repeat(63), code }, { state: state.toUpperCase(), code },
+    { state, code: 'x'.repeat(4097) }, { state, code: 'a\nb' },
+    [['state', state], ['state', state], ['code', code]],
+    [['state', state], ['code', code], ['code', code]],
+  ]) check(redirect(params), 400);
+});
+
+test('session exchanges one PKCE grant and returns only short-lived access and a verified Drive identity', async () => {
+  const calls = [];
+  const before = Date.now();
+  const response = await session(request(), env, async (target, options) => {
+    calls.push({ target, options });
+    if (calls.length === 1) return Response.json({ ...grant, refresh_token: 'fictional-ignore' });
+    return Response.json({ user });
+  });
+  check(response, 200);
+  assert.deepEqual(calls.map(c => c.target), ['https://oauth2.googleapis.com/token',
+    'https://www.googleapis.com/drive/v3/about?fields=user(permissionId,emailAddress)']);
+  for (const { options } of calls) {
+    assert.equal(options.redirect, 'error');
+    assert.ok(options.signal instanceof AbortSignal);
+  }
+  assert.equal(calls[0].options.method, 'POST');
+  assert.deepEqual(Object.fromEntries(calls[0].options.body), {
+    client_id: client, client_secret: env.GOOGLE_CLIENT_SECRET, grant_type: 'authorization_code',
+    code, code_verifier: verifier, redirect_uri: gateway,
+  });
+  assert.deepEqual(calls[1].options.headers, { Authorization: 'Bearer ' + grant.access_token });
+  assert.equal(calls[1].options.body, undefined);
+  const body = await response.json();
+  assert.ok(body.expires >= before + 3600000 && body.expires <= Date.now() + 3600000);
+  assert.deepEqual(body, { token: grant.access_token, accountId: user.permissionId, email: user.emailAddress, expires: body.expires });
+});
+
+test('bad origin, client, verifier, binding, extra fields and oversized requests never reach Google', async () => {
+  let calls = 0;
+  const handle = req => session(req, env, async () => { calls++; throw Error(); });
+  for (const req of [request(input, { Origin: 'null' }), request(input, { Origin: 'https://other.invalid' }),
+    request(input, {}, url + '?x=1'), request(input, {}, 'https://other.invalid/oauth/session'),
+    request(input, { 'Content-Type': 'text/plain' }), request(input, { 'Content-Length': '12001' })]) {
+    check(await handle(req), 400);
+  }
+  for (const body of [null, [], '{', ' '.repeat(12001) + JSON.stringify(input), { client, ticket: 'unused' },
+    ...[{ code: '' }, { client: 'different' }, { code: 'x'.repeat(4097) }, { code: 'a b' },
+      { state: 'a'.repeat(64) }, { verifier: 'b'.repeat(64) }, { verifier: verifier.toUpperCase() },
+      { renewable: true }, { redirect_uri: 'https://other.invalid' }].map(change => ({ ...input, ...change }))]) {
+    check(await handle(request(body)), 401);
+  }
+  assert.equal(calls, 0);
+});
+
+test('expired or revoked grants, unexpected scopes and transport failures release no credentials or details', async () => {
+  for (const [token, status] of [
+    [Response.json({ error: 'invalid_grant' }, { status: 400 }), 401],
+    [Response.json({ error: 'invalid_client' }, { status: 401 }), 503],
+    [new Response('sensitive'), 503], [null, 503],
+    ...[{ scope: undefined }, { scope: scope + ' extra' }].map(change => [Response.json({ ...grant, ...change }), 403]),
+    ...[{ token_type: 'other' }, { access_token: '' }, { expires_in: 0 }, { expires_in: 86401 }]
+      .map(change => [Response.json({ ...grant, ...change }), 503]),
+  ]) {
+    let calls = 0;
+    check(await session(request(), env, async () => {
+      calls++;
+      if (!token) throw new DOMException('sensitive', 'TimeoutError');
+      return token;
+    }), status);
+    assert.equal(calls, 1);
+  }
+  for (const [about, status] of [[new Response(null, { status: 401 }), 401],
+    [new Response(null, { status: 500 }), 503], [Response.json({ user: { ...user, permissionId: '' } }), 503],
+    [Response.json({ user: { ...user, emailAddress: '' } }), 503], [null, 503]]) {
+    let calls = 0;
+    check(await session(request(), env, async () => {
+      if (++calls === 1) return Response.json(grant);
+      if (!about) throw Error('sensitive');
+      return about;
+    }), status);
+    assert.equal(calls, 2);
+  }
+});
