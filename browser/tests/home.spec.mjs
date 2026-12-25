@@ -68,7 +68,6 @@ test('an earlier check-in appears among the others after saving', async ({ page 
   for (const [date, hue] of [['2026-03-01', 30], ['2026-01-01', 200]]) {
     await visit(page, 'Capture');
     await importPhotos(page, [await syntheticPhoto(page, { hue })]);
-    await page.locator('details', { has: page.getByLabel('Date', { exact: true }) }).locator('summary').first().click();
     await page.getByLabel('Date', { exact: true }).fill(date);
     await page.getByRole('button', { name: 'Save check-in' }).click();
     await expect(page).toHaveTitle('Hair Stills · Journal');
@@ -104,4 +103,14 @@ test('AI review says it needs a paid key before any photos are chosen', async ({
   await visit(page, 'Overview');
   await page.locator('#review').click();
   await expect(page.getByText('It needs your own OpenAI key')).toBeInViewport();
+});
+
+test('a new journal shows example pictures for its angles', async ({ page }) => {
+  await createJournal(page);
+  const examples = page.locator('.hm-study [role=img] > div');
+  await expect(examples).toHaveCount(4);
+  for (const example of await examples.all()) {
+    await expect(example).toHaveCSS('background-image', /guide-(long|short)\.jpg/);
+    expect((await example.boundingBox()).height).toBeGreaterThan(40);
+  }
 });

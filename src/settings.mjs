@@ -113,7 +113,7 @@ function journalSize(journal, { counts, photos, backup, gauge, summary, advice }
 // Local previews and version limits only matter to a journal that can sync.
 const usesDrive = ctx => !!ctx.sync && (!!GOOGLE_CLIENT_ID || ctx.sync.read().enabled)
 
-// The size of new photos belongs to Capture settings, where it is used.
+// The size of new photos belongs to Capture, where it is used.
 function localCopies(ctx, signal) {
   const id = ctx.vault.storageId ?? ctx.vault.journalId
   const message = status()
@@ -400,6 +400,7 @@ function privacyDetails(root, ctx, signal) {
 function deleteDetails(root, ctx, signal, summaries) {
   const management = group('stack'), drive = usesDrive(ctx)
   root.append(node('p', 'To remove one check-in, use the menu beside its date in Journal.'), management,
+    node('p', 'Saved chats, the activity log and AI usage are kept separately. Delete them in Chat history, Activity log and Usage & cost.', 'hint'),
     disclosure('Remove every copy when leaving Hair Stills',
       node('p', 'Keep and verify a backup first if you need one. ' + (drive ? 'Pause sync on each device. ' : '') + 'Lock the journal and clear site data for this address in every browser profile.'),
       node('p', (drive ? 'Remove Drive files and empty their Trash separately. Revoke access in your Google Account connections. ' : '') +

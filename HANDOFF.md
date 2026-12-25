@@ -209,12 +209,12 @@ Updated 2026-12-25. Keep this section current so that anyone can continue after 
 | Branch | Work | State when this was written | Next |
 | --- | --- | --- | --- |
 | `fix/compare-touch` | Save or share a picture with the current zoom and alignment. Keep alignment across a lock | Merged for 0.12.0 at `c6636b6`, reviewed by the lead | None |
-| `fix/capture-angles` | Visible date, labeled examples, Save bar, add a missed angle to the same day's check-in | Partly built, `dedd319`, uncommitted edits | The same-day rule, tests, user testers |
-| `fix/trends-focus` | Events with their own date, stored in the note behind U+2060 because released versions reject new event fields | Built, `4fa62f3` | User testers, lead review |
+| `fix/capture-angles` | Visible date, labeled examples, add a missed angle to the same day, move a photo to another angle | Merged for 0.12.0 at `c462a8b`, reviewed by the lead | Last phone tester. Merge again if the branch gains commits |
+| `fix/trends-focus` | Events with their own date, stored in the note behind U+2060 because released versions reject new event fields | Merged for 0.12.0 at `2af9408`, reviewed by the lead | None |
 | `fix/chat-conversations` | 2A. Lead read the request, storage, review and rendering code. No problem found | Built, `a489784`, uncommitted edits | User testers, merge, live check only with owner approval |
 | `fix/password-strength` | 2B. New passwords need 15 characters. Old ones still open | Merged for 0.12.0 at `46daba4`, reviewed by the lead | None |
 
-`fix/real-features` holds 0.11.0 plus both merged branches as 0.12.0. That build passes 838 unit and 118 browser tests. New user testers on it are still needed.
+`fix/real-features` holds 0.11.0 plus all merged branches as 0.12.0. The lead fixed one fault that only the combination had: moving a check-in to another day could copy its dated events twice. That build passes 856 unit and 128 browser tests. New phone and desktop testers are running on `a88eb94`, served from a copy on ports 47795 and 47796. If they find no blocker or major, release it as 0.12.0 with Chat still hidden. 2A then follows as its own release, where Chat is restored.
 
 Each session keeps its state in `.work/briefs/STATUS-*.md`, next to the full briefs for 2A and 2B. That folder is outside Git.
 
@@ -225,7 +225,15 @@ Each session keeps its state in `.work/briefs/STATUS-*.md`, next to the full bri
 3. Release that as the next 0.x version by the same steps as 0.11.0 in [release.md](docs/release.md).
 4. Wave 3: code structure, leftovers and the deletion list for the owner.
 
-**Known small items.** Drop-down arrows touch the right edge. AI pages show ISO dates. Delete dialogs say “Close” where “Cancel” is clearer. Drive wording appears when Drive is unavailable. `docs/access.md` still says “Available offline”. Lengths are in centimeters only.
+**Fixed by the lead after the testers started on `a88eb94`:** the timeline repeats until paused, Delete data names what is stored separately, recent check-ins show how many photos they have, and a new journal shows its example pictures again. An older reading added later no longer leads as the current result in Trends.
+
+**0.12.0 phone tester:** reached every goal, no blocker, would keep using it. Both majors are fixed above. The backup file itself could not be checked. Minors left: no quick add under an older date for Part width, the lock and log out text is hard to read, the Capture tab does nothing while editing, “More topics” counts derived ratings, and Capture shows example heads instead of the last own photo.
+
+**0.12.0 desktop tester:** reached all seven goals, no blocker, would keep using it. The empty example pictures are fixed above. The offline setup message comes from the test pane, which cannot register service workers. Minors left: “Routine change” does not mention products, dated events appear inside an earlier check-in in Journal, a newer baseline reverses before and after, “due now” for an old last photo, no inches, and no warning before the automatic lock.
+
+**2A.** Tester round 4 is running. Its branch keeps Chat hidden because it merged 0.11.0. `2a-show-chat.patch` in the notes folder of that session brings Chat back.
+
+**Known small items.** Drop-down arrows touch the right edge. AI pages show ISO dates. Delete dialogs say “Close” where “Cancel” is clearer. Drive wording appears when Drive is unavailable. Lengths are in centimeters only. Deleting the last check-in also deletes its dated events. A resumed draft forgets the choice to keep a check-in separate. Photos linked to Drive cannot move to another angle.
 
 ## Working record
 

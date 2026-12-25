@@ -2,6 +2,8 @@ export const APP_VERSION = '0.12.0'
 
 export const RELEASE_NOTES = [
   'Save or share a picture of your comparison, with your zoom and alignment. Alignment now stays when your journal locks.',
+  'Add a missed angle to the same day’s check-in, and move a photo that you saved under the wrong angle.',
+  'Record a haircut or a new product on the day it happened, even without a photo that day.',
   'New and changed passwords now need at least 15 characters, and Hair Stills can suggest one. Your current password keeps working.',
   'Chat is being rebuilt and returns in a later update. Chats you saved earlier stay in Settings → Chat history.',
 ]
