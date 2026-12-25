@@ -20,7 +20,9 @@ The [handoff](../HANDOFF.md) holds the findings, plan and status. Work is on the
 
 **0.11.0** releases this wave. Chat is hidden until its rebuild passes, as the handoff requires. Saved chats stay in Settings.
 
-The combined build passes 822 unit tests and 88 browser tests at both sizes. Physical phones, cameras, Safari, live Google Drive, live OpenAI and a real CI run remain unverified.
+The combined build passes 822 unit tests and 88 browser tests at both sizes.
+
+**0.12.0** adds saved comparison pictures, stronger new passwords, events on their own dates, missed angles joining the same day and moving a photo to another angle. The lead reviewed every branch and fixed a duplicate event that only the combination had. Two new testers reached all goals without a blocker. Their real majors, missing example pictures and an older rating shown as the current result, are fixed and covered by browser tests. No new tester has seen those fixes. Chat stays hidden until its own release. Physical phones, cameras, Safari, live Google Drive, live OpenAI and a real CI run remain unverified.
 
 ## Optional reviews for manual AI requests · 2026-12-25
 

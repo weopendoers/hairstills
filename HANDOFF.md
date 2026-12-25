@@ -229,6 +229,8 @@ Each session keeps its state in `.work/briefs/STATUS-*.md`, next to the full bri
 
 **0.12.0 phone tester:** reached every goal, no blocker, would keep using it. Both majors are fixed above. The backup file itself could not be checked. Minors left: no quick add under an older date for Part width, the lock and log out text is hard to read, the Capture tab does nothing while editing, “More topics” counts derived ratings, and Capture shows example heads instead of the last own photo.
 
+**0.12.0 desktop tester:** reached all seven goals, no blocker, would keep using it. The empty example pictures are fixed above. The offline setup message comes from the test pane, which cannot register service workers. Minors left: “Routine change” does not mention products, dated events appear inside an earlier check-in in Journal, a newer baseline reverses before and after, “due now” for an old last photo, no inches, and no warning before the automatic lock.
+
 **2A.** Tester round 4 is running. Its branch keeps Chat hidden because it merged 0.11.0. `2a-show-chat.patch` in the notes folder of that session brings Chat back.
 
 **Known small items.** Drop-down arrows touch the right edge. AI pages show ISO dates. Delete dialogs say “Close” where “Cancel” is clearer. Drive wording appears when Drive is unavailable. Lengths are in centimeters only. Deleting the last check-in also deletes its dated events. A resumed draft forgets the choice to keep a check-in separate. Photos linked to Drive cannot move to another angle.
