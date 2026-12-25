@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict'
+
+const jpeg = marker => 'data:image/jpeg;base64,/9j/' + Buffer.from(marker).toString('base64')
+export { all, withText, tick }
+
+class TestNode extends EventTarget {
+  constructor(tag) {
+    super()
+    this.tag = tag
+    this.children = []
+    this.textContent = ''
+    this.value = ''
+    this.classList = { toggle() {} }
+  }
+
+  append(...nodes) {
+    for (const node of nodes) {
+      node.parentNode = this
+      this.children.push(node)
+    }
+  }
+
+  replaceChildren(...nodes) {
+    for (const child of this.children) child.parentNode = null
+    this.children = []
+    this.append(...nodes)
+  }
+
+  contains(node) {
+    return this === node || this.children.some(child => child.contains(node))
+  }
+
+  remove() {
+    if (this.parentNode) this.parentNode.children = this.parentNode.children.filter(child => child !== this)
+    this.parentNode = null
+  }
+
+  setAttribute(name, value) { this[name] = value }
+  removeAttribute(name) { delete this[name] }
+  focus() { document.activeElement = this }
+
+  click() {
+    if (!this.disabled) this.dispatchEvent(new Event('click'))
+  }
+}
+
+const all = (node, predicate) => [...(predicate(node) ? [node] : []),
+  ...node.children.flatMap(child => all(child, predicate))]
+const withText = (node, tag, text) => all(node, item => item.tag === tag && item.textContent === text)[0]
+const tick = () => new Promise(resolve => setImmediate(resolve))
+
+export function mountScreen(t, mount, {
+  demo = false, fetchMock, assertCurrent = async () => {}, options, go, initial, aiSession = {}, drive = {},
+} = {}) {
+  let journal = initial
+  let saves = 0
+  const root = new TestNode('main')
+  const controller = new AbortController()
+  const drawing = []
+  const document = {
+    activeElement: null,
+    createElement(tag) {
+      const node = new TestNode(tag)
+      if (tag === 'canvas') {
+        let covered = false
+        node.getContext = () => ({
+          drawImage(_source, ...pixels) { drawing.push(pixels) },
+          fillRect(...area) { covered = true; drawing.push(area) },
+        })
+        node.toDataURL = () => jpeg(covered ? 'COVERED_COPY' : 'CLEAR_COPY')
+      }
+      return node
+    },
+  }
+  const mocks = {
+    document,
+    createImageBitmap: async () => ({ width: 1000, height: 750, close() {} }),
+  }
+  for (const [name, mock] of Object.entries(mocks)) {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, name)
+    Object.defineProperty(globalThis, name, { configurable: true, value: mock })
+    t.after(() => {
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor)
+      else delete globalThis[name]
+    })
+  }
+  t.mock.method(globalThis, 'fetch', fetchMock ?? (() => assert.fail('External transport called')))
+  const cleanup = mount(root, {
+    aiSession, drive,
+    get: () => journal, demo, signal: controller.signal, assertCurrent,
+    options, go,
+    async update(mutator) {
+      const next = structuredClone(journal)
+      mutator(next)
+      journal = next
+      saves++
+    },
+  })
+  t.after(cleanup)
+  return { root, drawing, controller, cleanup, journal: () => journal, saves: () => saves }
+}

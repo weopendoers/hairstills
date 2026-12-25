@@ -1,0 +1,80 @@
+export const OPENAI_ENDPOINT = 'https://api.openai.com/v1/responses'
+export const MODELS = {
+  'gpt-6.2-sol': ['GPT 6.2 Sol', 2, 10, 0.1],
+  'gpt-6.1-terra': ['GPT 6.1 Terra', 1, 5, 0.05],
+  'gpt-6-luna': ['GPT 6 Luna', 0.1, 0.5, 0.01],
+  'gpt-6.3-astra': ['GPT 6.3 Astra', 8, 40, 0.4],
+  'gpt-6.2-astra': ['GPT 6.2 Astra', 8, 40, 0.4],
+}
+export const EFFORTS = ['low', 'medium', 'high']
+export const KEY_PATTERN = /^sk-[a-zA-Z0-9_-]{20,450}$/
+
+export function invalidReply() {
+  return Error('OpenAI returned an incomplete or unsupported result. No report was saved. Check usage before trying again.')
+}
+
+export function parseUniqueJSON(source) {
+  if (typeof source !== 'string' || source.length > 40_000) throw invalidReply()
+  // Native parsing accepts duplicate keys. Check decoded names in every object
+  // so escaped spellings cannot override an earlier finding.
+  try {
+    const parsed = JSON.parse(source)
+    const objects = []
+    for (const [token, quoted, colon] of source.matchAll(/("(?:[^"\\]|\\.)*")(\s*:)?|[{}]/g)) {
+      if (token === '{') objects.push(new Set())
+      else if (token === '}') objects.pop()
+      else if (colon) {
+        const names = objects.at(-1)
+        const key = JSON.parse(quoted)
+        if (names.has(key)) throw invalidReply()
+        names.add(key)
+      }
+    }
+    return parsed
+  } catch {
+    throw invalidReply()
+  }
+}
+
+export function hasKeys(value, keys) {
+  return value && typeof value === 'object' && !Array.isArray(value) &&
+    Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key))
+}
+
+export function usageSummary(usage, model, maxOutput) {
+  const { input_tokens: input, output_tokens: output, total_tokens: total } = usage ?? {}
+  const cached = usage?.input_tokens_details?.cached_tokens ?? 0
+  if (![input, output, cached, input + output].every(value => Number.isSafeInteger(value) && value >= 0) ||
+    cached > input || output > maxOutput || (total != null && total !== input + output)) return ''
+  const [, inputRate, outputRate, cacheRate] = MODELS[model]
+  const estimate = ((input - cached) * inputRate + cached * cacheRate + output * outputRate) / 1_000_000
+  return input.toLocaleString('en-US') + ' input tokens and ' + output.toLocaleString('en-US') +
+    ' output tokens · estimated $' + estimate.toFixed(4) + ' USD'
+}
+
+export async function postOpenAI(prepared, key, signal, request = fetch) {
+  if (!KEY_PATTERN.test(key)) throw Error('Enter a dedicated OpenAI project key.')
+  signal?.throwIfAborted()
+  let response
+  try {
+    response = await request(OPENAI_ENDPOINT, {
+      method: 'POST', credentials: 'omit', redirect: 'error', cache: 'no-store',
+      referrerPolicy: 'no-referrer', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+      body: prepared.body, signal,
+    })
+  } catch {
+    signal?.throwIfAborted()
+    throw Error('No reply arrived from OpenAI. Check your connection and API usage before trying again.')
+  }
+  signal?.throwIfAborted()
+  if ([401, 403].includes(response.status)) throw Error('Check your OpenAI project key and access to this model.')
+  if (response.status === 429) throw Error('OpenAI reached a rate or quota limit. Check your project settings and usage.')
+  if (!response.ok) throw Error('OpenAI could not complete the request. Check model access and API usage before trying again.')
+  let reply
+  try { reply = await response.json() } catch {
+    signal?.throwIfAborted()
+    throw invalidReply()
+  }
+  signal?.throwIfAborted()
+  return reply
+}

@@ -1,3 +1,5 @@
+import { all, mountScreen, tick, withText } from './ai-fixture.mjs'
+import { clearAISession, mountAISettings } from '../src/ai-settings.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
@@ -210,100 +212,10 @@ test('invalid or aborted requests never retry, expose raw provider errors or acc
   })), /model declined/)
 })
 
-class TestNode extends EventTarget {
-  constructor(tag) {
-    super()
-    this.tag = tag
-    this.children = []
-    this.textContent = ''
-    this.value = ''
-    this.classList = { toggle() {} }
-  }
-
-  append(...nodes) {
-    for (const node of nodes) {
-      node.parentNode = this
-      this.children.push(node)
-    }
-  }
-
-  replaceChildren(...nodes) {
-    for (const child of this.children) child.parentNode = null
-    this.children = []
-    this.append(...nodes)
-  }
-
-  contains(node) {
-    return this === node || this.children.some(child => child.contains(node))
-  }
-
-  remove() {
-    if (this.parentNode) this.parentNode.children = this.parentNode.children.filter(child => child !== this)
-    this.parentNode = null
-  }
-
-  setAttribute(name, value) { this[name] = value }
-  removeAttribute(name) { delete this[name] }
-  focus() { document.activeElement = this }
-
-  click() {
-    if (!this.disabled) this.dispatchEvent(new Event('click'))
-  }
-}
-
-const all = (node, predicate) => [...(predicate(node) ? [node] : []),
-  ...node.children.flatMap(child => all(child, predicate))]
-const withText = (node, tag, text) => all(node, item => item.tag === tag && item.textContent === text)[0]
-const tick = () => new Promise(resolve => setImmediate(resolve))
-
-function mountFixture(t, {
-  demo = false, fetchMock, assertCurrent = async () => {}, options, go, initial = journalFixture(),
-} = {}) {
-  let journal = initial
-  let saves = 0
-  const root = new TestNode('main')
-  const controller = new AbortController()
-  const drawing = []
-  const document = {
-    activeElement: null,
-    createElement(tag) {
-      const node = new TestNode(tag)
-      if (tag === 'canvas') {
-        let covered = false
-        node.getContext = () => ({
-          drawImage(_source, ...pixels) { drawing.push(pixels) },
-          fillRect(...area) { covered = true; drawing.push(area) },
-        })
-        node.toDataURL = () => jpeg(covered ? 'COVERED_COPY' : 'CLEAR_COPY')
-      }
-      return node
-    },
-  }
-  const mocks = {
-    document,
-    createImageBitmap: async () => ({ width: 1000, height: 750, close() {} }),
-  }
-  for (const [name, mock] of Object.entries(mocks)) {
-    const descriptor = Object.getOwnPropertyDescriptor(globalThis, name)
-    Object.defineProperty(globalThis, name, { configurable: true, value: mock })
-    t.after(() => {
-      if (descriptor) Object.defineProperty(globalThis, name, descriptor)
-      else delete globalThis[name]
-    })
-  }
-  t.mock.method(globalThis, 'fetch', fetchMock ?? (() => assert.fail('External transport called')))
-  const cleanup = mountAI(root, {
-    get: () => journal, demo, signal: controller.signal, assertCurrent,
-    options: options ?? { sessionIds: ['JAN'], views: ['crown'] }, go,
-    async update(mutator) {
-      const next = structuredClone(journal)
-      mutator(next)
-      journal = next
-      saves++
-    },
+function mountFixture(t, options) {
+  return mountScreen(t, mountAI, {
+    initial: journalFixture(), options: { sessionIds: ['JAN'], views: ['crown'] }, ...options,
   })
-  t.after(cleanup)
-  return { root, drawing, controller, journal: () => journal, saves: () => saves }
 }
 
 function preview(root) {
@@ -810,5 +722,69 @@ test('makeReport saves moisture only for usable pairs with matching explicit ans
   for (const values of [new Map([['condition-p1', 'damp']]), new Map([['condition-p1', 'damp'], ['condition-p2', 'wet']])]) {
     const unresolved = followUpPlan(original, check, ['unclear'], values)
     assert.equal(comparisonBlocker(unresolved, check), 'unclear')
+  }
+})
+
+test('session settings share defaults, one revocable credential and content-free usage with analysis', async t => {
+  const aiSession = {}
+  let requests = 0
+  const fetchMock = async (url, options) => {
+    requests++
+    assert.equal(options.headers.Authorization, 'Bearer ' + key)
+    const body = JSON.parse(options.body)
+    assert.equal(body.model, 'gpt-6-luna')
+    assert.equal(body.reasoning.effort, 'low')
+    return Response.json({ ...providerResult(body), usage: { input_tokens: 400, output_tokens: 50 } })
+  }
+  const settings = mountScreen(t, mountAISettings, { aiSession, fetchMock })
+  const [modelField, effort] = all(settings.root, node => node.tag === 'select')
+  modelField.value = 'gpt-6-luna'
+  effort.value = 'low'
+  for (const field of [modelField, effort]) field.dispatchEvent(new Event('change'))
+  const input = enterKey(settings.root)
+  withText(settings.root, 'button', 'Use until lock').click()
+  assert.equal(input.value, '')
+  assert.equal(JSON.stringify(aiSession), '{}')
+  settings.cleanup()
+  const analysis = mountFixture(t, { aiSession, fetchMock })
+  await preview(analysis.root)
+  assert.equal(all(analysis.root, node => node.type === 'password').length, 0)
+  consent(analysis.root)
+  withText(analysis.root, 'button', 'Send for analysis').click()
+  await tick()
+  assert.equal(requests, 1)
+  assert.ok(withText(analysis.root, 'button', 'Save report'))
+  const next = mountScreen(t, mountAISettings, { aiSession, fetchMock })
+  assert.ok(all(next.root, node => node.textContent.includes('400 input tokens')).length)
+  assert.deepEqual(Object.keys(aiSession.readAI().usage[0]), ['feature', 'model', 'usage'])
+  withText(next.root, 'button', 'Clear key').click()
+  assert.equal(aiSession.readAI().key, undefined)
+  const unkeyed = mountFixture(t, { aiSession, fetchMock })
+  await preview(unkeyed.root)
+  consent(unkeyed.root)
+  assert.equal(withText(unkeyed.root, 'button', 'Send for analysis').disabled, true)
+  clearAISession(aiSession)
+  assert.deepEqual(aiSession, {})
+})
+
+test('switching accounts or clearing the session during preflight blocks analysis', async t => {
+  for (const action of ['switch', 'clear']) {
+    let calls = 0
+    const drive = { connection: { accountId: 'fictional-one' } }
+    const aiSession = {}
+    const { root } = mountFixture(t, {
+      drive, aiSession,
+      assertCurrent: async () => {
+        if (action === 'switch') drive.connection.accountId = 'fictional-two'
+        else clearAISession(aiSession)
+      },
+      fetchMock: () => { calls++ },
+    })
+    await preview(root)
+    enterKey(root)
+    consent(root)
+    withText(root, 'button', 'Send for analysis').click()
+    await tick()
+    assert.equal(calls, 0)
   }
 })

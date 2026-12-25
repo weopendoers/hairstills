@@ -1,22 +1,17 @@
+import { EFFORTS, MODELS, OPENAI_ENDPOINT, hasKeys, invalidReply, parseUniqueJSON, postOpenAI, usageSummary } from './ai-provider.mjs'
+import { MAX_JPEG_CHARS, PHOTO_URL, photoCaption, photoReview, sessionTitles } from './ai-photos.mjs'
+import { button, checkbox, element, panel, selectField } from './ai-ui.mjs'
+import { isCurrent, reviewControls, sessionFor, trackRequest } from './ai-settings.mjs'
+export { OPENAI_ENDPOINT } from './ai-provider.mjs'
+export { redactionGeometry } from './ai-photos.mjs'
 import { VIEWS, labels, sorted, today, uid } from './shared.mjs'
 import { clarificationQuestions, comparisonBlocker, followUpPlan, requestAnswers, resolvedPairMoisture } from './ai-clarifications.mjs'
 import { METRIC_BY_ID } from './metrics.mjs'
 import { CHANGE_CODES, PHOTO_METRICS, directionFor, metricApplies, metricCoverage, outcomeCodes, requestObservation } from './ai-observations.mjs'
 
-export const OPENAI_ENDPOINT = 'https://api.openai.com/v1/responses'
-const MODELS = {
-  'gpt-6.2-sol': ['GPT 6.2 Sol', 2, 10, 0.1],
-  'gpt-6.1-terra': ['GPT 6.1 Terra', 1, 5, 0.05],
-  'gpt-6-luna': ['GPT 6 Luna', 0.1, 0.5, 0.01],
-  'gpt-6.3-astra': ['GPT 6.3 Astra', 8, 40, 0.4],
-  'gpt-6.2-astra': ['GPT 6.2 Astra', 8, 40, 0.4],
-}
-const EFFORTS = ['low', 'medium', 'high']
 const MAX_PHOTOS = 12
 const MAX_CHECKS = 64
 const DEFAULT_METRICS = ['02', '04', '07', '08', '10']
-const MAX_SIDE = 1024
-const MAX_JPEG_CHARS = 700_000
 const STATUS = ['single', 'matched', 'limited', 'unusable']
 const UNCERTAINTY = ['low', 'moderate', 'high']
 const ISSUES = {
@@ -29,23 +24,6 @@ const ISSUES = {
   unclear: 'Appearance is unclear',
 }
 const CONDITION = ['dry', 'damp', 'wet', 'unknown']
-const PHOTO_URL = /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+=*$/
-const KEY_PATTERN = /^sk-[a-zA-Z0-9_-]{20,450}$/
-
-function sessionTitles(sessions) {
-  const dates = new Map()
-  for (const session of sessions) {
-    if (!dates.has(session.date)) dates.set(session.date, [])
-    dates.get(session.date).push(session)
-  }
-  const titles = new Map()
-  for (const [date, sameDate] of dates) {
-    sameDate.sort((a, b) => a.created - b.created)
-    sameDate.forEach(({ id }, index) => titles.set(id, sameDate.length === 1 ? date : date + ' (check-in ' + (index + 1) + ')'))
-  }
-  return titles
-}
-
 export function planAnalysis(journal, { sessionIds, views, metrics, baselineId }, { allowEmpty = false } = {}) {
   if (sessionIds.length > MAX_PHOTOS) throw Error('Choose up to 12 check-ins for one request.')
   const sessions = journal.sessions.filter(session => sessionIds.includes(session.id))
@@ -224,38 +202,6 @@ export function prepareRequest(plan, copies, model, effort) {
   return { body: JSON.stringify(payload), model, contextText, schema, identical, blockers, maxOutput }
 }
 
-function invalidReply() {
-  return Error('OpenAI returned an incomplete or unsupported result. No report was saved. Check usage before trying again.')
-}
-
-function parseUniqueJSON(source) {
-  if (typeof source !== 'string' || source.length > 40_000) throw invalidReply()
-  // Native parsing accepts duplicate keys. Check decoded names in every object
-  // so escaped spellings cannot override an earlier finding.
-  try {
-    const parsed = JSON.parse(source)
-    const objects = []
-    for (const [token, quoted, colon] of source.matchAll(/("(?:[^"\\]|\\.)*")(\s*:)?|[{}]/g)) {
-      if (token === '{') objects.push(new Set())
-      else if (token === '}') objects.pop()
-      else if (colon) {
-        const names = objects.at(-1)
-        const key = JSON.parse(quoted)
-        if (names.has(key)) throw invalidReply()
-        names.add(key)
-      }
-    }
-    return parsed
-  } catch {
-    throw invalidReply()
-  }
-}
-
-function hasKeys(value, keys) {
-  return value && typeof value === 'object' && !Array.isArray(value) &&
-    Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key))
-}
-
 function validFinding(finding, check, mode, identical, blocker) {
   if (!hasKeys(finding, ['check', 'evidence', 'outcome', 'comparability', 'uncertainty', 'issues']))
     return false
@@ -304,136 +250,9 @@ export function readAnalysis(reply, plan, prepared) {
   return plan.checks.map(check => accepted.get(check.ref))
 }
 
-function usageSummary(usage, model, maxOutput) {
-  const { input_tokens: input, output_tokens: output, total_tokens: total } = usage ?? {}
-  const cached = usage?.input_tokens_details?.cached_tokens ?? 0
-  if (![input, output, cached, input + output].every(value => Number.isSafeInteger(value) && value >= 0) ||
-    cached > input || output > maxOutput || (total != null && total !== input + output)) return ''
-  const [, inputRate, outputRate, cacheRate] = MODELS[model]
-  const estimate = ((input - cached) * inputRate + cached * cacheRate + output * outputRate) / 1_000_000
-  return input.toLocaleString('en-US') + ' input tokens and ' + output.toLocaleString('en-US') +
-    ' output tokens · estimated $' + estimate.toFixed(4) + ' USD'
-}
-
 export async function requestAnalysis(prepared, plan, key, signal, request = fetch) {
-  if (!KEY_PATTERN.test(key)) throw Error('Enter a dedicated OpenAI project key.')
-  signal?.throwIfAborted()
-  let response
-  try {
-    response = await request(OPENAI_ENDPOINT, {
-      method: 'POST', credentials: 'omit', redirect: 'error', cache: 'no-store',
-      referrerPolicy: 'no-referrer', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-      body: prepared.body, signal,
-    })
-  } catch {
-    signal?.throwIfAborted()
-    throw Error('No reply arrived from OpenAI. Check your connection and API usage before trying again.')
-  }
-  signal?.throwIfAborted()
-  if ([401, 403].includes(response.status)) throw Error('Check your OpenAI project key and access to this model.')
-  if (response.status === 429) throw Error('OpenAI reached a rate or quota limit. Check your project settings and usage.')
-  if (!response.ok) throw Error('OpenAI could not complete the analysis. Check model access and API usage before trying again.')
-  let reply
-  try { reply = await response.json() } catch {
-    signal?.throwIfAborted()
-    throw invalidReply()
-  }
-  signal?.throwIfAborted()
+  const reply = await postOpenAI(prepared, key, signal, request)
   return { findings: readAnalysis(reply, plan, prepared), usage: usageSummary(reply.usage, prepared.model, prepared.maxOutput) }
-}
-
-export function redactionGeometry(width, height, mode, values) {
-  if (mode === 'crop') {
-    const x = Math.floor(width * values.left / 100)
-    const y = Math.floor(height * values.top / 100)
-    return { source: [x, y, width - x - Math.floor(width * values.right / 100),
-      height - y - Math.floor(height * values.bottom / 100)], mask: null }
-  }
-  const source = [0, 0, width, height]
-  if (mode !== 'cover') return { source, mask: null }
-  const maskWidth = Math.ceil(width * values.width / 100)
-  const maskHeight = Math.ceil(height * values.height / 100)
-  const left = Math.round(width * values.x / 100 - maskWidth / 2)
-  const top = Math.round(height * values.y / 100 - maskHeight / 2)
-  const x = Math.max(0, Math.min(width - maskWidth, left))
-  const y = Math.max(0, Math.min(height - maskHeight, top))
-  return { source, mask: [x, y, maskWidth, maskHeight] }
-}
-
-async function encodePhoto(blob, mode, values, signal) {
-  signal.throwIfAborted()
-  const image = await createImageBitmap(blob)
-  try {
-    signal.throwIfAborted()
-    const { source, mask } = redactionGeometry(image.width, image.height, mode, values)
-    const [, , width, height] = source
-    const scale = Math.min(1, MAX_SIDE / Math.max(width, height))
-    const canvas = document.createElement('canvas')
-    canvas.width = Math.max(1, Math.round(width * scale))
-    canvas.height = Math.max(1, Math.round(height * scale))
-    const context = canvas.getContext('2d')
-    context.drawImage(image, ...source, 0, 0, canvas.width, canvas.height)
-    if (mask) {
-      const [x, y, w, h] = mask
-      const left = Math.floor(x * canvas.width / width)
-      const top = Math.floor(y * canvas.height / height)
-      context.fillStyle = '#000'
-      context.fillRect(left, top, Math.ceil((x + w) * canvas.width / width) - left,
-        Math.ceil((y + h) * canvas.height / height) - top)
-    }
-    let copy = canvas.toDataURL('image/jpeg', 0.78)
-    if (copy.length > MAX_JPEG_CHARS) copy = canvas.toDataURL('image/jpeg', 0.55)
-    if (copy.length > MAX_JPEG_CHARS || !PHOTO_URL.test(copy)) throw Error('Could not prepare this photo.')
-    return copy
-  } finally {
-    image.close()
-  }
-}
-
-function element(tag, text, className) {
-  const node = document.createElement(tag)
-  if (text) node.textContent = text
-  if (className) node.className = className
-  return node
-}
-
-function button(text, action, className) {
-  const node = element('button', text, className)
-  node.type = 'button'
-  node.addEventListener('click', action)
-  return node
-}
-
-function panel(title, caption) {
-  const node = element('section', '', 'panel ai-panel')
-  node.append(element('h2', title))
-  if (caption) node.append(element('p', caption, 'hint'))
-  return node
-}
-
-function checkbox(text, checked, onChange) {
-  const label = element('label', '', 'ai-check')
-  const input = element('input')
-  input.type = 'checkbox'
-  input.checked = checked
-  input.addEventListener('change', () => onChange(input.checked))
-  const caption = element('span', text)
-  label.append(input, caption)
-  return { label, input, caption }
-}
-
-function selectField(text, values, selected, onChange) {
-  const label = element('label', '', 'ai-field')
-  const select = element('select')
-  for (const [value, name] of values) {
-    const option = element('option', name)
-    option.value = value
-    option.selected = value === selected
-    select.append(option)
-  }
-  select.addEventListener('change', () => onChange(select.value))
-  label.append(element('span', text), select)
-  return { label, select }
 }
 
 function describeOutcome(finding, check) {
@@ -450,10 +269,6 @@ function findingDetail(finding) {
   const comparisons = { matched: 'Usable comparison', limited: 'Limited comparison', unusable: 'Cannot compare' }
   return [comparisons[finding.comparability], 'Uncertainty ' + finding.uncertainty,
     ...finding.issues.map(issue => ISSUES[issue])].filter(Boolean).join(' · ')
-}
-
-function photoCaption(photo) {
-  return photo.ref.toUpperCase() + ' · ' + photo.title + ' · ' + photo.viewName + ' · ' + photo.condition
 }
 
 export function makeReport(plan, findings, model, effort, usage) {
@@ -543,84 +358,6 @@ export function retakeOptions(plan, { sessionId, date, view, metrics, peerId }, 
   }
 }
 
-const cropControls = [
-  ['top', 'Trim top', 0, 45, 0], ['bottom', 'Trim bottom', 0, 45, 25],
-  ['left', 'Trim left', 0, 45, 0], ['right', 'Trim right', 0, 45, 0],
-]
-const coverControls = [
-  ['x', 'Cover center left to right', 0, 100, 50], ['y', 'Cover center top to bottom', 0, 100, 76],
-  ['width', 'Cover width', 5, 100, 62], ['height', 'Cover height', 5, 100, 48],
-]
-
-function photoEditor(photo, enqueue, framing, initialCopy) {
-  const settings = framing.get(photo.id) ?? { mode: 'keep',
-    values: Object.fromEntries([...cropControls, ...coverControls].map(([name, , , , value]) => [name, value])) }
-  framing.set(photo.id, settings)
-  const { values } = settings
-  const figure = element('figure', '', 'ai-photo')
-  const frame = element('div', '', 'ai-frame')
-  const image = element('img')
-  image.alt = 'Prepared JPEG for ' + photo.title + ' · ' + photo.viewName
-  const message = element('p', 'Preparing JPEG…', 'hint ai-frame-message')
-  message.setAttribute('role', 'status')
-  image.hidden = true
-  frame.append(message, image)
-  const edits = element('details', '', 'ai-edits')
-  const sliders = element('div', '', 'ai-sliders')
-  const { label } = selectField('Photo framing', [
-    ['keep', 'Keep full frame'], ['crop', 'Crop edges'], ['cover', 'Cover an area'],
-  ], settings.mode, value => {
-    settings.mode = value
-    renderSliders()
-    refresh()
-  })
-  edits.append(element('summary', 'Crop or cover an area'), label, sliders)
-  figure.append(frame, element('figcaption', photoCaption(photo)), edits)
-  renderSliders()
-  if (initialCopy) displayCopy(initialCopy)
-
-  function displayCopy(copy) {
-    if (!copy) {
-      message.textContent = 'Could not prepare this photo.'
-      return
-    }
-    image.src = copy
-    image.hidden = false
-    message.hidden = true
-  }
-
-  function renderSliders() {
-    sliders.replaceChildren()
-    const controls = settings.mode === 'crop' ? cropControls : settings.mode === 'cover' ? coverControls : []
-    for (const [name, text, min, max] of controls) {
-      const field = element('label', '', 'ai-field')
-      const current = element('span', values[name] + '%', 'hint')
-      const heading = element('span', '', 'ai-slider-heading')
-      heading.append(element('span', text), current)
-      const input = element('input')
-      Object.assign(input, { type: 'range', min, max, value: values[name] })
-      input.setAttribute('aria-label', text)
-      input.addEventListener('input', () => {
-        values[name] = Number(input.value)
-        current.textContent = input.value + '%'
-        refresh()
-      })
-      field.append(heading, input)
-      sliders.append(field)
-    }
-  }
-
-  function refresh() {
-    image.hidden = true
-    image.removeAttribute('src')
-    message.hidden = false
-    message.textContent = 'Preparing JPEG…'
-    enqueue(photo, settings.mode, { ...values }, displayCopy)
-  }
-
-  return { figure, refresh }
-}
-
 export function mountAI(root, ctx) {
   const page = element('div', '', 'ai-page stack')
   root.append(page)
@@ -646,8 +383,8 @@ export function mountAI(root, ctx) {
   const selectedMetrics = new Set(options.metrics ?? (favorites.length ? favorites : defaults))
   let baselineId = options.baselineId
   const framing = new Map()
-  let model = 'gpt-6.2-sol'
-  let effort = 'medium'
+  const session = sessionFor(ctx)
+  let { model, effort } = session
   let stage
   let active = true
 
@@ -665,7 +402,7 @@ export function mountAI(root, ctx) {
     stage?.attempt?.abort()
     stage?.copies.clear()
     if (stage) stage.prepared = null
-    if (stage?.key) stage.key.value = ''
+    stage?.controls?.clear()
     stage = null
   }
 
@@ -884,11 +621,14 @@ export function mountAI(root, ctx) {
   }
 
   function reviewAnalysis(plan, previous) {
+    if (!active || !isCurrent(ctx, session)) {
+      ctx.notify?.('Reopen analysis after an account change.')
+      return
+    }
     const editSettings = previous ? structuredClone(previous.framing) : framing
     clearStage()
     const review = {
-      controller: new AbortController(), copies: new Map(), versions: new Map(),
-      queue: Promise.resolve(), attempt: null, key: null, prepared: null,
+      controller: new AbortController(), attempt: null, prepared: null,
     }
     stage = review
     const current = () => active && stage === review && !review.controller.signal.aborted
@@ -968,43 +708,16 @@ export function mountAI(root, ctx) {
     const fixed = element('p', 'The selected JPEGs, dates, angles, recorded hair conditions and observations' +
       (previous ? ' and the answers listed above' : '') +
       ' go directly to OpenAI. Your key authorizes the request. Notes, original photos and journal identifiers stay on this device.', 'hint')
-    const pricing = element('p', '', 'ai-cost hint')
-    const costing = element('p', 'Photos add input tokens. OpenAI reports actual token use after processing. Check your OpenAI project for billing, including after a request stops or fails.', 'hint')
-    const retention = element('p', 'Hair Stills requests store: false. OpenAI may retain data under its API data policies. The key stays in memory on this screen. Use a dedicated project key you can revoke.', 'hint')
-    const policies = element('p', '', 'ai-policy')
-    for (const [title, href] of [
-      ['API pricing', 'https://openai.com/api/pricing/'],
-      ['API data policies', 'https://platform.openai.com/docs/guides/your-data'],
-    ]) {
-      const link = element('a', title)
-      Object.assign(link, { href, target: '_blank', rel: 'noopener noreferrer', referrerPolicy: 'no-referrer' })
-      policies.append(link)
-    }
-
     const technical = element('details', '', 'ai-details')
     const protocol = element('pre')
     technical.append(element('summary', 'Exact text and response format'), protocol)
-    const modelField = selectField('Model', Object.entries(MODELS).map(([id, [name]]) => [id, name]),
-      model, value => { model = value; refreshReview(true) })
-    const effortField = selectField('Reasoning', EFFORTS.map(value => [value, value[0].toUpperCase() + value.slice(1)]),
-      effort, value => { effort = value; refreshReview(true) })
-    const settings = element('div', '', 'ai-settings')
-    settings.append(modelField.label, effortField.label)
-    const keyLabel = element('label', '', 'ai-field')
-    const key = element('input')
-    if (!ctx.demo) {
-      key.type = 'password'
-      key.placeholder = 'sk-…'
-      key.autocomplete = 'off'
-      key.autocapitalize = 'off'
-      key.spellcheck = false
-      key.maxLength = 453
-      key.addEventListener('input', refreshAction)
-      keyLabel.append(element('span', 'OpenAI project key'), key)
-      review.key = key
-    }
     const consent = checkbox('I agree to send these prepared photos and selected context to OpenAI and pay any API charges.',
       false, refreshAction)
+    const controls = review.controls = reviewControls(ctx, { model, effort }, outputLimit(plan), next => {
+      model = next.model
+      effort = next.effort
+      refreshReview(true)
+    })
     const finish = (findings, usage, demo) => showResult({
       plan, copies: new Map(review.copies), findings, usage, demo, previous, local: onlyLimits && !demo,
       framing: structuredClone(editSettings), model, effort, answerDrafts: new Map(),
@@ -1027,16 +740,12 @@ export function mountAI(root, ctx) {
 
     function refreshAction() {
       send.disabled = !!review.attempt || review.copies.size !== plan.photos.length ||
-        (!ctx.demo && !onlyLimits && (!review.prepared || !consent.input.checked || !KEY_PATTERN.test(key.value.trim())))
+        (!ctx.demo && !onlyLimits && (!review.prepared || !consent.input.checked || !controls.ready()))
     }
 
     function refreshReview(resetConsent) {
       if (resetConsent) consent.input.checked = false
       if (!ctx.demo && !onlyLimits) {
-        const [, inputRate, outputRate] = MODELS[model]
-        pricing.textContent = 'Listed rates per million tokens · $' + inputRate.toFixed(2) +
-          ' input · $' + outputRate.toFixed(2) + ' output. Up to $' +
-          (outputLimit(plan) * outputRate / 1_000_000).toFixed(4) + ' USD for output at these rates, plus input.'
         review.prepared = review.copies.size === plan.photos.length ? prepareRequest(plan, review.copies, model, effort) : null
         protocol.textContent = review.prepared ? previewText(review.prepared) : 'Waiting for the prepared JPEGs.'
       }
@@ -1049,26 +758,6 @@ export function mountAI(root, ctx) {
         'Instructions\n' + instructions,
         'Selected context\n' + prepared.contextText, 'Photo tags\n' + plan.photos.map(photo => photo.ref).join(', '),
         'Response format\n' + JSON.stringify(prepared.schema, null, 2)].join('\n\n')
-    }
-
-    function enqueue(photo, mode, values, display) {
-      const version = (review.versions.get(photo.ref) ?? 0) + 1
-      review.versions.set(photo.ref, version)
-      review.copies.delete(photo.ref)
-      refreshReview(true)
-      const latest = () => current() && review.versions.get(photo.ref) === version
-      review.queue = review.queue.then(async () => {
-        if (!latest()) return
-        let copy
-        try { copy = await encodePhoto(photo.blob, mode, values, review.controller.signal) } catch {
-          if (latest()) display(null)
-          return
-        }
-        if (!latest()) return
-        review.copies.set(photo.ref, copy)
-        display(copy)
-        refreshReview(false)
-      })
     }
 
     async function sendAnalysis() {
@@ -1085,11 +774,11 @@ export function mountAI(root, ctx) {
       const timeout = AbortSignal.timeout(100_000)
       const signal = AbortSignal.any([attempt.signal, timeout, review.controller.signal])
       review.attempt = attempt
-      const credential = key.value.trim()
-      key.value = ''
+      const credential = controls.take()
+      const prepared = review.prepared
+      controls.disable(true)
       consent.input.checked = false
-      key.disabled = back.disabled = consent.input.disabled = true
-      modelField.select.disabled = effortField.select.disabled = true
+      back.disabled = consent.input.disabled = true
       photosPanel.inert = true
       for (const retake of conditionGuides) retake.disabled = true
       cancel.hidden = false
@@ -1100,9 +789,16 @@ export function mountAI(root, ctx) {
         await ctx.assertCurrent()
         signal.throwIfAborted()
         ensureCurrent(ctx.get(), plan)
-        const result = await requestAnalysis(review.prepared, plan, credential, signal)
-        if (!current() || signal.aborted) return
+        if (!controls.current() || review.prepared !== prepared) throw Error('Review the AI settings again.')
+        const complete = trackRequest(ctx, 'Analysis', model)
+        const result = await requestAnalysis(prepared, plan, credential, signal)
+        signal.throwIfAborted()
+        await ctx.assertCurrent()
+        signal.throwIfAborted()
+        if (!current()) return
         ensureCurrent(ctx.get(), plan)
+        if (!controls.current()) throw Error('The account changed. Check your OpenAI usage.')
+        complete(result.usage)
         finish(result.findings, result.usage, false)
       } catch (error) {
         if (!current()) return
@@ -1112,11 +808,11 @@ export function mountAI(root, ctx) {
       } finally {
         if (current()) {
           review.attempt = null
-          key.disabled = back.disabled = consent.input.disabled = false
-          modelField.select.disabled = effortField.select.disabled = false
+          back.disabled = consent.input.disabled = false
+          controls.disable(false)
           photosPanel.inert = false
           for (const retake of conditionGuides) retake.disabled = false
-          if (page.contains(cancel) && document.activeElement === cancel) key.focus()
+          if (page.contains(cancel) && document.activeElement === cancel) controls.focus()
           cancel.hidden = true
           cancel.disabled = false
           refreshAction()
@@ -1124,14 +820,9 @@ export function mountAI(root, ctx) {
       }
     }
 
-    for (const photo of plan.photos) {
-      const copy = previous?.copies.get(photo.ref)
-      const editor = photoEditor(photo, enqueue, editSettings, copy)
-      grid.append(editor.figure)
-      if (copy) review.copies.set(photo.ref, copy)
-      else editor.refresh()
-    }
-    if (!ctx.demo) outgoing.append(fixed, settings, pricing, costing, retention, policies, technical, keyLabel, consent.label)
+    const preparePhoto = photoReview(review, current, refreshReview)
+    for (const photo of plan.photos) grid.append(preparePhoto(photo, editSettings, previous?.copies.get(photo.ref)))
+    if (!ctx.demo) outgoing.append(fixed, controls.node, technical, consent.label)
     page.append(photosPanel, contextPanel)
     if (plan.gaps.length) page.append(gapPanel(plan))
     if (!ctx.demo && !onlyLimits) page.append(outgoing)
