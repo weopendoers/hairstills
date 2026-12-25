@@ -86,10 +86,16 @@ export function mountPasswordSettings(root, ctx, { signal, refreshDevice, setBus
     const blocked = paused || stale || (!enabled && result?.kind === 'error') ||
       (enabled && (!account || account.expires <= Date.now() || result?.kind === 'reconnect'))
     const mode = loading ? 'loading' : blocked ? 'blocked' : enabled ? 'drive' : 'local'
-    if (scope === mode && connection === account) return
+    // Renewed access to the same account must not discard a password in progress.
+    if (scope === mode && connection?.accountId === account?.accountId) {
+      connection = account
+      return
+    }
+    const interrupted = !form.hidden && scope !== undefined
     scope = mode
     connection = account
     reset()
+    if (interrupted) status.textContent = 'Your password was not changed. Keep using the current one.'
     hint.textContent = loading ? 'Checking sync settings…' :
       blocked ? 'Reconnect the linked account and turn on journal sync before updating this password.' :
       enabled ? 'Sync all devices before changing your password. Already changed it elsewhere? Use the latest password from your Drive journal.' :

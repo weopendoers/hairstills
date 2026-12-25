@@ -1489,6 +1489,7 @@ test('password change checks the current credential and rejects invalid or uncha
   for (const invalid of ['', 'short', SHORT_PASSWORD, 'fourteen chars', 'passwordpassword', '      ', 'x'.repeat(257), 'example\ud800', PASSWORD]) {
     await assert.rejects(change(invalid), { code: 'PASSWORD' })
   }
+  await assert.rejects(vault.changePassword({ currentPassword: PASSWORD, newPassword: SHORT_PASSWORD, adopt: true }), TypeError)
   await assert.rejects(change(NEXT_PASSWORD, 'Wrong fictional password'), { code: 'AUTH' })
   await assert.rejects(vault.changePassword({ useDevice: true, newPassword: NEXT_PASSWORD }), { code: 'DEVICE' })
   assert.deepEqual(await (await vault.backup()).bytes(), await before.bytes())

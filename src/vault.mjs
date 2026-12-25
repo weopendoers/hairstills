@@ -718,6 +718,7 @@ function vault(db, key, journal, header, refs, history) {
     async changePassword({ currentPassword, newPassword, useDevice = false, adopt = false, signal,
       syncParent = null, beforeCommit, commitGuard }) {
       checkOpen()
+      if (adopt && !beforeCommit) throw new TypeError('Adopting a password needs a check against Drive.')
       if (adopt) requirePassword(newPassword)
       else requireNewPassword(newPassword)
       const operation = signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal

@@ -48,6 +48,7 @@ test('new passwords need 15 characters and reject only obvious choices', () => {
     ['correct horse '.repeat(20), /256 characters or fewer/], ['river table candle \ud800', /can’t be used/],
     ...[' '.repeat(20), 'a'.repeat(20), 'abcabcabcabcabcabc', '123456789012345', '987654321098765', 'qwertyuiopasdfghjkl',
       'Password12345678', 'P@ssw0rd!!!!!!!!', 'passwordpassword', 'iloveyou1234567', 'HairStills123456', 'letmeinletmeinletmein',
+      'Summer2024Summer2024', '19850612 19850612', 'пароль пароль пароль', '1q2w3e4r5t6y7u8i', 'qazwsxedcrfvtgb', '147258369147258369',
     ].map(weak => [weak, /easy to guess/]),
   ]) assert.match(newPasswordProblem(value), message, value)
   for (const value of ['river table lamp', 'my dog hates the vacuum', 'xkqzvbtmwpdhrgn', '  spaces count too ', 'mañana café azul',
@@ -91,6 +92,8 @@ test('a suggestion must be entered again after it is hidden, and never enters a 
   assert.notEqual(first.value, value)
   ui.find('I’ve saved it').onclick()
   type(second, first.value)
+  type(first, first.value)
+  assert.equal(second.value, first.value)
   assert.equal(ui.byId('password-note').textContent, 'Passwords match.')
   const chosen = first.value
   await ui.submit()
@@ -408,6 +411,24 @@ test('adopting a Drive password needs a connection and a fresh local proof, incl
   assert.equal(calls[0].newPassword, 'sample')
   assert.equal(calls[0].currentPassword, 'Local example')
   assert.match(ui.status.textContent, /changed here.*Retry Drive sync/)
+})
+
+test('renewed Drive access keeps a password in progress, and losing it says nothing changed', async t => {
+  const ui = await editor(t, () => assert.fail(), { enabled: true })
+  const account = { accountId: 'one', expires: Date.now() + 60000 }
+  ui.drive.connection = account
+  ui.refresh()
+  ui.change.onclick()
+  const [current, next] = ui.fields
+  current.value = 'Example current'
+  next.value = 'Example words saved elsewhere'
+  ui.drive.connection = { ...account, expires: account.expires + 60000 }
+  ui.refresh()
+  assert.ok(!ui.form.hidden && next.value && current.value)
+  ui.drive.connection = null
+  ui.refresh()
+  assert.ok(ui.form.hidden && ui.empty())
+  assert.match(ui.status.textContent, /not changed/)
 })
 
 test('cancel, unexpected errors and leaving during verification clear fields and suppress late results', async t => {

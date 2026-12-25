@@ -3,7 +3,8 @@
 export const NEW_PASSWORD_MIN = 15
 const MAX = 256
 
-const RUNS = ['abcdefghijklmnopqrstuvwxyz', '01234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm']
+const RUNS = ['abcdefghijklmnopqrstuvwxyz', '01234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm',
+  '1qaz2wsx3edc4rfv5tgb', '1q2w3e4r5t6y7u8i9o0p', '147258369']
 const COMMON = /p[a@][s$]{2}w[o0]rd|letmein|iloveyou|welcome|admin|login|secret|changeme|trustno1|dragon|monkey|football|baseball|sunshine|princess|superman|hair ?stills|opendoers/g
 
 const neighbors = (a, b) => RUNS.some(run => run.includes(a + b) || run.includes(b + a))
@@ -11,6 +12,7 @@ const neighbors = (a, b) => RUNS.some(run => run.includes(a + b) || run.includes
 // Count only characters a guesser could not predict from the ones before:
 // a common word counts once, and repeats, sequences and keyboard runs are free.
 function easyToGuess(password) {
+  if (/^(.+?)\1+$/u.test(password.replace(/[^\p{L}\p{N}]/gu, ''))) return true
   const text = [...password.toLowerCase().replace(COMMON, '\0')]
   const pairs = new Set()
   let count = 0

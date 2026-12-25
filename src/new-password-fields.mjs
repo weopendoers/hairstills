@@ -47,7 +47,7 @@ export function newPasswordFields(document, { id, title, repeatId, repeatTitle, 
   visible.setAttribute('style', 'font:1.1rem/1.6 ui-monospace,Menlo,Consolas,monospace;color:var(--ink);' +
     'background:var(--mint);border-radius:12px;padding:10px 12px;white-space:pre-wrap;user-select:all;-webkit-user-select:all')
   const suggest = button('Suggest a password', () => {
-    next.input.value = generatePassword()
+    next.input.value = suggested = generatePassword()
     show('new')
     visible.focus()
   })
@@ -86,6 +86,7 @@ export function newPasswordFields(document, { id, title, repeatId, repeatTitle, 
   // own: typed by the person. new: a suggestion on screen. saved: hidden again
   // so that entering it shows they have it somewhere else.
   let stage = 'own'
+  let suggested = ''
   let revealed = false
 
   function render() {
@@ -121,8 +122,9 @@ export function newPasswordFields(document, { id, title, repeatId, repeatTitle, 
     note.textContent = !typed || typed.length < value.length ? '' : typed === value ? 'Passwords match.' : 'Passwords don’t match yet.'
   }
   next.input.oninput = () => {
-    // Editing a suggestion makes it the person's own password.
-    if (stage !== 'own') show('own')
+    // Editing a suggestion makes it the person's own password. A password
+    // manager may fill in the same value again.
+    if (stage !== 'own' && next.input.value !== suggested) show('own')
     render()
     compare()
   }
@@ -149,7 +151,7 @@ export function newPasswordFields(document, { id, title, repeatId, repeatTitle, 
       for (const node of [next.input, repeat.input, suggest, reveal, copy, saved, again, own]) node.disabled = disabled
     },
     clear() {
-      next.input.value = ''
+      next.input.value = suggested = ''
       show('own')
     },
   }
