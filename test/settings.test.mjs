@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { mountSettings, settingsBusy } from '../src/settings.mjs'
+import { mountDeviceSettings } from '../src/access-device.mjs'
+import { mountBackupImport } from '../src/backup-import.mjs'
 import { emptyJournal, writer } from '../src/shared.mjs'
 
 class Element extends EventTarget {
@@ -9,6 +11,8 @@ class Element extends EventTarget {
   attributes = {}
   constructor(tag) {
     super()
+    this.ownerDocument = document
+    this.style = {}
     this.tag = tag
     this.textContent = ''
   }
@@ -24,9 +28,15 @@ class Element extends EventTarget {
   }
   setAttribute(key, value) { this.attributes[key] = value }
   removeAttribute(key) { delete this.attributes[key] }
-  focus() { document.activeElement = this }
+  focus() {
+    if (document.activeElement !== this) document.activeElement?.onblur?.()
+    document.activeElement = this
+  }
+  scrollIntoView() { document.scrolled = this }
+  remove() { this.parent.children = this.parent.children.filter(child => child !== this) }
   contains(el) { return !!el && (el === this || this.contains(el.parent)) }
   click() {
+    if (this.type === 'file') assert.fail('A file picker opened automatically')
     if (this.tag === 'a') document.downloads.push(this)
     if (!this.disabled) return this.onclick?.()
   }
@@ -35,7 +45,7 @@ const walk = node => [node, ...node.children.flatMap(walk)]
 const plain = node => walk(node).map(item => item.textContent).join(' ')
 const key = name => Object.assign(new Event('keydown', { cancelable: true }), { key: name })
 
-function page(t, { phone = false, section, demo = false, ...overrides } = {}) {
+function page(t, { phone = false, section, demo = false, extensions = false, ...overrides } = {}) {
   const media = Object.assign(new EventTarget(), { matches: phone })
   globalThis.matchMedia = () => media
   globalThis.document = { createElement: tag => new Element(tag), downloads: [] }
@@ -60,6 +70,10 @@ function page(t, { phone = false, section, demo = false, ...overrides } = {}) {
     openAccess: hook('access'), openAISettings: hook('ai'),
     openBackupImport: hook('import'), openPrivateData: hook('private'), ...overrides,
   }
+  if (extensions) {
+    ctx.openAccess = target => mountDeviceSettings(target, ctx)
+    ctx.openBackupImport = target => mountBackupImport(target, ctx)
+  }
   const cleanup = mountSettings(root, ctx)
   t.after(() => {
     cleanup()
@@ -73,6 +87,124 @@ function page(t, { phone = false, section, demo = false, ...overrides } = {}) {
   const nav = find(el => el.tag === 'nav')
   return { ctx, root, calls, media, byId, button, link, nav, find, lifetime, cleanup }
 }
+
+test('Add from a backup focuses the import picker once without opening or reading a file', async t => {
+  const options = { section: 'backups', addBackup: true }
+  const ui = page(t, { extensions: true, options, vault: { readBackup: () => assert.fail() } })
+  await Promise.resolve()
+  const picker = document.activeElement
+  assert.equal(picker.type, 'file')
+  assert.equal(picker.parent.textContent, 'Choose an encrypted backup')
+  assert.ok(document.scrolled.contains(picker))
+  assert.deepEqual(options, { section: 'backups' })
+  ui.link('Privacy center').click()
+  ui.link('Backups & export').click()
+  await Promise.resolve()
+  assert.equal(document.activeElement, ui.byId('hs-setting-detail'))
+})
+
+function recovery(t, { kind = 'off', hasDeviceUnlock = async () => true } = {}) {
+  const events = new EventTarget()
+  const state = { enabled: false, result: { kind } }
+  const attempts = []
+  const ui = page(t, {
+    phone: true, extensions: true, options: { section: 'access', recoverPassword: true },
+    vault: { hasDeviceUnlock }, drive: { connection: null },
+    sync: {
+      read: () => state,
+      subscribe(listener, signal) { events.addEventListener('change', listener, { signal }) },
+    },
+    async changePassword(request) {
+      attempts.push(request)
+      throw Object.assign(Error('Verification canceled.'), { code: 'DEVICE_CANCELED' })
+    },
+  })
+  const form = ui.find(el => el.tag === 'form')
+  const fields = walk(form).filter(el => el.tag === 'input')
+  return { ...ui, attempts, state, form, fields, refresh: () => events.dispatchEvent(new Event('change')) }
+}
+
+test('recovery opens device proof once and requires a fresh submit, including after cancellation', async t => {
+  const ui = recovery(t)
+  await Promise.resolve()
+  const [current, next, repeat] = ui.fields
+  assert.deepEqual(ui.ctx.options, { section: 'access' })
+  assert.equal(document.activeElement, next)
+  assert.ok(document.scrolled.contains(next))
+  assert.ok(!ui.form.hidden && current.disabled && !next.disabled)
+  assert.equal(ui.attempts.length, 0)
+  next.value = repeat.value = 'Fictional replacement'
+  await ui.form.onsubmit({ preventDefault() {} })
+  assert.equal(ui.attempts.length, 1)
+  assert.equal(ui.attempts[0].useDevice, true)
+  assert.equal(ui.attempts[0].currentPassword, '')
+  assert.ok(ui.fields.every(field => !field.value))
+  assert.match(plain(ui.root), /Verification canceled/)
+  ui.button('Cancel').click()
+  ui.ctx.drive.connection = {}
+  ui.refresh()
+  assert.ok(ui.form.hidden)
+  ui.byId('settings-back').click()
+  ui.link('Journal access').click()
+  await Promise.resolve()
+  assert.ok(ui.find(el => el.tag === 'form').hidden)
+  assert.equal(ui.attempts.length, 1)
+})
+
+test('recovery waits for sync settings and an active Drive connection before opening', async t => {
+  const ui = recovery(t, { kind: 'loading' })
+  await Promise.resolve()
+  assert.equal(document.activeElement.textContent, 'Journal password')
+  assert.ok(ui.form.hidden && ui.button('Change password').hidden && ui.button('Open Drive sync').hidden)
+  ui.state.enabled = true
+  ui.state.result.kind = 'reconnect'
+  ui.refresh()
+  assert.ok(ui.form.hidden && !ui.button('Open Drive sync').hidden)
+  ui.ctx.drive.connection = { expires: Date.now() + 60000 }
+  ui.state.result.kind = 'synced'
+  ui.refresh()
+  assert.equal(document.activeElement, ui.fields[1])
+  assert.match(plain(ui.form), /Drive versions/)
+  ui.fields[1].value = 'Fictional replacement'
+  ui.ctx.drive.connection = null
+  ui.refresh()
+  assert.ok(ui.form.hidden && !ui.fields[1].value)
+  assert.equal(ui.attempts.length, 0)
+})
+
+test('recovery never steals focus after the user moves on during enrollment checks', async t => {
+  const gate = Promise.withResolvers()
+  const ui = recovery(t, { hasDeviceUnlock: () => gate.promise })
+  await Promise.resolve()
+  ui.button('Change password').focus()
+  gate.resolve(true)
+  await gate.promise
+  assert.ok(ui.form.hidden)
+  assert.equal(document.activeElement, ui.button('Change password'))
+})
+
+test('leaving Access cancels pending recovery even when device enrollment resolves later', async t => {
+  const gate = Promise.withResolvers()
+  const ui = recovery(t, { hasDeviceUnlock: () => gate.promise })
+  ui.byId('settings-back').click()
+  gate.resolve(true)
+  await gate.promise
+  assert.equal(document.activeElement, ui.link('Journal access'))
+  assert.ok(ui.form.hidden)
+  assert.equal(ui.attempts.length, 0)
+})
+
+for (const fail of [true, false]) test('recovery stays closed on ' + (fail ? 'failed' : 'revoked') + ' enrollment', async t => {
+  const ui = recovery(t, { hasDeviceUnlock: async () => {
+    if (fail) throw Error('Private failure')
+    return false
+  } })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.ok(ui.form.hidden && !ui.button('Change password').hidden)
+  assert.match(plain(ui.root), /passkey recovery is unavailable/)
+  assert.doesNotMatch(plain(ui.root), /Private failure/)
+  assert.equal(ui.attempts.length, 0)
+})
 
 test('phone list, deep links, Escape and resize keep focus and clean up each extension', async t => {
   const { root, nav, byId, media, link, calls, lifetime, cleanup } = page(t, { phone: true, section: 'privacy' })

@@ -55,15 +55,17 @@ export function mountPasswordSettings(root, ctx, { signal, refreshDevice, setBus
   form.append(proof, current.label, next.label, repeat.label, rules, drive.label, notice, submit, cancel)
   root.append(title, hint, change, latest, reconnect, form, status)
   let enrolled = false, useDevice = false, adoptDrive = false, busy = false, scope, connection
+  let recovering = !!ctx.options?.recoverPassword
 
   function clear() {
     current.input.value = next.input.value = repeat.input.value = drive.input.value = ''
   }
+  const canChange = () => scope === 'drive' || scope === 'local'
   function reset() {
     clear()
     form.hidden = true
     for (const field of [current, next, repeat, drive]) field.input.disabled = true
-    change.hidden = scope === 'blocked'
+    change.hidden = !canChange()
     latest.hidden = scope !== 'drive'
     reconnect.hidden = scope !== 'blocked' || !ctx.go
   }
@@ -71,16 +73,19 @@ export function mountPasswordSettings(root, ctx, { signal, refreshDevice, setBus
     if (busy || signal.aborted) return
     const { enabled, paused, stale, result } = ctx.sync.read()
     const account = ctx.drive.connection
-    const blocked = paused || stale || result?.kind === 'loading' || (!enabled && result?.kind === 'error') ||
+    const loading = result?.kind === 'loading'
+    const blocked = paused || stale || (!enabled && result?.kind === 'error') ||
       (enabled && (!account || account.expires <= Date.now() || result?.kind === 'reconnect'))
-    const mode = blocked ? 'blocked' : enabled ? 'drive' : 'local'
+    const mode = loading ? 'loading' : blocked ? 'blocked' : enabled ? 'drive' : 'local'
     if (scope === mode && connection === account) return
     scope = mode
     connection = account
     reset()
-    hint.textContent = blocked ? 'Reconnect the linked account and turn on journal sync before updating this password.' :
+    hint.textContent = loading ? 'Checking sync settings…' :
+      blocked ? 'Reconnect the linked account and turn on journal sync before updating this password.' :
       enabled ? 'Sync all devices before changing your password. Already changed it elsewhere? Use the latest password from your Drive journal.' :
         'This changes the journal in this browser only.'
+    if (recovering && enrolled) edit(false, true)
   }
   function renderProof() {
     proof.hidden = !enrolled
@@ -101,11 +106,12 @@ export function mountPasswordSettings(root, ctx, { signal, refreshDevice, setBus
     if (useDevice) (adoptDrive ? drive : next).input.focus()
     else current.input.focus()
   }
-  function edit(adopt) {
-    if (busy || signal.aborted || scope === 'blocked' || (adopt && scope !== 'drive')) return
+  function edit(adopt, device = false) {
+    if (busy || signal.aborted || !canChange() || (adopt && scope !== 'drive')) return
+    recovering = false
     clear()
     adoptDrive = adopt
-    useDevice = false
+    useDevice = device
     change.hidden = latest.hidden = true
     form.hidden = false
     drive.label.hidden = drive.input.disabled = !adopt
@@ -113,7 +119,10 @@ export function mountPasswordSettings(root, ctx, { signal, refreshDevice, setBus
     rules.hidden = adopt
     status.textContent = ''
     renderProof()
-    current.input.focus()
+    if (useDevice) {
+      root.scrollIntoView({ block: 'start' })
+      next.input.focus()
+    } else current.input.focus()
   }
   function problem(message, field) {
     status.className = 'problem'
@@ -172,9 +181,22 @@ export function mountPasswordSettings(root, ctx, { signal, refreshDevice, setBus
   }, { once: true })
   update()
   ctx.sync.subscribe?.(update, signal)
+  if (recovering) {
+    title.tabIndex = -1
+    title.onblur = () => { recovering = false }
+    title.focus()
+    title.scrollIntoView({ block: 'start' })
+  }
   return enabled => {
+    if (signal.aborted) return
     enrolled = enabled
     if (!enabled) useDevice = false
     renderProof()
+    if (!recovering) return
+    // The device panel above us has just finished rendering.
+    if (!enabled || !canChange()) title.scrollIntoView({ block: 'start' })
+    if (enabled) return edit(false, true)
+    recovering = false
+    problem('Face ID or passkey recovery is unavailable here. Try a device where you set it up.')
   }
 }

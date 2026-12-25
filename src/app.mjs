@@ -1,7 +1,8 @@
 import {accountSlot,recoverySlot,vaultDatabase} from './accounts.mjs'
 import {mountPassword} from './access.mjs'
 import {returnGoogle,openSelection as openDriveSelection} from './google.mjs'
-import {createDriveAccess,hasDriveChoice} from './drive-access.mjs'
+import {createDriveAccess,hasDriveChoice,forgetDriveAccess} from './drive-access.mjs'
+import {bindEntryLinks} from './entry-links.mjs'
 import {entryView,angleExamples} from './entry.mjs'
 import {repairFromDrive} from './photo-repair.mjs'
 import {deviceAvailable} from './passkey.mjs'
@@ -47,6 +48,7 @@ const icons={
   search:'M17 17l5 5M19 11a8 8 0 1 1-16 0 8 8 0 1 1 16 0',
   more:'M5 12h.01M12 12h.01M19 12h.01',
   layout:'M3 6h5m4 0h9M3 12h10m4 0h4M3 18h3m4 0h11M8 4h4v4H8Zm5 6h4v4h-4Zm-7 6h4v4H6Z',
+  shield:'M12 2 3 6v6c0 5 5 8.5 9 10 4-1.5 9-5 9-10V6ZM8 12l3 3 5-6',
   lock:'M5 10h14v11H5ZM8 10V7a4 4 0 1 1 8 0v3m-4 5v2',
   plus:'M5 12h14M12 5v14'
 }
@@ -88,7 +90,7 @@ const updates=createAppUpdates({
 })
 function renderUpdates(){
   const {supported,offlineReady,ready,visible,checking,applying,status}=updateState
-  bar.inert=main.inert=!!applying
+  byId('credits').inert=bar.inert=main.inert=!!applying
   byId('app-update').hidden=!visible
   byId('update-now').disabled=byId('update-later').disabled=!!applying
   byId('update-banner-status').textContent=status==='An update is ready.'?'':status||''
@@ -129,6 +131,7 @@ function notify(text){
   toastTimer=setTimeout(()=>byId('toast').textContent='',4200)
 }
 function message(title,html,action,fn){
+  activeView?.prompt?.cancel()
   if(dialog.open)dialog.close()
   byId('msg-title').textContent=title
   const body=byId('msg-body')
@@ -143,6 +146,7 @@ function message(title,html,action,fn){
 byId('dismiss').onclick=()=>dialog.close()
 dialog.onclose=()=>{if(!dialog.open){byId('msg-body').replaceChildren();byId('accept').onclick=null}}
 byId('privacy').onclick=privacy
+bindEntryLinks({byId,message,checkUpdate:()=>updates.check({manual:true}),updateNow:updates.updateNow,getUpdates:()=>updateState,whatsNew})
 function privacy(){message('Your photos and data',
   '<p><strong>On this device</strong><br>Hair Stills stores an encrypted journal in this browser. You can use it without an account. The hosting service receives web requests when you load or update the app.</p>'+
   '<p>Keep your password. Google and OpenDoers cannot reset it. Clearing site data, changing the web address or losing this device can make the journal unavailable. Keep an encrypted backup elsewhere.</p>'+
@@ -150,10 +154,11 @@ function privacy(){message('Your photos and data',
   '<p>On a trusted device, you can save encrypted Drive access separately for this journal. Anyone who unlocks it here can sync. Disconnect or log out to forget that access.</p>'+
   '<p><strong>Exports</strong><br>Photo exports make readable JPEG copies in the destination you choose. Deleting a check-in leaves separately exported files and downloaded backups in place.</p>'+
   '<p><strong>AI and Chat</strong><br>Optional AI sends only the reviewed selection to OpenAI using your own key. Charges and provider retention can apply. Use your key once, until lock or encrypted in this browser. Manage it in Settings → Provider &amp; model. Chat shares your question and chosen context. Optional saved text and activity stay encrypted in this browser, outside backups and sync. Manage them in Privacy center.</p>'+
-  '<p>For personal observation. For sudden hair loss, painful or inflamed skin, seek professional care.</p>')}
+  '<p>For personal observation. For sudden hair loss, painful or inflamed skin, seek professional care.</p><a href="./privacy.html" target="_blank" rel="noopener noreferrer">Privacy policy</a>')}
 function header(page){
   queueMicrotask(updates.refreshBlock)
   if(!page)document.title='Hair Stills · Photo journal'
+  byId('shell').className=account?'':'entry-shell'
   byId('credits').hidden=!!account
   bar.hidden=page==='settings'
   if(bar.hidden){bar.replaceChildren();return}
@@ -167,7 +172,7 @@ function header(page){
     '<button id="lock" aria-label="'+(demo?'Exit sample':'Lock journal')+'" title="'+(demo?'Exit sample':'Lock journal')+'">'+(demo?'Exit sample':icon('lock'))+'</button>'+
     '<button data-page="settings" aria-label="Settings" title="Settings"'+
     (['drive','sync'].includes(page)?' aria-current="page"':'')+'>'+icon('settings')+'</button></div>':
-    '<span class="hm-tag">'+icon('lock')+' Encrypted journal</span>')+'</div>'+
+    '<img class="entry-art" src="./entry-art.png" width="480" height="320" alt=""><span class="entry-badge">'+icon('shield')+' Encrypted journal</span>')+'</div>'+
     (demo?'<div class="hm-banner">Fictional sample · Changes disappear on exit.</div>':'')
   bar.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>{
     if(loginBusy||activeView?.gate==='google')return
@@ -213,7 +218,7 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
   const slots=knownSlots()
   const number=slots.indexOf(profile.slot)+1
   main.innerHTML=entryView(mode,{
-    configured:!!GOOGLE_CLIENT_ID,slots,number,hasSlot:!!profile.slot,connection,resumeSync,repairSource,
+    loggedOut:signedOut(profile),configured:!!GOOGLE_CLIENT_ID,slots,number,hasSlot:!!profile.slot,connection,resumeSync,repairSource,
   })
   const storage=byId('storage')
   if(storage){
@@ -225,14 +230,97 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
     }
     storage.onchange()
   }
-  if(!connection&&mode==='unlock'&&byId('remember-choice')&&vaultStore.originalId){
+  let addBackup=false,resumeSlot=null
+  function opened(vault,recover=false){
+    const next=recover?{section:'access',recoverPassword:true}:addBackup?{section:'backups',addBackup:true}:null
+    enter(vault,vault.journal,connection?.expires>Date.now()?connection:null,resumeSync,next)
+  }
+  if(mode==='unlock'){
     const selected=profile
-    vaultStore.originalId(selected).then(id=>{
-      const storageId=selected.slot?vaultDatabase(selected)+':'+id:id
-      if(viewSignal.aborted||!hasDriveChoice(storageId)||byId('remember-drive').checked)return
-      byId('remember-choice').hidden=true
-      byId('unlock-info').textContent=(number?'Journal '+number+' · ':'')+'Drive reconnects after unlock when sync is on.'
-    }).catch(()=>{})
+    const logout=byId('logout-entry')
+    // Resolve identity before offering logout. Confirmation must invalidate
+    // saved access synchronously, even if the page closes on the next tick.
+    if(logout)void vaultStore.originalId(selected).then(async journalId=>{
+      if(!journalId||viewSignal.aborted)return
+      const id=selected.slot?vaultDatabase(selected)+':'+journalId:journalId
+      logout.disabled=false
+      logout.onclick=()=>{
+        if(loginBusy)return
+        message('Log out of this journal?', '<p>Forget saved Drive access and pause device unlock here. Your journal stays in this browser. You’ll need its password next time.</p>', 'Log out',()=>{
+          if(viewSignal.aborted||loginBusy)return
+          if(connection)tickets.delete(connection)
+          priorGoogleSelection=null
+          finishLogout(forgetDriveAccess(id))
+        })
+      }
+      if(connection)return
+      // Consent can exist without a sync checkpoint. Always allow forgetting it.
+      const link=await checkpoint(id).read().catch(()=>undefined)
+      if(viewSignal.aborted)return
+      const remembered=hasDriveChoice(id)
+      if(link!==undefined)byId('storage-current').textContent=link?'Google Drive':'This browser only'
+      if(!link&&!remembered)return
+      const note=!link?'Drive access saved here.':!link.enabled?'Sync paused.':
+        remembered?'Drive reconnects after unlock when available.':'Reconnect to sync across devices.'
+      byId('unlock-info').textContent+='. '+note
+      byId('linked-actions').hidden=false
+      logout.hidden=signedOut(selected)&&!remembered
+      const reconnect=byId('drive-reconnect')
+      reconnect.hidden=false
+      byId('local-drive').hidden=true
+      if(byId('repair').hidden)reconnect.append(byId('google-login'))
+      if(link){
+        resumeSlot=selected.slot??'browser'
+        byId('google').textContent='Reconnect Google Drive'
+      }
+      if(remembered&&!byId('remember-drive').checked)byId('remember-choice').hidden=true
+    }).catch(()=>{if(!viewSignal.aborted&&connection)logout.hidden=true})
+    if(byId('switch-account'))byId('switch-account').onclick=()=>{
+      if(!loginBusy)googleStart()
+    }
+    const showPassword=()=>{
+      activeView.prompt?.cancel()
+      byId('use-password').hidden=true
+      byId('auth').hidden=false
+      byId('password').focus()
+    }
+    byId('use-password').onclick=showPassword
+    byId('forgot').onclick=()=>{
+      if(loginBusy)return
+      const device=!byId('device').hidden&&!signedOut(profile)
+      message('Forgot your password?',
+        '<p>'+(device?'Use this device to unlock and open Change password. Verify again when you save.':
+        'On a device where you set up Face ID or a passkey, unlock and go to Settings → Journal access → Change password. Choose Use Face ID or passkey instead.')+
+        '</p><p>Keep your site data. Neither Google nor OpenDoers can reset your password. A backup still needs its original password.</p>'+
+        '<button id="backup-help">View backup options</button>')
+      byId('backup-help').onclick=()=>{
+        dialog.close()
+        byId('restore-options').open=true
+        byId('add-backup').focus()
+      }
+      if(device){
+        const action=document.createElement('button')
+        action.className='primary'
+        action.textContent='Verify with Face ID or passkey'
+        action.onclick=()=>{dialog.close();if(!viewSignal.aborted)activeView.prompt.recover()}
+        byId('msg-body').append(action)
+      }
+    }
+    byId('add-backup').onclick=()=>{
+      if(loginBusy)return
+      activeView.prompt?.cancel()
+      addBackup=true
+      byId('restore-options').open=false
+      byId('backup-intent').hidden=false
+      byId(byId('auth').hidden?'device':'password').focus()
+    }
+    byId('cancel-backup').onclick=()=>{
+      if(loginBusy)return
+      activeView.prompt?.cancel()
+      addBackup=false
+      byId('backup-intent').hidden=true
+      byId(byId('auth').hidden?'device':'password').focus()
+    }
   }
   const journals=byId('journals')
   if(journals){
@@ -240,7 +328,7 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
       if(slot===profile.slot)return
       const button=document.createElement('button')
       button.textContent='Journal '+(index+1)
-      button.onclick=()=>attempt(async()=>{
+      button.onclick=()=>attempt(button,async()=>{
         if(!await exists({slot}))return notify('Journal unavailable. Reconnect with Google or use a backup.')
         viewSignal.throwIfAborted()
         profile={slot}
@@ -251,7 +339,7 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
     })
   }
   if(byId('drive-choose'))byId('drive-choose').onclick=()=>{
-    if(!loginBusy)googleStart(connection,null,true,resumeSync)
+    if(!loginBusy)googleStart(connection,{browseOnly:true,returnSync:resumeSync})
   }
   const copy=byId('drive-copy')
   if(copy){
@@ -261,8 +349,8 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
       if(viewSignal.aborted)return
       if(saved)copy.textContent='Open recovered copy'
       copy.hidden=false
-      copy.onclick=()=>attempt(async()=>{
-        if(!saved)return googleStart(connection,target)
+      copy.onclick=()=>attempt(copy,async()=>{
+        if(!saved)return googleStart(connection,{copyTarget:target})
         profile=target
         existing=true
         // The recovery slot stays disconnected. Only the explicit repair
@@ -280,10 +368,14 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
       eligible:()=>profile===selected&&!signedOut(selected),
       blocked:()=>loginBusy||dialog.open||updateState.applying,
       unlock:signal=>vaultStore.unlockWithDevice({...selected,signal}),
-      onOpen:vault=>enter(vault,vault.journal,connection?.expires>Date.now()?connection:null,resumeSync),
+      onAvailable:preferred=>{
+        byId('auth').hidden=preferred
+        byId('use-password').hidden=!preferred
+      },
+      onOpen:opened,
     })
     activeView.prompt=prompt
-    byId('entry-options').addEventListener('toggle',event=>{
+    for(const id of ['entry-options','restore-options','local-drive'])byId(id)?.addEventListener('toggle',event=>{
       if(event.target.open)prompt.cancel()
     },{signal:viewSignal})
   }
@@ -292,8 +384,8 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
     byId('start').onclick=()=>open('create')
     byId('restore').onclick=()=>open('restore')
   }
-  if(byId('google'))byId('google').onclick=()=>{if(!loginBusy)googleStart(null,null,false,false,byId('remember-drive')?.checked===true)}
-  if(byId('original'))byId('original').onclick=()=>attempt(async()=>{
+  if(byId('google'))byId('google').onclick=()=>{if(!loginBusy)googleStart(null,{remember:byId('remember-drive')?.checked===true,resumeSlot})}
+  if(byId('original'))byId('original').onclick=()=>attempt(byId('original'),async()=>{
     const saved=await exists()
     viewSignal.throwIfAborted()
     profile={}
@@ -324,16 +416,18 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
     byId('repair').hidden=!visible
     byId('repair-status').textContent=''
     // Keep a single consent control and the original password field through recovery.
-    if(byId('repair-choice'))byId(visible?'repair-choice':'login-choice').append(byId('google-login'))
+    if(byId('repair-choice')){
+      const origin=byId('drive-reconnect').hidden?'login-choice':'drive-reconnect'
+      byId(visible?'repair-choice':origin).append(byId('google-login'))
+    }
     byId(visible?'repair-title':'password').focus()
   }
   if(byId('repair-back'))byId('repair-back').onclick=()=>{if(!loginBusy)showRepair(false)}
-  async function attempt(task){
+  async function attempt(btn,task){
     if(loginBusy||viewSignal.aborted)return
     activeView.prompt?.cancel()
     loginBusy=true
-    const btn=byId('auth')?.querySelector('button') || byId('sample')
-    const label=btn.textContent
+    const label=btn.innerHTML
     btn.disabled=true;btn.textContent='Opening…'
     try {await task()}catch(e){
       if(viewSignal.aborted)return
@@ -345,9 +439,9 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
         ['AUTH','PASSWORD','INVALID_BACKUP','CORRUPT','REPAIR','EXISTS','MISMATCH','DEVICE','DEVICE_CANCELED'].includes(e.code)?e.message:
         'Could not open this journal. Check browser storage, the file and your password.'
       if(status){status.hidden=false;status.textContent=text}else notify(text)
-    }finally{loginBusy=false;btn.disabled=false;btn.textContent=label}
+    }finally{loginBusy=false;btn.disabled=false;btn.innerHTML=label}
   }
-  if(byId('sample'))byId('sample').onclick=()=>attempt(async()=>{
+  if(byId('sample'))byId('sample').onclick=()=>attempt(byId('sample'),async()=>{
     const entries=await sample().catch(()=>{
       if(!viewSignal.aborted)notify('Sample photos could not load. Reopen Hair Stills and try again.')
     })
@@ -356,7 +450,7 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
     restoreSelection()
     enter(null,entries)
   })
-  const repair=remote=>attempt(async()=>{
+  const repair=remote=>attempt(byId(remote?'repair-drive':'repair-local'),async()=>{
     const password=byId('password').value
     const file=byId('repair-file').files?.[0]
     const status=byId('repair-status')
@@ -369,7 +463,7 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
       const vault=remote?await repairFromDrive(password,profile,repairSource,signal):
         await vaultStore.repairPhotos(password,profile,file,signal)
       if(signal.aborted){vault.close();return}
-      enter(vault,vault.journal,connection?.expires>Date.now()?connection:null,resumeSync)
+      opened(vault)
       notify('Photos verified. Your local changes are intact.')
     } catch(error) {
       if(!signal.aborted){
@@ -384,14 +478,14 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
   if(byId('repair-local'))byId('repair-local').onclick=()=>repair(false)
   if(byId('auth'))byId('auth').onsubmit=event=>{
     event.preventDefault()
-    attempt(async()=>{
+    attempt(byId('submit-auth'),async()=>{
       byId('problem').hidden=true
       const password=byId('password').value
       const signal=controller.signal
       const vault=importing?await restore(byId('file').files[0],password,profile):await unlock(password,profile)
       if(signal.aborted){vault.close();void refreshOpening();return}
       existing=true
-      enter(vault,vault.journal,connection?.expires>Date.now()?connection:null,resumeSync)
+      opened(vault)
       if(importing) navigator.storage?.persist?.().catch(()=>{})
     })
   }
@@ -404,7 +498,7 @@ function restoreSelection(){
   existing=priorGoogleSelection.existing
   priorGoogleSelection=null
 }
-function googleStart(returned,copyTarget=null,browseOnly=false,returnSync=false,remember=false){
+function googleStart(returned,{copyTarget=null,browseOnly=false,returnSync=false,remember=false,resumeSlot=null}={}){
   priorGoogleSelection??={profile,existing}
   clearView()
   activeView={gate:'google'}
@@ -415,7 +509,7 @@ function googleStart(returned,copyTarget=null,browseOnly=false,returnSync=false,
   const copyOnly=!!copyTarget
   let target=copyTarget??{}
   cleanup=mountGoogleStart(outlet,{
-    signal,autoStart:true,returned,copyOnly,browseOnly,remember,
+    signal,autoStart:true,returned,copyOnly,browseOnly,remember,resumeSlot,
     async browserJournal(connection){
       if(copyOnly||browseOnly)return null
       const id=await vaultStore.originalId().catch(()=>null)
@@ -485,7 +579,7 @@ function googleStart(returned,copyTarget=null,browseOnly=false,returnSync=false,
   main.focus({preventScroll:true})
 }
 
-function enter(vault,journal,connection,resumeSync=false){
+function enter(vault,journal,connection,resumeSync=false,next=null){
   priorGoogleSelection=null
   const lifetime=new AbortController()
   const aiSession={}
@@ -536,7 +630,8 @@ function enter(vault,journal,connection,resumeSync=false){
     if(!resumeSync)void current.access.start(connection,ticket)
   }
   checkVisibility(document.hidden)
-  if(!resumeSync)return go('overview')
+  const destination=()=>go('settings',next)
+  if(!resumeSync)return next?destination():go('overview')
   clearView()
   activeView={gate:'google'}
   header()
@@ -549,12 +644,17 @@ function enter(vault,journal,connection,resumeSync=false){
     let options={}
     try{options=await openDriveSelection(vault,resumeSync.selection)}
     catch{if(account===current)notify('Select your photos again. Your journal is unchanged.')}
-    if(account===current&&activeView?.gate==='google')go('sync',options)
+    if(account!==current||activeView?.gate!=='google')return
+    if(next){
+      next.returnSync=options
+      return destination()
+    }
+    go('sync',options)
   }
   void resume().catch(()=>{
     if(account!==current)return
     notify('Could not reconnect. Choose the original Google account and try again.')
-    if(activeView?.gate==='google')go('sync')
+    if(activeView?.gate==='google')next?destination():go('sync')
   })
 }
 function accessPanel(root,ctx){
@@ -587,6 +687,13 @@ function closeSession(){
   old.vault?.close()
   old.drive.connection=null
   notify('')
+}
+function finishLogout(forgotten){
+  const paused=signOut(profile)
+  if(account)lock()
+  else gate()
+  forgotten?.then(ok=>{if(!ok)notify('Could not forget Drive access. Revoke Hair Stills in your Google Account before sharing this browser.')})
+  if(!paused)message('Journal locked','<p>This browser could not save your log-out choice. A passkey may still work after reopening. Turn off device unlock before sharing this browser.</p>')
 }
 function lock(){
   if(!account)return
@@ -634,12 +741,14 @@ async function leave(action){
   }
   if(!signal.aborted)action()
 }
-function go(page,options={}){
-  return leave(()=>showPage(page,options))
+function go(page,options){
+  // A Settings shortcut to Sync must resume the same selection as Close.
+  if(page==='sync'&&activeView?.back?.page==='sync')options??=activeView.back.options
+  return leave(()=>showPage(page,options??{}))
 }
 function showPage(page,options){
   if(!account)return
-  const back=page==='settings'?settingsReturn(activeView):undefined
+  const back=page==='settings'?(options.returnSync?{page:'sync',options:options.returnSync}:settingsReturn(activeView)):undefined
   const returns=reviewReturns(activeView,page)
   clearView()
   const current=account,signal=controller.signal
@@ -679,13 +788,7 @@ function showPage(page,options){
   const ctx={demo:current.demo,signal,options,revision,get:current.store.get,
     assertCurrent,drive:current.drive,sync:current.sync,access:current.access,
     vault:current.vault,settled:current.store.settled,aiSession:current.aiSession,resumeSlot:profile.slot,
-    lock:()=>leave(lock),logOut:()=>leave(()=>{
-      const forgotten=current.access?.forget()
-      const paused=signOut(profile)
-      lock()
-      forgotten?.then(ok=>{if(!ok)notify('Could not forget Drive access. Revoke Hair Stills in your Google Account before sharing this browser.')})
-      if(!paused)message('Journal locked','<p>This browser could not save your log-out choice. A passkey may still work after reopening. Turn off device unlock before sharing this browser.</p>')
-    }),
+    lock:()=>leave(lock),logOut:()=>leave(()=>finishLogout(current.access?.forget())),
     async openMerged({vault,options},connection){
       if(signal.aborted||account!==current||connection!==current.drive.connection){vault.close();return}
       const remembered=await preferDriveTarget(connection.accountId,vault.journalId,options)
@@ -1018,11 +1121,16 @@ async function loadProfile(){
   if(result.connection&&result.resume){
     const target=result.resume==='browser'?{}:{slot:result.resume}
     const available=await exists(target)
-    if(available&&!target.slot){
-      const id=await vaultStore.originalId()
-      const savedLink=id&&await checkpoint(id).read()
+    if(available&&(!target.slot||result.fromEntry)){
+      const id=await vaultStore.originalId(target).catch(()=>null)
+      const savedLink=id&&await checkpoint(target.slot?vaultDatabase(target)+':'+id:id).read().catch(()=>undefined)
       if(activeView)return
-      if(savedLink?.enabled&&savedLink.accountId!==result.connection.accountId){
+      if(!id||savedLink===undefined){
+        gate()
+        notify('Could not check the Drive connection. Unlock locally and try again.')
+        return
+      }
+      if((result.fromEntry||savedLink?.enabled)&&savedLink?.accountId!==result.connection.accountId){
         gate()
         notify('Choose the Google account linked to this journal.')
         return
@@ -1033,7 +1141,7 @@ async function loadProfile(){
     priorGoogleSelection={profile,existing}
     profile=target
     existing=true
-    return gate('unlock',result.connection,{resumeSync:{selection:result.selection},autoDevice:true})
+    return gate('unlock',result.connection,{resumeSync:result.fromEntry?false:{selection:result.selection},autoDevice:true})
   }
   if(result.connection)return googleStart(result.connection)
   gate(undefined,null,{autoDevice:!result.error})

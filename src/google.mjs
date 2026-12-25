@@ -30,7 +30,7 @@ export async function openSelection(vault, selection) {
   return vault.openPrivate('drive-selection',blob)
 }
 
-export async function beginGoogle(client, signal, resume = null, win = window, selection = null, remember = false) {
+export async function beginGoogle(client, signal, resume = null, win = window, selection = null, remember = false, fromEntry = false) {
   signal.throwIfAborted()
   if (win.location.origin !== origin || !validClient(client))
     throw new ExportError('Open Hair Stills on its official site to connect Google Drive.')
@@ -48,7 +48,7 @@ export async function beginGoogle(client, signal, resume = null, win = window, s
   })
   signal.throwIfAborted()
   try {
-    win.sessionStorage.setItem(pending, JSON.stringify({client, state, verifier, resume, selection, remember, until:Date.now()+600000}))
+    win.sessionStorage.setItem(pending, JSON.stringify({client, state, verifier, resume, selection, remember, fromEntry, until:Date.now()+600000}))
     win.location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + query)
   } catch {
     try { win.sessionStorage.removeItem(pending) } catch {}
@@ -136,6 +136,7 @@ export async function returnGoogle(client, win = window, send = fetch, originalI
       return {error:'Choose the Google account linked to this journal.'}
     ctrl.signal.throwIfAborted()
     const result = {connection,resume:flow.resume,selection:flow.selection}
+    if (flow.fromEntry === true && flow.resume) result.fromEntry = true
     if (remember) result.ticket = validTicket(value.ticket) ? value.ticket : null
     return result
   } catch {

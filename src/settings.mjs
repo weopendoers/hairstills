@@ -306,7 +306,7 @@ function backupDetails(root, ctx, signal, summaries) {
     encrypted, progress,
     disclosure('Verify a downloaded backup', hint('Choose a file from this journal. Verification checks its contents locally without replacing anything.'), picker),
     verified,
-    disclosure('Restore on another device', node('p', 'Use a fresh browser profile or device. Choose Restore a backup and enter the original password. Check your photos and notes before removing the old copy.'))),
+    disclosure('Restore on another device', node('p', 'Use a fresh browser profile or device. Choose Restore a local backup and enter the original password. Check your photos and notes before removing the old copy.'))),
   block('Readable copies', node('p', 'Anyone with these files can read them. Choose a private destination.'),
     disclosure('Export readable data', hint('JSON and CSV include all saved dates, observations, events, review findings and photo references. They omit images, drafts and settings. They cannot restore your journal.'),
       include, row(json, csv), readable),
@@ -611,6 +611,7 @@ export function mountSettings(root, ctx) {
       return
     }
     title.textContent = rows.get(id).name
+    panel.scrollTop = 0
     controller = new AbortController()
     const detail = controller.signal
     if (id === 'updates') {
@@ -643,7 +644,6 @@ export function mountSettings(root, ctx) {
     } else if (id === 'usage') {
       mountAIUsage(content, ctx)
     }
-    panel.scrollTop = 0
     if (focus) focusPanel()
   }
 
@@ -675,8 +675,12 @@ export function mountSettings(root, ctx) {
   if (!sample) ctx.sync?.subscribe(summaries, signal)
   const section = ctx.options?.section
   show(rows.has(section) ? section : phone.matches ? '' : 'storage', false)
+  // Extensions capture entry actions during mount. Revisiting a section or
+  // refreshing the view with these options must not repeat the action.
+  delete ctx.options?.recoverPassword
+  delete ctx.options?.addBackup
   queueMicrotask(() => {
-    if (signal.aborted) return
+    if (signal.aborted || (document.activeElement && root.contains(document.activeElement))) return
     if (rows.has(section) && selected === section) focusPanel()
     else close.focus({ preventScroll: true })
   })

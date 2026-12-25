@@ -19,9 +19,9 @@ function tab() {
   })
   return {win,values}
 }
-async function start(resume=null,remember=false) {
+async function start(resume=null,remember=false,fromEntry=false) {
   const {win,values}=tab()
-  await beginGoogle(client,signal,resume,win,null,remember)
+  await beginGoogle(client,signal,resume,win,null,remember,fromEntry)
   const params=win.url.searchParams
   assert.equal(win.url.origin,'https://accounts.google.com')
   assert.equal(params.get('access_type'),remember?'offline':'online')
@@ -227,4 +227,15 @@ test('a reconnect carries only sealed selection data and restores the same expor
     assert.deepEqual(await openSelection(vault,result.selection),selection)
     assert.equal(values.size,0)
   }
+})
+
+test('entry reconnect preserves the chosen slot without routing to an unrelated sync task',async()=>{
+  const slot=await accountSlot(accountId)
+  const {win}=await start(slot,false,true)
+  const result=await returnGoogle(client,win,async()=>Response.json({
+    token:'fixture',accountId,email:'test@example.invalid',expires:Date.now()+60000
+  }))
+  assert.equal(result.resume,slot)
+  assert.equal(result.fromEntry,true)
+  assert.equal(result.connection.accountId,accountId)
 })

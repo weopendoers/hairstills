@@ -1,6 +1,7 @@
 export const APP_VERSION = '0.8.0'
 
 export const RELEASE_NOTES = [
+  'Unlock offline, reconnect Drive or explore sample photos from the welcome screen. Forgot password? and Restore a local backup guide you through recovery.',
   'Tap photos in Journal to view them. Open the three dots next to a date for check-in options.',
   'Save a check-in with one photo. Use the date row to add notes and the sliders to change angles or photo quality.',
   'Open Chat from the main navigation. Review selected context before sending.',

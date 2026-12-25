@@ -41,6 +41,22 @@ async function transact(id, mode, visit) {
   }
 }
 
+// Invalidate the local marker before yielding, even when logging out from
+// the locked screen. Leave a subsequent enrollment in another tab intact.
+export async function forgetDriveAccess(id, generation) {
+  if (!id) return true
+  let removed = true
+  try { localStorage.removeItem(database + ':' + id) } catch { removed = false }
+  try {
+    await transact(id, 'readwrite', (row, records) => {
+      if (row && (!hasDriveChoice(id) || (generation && row.generation === generation))) records.delete(id)
+    })
+    return removed
+  } catch {
+    return false
+  }
+}
+
 // Each unlocked journal observes exactly one enrollment. A new sign-in
 // cannot give a previously disconnected tab permission to run again.
 export function createDriveAccess({ vault, signal, client, sync, drive, notify = () => {},
@@ -75,20 +91,10 @@ export function createDriveAccess({ vault, signal, client, sync, drive, notify =
     return navigator.locks.request(slot + ':consent', { signal: active }, action)
   }
 
-  async function forget() {
-    let removed = true
-    try { if (id) localStorage.removeItem(slot) } catch { removed = false }
+  function forget() {
+    const forgotten = forgetDriveAccess(id, generation)
     stop()
-    if (!id) return true
-    try {
-      await transact(id, 'readwrite', (row, records) => {
-        // A later, explicit enrollment supersedes this cleanup.
-        if (row && (!marker() || row.generation === generation)) records.delete(id)
-      })
-      return removed
-    } catch {
-      return false
-    }
+    return forgotten
   }
 
   async function save(accountId, ticket, previous) {

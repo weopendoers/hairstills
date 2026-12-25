@@ -202,6 +202,10 @@ export function mountBackupImport(root, ctx) {
     element('p', 'Use a backup of this journal made with your current password. Check it on this device before adding anything.'),
     label, status, cancel, panel)
   root.append(section)
+  if (ctx.options?.addBackup) {
+    section.scrollIntoView({ block: 'start' })
+    choose.focus()
+  }
 
   const urls = new Set()
   let operation

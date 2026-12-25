@@ -98,7 +98,7 @@ export function mountDeviceSettings(container, ctx) {
             operation.addEventListener('abort', release, { once: true })
             link.click()
             void privateData?.record('backup')
-            result.textContent = 'Download requested. In a fresh browser profile, choose Restore a backup and use the new password. Check all photos and notes before retiring your original journal.'
+            result.textContent = 'Download requested. In a fresh browser profile, choose Restore a local backup and use the new password. Check all photos and notes before retiring your original journal.'
           } finally {
             finish?.()
           }
@@ -121,11 +121,12 @@ export function mountDeviceSettings(container, ctx) {
     panel.replaceChildren(title, status)
     try {
       const enabled = await vault.hasDeviceUnlock()
+      if (operation.aborted) return
       const available = enabled || await deviceAvailable()
       if (operation.aborted) return
-      setDevice?.(enabled)
       if (!available) {
         status.textContent = 'Face ID or passkey unlock is unavailable here. Use your journal password.'
+        setDevice?.(false)
         return
       }
       status.textContent = enabled ? 'On in this browser.' : 'Off in this browser.'
@@ -170,9 +171,12 @@ export function mountDeviceSettings(container, ctx) {
         }
       }
       panel.replaceChildren(title, status, details, action)
+      setDevice?.(enabled)
       if (focus) action.focus()
     } catch {
-      if (!operation.aborted) status.textContent = 'Couldn’t check device unlock. Reopen your journal to try again.'
+      if (operation.aborted) return
+      setDevice?.(false)
+      status.textContent = 'Couldn’t check device unlock. Reopen your journal to try again.'
     }
   }
   void refresh()

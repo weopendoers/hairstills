@@ -1,42 +1,59 @@
 import {esc} from './shared.mjs'
 import {rememberLabel,rememberHint} from './drive-choice.mjs'
 
-const sample = '<button class="quiet" id="sample">Try a sample</button>'
+const sample = '<button id="sample">Explore with sample photos</button>'
 const back = '<button class="quiet" id="back">Go back</button>'
-const google = `<div class="stack" id="google-login">
-  <label class="hm-remember" id="remember-choice">
-    <input id="remember-drive" type="checkbox">
-    <span>${rememberLabel}<small>${rememberHint}</small></span>
-  </label>
-  <button class="primary" id="google">Continue with Google</button></div>`
+const switchAccount = '<button class="quiet" id="switch-account">Switch Google account</button>'
+
+function google(fresh) {
+  return `<div class="stack" id="google-login">
+    <label class="hm-remember" id="remember-choice">
+      <input id="remember-drive" type="checkbox" aria-label="${rememberLabel}" aria-describedby="remember-hint">
+      <span>${rememberLabel}<small id="remember-hint">${rememberHint}</small></span>
+    </label>
+    <button ${fresh ? 'class="primary"' : ''} id="google">Connect Google Drive</button>
+  </div>`
+}
+
+function backup(existing) {
+  return `<details id="restore-options"><summary>Restore a local backup</summary>
+    <div class="stack">${existing ? `
+      <p>Unlock to review and add selected records from a backup of this journal made with your current password.</p>
+      <button id="add-backup">Unlock to review backup</button>
+      <p>For a separate copy, use a fresh browser profile or another device and the original backup password. Keep this browser’s data.</p>` : `
+      <p>Use your encrypted backup file and its original password.</p>
+      <button id="restore">Choose a backup</button>`}
+    </div>
+  </details>`
+}
 
 function welcome(configured, switcher) {
-  return `<h1>Your hair, over time.</h1>
-    <p>A private journal for comparing photos from the same angle.</p>
+  return `<h1>Set up your journal</h1>
+    <p>Compare photos from the same angle over time.</p>
     ${configured ? `<label>Storage<select id="storage">
       <option value="drive">Google Drive</option>
       <option value="local">This browser only</option>
     </select></label>
     <div class="stack" id="drive-start">
-      <p class="hint">Open your journal or sync an encrypted copy across devices.</p>
-      ${google}
-    </div>` : '<p class="hint">Google Drive is unavailable in this version.</p>'}
+      <p>Open a journal or sync encrypted photos and entries across devices in My Drive / OpenDoers / HairStills. Your password unlocks your journal.</p>
+      ${google(true)}
+    </div>` : '<p>Google Drive is unavailable in this version.</p>'}
     <div class="stack" id="local-start" ${configured ? 'hidden' : ''}>
-      <p class="hint">No account needed. Keep a backup in case you lose browser data.</p>
+      <p>No account needed. Keep a backup in case you lose browser data.</p>
       <button class="primary" id="start">Start a journal</button>
     </div>
-    <div class="row hm-start-links">${sample}<button class="quiet" id="restore">Restore a backup</button></div>
-    ${switcher}`
+    ${sample}
+    <div class="hm-options">${backup(false)}${switcher}</div>`
 }
 
-function passwordForm(backup = false) {
+function passwordForm(importing = false) {
   return `<form id="auth" class="stack">
-    ${backup ? '<label>Backup file<input type="file" required id="file"></label>' : ''}
-    <label>${backup ? 'Backup' : 'Journal'} password
+    ${importing ? '<label>Backup file<input type="file" required id="file"></label>' : ''}
+    <label>${importing ? 'Backup password' : 'Password'}
       <input type="password" autocomplete="current-password" id="password" required minlength="6" maxlength="256" autocapitalize="off" spellcheck="false">
     </label>
-    <p class="problem" role="alert" id="problem" hidden></p>
-    <button class="primary">${backup ? 'Restore backup' : 'Unlock journal'}</button>
+    ${importing ? '' : '<button type="button" class="quiet" id="forgot">Forgot password?</button>'}
+    <button class="primary" id="submit-auth">${importing ? 'Restore backup' : 'Unlock <span aria-hidden="true">→</span>'}</button>
   </form>`
 }
 
@@ -59,31 +76,39 @@ function photoRepair(source, configured) {
   </section>`
 }
 
-function unlock({connection, configured, resumeSync, repairSource, number}, switcher) {
-  const info = connection ? 'Google Drive · ' + esc(connection.email) :
-    (number ? 'Journal ' + number : 'Saved in this browser') + ' · Available offline'
-  const other = connection ? `
-    <button id="drive-choose">Choose a journal from Drive</button>
-    ${resumeSync ? '' : '<button id="drive-copy" hidden>Restore a separate copy from Drive</button>'}
-    <button class="quiet" id="back">Disconnect and go back</button>` :
-    (configured ? `<div id="login-choice">${google}</div>` : '') + switcher + sample
+function unlock({connection, configured, resumeSync, repairSource, number, loggedOut}, switcher) {
+  const saved = (number ? 'Journal ' + number + ' · ' : '') + 'Available offline'
+  const account = connection ? `
+    <div class="row account-actions">${switchAccount}<button class="quiet" id="logout-entry" disabled>Log out</button></div>
+    <button class="quiet" id="back">Back to saved journal</button>` :
+    configured ? `<div id="drive-reconnect" hidden></div>
+      <div id="linked-actions" class="row account-actions" hidden>${switchAccount}
+        <button class="quiet" id="logout-entry" hidden>Log out</button>
+      </div>` : ''
+  const localDrive = configured && !connection ? `
+    <details id="local-drive"><summary>Open a Google Drive journal</summary>
+      <div class="stack" id="login-choice"><p>Choose a Google account to open a synced journal. To sync this local journal, unlock and open Drive sync.</p>${google(false)}</div>
+    </details>` : ''
+  const others = connection ? `
+    <details id="entry-options"><summary>Other Drive journals</summary>
+      <div class="stack"><button id="drive-choose">Choose a journal from Drive</button>
+      ${resumeSync ? '' : '<button id="drive-copy" hidden>Restore a separate copy from Drive</button>'}</div>
+    </details>` : switcher
   return `<div class="stack" id="unlock-step">
-    <h1>Unlock your journal</h1>
-    <p class="hint" id="unlock-info">${info}</p>
-    <button id="device" hidden>Unlock with Face ID or passkey</button>
-    <p id="device-hint" class="hint" hidden>Your device may use a fingerprint, PIN or screen lock instead.</p>
-    ${passwordForm()}
-    <div class="hm-options">
-      <details id="entry-options">
-        <summary>${connection ? 'Drive options' : configured ? 'Google Drive &amp; other options' : 'Other options'}</summary>
-        <div class="stack">${other}</div>
-      </details>
-      <details><summary>Forgot password?</summary>
-        <p class="hint">On a device with Face ID or a passkey set up, unlock and go to Settings → Journal access → Change password.</p>
-        <p class="hint">Choose <strong>Use Face ID or passkey instead</strong>, enter your new password twice, then choose <strong>Verify with Face ID or passkey</strong>.</p>
-        <p class="hint">Keep your site data. Google and OpenDoers can’t reset your password. Earlier backups still need their original password.</p>
-      </details>
+    <h1>${loggedOut && !connection ? 'You’re logged out' : 'Unlock your journal'}</h1>
+    <div class="storage-summary">Storage<strong id="storage-current">${connection ? 'Google Drive · ' + esc(connection.email) : 'This browser'}</strong></div>
+    <p id="unlock-info">${saved}</p>
+    ${account}
+    <div class="stack" id="unlock-actions">
+      <div id="backup-intent" hidden><p>Unlock to review a backup. You’ll choose what to add.</p><button class="quiet" id="cancel-backup">Cancel</button></div>
+      <button class="primary" id="device" hidden>Unlock with Face ID or passkey</button>
+      <p id="device-hint" hidden>Your device may use a fingerprint, PIN or screen lock instead.</p>
+      <button class="quiet" id="use-password" hidden>Use password</button>
+      <p class="problem" role="alert" id="problem" hidden></p>
+      ${passwordForm()}
     </div>
+    ${sample}
+    <div class="hm-options">${localDrive}${backup(true)}${others}</div>
   </div>
   ${photoRepair(repairSource, configured)}`
 }
@@ -100,10 +125,12 @@ export function angleExamples() {
 
 export function entryView(mode, options) {
   const {configured, slots, number, hasSlot} = options
-  const switcher = slots.length || hasSlot ? `<div class="stack">
-    ${slots.length > (number ? 1 : 0) ? '<div>Saved journals on this browser</div><div class="row" id="journals"></div>' : ''}
-    ${hasSlot ? '<button id="original">Open browser-only storage</button>' : ''}
-  </div>` : ''
+  const alternatives = slots.length > (number ? 1 : 0)
+  const switcher = alternatives || hasSlot ? `<details id="entry-options">
+    <summary>Other saved journals</summary><div class="stack">
+      ${alternatives ? '<div class="row" id="journals"></div>' : ''}
+      ${hasSlot ? '<button id="original">Open browser-only storage</button>' : ''}
+    </div></details>` : ''
   let content
   switch (mode) {
     case 'home':
@@ -116,7 +143,8 @@ export function entryView(mode, options) {
       break
     case 'restore':
       content = `<h1>Restore your journal</h1>
-        <p>Choose an encrypted backup and use its original password.</p>${passwordForm(true)}${back}`
+        <p>Choose an encrypted backup and use its original password.</p>
+        <p class="problem" role="alert" id="problem" hidden></p>${passwordForm(true)}${back}`
       break
     case 'unlock':
       content = unlock(options, switcher)
@@ -124,7 +152,5 @@ export function entryView(mode, options) {
     default:
       throw Error('Unknown journal entry screen')
   }
-  return mode === 'home' ?
-    `<div class="hm-start hm-welcome"><div class="stack hm-auth">${content}</div>${angleExamples()}</div>` :
-    `<div class="hm-start hm-access stack panel">${content}</div>`
+  return `<div class="stack">${content}</div>`
 }

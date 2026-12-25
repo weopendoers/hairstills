@@ -2,6 +2,12 @@
 
 The owner requested a standalone application with familiar Menumoir workflows. The baseline is 9dc6f32. Keep app versions in the 0.x series until the owner declares the formal launch. Existing data identifiers, including internal format revisions, are compatibility contracts.
 
+## Journal entry redesign on 0.8.0
+
+Based on `9efb075`. Unified setup, unlock and Drive entry in a single card with a new illustration. Retired the split welcome layout, combined options list, inline password instructions and duplicate footer text. Kept photo angle examples in the empty journal, the original local database, encrypted file readers, photo repair and disconnected Drive recovery. Google sign-in still requests file-specific access. Online password recovery would require a separate enrollment and recovery service with new privacy and account-loss tradeoffs. Device verification remains the recovery path.
+
+Independent reviews covered the Settings shortcuts, feedback and update dialogs, logout timing, saved access without a checkpoint and photo selection after a Drive return. Added regression checks for these cases and both ways back to Sync. Local browser checks used fictional data on desktop and narrow screens. Live Google authorization and physical passkey verification remain separate checks.
+
 ## 0.8.0 release candidate
 
 The interface changes below are the only feature changes since 0.7.0. Removed the unused welcome eyebrow style and consolidated duplicate thumbnail and draft layout rules. The offline upgrade tests cover compatible background windows from 0.2.0 through 0.7.0, incompatible storage, rollbacks, active windows and an unreviewed future version. Existing journal and backup readers are unchanged.

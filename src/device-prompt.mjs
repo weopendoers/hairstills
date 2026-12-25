@@ -2,7 +2,7 @@
 // navigation remain usable even if a browser delays or ignores cancellation.
 export function mountDevicePrompt({
   signal, automatic, button, hint, password, problem, ready, eligible, unlock, onOpen,
-  blocked = () => false, page = document, host = window,
+  onAvailable = () => {}, blocked = () => false, page = document, host = window,
 }) {
   let attempt, available = false
   const label = button.textContent
@@ -16,7 +16,7 @@ export function mountDevicePrompt({
   function current() {
     return !signal.aborted && !page.hidden && !blocked() && eligible()
   }
-  async function start() {
+  async function start(recover = false) {
     automatic = false
     if (!available || attempt || !current()) return
     const request = new AbortController()
@@ -30,9 +30,10 @@ export function mountDevicePrompt({
         vault.close()
         return
       }
-      onOpen(vault)
+      onOpen(vault, recover)
     } catch {
       if (request.signal.aborted || !current()) return
+      onAvailable(false)
       problem.textContent = 'Device verification didn’t finish. Try again or enter your journal password.'
       problem.hidden = false
     } finally {
@@ -54,15 +55,18 @@ export function mountDevicePrompt({
   host.addEventListener('storage', () => {
     if (!eligible()) {
       cancel()
+      available = false
       button.hidden = hint.hidden = true
+      onAvailable(false)
     }
   }, {signal})
-  button.onclick = start
+  button.onclick = () => start()
   ready().then(enabled => {
     if (signal.aborted || !enabled || !eligible()) return
     available = true
     button.hidden = hint.hidden = false
+    onAvailable(!password.value && page.activeElement !== password)
     tryAutomatic()
   }, () => {})
-  return {cancel, get busy() { return !!attempt }}
+  return {cancel, recover: () => start(true), get busy() { return !!attempt }}
 }

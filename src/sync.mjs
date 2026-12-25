@@ -830,7 +830,7 @@ function mountJournalControls(root,ctx,run,cloud){
 export function mountGoogleStart(root,{
   signal,onOpen,onBack,client=GOOGLE_CLIENT_ID,authorize=beginGoogle,connect=createCloud,returned,
   createVault,restoreVault,getCheckpoint=checkpoint,
-  autoStart=false,copyOnly=false,browseOnly=false,remember=false,browserJournal,selectJournal,selectRecovery,onAccount=async()=>false,
+  autoStart=false,copyOnly=false,browseOnly=false,remember=false,resumeSlot=null,browserJournal,selectJournal,selectRecovery,onAccount=async()=>false,
 }){
   root.className='stack hm-settings hm-sync'
   const status=hint('')
@@ -851,7 +851,7 @@ export function mountGoogleStart(root,{
         content.hidden=true
         let leaving=false
         try{
-          account=returned??await authorize(client,pending,null,globalThis,null,remember)
+          account=returned??await authorize(client,pending,resumeSlot,globalThis,null,remember,!!resumeSlot)
           returned=null
           pending.throwIfAborted()
           if(!account){leaving=true;return}

@@ -24,6 +24,7 @@
 <script type="module" src="./app.mjs"></script>
 </head>
 <body>
+<div id="shell" class="entry-shell">
 <header id="bar"></header>
 <aside id="app-update" class="hm-update" aria-label="App update" hidden>
   <div class="hm-heading"><div><strong>Update available</strong><p class="hint" id="update-banner-status" role="status"></p></div>
@@ -31,6 +32,12 @@
 </aside>
 <main id="main" tabindex="-1"><p class="hint">Opening Hair Stills…</p><noscript>Enable JavaScript to use your local journal.</noscript></main>
 <div id="toast" role="status" aria-live="polite"></div>
-<footer id="credits"><div>Hair Stills <span id="version"></span> · <a class="hm-byline" href="https://weopendoers.org/" target="_blank" rel="noopener noreferrer">by OpenDoers</a></div><div class="row"><button class="quiet" id="whats-new">What’s new</button><button class="quiet" id="privacy">Privacy &amp; data</button><a href="./privacy.html" target="_blank" rel="noopener">Privacy policy</a></div></footer>
+<footer id="credits">
+  <button class="quiet" id="install-entry">Install &amp; updates</button>
+  <div class="row"><button class="quiet" id="about-entry">About Hair Stills</button><button class="quiet" id="privacy">Privacy &amp; data</button></div>
+  <button class="quiet" id="feedback-entry">Send feedback</button>
+  <button class="quiet" id="whats-new">What’s new · v<span id="version"></span></button>
+</footer>
+</div>
 <dialog id="message" aria-labelledby="msg-title"><div class="stack"><h2 id="msg-title"></h2><div id="msg-body" class="stack" tabindex="0" role="region" aria-labelledby="msg-title"></div><div class="row"><button id="dismiss" autofocus>Close</button><button class="danger" id="accept" hidden>Delete</button></div></div></dialog>
 </body></html>

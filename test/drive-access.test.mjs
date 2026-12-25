@@ -6,7 +6,7 @@ async function until(ready) {
   for (let i = 0; !ready() && i < 200; ++i) await tick(5)
   assert.ok(ready())
 }
-import { createDriveAccess, hasDriveChoice } from '../src/drive-access.mjs'
+import { createDriveAccess, hasDriveChoice, forgetDriveAccess } from '../src/drive-access.mjs'
 import { create, restore, unlock } from '../src/vault.mjs'
 import { emptyJournal } from '../src/shared.mjs'
 import { createJournalSync } from '../src/journal-sync.mjs'
@@ -429,4 +429,16 @@ test('repeated Drive refusals of fresh access eventually stop even when the last
   await tick()
   assert.equal(attempts,4)
   assert.match(notices.at(-1), /Reconnect/)
+})
+
+test('logout while locked forgets the ticket even before sync was enabled', async t => {
+  const { rows } = environment(t)
+  const first = await enroll(t, ticket(), false)
+  const id = first.vault.storageId
+  first.close()
+  assert.ok(rows().has(id))
+  const cleared = forgetDriveAccess(id)
+  assert.equal(hasDriveChoice(id), false)
+  assert.equal(await cleared, true)
+  assert.equal(rows().has(id), false)
 })

@@ -16,6 +16,9 @@ class Element extends EventTarget {
   markup=''
   hidden=false
 
+  showModal(){this.open=true}
+  close(){this.open=false}
+  get innerHTML(){return this.markup}
   set innerHTML(markup){
     this.markup=markup
     this.children=Array.from(markup.matchAll(/<[a-z][^>]*\sid="([^"]+)"[^>]*>/gi),match=>{
@@ -44,7 +47,7 @@ class Element extends EventTarget {
   }
 }
 
-async function fixture(t,{configured,existing=false,linked=false,install,photoFailure=false,wrongPassword=false,device,returned}){
+async function fixture(t,{configured,existing=false,linked=false,install,photoFailure=false,wrongPassword=false,device,returned,remembered=false,failLink=false}){
   const root=new Element()
   root.innerHTML=index
   const get=id=>root.find(id)
@@ -56,6 +59,12 @@ async function fixture(t,{configured,existing=false,linked=false,install,photoFa
   let storage={enabled:linked,result:{kind:linked?'reconnect':'off'}}
   const appFixture={
     returned,
+    originalId:async()=>existing?'fictional-id':null,
+    checkpoint:()=>({read:async()=>{
+      if(failLink)throw Error('Simulated read failure')
+      return linked?{accountId:'fixture',enabled:true}:null
+    }}),
+    mountSettings(root,ctx){appFixture.settings=ctx},
     exists:async()=>existing,
     hasDeviceUnlock:async()=>!!device,
     unlockWithDevice:device?.unlock,
@@ -81,11 +90,12 @@ async function fixture(t,{configured,existing=false,linked=false,install,photoFa
       }
     },
     mountGoogleStart(root,options){openedGoogle++;googleFlow=options},
-    mountSync(){openedSync++},
+    mountSync(root,ctx){openedSync++;appFixture.syncOptions=ctx.options},
   }
   const globals={document:doc,window:win,navigator:nav,BroadcastChannel:undefined,appFixture}
-  if(device){
-    const data=new Map(device.slots.map(options=>['hair-stills-signed-out-'+vaultDatabase(options),'available']))
+  if(device||remembered){
+    const data=new Map((device?.slots??[{}]).map(options=>['hair-stills-signed-out-'+vaultDatabase(options),'available']))
+    if(remembered)data.set('hair-stills-drive-access-v1:fictional-id','fixture-enrollment')
     globals.localStorage={getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,value),removeItem:key=>data.delete(key)}
     globals.isSecureContext=true
     globals.PublicKeyCredential={isUserVerifyingPlatformAuthenticatorAvailable:async()=>true}
@@ -103,11 +113,13 @@ async function fixture(t,{configured,existing=false,linked=false,install,photoFa
   const modules={
     './access.mjs':'export function mountPassword(root){root.textContent="Password";return ()=>{}}',
     './config.mjs':`export const GOOGLE_CLIENT_ID = ${JSON.stringify(configured?'fixture-client':'')}`,
-    './vault.mjs':'export const {exists,unlock,restore,hasDeviceUnlock,unlockWithDevice}=globalThis.appFixture; export const create=()=>{}',
+    './journal-sync-state.mjs':'export const {checkpoint}=globalThis.appFixture',
+    './settings.mjs':'export const {mountSettings}=globalThis.appFixture; export const settingsBusy=()=>false',
+    './vault.mjs':'export const {originalId,exists,unlock,restore,hasDeviceUnlock,unlockWithDevice}=globalThis.appFixture; export const create=()=>{}',
     './sample.mjs':'export const sample=()=>{}',
     './sync.mjs':'export const {createJournalSync,mountSync,mountGoogleStart}=globalThis.appFixture',
   }
-  if(returned)modules['./google.mjs']='export const returnGoogle=async()=>globalThis.appFixture.returned,openSelection=async()=>({})'
+  if(returned)modules['./google.mjs']='export const returnGoogle=async()=>globalThis.appFixture.returned,openSelection=async(_,value)=>value??{}'
   const hooks=registerHooks({resolve(specifier,context,next){
     if(context.parentURL?.startsWith(appURL.href+'?')&&Object.hasOwn(modules,specifier)){
       return {shortCircuit:true,url:'data:text/javascript,'+encodeURIComponent(modules[specifier]+'\n// '+context.parentURL)}
@@ -121,6 +133,8 @@ async function fixture(t,{configured,existing=false,linked=false,install,photoFa
   return {
     get,
     google:()=>googleFlow,
+    settings:()=>appFixture.settings,
+    syncOptions:()=>appFixture.syncOptions,
     pull:()=>appFixture.pull(),
     main:()=>get('main').markup,
     counts:()=>({openedGoogle,openedSync,unlockCount,changeCount}),
@@ -157,10 +171,9 @@ test('publisher credits open the OpenDoers homepage independently of the journal
   const css=await readFile(new URL('../src/style.css',import.meta.url),'utf8')
   assert.match(css,/\.hm-byline\s*\{\s*text-decoration:\s*none/)
   assert.doesNotMatch(css,/\.hm-byline[^{}]*::after/)
-  for(const file of ['index.html','privacy.html']){
-    const html=await readFile(new URL('../src/'+file,import.meta.url),'utf8')
-    assert.ok(html.includes('<a class="hm-byline" href="https://weopendoers.org/" target="_blank" rel="noopener noreferrer">by OpenDoers</a>'))
-  }
+  assert.match(index,/id="about-entry"/)
+  const html=await readFile(new URL('../src/privacy.html',import.meta.url),'utf8')
+  assert.ok(html.includes('<a class="hm-byline" href="https://weopendoers.org/" target="_blank" rel="noopener noreferrer">by OpenDoers</a>'))
 })
 
 test('configured onboarding offers Google first, with local, sample and backup routes',async t=>{
@@ -169,7 +182,7 @@ test('configured onboarding offers Google first, with local, sample and backup r
   assert.match(index,/<link rel="icon" type="image\/svg\+xml" href="\.\/hair-stills-icon\.svg">/)
   assert.match(app.get('bar').markup,/<button class="hm-brand" data-page="overview"><img src="\.\/hair-stills-header\.svg"[^>]*alt="Hair Stills"><\/button>/)
   assert.match(app.main(),/<option value="drive">Google Drive<.*<option value="local">This browser only</s)
-  assert.match(app.main(),/sync an encrypted copy/)
+  assert.match(app.main(),/sync encrypted photos and entries/)
   assert.equal(app.get('drive-start').hidden,false)
   assert.equal(app.get('local-start').hidden,true)
   assert.equal(app.get('auth'),undefined)
@@ -252,9 +265,12 @@ test('an enrolled journal requests device unlock on launch and waits for a tap a
   assert.equal(app.get('device').hidden,false)
   assert.match(app.main(),/Unlock with Face ID or passkey/)
   assert.match(app.main(),/Forgot password\?/)
-  assert.match(app.main(),/Settings → Journal access → Change password/)
-  assert.match(app.main(),/Use Face ID or passkey instead/)
-  assert.match(app.main(),/Verify with Face ID or passkey/)
+  assert.equal(app.get('auth').hidden,true)
+  app.get('use-password').onclick()
+  assert.equal(app.get('auth').hidden,false)
+  app.get('forgot').onclick()
+  assert.equal(app.get('msg-body').lastElementChild.textContent,'Verify with Face ID or passkey')
+  app.get('dismiss').onclick()
   await app.get('device').onclick()
   assert.equal(requests,2)
   assert.ok(app.get('lock'))
@@ -393,7 +409,9 @@ test('a local password mismatch after Google sign-in offers Drive without anothe
   assert.equal(await signIn.onAccount(connection,signIn.signal),true)
   assert.match(app.main(),/Google Drive · fixture@example.invalid/)
   assert.equal(app.get('google'),undefined)
-  assert.equal(app.get('sample'),undefined)
+  assert.ok(app.get('sample'))
+  assert.ok(app.get('switch-account'))
+  assert.ok(app.get('logout-entry'))
   assert.ok(!app.get('entry-options').open)
   await app.unlock()
   assert.match(app.get('problem').textContent,/choose a journal from Drive/)
@@ -476,16 +494,25 @@ test('back from photo repair preserves the form and clears errors before a passw
   assert.equal(app.counts().openedGoogle,0)
 })
 
-test('returning users see one unlock form, with alternate paths inside collapsed options',async t=>{
+test('returning users see read-only storage, offline unlock, sample and non-destructive backup options',async t=>{
   const app=await fixture(t,{configured:true,existing:true})
   const markup=app.main()
   assert.doesNotMatch(markup,/hm-study|id="storage"/)
-  assert.match(markup,/<form id="auth"[^]*Unlock journal[^]*<details id="entry-options">[^]*id="remember-drive"[^]*Continue with Google[^]*Try a sample[^]*<\/details>/)
+  assert.match(markup,/id="storage-current"[^]*<form id="auth"[^]*Forgot password[^]*Unlock [^]*Explore with sample photos[^]*Open a Google Drive journal[^]*Connect Google Drive[^]*Restore a local backup/)
+  assert.equal(app.get('restore'),undefined)
+  app.get('add-backup').onclick()
+  assert.equal(app.get('backup-intent').hidden,false)
+  app.get('cancel-backup').onclick()
+  assert.equal(app.get('backup-intent').hidden,true)
+  app.get('forgot').onclick()
+  assert.match(app.get('msg-body').markup,/Settings → Journal access → Change password/)
+  app.get('backup-help').onclick()
+  assert.equal(app.get('restore-options').open,true)
   assert.equal(app.get('repair').hidden,true)
   assert.equal(app.counts().openedGoogle,0)
 })
 
-test('opening alternate journals cancels pending device verification',async t=>{
+test('opening backup options cancels pending device verification',async t=>{
   const pending=Promise.withResolvers()
   let request,closed=false
   const app=await fixture(t,{configured:true,existing:true,device:{slots:[{}],unlock:({signal})=>{
@@ -493,7 +520,7 @@ test('opening alternate journals cancels pending device verification',async t=>{
     return pending.promise
   }}})
   assert.equal(request.aborted,false)
-  const options=app.get('entry-options')
+  const options=app.get('restore-options')
   options.open=true
   options.dispatchEvent(new Event('toggle'))
   assert.equal(request.aborted,true)
@@ -502,4 +529,77 @@ test('opening alternate journals cancels pending device verification',async t=>{
   assert.ok(closed)
   assert.ok(app.get('password'))
   assert.equal(app.counts().openedGoogle,0)
+})
+
+
+test('reconnect pins the current journal but switching starts a fresh account choice',async t=>{
+  const app=await fixture(t,{configured:true,existing:true,linked:true})
+  assert.equal(app.get('storage-current').textContent,'Google Drive')
+  assert.equal(app.get('local-drive').hidden,true)
+  assert.equal(app.get('linked-actions').hidden,false)
+  assert.equal(app.get('google').textContent,'Reconnect Google Drive')
+  app.get('remember-drive').checked=true
+  app.get('google').onclick()
+  assert.equal(app.google().resumeSlot,'browser')
+  assert.equal(app.google().remember,true)
+  app.google().onBack()
+  await setImmediate()
+  app.get('switch-account').onclick()
+  assert.equal(app.google().resumeSlot,null)
+  assert.equal(app.google().remember,false)
+})
+
+for(const failLink of [true,false])test('locked logout clears consent before pagehide with '+(failLink?'unreadable':'missing')+' checkpoint',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  const app=await fixture(t,{existing:true,configured:true,remembered:true,failLink})
+  assert.equal(app.get('linked-actions').hidden,false)
+  assert.equal(app.get('logout-entry').hidden,false)
+  assert.equal(app.get('remember-choice').hidden,true)
+  const key='hair-stills-drive-access-v1:fictional-id'
+  app.get('logout-entry').onclick()
+  assert.ok(localStorage.getItem(key))
+  app.get('accept').onclick()
+  assert.equal(localStorage.getItem(key),null)
+  assert.match(app.main(),/You’re logged out/)
+  window.dispatchEvent(new Event('pagehide'))
+  await setImmediate()
+  assert.equal(app.get('linked-actions').hidden,true)
+  assert.equal(app.counts().unlockCount,0)
+})
+
+test('a local reconnect rejects another Google account before unlocking',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  const connection={accountId:'other',email:'test@example.invalid',expires:Date.now()+60000}
+  const app=await fixture(t,{configured:true,existing:true,linked:true,returned:{connection,resume:'browser',fromEntry:true}})
+  assert.match(app.get('toast').textContent,/linked to this journal/)
+  assert.equal(app.get('drive-choose'),undefined)
+  assert.equal(app.counts().unlockCount,0)
+})
+
+for(const via of ['close','sync shortcut'])test('a backup detour during Drive return keeps the photo selection via '+via,async t=>{
+  const connection={accountId:'fixture',email:'test@example.invalid',expires:Date.now()+60000}
+  const selection={dates:['2025-06-07']}
+  const app=await fixture(t,{configured:true,existing:true,linked:true,returned:{connection,resume:'browser',selection}})
+  app.get('add-backup').onclick()
+  await app.unlock()
+  assert.equal(app.settings().options.addBackup,true)
+  assert.equal(app.settings().options.section,'backups')
+  if(via==='close')app.settings().closeSettings()
+  else app.settings().go('sync')
+  assert.deepEqual(app.syncOptions(),selection)
+})
+
+test('Forgot password requires deliberate device verification before opening the recovery editor',async t=>{
+  let attempts=0
+  const app=await fixture(t,{existing:true,device:{slots:[{}],unlock:async()=>{
+    if(++attempts===1)throw Error()
+    return {journal:emptyJournal(),close(){}}
+  }}})
+  assert.equal(app.get('auth').hidden,false)
+  app.get('forgot').onclick()
+  assert.equal(attempts,1)
+  app.get('msg-body').lastElementChild.onclick()
+  await setImmediate()
+  assert.equal(attempts,2)
+  assert.deepEqual(app.settings().options,{section:'access',recoverPassword:true})
 })
