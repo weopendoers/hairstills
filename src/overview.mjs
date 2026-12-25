@@ -17,16 +17,22 @@ export function overviewPair(journal, selectedId, requested) {
 
 export function filterCheckIns(sessions, names, {query='', from='', to='', includeNotes=true, titles} = {}) {
   const normalized = query.toLowerCase().trim()
-  const copiedTitle = titles && /^[a-z]{3} \d{1,2}, \d{4}( · check-in \d+)?$/.test(normalized)
   const ordinal = titles && normalized.match(/\bcheck[- ]in\s+(\d+)\b/)
-  const terms = normalized.replace(ordinal?.[0] ?? '', '').trim().split(/\s+/)
+  const queryText = (ordinal ? normalized.replace(ordinal[0], '').replace(/·\s*$/, '') : normalized).trim()
+  const date = queryText.match(/^([a-z]+)\s+(\d{1,2})(?:,?\s+(\d{4}))?$/)
+  const months = ['january','february','march','april','may','june','july','august','september','october','november','december']
+  const month = date ? months.findIndex(name => name === date[1] || name.slice(0,3) === date[1]) + 1 : 0
+  const terms = queryText.split(/\s+/)
   const calendar = new Intl.DateTimeFormat('en-US',{dateStyle:'long',timeZone:'UTC'})
   return sessions.filter(s => {
     if (from && s.date < from || to && s.date > to) return false
     if (!normalized) return true
     const title = titles?.get(s.id)
-    if (copiedTitle) return (ordinal ? title : title?.split(' · ')[0])?.toLowerCase() === normalized
     if (ordinal && !title?.endsWith(' · Check-in '+ordinal[1])) return false
+    if (month) {
+      const [year,m,d] = s.date.split('-')
+      return Number(m) === month && Number(d) === Number(date[2]) && (!date[3] || year === date[3])
+    }
     const text = [s.date, title, calendar.format(Date.parse(s.date)), s.condition, includeNotes ? s.notes : '', ...Object.keys(s.photos).map(view => names[view]),
       ...(s.events || []).flatMap(event => [event.type, EVENT_NAMES[event.type], includeNotes ? event.note : ''])].join(' ').toLowerCase()
     return terms.every(term => text.includes(term))

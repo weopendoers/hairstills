@@ -137,8 +137,13 @@ function renderPlan(panel, plan, save, urls, signal) {
     showPhotos(details, session, plan.evidence, urls, signal)
   }
   if (reports.length) panel.append(element('h3', 'Saved reviews'))
-  for (const { report, title } of reports) {
+  for (const { report, title, details: sources } of reports) {
     const details = item(reviews, report.id, title, 'Read review')
+    if (sources.length) {
+      const list = element('ul', '', 'backup-sources')
+      for (const source of sources) list.append(element('li', source))
+      details.append(list)
+    }
     if (report.text) details.append(element('p', report.text))
     for (const finding of report.findings ?? []) {
       const evidence = finding.photoIds.map(id => plan.evidence.get(id)).join(' → ')

@@ -111,16 +111,22 @@ export async function compareSavedRecords(current, backup, signal) {
     const existing = reviews.get(report.id)
     const created = new Date(report.created)
     const time = Number.isFinite(created.valueOf()) ? 'Created ' + createdTime.format(created) : 'Creation time unavailable'
-    const photos = report.photoIds.map(id => evidence.get(id)).join(', ')
+    const sources = report.photoIds.map(id => evidence.get(id))
+    const photos = sources.join(', ')
     const links = photos || report.sessionIds.map(id => dates.get(id)).join(', ') || 'No linked check-ins'
-    const title = 'Review ' + (index + 1) + ' · ' + time + ' · ' + links
+    const heading = 'Review ' + (index + 1) + ' · ' + time
+    const title = heading + ' · ' + links
     if (report.sessionIds.some(id => blocked.has(id))) {
       conflicts.push(title + ' · A linked check-in conflicts with this journal.')
     } else if (existing) {
       if (metadata(existing) === metadata(report)) unchanged++
       else conflicts.push(title + ' · This review has a different version here.')
     } else {
-      reports.push({ report, title, needs: report.sessionIds.filter(id => !saved.has(id)) })
+      reports.push({
+        report, needs: report.sessionIds.filter(id => !saved.has(id)),
+        title: sources.length > 2 ? heading + ' · ' + sources.length + ' photos' : title,
+        details: sources.length > 2 ? sources : [],
+      })
     }
   }
   return { sessions, reports, unchanged, conflicts, labels: display, evidence, hasDraft: Boolean(backup.draft) }

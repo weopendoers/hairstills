@@ -140,5 +140,7 @@ test('a pasted visit on April 1 never selects April 11 or 21, and date bounds st
   const titles=sessionLabels(j),query=titles.get('1-2')
   assert.deepEqual(filterCheckIns(j.sessions,angleNames(j),{query,titles}).map(row=>row.id),['1-2'])
   assert.deepEqual(filterCheckIns(j.sessions,angleNames(j),{query,titles,from:'2026-04-11'}),[])
-  assert.deepEqual(filterCheckIns(j.sessions,angleNames(j),{query:'Apr 1, 2026',titles}).map(row=>row.id),['1-1','1-2'])
+  for(const query of ['Apr 1, 2026','April 1, 2026','Apr 1','April 01','2026-04-01']){
+    assert.deepEqual(filterCheckIns(j.sessions,angleNames(j),{query,titles}).map(row=>row.id),['1-1','1-2'])
+  }
 })

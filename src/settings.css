@@ -54,3 +54,5 @@
  .hs-setting-layout{gap:24px;grid-template-columns:minmax(230px,28%) minmax(0,1fr)}
  .hs-setting-group button{padding:10px 12px}
 }
+.backup-sources{padding-inline-start:1.2rem;overflow-wrap:anywhere}
+.backup-sources li+li{margin-top:6px}

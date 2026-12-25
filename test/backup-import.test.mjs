@@ -536,3 +536,23 @@ test('an unreadable thumbnail warns locally and a late image error cannot affect
   assert.ok(!ui.root.all('p').some(node => node.textContent.includes('could not be displayed')))
   assert.deepEqual(ctx.get(), emptyJournal())
 })
+
+test('large review choices keep prerequisites visible and list every source in order on expansion',async t=>{
+  const incoming=sample()
+  const report=incoming.reports[0]
+  report.photoIds.push(incoming.sessions[0].photos.front.id)
+  const ui=mount(t,fixture(emptyJournal(),incoming))
+  await ui.check()
+  const label=ui.root.all('span').at(-1)
+  assert.match(label.textContent,/3 photos · Select #1, #2 first/)
+  assert.doesNotMatch(label.textContent,/Photo 2/)
+  const sources=ui.root.all('details').at(-1).all('li').map(node=>node.textContent)
+  assert.equal(sources.length,3)
+  assert.match(sources[0],/^Photo 2 .*earlier/)
+  assert.match(sources[1],/^Photo 3 .*Preview/)
+  assert.match(sources[2],/^Photo 1 /)
+  select(ui.boxes()[0])
+  select(ui.boxes()[1])
+  assert.doesNotMatch(label.textContent,/Select/)
+  assert.ok(!ui.boxes()[2].checked)
+})
