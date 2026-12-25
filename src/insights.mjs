@@ -1,5 +1,5 @@
 import { METRICS, METRIC_BY_ID, validObservationValue, ratingViews, measuredPercent, validMeasure, GRID_FEATURE, DISTANCE_FEATURE } from './metrics.mjs'
-import { EVENT_NOTE_LIMIT, fitsNote, nearestCheckIn, savedEvent } from './event-date.mjs'
+import { EVENT_FIRST_DAY, EVENT_NOTE_LIMIT, fitsNote, nearestCheckIn, savedEvent } from './event-date.mjs'
 import { evidenceJournal } from './compare.mjs'
 import { openSelection, selectionSource } from './compare-selection.mjs'
 import { today, removeHistoryPhoto, uid } from './shared.mjs'
@@ -763,7 +763,7 @@ export function mountInsights(root, ctx) {
     if (!data.sessions.length) return
     const content = node('form', undefined, 'stack')
     const date = node('input')
-    Object.assign(date, { type: 'date', max, min: '0001-01-01', required: true,
+    Object.assign(date, { type: 'date', max, min: [EVENT_FIRST_DAY, existing?.date ?? max].sort()[0], required: true,
       value: existing?.date ?? (month && !max.startsWith(month) ? data.sessions.findLast(session => session.date.startsWith(month))?.date ?? month + '-01' : max) })
     const dateField = node('label', undefined, 'hm-insights-field')
     dateField.append(node('span', 'Date'), date)
@@ -779,7 +779,7 @@ export function mountInsights(root, ctx) {
     const actions = node('div', undefined, 'row')
     actions.append(submit)
     if (existing) actions.append(button('Remove event', () => confirm('Remove this event?',
-      'This removes the event and its note.', 'Remove event',
+      'This removes ' + EVENT_NAMES[existing.type].toLowerCase() + ' on ' + dateText(existing.date) + ' and its note.', 'Remove event',
       onError => save(changeEvent(null), 'Event removed.', focus, onError)), 'danger'))
     content.append(dateField, node('p', 'Use the day it happened. No photo is needed for that day.', 'hint'),
       control(type), noteField, error, actions)

@@ -1,5 +1,5 @@
 import { AREAS, STANDARD_VIEWS, VIEWS, archiveRetakes, labels, newestFirst, today, uid } from "./shared.mjs"
-import { EVENT_NOTE_LIMIT, eventDate, eventFor, eventNote, fitsNote, hasOwnDate, savedEvent } from "./event-date.mjs"
+import { EVENT_FIRST_DAY, EVENT_NOTE_LIMIT, eventDate, eventFor, eventNote, fitsNote, hasOwnDate, savedEvent } from "./event-date.mjs"
 import { METRICS, METRIC_BY_ID, validObservationValue } from "./metrics.mjs"
 import { MIN_CAPTURE_EDGE, angleNames, captureQualityHint } from "./capture-guidance.mjs"
 import { openLens, rememberLens, lensError, permissionDenied, stopTracks } from "./capture-lens.mjs"
@@ -766,21 +766,24 @@ export function mountCapture(root, ctx) {
       note.maxLength = 200
       const day = element("input")
       day.type = "date"
-      day.min = "0001-01-01"
+      day.value = eventDate(entry, draft)
+      // The year 2026 passes through 0002 and 0020 while it is typed.
+      day.min = [EVENT_FIRST_DAY, day.value, draft.date].sort()[0]
       day.max = draft.date > today() ? draft.date : today()
       day.required = true
-      day.value = eventDate(entry, draft)
       const update = delayed => {
         note.setCustomValidity(!day.value || fitsNote(note.value, day.value, draft) ? "" :
           "Shorten the note to " + EVENT_NOTE_LIMIT + " characters to use this event date.")
-        if (!day.reportValidity() || !note.reportValidity()) return
+        // A message now would interrupt someone typing a date. Saving checks again.
+        if (!day.validity.valid || !note.validity.valid) return
         const next = savedEvent({ type: type.value, note: note.value, date: day.value }, draft)
         draft.events = draft.events.map((item, at) => at === index ? next : item)
         updateDraft({ delayed })
       }
       type.addEventListener("change", () => update())
       day.addEventListener("change", () => update())
-      note.addEventListener("input", () => update(true))
+      note.addEventListener("input", () => { update(true); note.reportValidity() })
+      day.addEventListener("blur", () => { if (!note.validity.valid) note.reportValidity() })
       eventFields.push({ day, note })
       const removeEvent = button("Remove event", () => {
         draft.events = draft.events.filter((_item, at) => at !== index)
@@ -2010,6 +2013,7 @@ export function mountCapture(root, ctx) {
     // Events without their own date follow the check-in.
     eventFields.forEach(({ day }, index) => {
       if (draft.date > day.max) day.max = draft.date
+      if (draft.date < day.min) day.min = draft.date
       if (!hasOwnDate(draft.events[index])) day.value = draft.date
     })
     if (cameraSource) showReference()

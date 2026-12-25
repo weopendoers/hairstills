@@ -9,6 +9,7 @@ const MARK = '\u2060'
 const GAP = ' · '
 const DATED = new RegExp('^(\\d{4}-\\d{2}-\\d{2})' + MARK + '(?: ·|' + GAP + '([\\s\\S]*))?$')
 const NOTE_LIMIT = 200
+export const EVENT_FIRST_DAY = '1900-01-01'
 export const EVENT_NOTE_LIMIT = NOTE_LIMIT - '2026-02-01'.length - MARK.length - GAP.length
 
 const calendarDate = text => {

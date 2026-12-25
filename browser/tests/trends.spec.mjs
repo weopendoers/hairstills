@@ -256,6 +256,22 @@ test('an event keeps the day it happened on the chart, in the journal and in Cap
   if (!await page.getByLabel('Date', { exact: true }).isVisible()) await details.click();
   await expect(page.getByLabel('Event date')).toHaveValue(dates[1].iso);
   await expect(page.getByLabel('Event note (optional)')).toHaveValue('New shampoo');
+  // Typing a date digit by digit, including a day that starts with 0, keeps every digit.
+  const typeDate = async text => {
+    await page.getByLabel('Event date').focus();
+    await page.getByLabel('Event date').press('ArrowLeft');
+    await page.getByLabel('Event date').press('ArrowLeft');
+    await page.keyboard.type(text, { delay: 30 });
+  };
+  const [year, month, day] = dates[1].iso.split('-');
+  await typeDate('06012025');
+  await expect(page.getByLabel('Event date')).toHaveValue('2025-06-01');
+  // A year that is out of range is refused instead of saved.
+  await typeDate('06010026');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page).toHaveTitle('Hair Stills · Capture');
+  await typeDate(month + day + year);
+  await expect(page.getByLabel('Event date')).toHaveValue(dates[1].iso);
   await page.getByLabel('Date', { exact: true }).fill(dates[1].iso.slice(0, 4) - 1 + '-01-05');
   await expect(page.getByLabel('Event date')).toHaveValue(dates[1].iso);
   await noOverflow(page);
