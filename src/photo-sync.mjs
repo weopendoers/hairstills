@@ -11,7 +11,25 @@ const matches = (s,view,p,row) => (p.remote || s.date === row.date) && s.id === 
 const archivedIds = journal => new Set(journal.sessions.flatMap(session =>
   (session.history ?? []).map(({photo}) => identity(photo))))
 
-export function inventory(journal, rows) {
+export const PREVIEW_MIN_EDGE = 1600
+const digests = new WeakMap()
+
+// A lost upload response may leave an unlinked local photo. Match the bytes
+// before counting it as exported. Blob contents are immutable across edits.
+export async function verifyInventory(journal, rows, signal, unavailable) {
+  const ids=new Set(rows.map(row=>row.photoId))
+  for(const s of journal.sessions) {
+    for(const photo of Object.values(s.photos)) {
+      if(photo.remote?.preview || !ids.has(identity(photo)) || digests.has(photo.blob)) continue
+      signal.throwIfAborted()
+      digests.set(photo.blob,await sha256(photo.blob))
+    }
+  }
+  signal.throwIfAborted()
+  return inventory(journal,rows,unavailable)
+}
+
+export function inventory(journal, rows, unavailable) {
   const byId = new Map(rows.map(r=>[r.photoId,r]))
   const archived = archivedIds(journal)
   const pending=[], previews=[], full=[], conflicts=[], available=[]
@@ -21,9 +39,10 @@ export function inventory(journal, rows) {
       const row=byId.get(identity(p))
       const item={sessionId:s.id,viewId:view,photoId:identity(p),created:s.created,date:s.date,blob:p.blob}
       local.set(identity(p),item)
-      if(!row && !p.remote) pending.push(item)
+      if(!row && !p.remote && !unavailable?.has(identity(p).toLowerCase())) pending.push(item)
       else if(!row || !matches(s,view,p,row)) conflicts.push(item)
       else if(p.remote?.preview) previews.push(row)
+      else if(!row.sha256 || row.size!==p.blob.size || (digests.get(p.blob) ?? p.remote?.sha256)!==row.sha256) conflicts.push(item)
       else full.push(row)
     }
   }
@@ -41,9 +60,13 @@ export async function prepareUploads(items,signal,measure=photoEdge) {
   const ready=[],small=[]
   for(const item of items) {
     signal.throwIfAborted()
-    const edge=await measure(item.blob)
-    if(edge>=1600) ready.push({...item,edge})
-    else small.push(item)
+    let edge
+    try { edge=await measure(item.blob) } catch { signal.throwIfAborted() }
+    if(!Number.isInteger(edge) || edge<=0 || edge>65535) {
+      throw new SyncError('A selected JPEG could not be read. Check the photos and try a smaller selection.')
+    }
+    ready.push({...item,edge})
+    if(edge<PREVIEW_MIN_EDGE) small.push(item)
   }
   signal.throwIfAborted()
   return {ready,small}
@@ -68,7 +91,7 @@ export function installPhoto(j,row,blob,preview=false){
   const previous=s.photos[row.viewId]
   if(s.created!==row.created) unchanged()
   if(previous && !matches(s,row.viewId,previous,row)) unchanged()
-  if(preview && (!previous || previous.remote?.preview)) unchanged()
+  if(preview && (!previous || previous.remote?.preview || !(row.edge>=PREVIEW_MIN_EDGE))) unchanged()
   if(!preview && previous && !previous.remote?.preview) unchanged()
   if(row.viewId.startsWith('custom-') && !j.prefs.custom.some(v=>v.id===row.viewId)){
     j.prefs.custom.push({id:row.viewId,label:'Imported angle '+(j.prefs.custom.length+1)})
@@ -90,23 +113,30 @@ export async function getHD(ctx,cloud,row,signal,measure=photoEdge) {
   signal.throwIfAborted()
   const blob=await cloud.download(row)
   const edge=await measure(blob)
-  if(edge!==row.edge || edge<1600)throw new SyncError('The downloaded photo did not pass the resolution check.')
+  if(!Number.isInteger(edge) || edge<=0 || edge!==row.edge)throw new SyncError('The downloaded photo did not pass the resolution check.')
   signal.throwIfAborted()
   await ctx.update(j=>{signal.throwIfAborted();installPhoto(j,row,blob)})
 }
 
-export async function keepPreview(ctx,cloud,row,signal,encode=makePreview) {
+export async function keepPreview(ctx,cloud,row,signal,encode=makePreview,measure=photoEdge) {
   const saved=ctx.get().sessions.find(s=>s.id===row.sessionId)
   const photo=saved?.photos[row.viewId]
   if(!photo || photo.remote?.preview || !matches(saved,row.viewId,photo,row)) unchanged()
-  if(row.edge<1600 || row.size!==photo.blob.size || await sha256(photo.blob)!==row.sha256) unchanged()
+  if(!(row.edge>=PREVIEW_MIN_EDGE) || row.size!==photo.blob.size ||
+    await sha256(photo.blob)!==row.sha256 || await measure(photo.blob)!==row.edge) unchanged()
+  signal.throwIfAborted()
   const preview=await encode(photo.blob)
   if(preview.size>=photo.blob.size) return false
   await ctx.assertCurrent()
   signal.throwIfAborted()
   await cloud.verifyFile(row)
   signal.throwIfAborted()
-  await ctx.update(j=>{signal.throwIfAborted();installPhoto(j,row,preview,true)})
+  await ctx.update(j=>{
+    signal.throwIfAborted()
+    const current=j.sessions.find(s=>s.id===row.sessionId)?.photos[row.viewId]
+    if(current?.blob!==photo.blob) unchanged()
+    installPhoto(j,row,preview,true)
+  })
   return true
 }
 

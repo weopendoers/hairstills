@@ -221,7 +221,7 @@ function exclusive(name, signal, work) {
 
 const countPhotos = count => count + (count === 1 ? ' photo' : ' photos');
 
-export function mountDrive(root, ctx) {
+export function mountDrive(root, ctx, { client = GOOGLE_CLIENT_ID } = {}) {
   const lifetime = new AbortController();
   const journal = ctx.get();
   const sessions = journal.sessions.filter(session => Object.keys(session.photos).length);
@@ -235,6 +235,7 @@ export function mountDrive(root, ctx) {
   let previewURLs = [];
   let zipURL = '';
   let operation = null;
+  let reviewDrive;
 
   const page = node('div', '', 'drive-export stack');
   root.append(page);
@@ -440,11 +441,15 @@ export function mountDrive(root, ctx) {
   }
 
   if (demo) destinations.append(node('p', 'The demo offers ZIP downloads only.', 'hint'));
-  else if (GOOGLE_CLIENT_ID) {
-    const sync = button('Choose JPEGs for Google Drive', () => {
-      if (entries.length && !operation) ctx.go('sync', { dates: [...selected] });
-    });
-    destinations.append(node('p', 'Drive photo copies are readable JPEGs. You confirm the selection before upload.', 'hint'), sync);
+  else if (client) {
+    reviewDrive = button('Choose JPEGs for Google Drive', () => run('Checking photos…', async signal => {
+      await verify();
+      signal.throwIfAborted();
+      const photoIds = sessions.filter(session => selected.has(session.date))
+        .flatMap(session => Object.values(session.photos).map(photo => photo.id));
+      ctx.go('sync', { dates: [...selected], photoIds });
+    }));
+    destinations.append(node('p', 'Review the account and selected JPEGs before uploading. This is separate from encrypted journal sync.', 'hint'), reviewDrive);
   }
   destinations.append(node('div', '', 'row drive-feedback'));
   destinations.lastElementChild.append(status, stop);
@@ -454,6 +459,7 @@ export function mountDrive(root, ctx) {
     const busy = Boolean(operation);
     const ready = entries.length > 0 && !busy;
     for (const input of dateInputs) input.disabled = busy;
+    if (reviewDrive) reviewDrive.disabled = !ready;
     chooseFolder.disabled = !ready;
     zipPrepare.disabled = !ready;
     zipDownload.disabled = !ready;

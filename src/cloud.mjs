@@ -6,7 +6,6 @@ const PHOTO_MARKER = 'photo-sync-v1';
 const FOLDER_MARKER = 'photo-export-v1';
 const FOLDER = 'application/vnd.google-apps.folder';
 const JPEG = 'image/jpeg';
-const MIN_EDGE = 1600;
 const MAX_SIZE = 4 * 1024 * 1024;
 const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const FILE_ID = /^[A-Za-z0-9_-]+$/;
@@ -56,7 +55,7 @@ function validPhoto(item) {
     typeof item.viewId === 'string' &&
     (Object.hasOwn(VIEWS, item.viewId) || (item.viewId.startsWith('custom-') && uuid(item.viewId.slice(7)))) &&
     validDate(item.date) && Number.isSafeInteger(item.created) &&
-    Number.isInteger(item.edge) && item.edge >= MIN_EDGE && item.edge <= 65535;
+    Number.isInteger(item.edge) && item.edge > 0 && item.edge <= 65535;
 }
 
 function validSize(size) {
@@ -166,6 +165,28 @@ async function readMedia(response, item, signal, mimeType, invalid) {
   return blob;
 }
 
+// Only map known reasons to our own messages. Provider errors can contain private details.
+async function requestFailure(response) {
+  const status = response.status;
+  let reason;
+  if (status === 403) {
+    try { reason = (await response.json()).error?.errors?.[0]?.reason; } catch {}
+  }
+  let message = 'Drive could not finish this request. Refresh the list and try again.';
+  if (status === 507 || reason === 'storageQuotaExceeded') {
+    message = 'Google Drive storage is full. Free up space, then try again. You can still save a backup here.';
+  } else if (status === 429 || ['userRateLimitExceeded', 'rateLimitExceeded', 'dailyLimitExceeded'].includes(reason)) {
+    message = 'Google Drive has reached a request limit. Wait before trying again.';
+  } else if (status === 403) {
+    message = 'Drive denied access. Check file permissions and reconnect the same Google account.';
+  } else if (status === 404) {
+    message = 'A Drive file is missing. Check the account and Drive Trash, then refresh.';
+  } else if (status >= 500) {
+    message = 'Google Drive is temporarily unavailable. Check again in a few minutes.';
+  }
+  return Object.assign(new CloudError('REQUEST_FAILED', message), { status });
+}
+
 export function createCloud(token, signal, request = fetch) {
   if (typeof token !== 'string' || !token.trim()) {
     throw new CloudError('AUTH_REQUIRED', 'Connect a Google Drive account to sync photos.');
@@ -189,8 +210,7 @@ export function createCloud(token, signal, request = fetch) {
         throw new CloudError('AUTH_REQUIRED', 'Google Drive access expired. Connect your account again.');
       }
       if (!response.ok && !accept.includes(response.status)) {
-        throw Object.assign(new CloudError('REQUEST_FAILED',
-          'Google Drive could not complete the request. Check your access, connection and available storage.'), { status: response.status });
+        throw await requestFailure(response);
       }
       const result = await read(response, deadline);
       deadline.throwIfAborted();
@@ -198,7 +218,9 @@ export function createCloud(token, signal, request = fetch) {
     } catch (error) {
       signal.throwIfAborted();
       if (error instanceof CloudError) throw error;
-      throw new CloudError('REQUEST_FAILED', 'Could not confirm the Google Drive request. Check your connection and try again.');
+      throw new CloudError('REQUEST_FAILED', deadline.aborted ?
+        'Google Drive took too long. Refresh to check progress before retrying.' :
+        'Could not confirm the Drive request. Check your connection and refresh before retrying.');
     }
   }
 
@@ -248,8 +270,12 @@ export function createCloud(token, signal, request = fetch) {
     return photos;
   }
 
-  async function list(preferred) {
-    return [...(await catalog(preferred)).values()].filter(Boolean);
+  async function list(preferred, unavailable) {
+    const photos = await catalog(preferred);
+    if (unavailable) {
+      for (const [id, photo] of photos) if (!photo) unavailable.add(id);
+    }
+    return [...photos.values()].filter(Boolean);
   }
 
   const fileURL = (id, params) => FILES + '/' + id + '?' + new URLSearchParams(params);
@@ -284,7 +310,7 @@ export function createCloud(token, signal, request = fetch) {
     const checkIns = new Map();
     for (const item of items) {
       if (!validPhoto(item) || !(item.blob instanceof Blob) || item.blob.type !== JPEG || !validSize(item.blob.size)) {
-        throw new CloudError('INVALID_PHOTO', 'Photo sync needs saved JPEGs of at least 1600 pixels on the long edge and at most 4 MiB.');
+        throw new CloudError('INVALID_PHOTO', 'Choose saved JPEGs up to 4 MiB with a readable image size.');
       }
       const { folders, name } = photoPath(item);
       const folder = folders.join('/');
@@ -327,16 +353,19 @@ export function createCloud(token, signal, request = fetch) {
 
       async function privateFolder(names) {
         let parent = 'root';
-        let parentName;
+        let parentName, justCreated = false;
         let grandparent;
         let path = '';
         for (const name of names) {
           path += '/' + name;
           if (!folderIds.has(path)) {
-            const found = await find(`name = '${name}' and '${parent}' in parents and mimeType = '${FOLDER}' and ` +
+            // A newly allocated folder has no pre-existing children. Continue
+            // checking its ownership and location before every child write.
+            const found = justCreated ? [] : await find(`name = '${name}' and '${parent}' in parents and mimeType = '${FOLDER}' and ` +
               `appProperties has { key='hair-stills' and value='${FOLDER_MARKER}' }`, BASE_FIELDS);
             for (const match of found) folderId(match,name,parent);
             let folder = found.sort((a,b)=>a.id.localeCompare(b.id))[0];
+            justCreated = !folder;
             if (!folder) {
               const metadata = { name, parents: [parent], mimeType: FOLDER, appProperties: { 'hair-stills': FOLDER_MARKER } };
               if (parentName) await checkFolder(parent, parentName, grandparent);
@@ -346,7 +375,7 @@ export function createCloud(token, signal, request = fetch) {
               });
             }
             folderIds.set(path, folderId(folder, name, parent));
-          }
+          } else justCreated = false;
           grandparent = parent;
           parent = folderIds.get(path);
           parentName = name;
@@ -374,7 +403,6 @@ export function createCloud(token, signal, request = fetch) {
           if (file?.appProperties?.['hair-stills'] === PHOTO_MARKER) {
             completed = verifiedPhoto(file);
           } else {
-            await checkFolder(parent, folders.at(-1), grandparent);
             const appProperties = { 'hair-stills': PHOTO_MARKER, ...properties };
             let result;
             if (file) {
@@ -382,6 +410,7 @@ export function createCloud(token, signal, request = fetch) {
               if (!fileId(file.id) || file.mimeType !== JPEG || file.sha256Checksum !== expected.sha256 ||
                   integerProperty(file.size) !== expected.size || file.appProperties?.['hair-stills'] != null) throw conflict();
               // Register a matching manual export without sending its bytes again.
+              await checkFolder(parent, folders.at(-1), grandparent);
               await verify(expected);
               result = await call(fileURL(file.id, { fields: PHOTO_FIELDS }), {
                 method: 'PATCH',
@@ -390,7 +419,11 @@ export function createCloud(token, signal, request = fetch) {
               });
               if (result?.id !== file.id) throw invalidResponse();
             } else {
-              const id = reservePhoto ? await reservePhoto(key, () => reserveFileId(call)) : undefined;
+              let freshId;
+              const id = reservePhoto ? await reservePhoto(key, async () => {
+                freshId = await reserveFileId(call);
+                return freshId;
+              }) : undefined;
               if (id !== undefined && !fileId(id)) throw invalidResponse();
               async function lookup() {
                 if (!id) return null;
@@ -399,16 +432,18 @@ export function createCloud(token, signal, request = fetch) {
                 if (known && known.id !== id) throw invalidResponse();
                 return known;
               }
-              result = await lookup();
+              // Only a reused reservation can have a previous upload to reconcile.
+              result = id === freshId ? null : await lookup();
               if (!result) {
                 const metadata = { name, parents: [parent], mimeType: JPEG, appProperties };
                 if (id) metadata.id = id;
+                await checkFolder(parent, folders.at(-1), grandparent);
                 await verify(expected);
                 try {
                   result = await call(UPLOAD + '?' + new URLSearchParams({ uploadType: 'multipart', fields: PHOTO_FIELDS }),
                     multipart(metadata, blob));
                 } catch (error) {
-                  if (!id || error.reconnect || signal.aborted) throw error;
+                  if (!id || error.reconnect || signal.aborted || error.status === 403 || error.status === 429) throw error;
                   result = await lookup();
                   if (!result) throw error;
                 }
@@ -490,7 +525,7 @@ function journalCloud({ call, find, fileURL, signal }) {
     const size = integerProperty(file?.size);
     const created = Date.parse(file?.createdTime);
     if (!privateOwned(file) || file.mimeType !== JOURNAL || props?.['hair-stills'] !== JOURNAL_MARKER ||
-        !fileId(file.id) || !JOURNAL_ID.test(props.journalId ?? '') || !uuid(props.revision) ||
+        !fileId(file.id) || typeof props.journalId !== 'string' || !JOURNAL_ID.test(props.journalId) || !uuid(props.revision) ||
         !parents.every(id => fileId(id) && id !== file.id) || new Set(parents).size !== parents.length ||
         !Number.isSafeInteger(size) || size <= 0 || size > JOURNAL_LIMIT ||
         !validHash(file.sha256Checksum) || file.sha256Checksum !== props.digest || !Number.isFinite(created)) throw journalError();
@@ -507,6 +542,22 @@ function journalCloud({ call, find, fileURL, signal }) {
       if (journalId !== undefined && record.journalId !== journalId) throw journalError();
       return record;
     });
+  }
+
+  // Onboarding can offer other journals even when one descriptor is
+  // damaged. The sync engine always uses the strict, scoped list above.
+  async function discoverJournals() {
+    const files = [], incomplete = new Set();
+    for (const file of await find(markerQuery, JOURNAL_FIELDS, journalError)) {
+      try {
+        files.push(descriptor(file));
+      } catch (error) {
+        if (error.code !== 'JOURNAL_REMOTE') throw error;
+        const id = file?.appProperties?.journalId;
+        incomplete.add(typeof id === 'string' && JOURNAL_ID.test(id) ? id : null);
+      }
+    }
+    return { files, incomplete };
   }
 
   async function journalFile(id) {
@@ -601,7 +652,7 @@ function journalCloud({ call, find, fileURL, signal }) {
         progress(blob.size, blob.size);
       }
     } catch (error) {
-      if (error.reconnect || signal.aborted) throw error;
+      if (error.reconnect || signal.aborted || error.status === 403 || error.status === 429) throw error;
       // A timeout or 409 is reconciled against the reserved ID before retry.
       const found = await journalFile(record.id);
       if (!found) throw error;
@@ -613,5 +664,5 @@ function journalCloud({ call, find, fileURL, signal }) {
     return result;
   }
 
-  return { listJournals, journalFile, downloadJournal, reserveJournalId, publishJournal };
+  return { listJournals, discoverJournals, journalFile, downloadJournal, reserveJournalId, publishJournal };
 }

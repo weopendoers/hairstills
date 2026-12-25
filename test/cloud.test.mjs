@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
+import { mockDrive } from './fixtures/photo-drive.mjs';
 import { createCloud } from '../src/cloud.mjs';
 import { planPhotoExport } from '../src/drive.mjs';
 
@@ -33,104 +34,6 @@ function file(item = photo(), fileId = 'fixture-photo', bytes = 'fictional JPEG 
   };
 }
 
-function mockDrive({ initial = [], pageSize = 1000 } = {}) {
-  const files = new Map(initial.map(entry => [entry.id, entry]));
-  const state = {
-    calls: [], writes: [], events: [], failAuth: false, loseUploadReply: false, nextId: 0, hidden: new Set(),
-  };
-  const verify = async () => { state.events.push('verify'); };
-
-  function record(entry) {
-    const { bytes, mediaType, mediaBytes, ...metadata } = entry;
-    return metadata;
-  }
-
-  async function request(target, options) {
-    const url = new URL(target);
-    assert.equal(url.origin, 'https://www.googleapis.com');
-    assert.equal(options.headers.Authorization, 'Bearer fictional-token');
-    assert.equal(options.cache, 'no-store');
-    assert.equal(options.credentials, 'omit');
-    assert.equal(options.redirect, 'error');
-    options.signal.throwIfAborted();
-    const method = options.method || 'GET';
-    state.calls.push({ url, method });
-    state.events.push(method);
-    if (state.failAuth) return new Response('', { status: 401 });
-    if (url.pathname.endsWith('/generateIds')) return Response.json({ ids: ['reserved-' + ++state.nextId] });
-
-    if (url.searchParams.has('q')) {
-      const q = url.searchParams.get('q');
-      assert.match(q, /^trashed = false and \(/);
-      const name = q.match(/name = '([^']+)'/)?.[1];
-      const parent = q.match(/'([^']+)' in parents/)?.[1];
-      const marker = q.match(/appProperties has \{ key='hair-stills' and value='([^']+)' \}/)?.[1];
-      const type = q.match(/mimeType = '([^']+)'/)?.[1];
-      const start = Number(url.searchParams.get('pageToken') || 0);
-      const result = [...files.values()].filter(file => !file.trashed && !state.hidden.has(file.id) &&
-        (!marker || file.appProperties?.['hair-stills'] === marker) && (!name || file.name === name) &&
-        (!parent || file.parents?.includes(parent)) && (!type || file.mimeType === type));
-      const cursor = start + pageSize;
-      return Response.json({
-        files: result.slice(start, cursor).map(record),
-        ...(cursor < result.length ? { nextPageToken: String(cursor) } : {}),
-      });
-    }
-
-    const fileId = url.pathname.match(/^\/drive\/v3\/files\/([\w-]+)$/)?.[1];
-    const current = files.get(fileId);
-    if (method === 'GET') {
-      if (!current || state.hidden.has(fileId)) return new Response('', { status: 404 });
-      if (url.searchParams.get('alt') === 'media') {
-        return new Response(current.mediaBytes ?? current.bytes, { headers: { 'Content-Type': current.mediaType ?? jpeg } });
-      }
-      return Response.json(record(current));
-    }
-    assert.equal(state.events.at(-2), 'verify', 'each Drive write follows explicit verification');
-
-    if (method === 'PATCH') {
-      assert.ok(current);
-      const body = JSON.parse(options.body);
-      assert.deepEqual(Object.keys(body), ['appProperties']);
-      state.writes.push({ method, body });
-      Object.assign(current, body);
-      return Response.json(record(current));
-    }
-
-    assert.equal(method, 'POST');
-    const base = { id: 'fixture-' + ++state.nextId, ownedByMe: true, shared: false, trashed: false };
-    if (url.pathname === '/upload/drive/v3/files') {
-      assert.equal(url.searchParams.get('uploadType'), 'multipart');
-      const boundary = options.headers['Content-Type'].split('boundary=')[1];
-      const [, jsonPart, mediaPart] = (await options.body.text()).split('--' + boundary + '\r\n');
-      assert.ok(jsonPart.startsWith('Content-Type: application/json; charset=UTF-8\r\n\r\n'));
-      const metadata = JSON.parse(jsonPart.split('\r\n\r\n')[1]);
-      assert.ok(mediaPart.startsWith('Content-Type: image/jpeg\r\n\r\n'));
-      const bytes = mediaPart.split('\r\n\r\n')[1].split('\r\n--' + boundary)[0];
-      const entry = { ...base, ...metadata, bytes, size: String(Buffer.byteLength(bytes)), sha256Checksum: hash(bytes) };
-      state.writes.push({ method, body: metadata, bytes });
-      assert.equal(files.has(entry.id), false, 'the same Drive ID is never created twice');
-      files.set(entry.id, entry);
-      if (state.loseUploadReply) {
-        state.loseUploadReply = false;
-        if (metadata.id) state.hidden.add(metadata.id);
-        throw Error('Fictional lost upload reply');
-      }
-      return Response.json(record(entry));
-    }
-
-    assert.equal(url.pathname, '/drive/v3/files');
-    const body = JSON.parse(options.body);
-    assert.equal(body.mimeType, folderType);
-    assert.deepEqual(body.appProperties, { 'hair-stills': 'photo-export-v1' });
-    state.writes.push({ method, body });
-    const entry = { ...base, ...body };
-    files.set(entry.id, entry);
-    return Response.json(record(entry));
-  }
-  return { files, state, verify, request };
-}
-
 function client(drive, controller = new AbortController()) {
   return createCloud('fictional-token', controller.signal, drive.request);
 }
@@ -159,7 +62,9 @@ test('concurrent identical uploads keep a linked copy usable and conflicts do no
   assert.deepEqual(await client(duplicate).list(new Set(['fixture-photo'])),[descriptor()]);
   const other=photo({photoId:id(9),viewId:'top'});
   const conflicting=mockDrive({initial:[file(),file(undefined,'conflicting','changed'),file(other,'other')]});
-  assert.deepEqual(await client(conflicting).list(),[descriptor(other,'other')]);
+  const unavailable = new Set();
+  assert.deepEqual(await client(conflicting).list(undefined, unavailable), [descriptor(other, 'other')]);
+  assert.deepEqual([...unavailable], [photo().photoId]);
   await assert.rejects(client(conflicting).upload([photo()],conflicting.verify));
   assert.equal(conflicting.state.writes.length,0);
 });
@@ -174,7 +79,7 @@ test('refuses malformed private metadata and incomplete pages', async () => {
     await assert.rejects(client(drive).list(), { code: 'INVALID_DRIVE_RESPONSE' });
   }
   for (const fields of [
-    { edge: '1599' }, { edge: '65536' }, { edge: 1600 }, { date: '2026-02-30' }, { created: '1e4' },
+    { edge: '0' }, { edge: '-1' }, { edge: '65536' }, { edge: 1600 }, { date: '2026-02-30' }, { created: '1e4' },
     { sessionId: '../injected' }, { viewId: 'custom-../injected' },
   ]) {
     const entry = file();
@@ -220,7 +125,7 @@ test('uploads selected JPEGs using the export hierarchy, caches folder lookups, 
     'hair-stills': 'photo-sync-v1', sessionId: first.sessionId, photoId: first.photoId, viewId: first.viewId,
     date: first.date, created: String(first.created), edge: String(first.edge),
   });
-  assert.equal(drive.state.calls.filter(({ url }) => url.searchParams.get('q')?.includes('photo-export-v1')).length, 5);
+  assert.equal(drive.state.calls.filter(({ url }) => url.searchParams.get('q')?.includes('photo-export-v1')).length, 1);
   assert.deepEqual(items, [descriptor(first, 'fixture-6'), descriptor(second, 'fixture-7', 'other fictional JPEG')]);
   assert.deepEqual(progress, [[1, 2], [2, 2]]);
   assert.deepEqual(await cloud.list(), items);
@@ -234,12 +139,13 @@ test('uploads selected JPEGs using the export hierarchy, caches folder lookups, 
   assert.equal(writes.length, 7);
 });
 
-test('rejects impossible selections and short edges before making Drive requests', async () => {
+test('rejects impossible selections and invalid edges before making Drive requests', async () => {
   const drive = mockDrive();
   const cloud = client(drive);
   assert.deepEqual(await cloud.upload([], drive.verify), []);
   for (const input of [
-    photo({ edge: 1599 }),
+    photo({ edge: 0 }),
+    photo({ edge: -1 }),
     photo({ edge: 1600.5 }),
     photo({ edge: '1600' }),
     photo({ blob: new Blob(['fixture'], { type: 'image/png' }) }),
@@ -395,4 +301,63 @@ test('persists each JPEG confirmation and checks the same reserved ID after an u
   await cloud.upload([second], drive.verify, () => {}, item => confirmed.push(item.photoId), reserve);
   assert.deepEqual(confirmed, [first.photoId, second.photoId]);
   assert.equal(drive.state.writes.filter(row => row.body.mimeType === jpeg).length, 2);
+});
+
+test('a first small JPEG uses at most 15 requests with a reservation and keeps its actual dimensions', async () => {
+  const drive = mockDrive();
+  const cloud = client(drive);
+  const small = photo({ edge: 384 });
+  const [saved] = await cloud.upload([small], drive.verify, undefined, undefined, (_, generate) => generate());
+  assert.ok(drive.state.calls.length <= 15, String(drive.state.calls.length));
+  assert.equal(saved.edge, 384);
+  assert.deepEqual(await cloud.list(), [saved]);
+  assert.equal(await (await cloud.download(saved)).text(), await small.blob.text());
+});
+
+test('a moved or shared session folder during ID reservation blocks the first JPEG write', async () => {
+  const drive = mockDrive();
+  const cloud = client(drive);
+  await assert.rejects(cloud.upload([photo()], drive.verify, undefined, undefined, async (_, generate) => {
+    const folder = [...drive.files.values()].find(f => f.name.startsWith('session-'));
+    folder.shared = true;
+    return generate();
+  }), { code: 'PRIVATE_REQUIRED' });
+  assert.ok(drive.state.writes.every(write => write.body.mimeType === folderType));
+});
+
+test('Drive failures distinguish storage, authorization, rate limits and connectivity without provider content', async () => {
+  for (const [status, reason, expected] of [
+    [403, 'storageQuotaExceeded', /storage is full/],
+    [403, 'userRateLimitExceeded', /request limit/],
+    [403, 'insufficientFilePermissions', /permissions/],
+    [401, '', /expired/],
+    [429, '', /request limit/],
+    [503, '', /temporarily unavailable/],
+    [0, '', /connection/],
+  ]) {
+    const cloud = createCloud('fictional', new AbortController().signal, async () => {
+      if (!status) throw Error('sensitive details');
+      return Response.json({ error: { message: 'sensitive details', errors: [{ reason }] } }, { status });
+    });
+    await assert.rejects(cloud.list(), error => {
+      assert.match(error.message, expected);
+      assert.doesNotMatch(error.message, /sensitive details/);
+      assert.equal(Boolean(error.reconnect), status === 401);
+      return true;
+    });
+  }
+});
+
+test('onboarding isolates unreadable journal descriptors while scoped sync remains strict', async () => {
+  const props = { 'hair-stills': 'journal-snapshot-v1', journalId: 'a'.repeat(32), revision: id(1), digest: hash('fixture') };
+  const healthy = {
+    id: 'healthy', appProperties: props, ownedByMe: true, shared: false, trashed: false,
+    size: '7', sha256Checksum: props.digest, mimeType: 'application/octet-stream', createdTime: '2026-11-01T00:00:00Z',
+  };
+  const broken = { ...healthy, id: 'broken', shared: true, appProperties: { ...props, journalId: 'b'.repeat(32) } };
+  const cloud = client(mockDrive({ initial: [healthy, broken] }));
+  const { files, incomplete } = await cloud.discoverJournals();
+  assert.deepEqual(files.map(item => item.id), ['healthy']);
+  assert.deepEqual([...incomplete], [broken.appProperties.journalId]);
+  await assert.rejects(cloud.listJournals(broken.appProperties.journalId), { code: 'JOURNAL_REMOTE' });
 });

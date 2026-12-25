@@ -1,7 +1,7 @@
 import { GOOGLE_CLIENT_ID } from './config.mjs'
 import { connectWindow, ExportError } from './google.mjs'
 import { createCloud } from './cloud.mjs'
-import { inventory, prepareUploads, rememberUploads, getHD, keepPreview, SyncError } from './photo-sync.mjs'
+import { inventory, verifyInventory, PREVIEW_MIN_EDGE, prepareUploads, rememberUploads, getHD, keepPreview, SyncError } from './photo-sync.mjs'
 import { emptyJournal, labels } from './shared.mjs'
 import { create, restore } from './vault.mjs'
 import { driveError } from './journal-sync.mjs'
@@ -37,14 +37,35 @@ const readableSize=bytes=>{
 }
 const newest=(a,b)=>b.date.localeCompare(a.date)||b.created-a.created
 
-export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=connectWindow,connect=createCloud}={}){
+// One drive object belongs to one unlocked journal. Never persist a selection,
+// receipt or account address in the journal or in browser preferences.
+const photoViews=new WeakMap()
+const reviewedSelections=new WeakSet()
+const selectionKey=item=>[item.sessionId,item.created,item.date,item.viewId,item.photoId].join('/')
+function photoView(drive,options,pending){
+  if(!photoViews.has(drive))photoViews.set(drive,new Map())
+  const views=photoViews.get(drive)
+  const id=drive.connection.accountId??drive.connection.email
+  if(!views.has(id))views.set(id,{selected:new Set(),receipt:''})
+  const view=views.get(id)
+  if(options.dates && !reviewedSelections.has(options)){
+    reviewedSelections.add(options)
+    view.selected=new Set(pending.filter(item=>options.dates.includes(item.date) &&
+      (!options.photoIds||options.photoIds.includes(item.photoId))).map(selectionKey))
+  }
+  return view
+}
+
+export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=connectWindow,connect=createCloud,measure}={}){
   root.className='stack hm-settings hm-sync'
-  const {drive,signal,sync}=ctx
+  const {drive,signal,sync,options={}}=ctx
   const status=el('p','','hint')
   status.setAttribute('role','status')
   const journal=el('section','','panel stack hm-journal-sync')
-  const transferStatus=hint('')
+  const transferStatus=el('p','','hint hm-transfer-status')
   transferStatus.setAttribute('role','status')
+  const receipt=hint('')
+  receipt.className='hint hm-export-receipt'
   const stopPhoto=button('Stop photo transfer',()=>sync?.stopPhoto())
   stopPhoto.hidden=true
   const content=el('div','','stack')
@@ -53,14 +74,17 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=connectWin
   header.append(el('h1','Drive sync'),button('Back to journal',()=>ctx.go('journal')))
   stop.hidden=true
   root.append(header,status,stop)
-  if(sync&&!ctx.demo&&client)root.append(journal)
-  root.append(transferStatus,stopPhoto,content)
+  const showJournal=sync&&!ctx.demo&&client
+  const fromPhotos=options.dates||options.fileId
+  if(showJournal&&!fromPhotos)root.append(journal)
+  root.append(transferStatus,stopPhoto,receipt,content)
+  if(showJournal&&fromPhotos)root.append(journal)
   if(ctx.demo || !client){
     status.textContent=ctx.demo?'The sample stays offline.':'This site has no Drive connection. You can still export photos by date.'
     if(ctx.get().sessions.length)content.append(button('Export photos',()=>ctx.go('drive')))
     return
   }
-  let operation,rows=null,urls=[],expiry,photoWasBusy=false,lastConnection=drive.connection
+  let operation,rows=null,unavailable,urls=[],expiry,photoWasBusy=false,lastConnection=drive.connection
   const release=()=>{for(const url of urls)URL.revokeObjectURL(url);urls=[]}
   const disconnect=()=>{
     clearTimeout(expiry)
@@ -113,17 +137,25 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=connectWin
     await ctx.assertCurrent()
     if(sync?.read().photoBusy)return
     const preferred=new Set(ctx.get().sessions.flatMap(s=>Object.values(s.photos).map(p=>p.remote?.fileId)))
-    const result=await cloud(pending).list(preferred)
+    const connection=drive.connection
+    const blocked=new Set()
+    const result=await cloud(pending).list(preferred,blocked)
+    if(connection!==drive.connection)return
+    status.textContent='Checking saved JPEGs…'
+    await verifyInventory(ctx.get(),result,pending,blocked)
+    if(connection!==drive.connection)return
     pending.throwIfAborted()
     rows=result
-    if(ctx.options.fileId && !rows.some(r=>r.fileId===ctx.options.fileId)){
+    unavailable=blocked
+    if(options.fileId && !rows.some(r=>r.fileId===options.fileId)){
       return 'Photo unavailable. Check the account and whether the file is still private in Drive.'
     }
-    return 'List updated. No photos downloaded.'
+    return ''
   }
   function render(){
     release()
     content.replaceChildren()
+    receipt.textContent=''
     const photoBusy=sync?.read().photoBusy
     if(!drive.connection){
       const intro=panel('Connect your Drive')
@@ -140,7 +172,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=connectWin
       content.append(intro)
       return
     }
-    const account=panel('Connected to Google Drive')
+    const account=panel('Readable JPEG exports')
     const actions=el('div','','row')
     const refreshButton=button('Refresh photo list',()=>run('Checking dates and angles…',refresh))
     refreshButton.disabled=Boolean(photoBusy)
@@ -149,18 +181,23 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=connectWin
       status.textContent='Disconnected. Drive files are unchanged.'
       render()
     },'quiet'))
-    account.append(el('strong',drive.connection.email),actions,el('h3','Readable photo copies'),
-      hint('These are separate JPEG exports. Deleting a check-in here leaves its Drive photo copies intact. Locking ends your connection.'))
+    account.append(el('strong',drive.connection.email),actions,
+      hint('Separate from encrypted sync. Anyone with access to the exported JPEGs can see them. Deleting a check-in leaves these copies in Drive.'))
     content.append(account)
     if(!rows||photoBusy)return
     const j=ctx.get()
-    const {pending,previews,full,available,conflicts}=inventory(j,rows)
+    const {pending,previews,full,available,conflicts}=inventory(j,rows,unavailable)
+    const reviewedAccount=drive.connection
     const names=labels(j)
     const title=r=>[r.date,new Date(r.created).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}),names[r.viewId]||'Custom angle'].join(' · ')
-    const choice=ctx.options.fileId
+    const choice=options.fileId
+    const view=photoView(drive,options,pending)
+    const showReceipt=()=>{receipt.textContent=view.receipt?'Last export to '+drive.connection.email+' · '+view.receipt:''}
+    showReceipt()
     const downloads=[...previews,...available].sort(newest)
-    account.append(hint(full.length+' in both places · '+previews.length+' local previews · '+available.length+' only in Drive'))
+    account.append(hint(full.length+' matching JPEGs · '+previews.length+' local previews · '+available.length+' only in Drive · '+pending.length+' ready to export'))
     if(conflicts.length)account.append(hint(conflicts.length+' unavailable or conflicting photos skipped. Check your account, dates and retakes. No files were overwritten.'))
+    let downloadPanel
     if(downloads.length){
       const download=panel('Get photos from Drive')
       download.append(hint('Pick a photo to keep its full saved resolution here. New check-ins have an unknown hair condition and no notes.'))
@@ -174,43 +211,63 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=connectWin
         detail.append(el('strong',name),hint(row.edge+' px · '+readableSize(row.size)+' in Drive · '+(previewIds.has(row.fileId)?'Local preview':'Drive only')))
         const localDate=j.sessions.find(s=>s.id===row.sessionId)?.date
         if(localDate && localDate!==row.date)detail.append(hint('Drive shows a different date. This photo will use your journal date of '+localDate+'.'))
-        const b=button('Get HD',()=>transfer('Downloading one photo…',async (journalContext,sig,report,account)=>{
-          await getHD(journalContext,cloud(sig,account),row,sig)
-          return 'HD photo saved in your journal.'
+        const action=row.edge>=PREVIEW_MIN_EDGE?'Get HD':'Get JPEG'
+        const b=button(action,()=>transfer('Downloading one photo…',async (journalContext,sig,report,account)=>{
+          await getHD(journalContext,cloud(sig,account),row,sig,measure)
+          return 'Saved the '+row.edge+' px JPEG in your journal.'
         }),row.fileId===choice?'primary':'')
-        b.setAttribute('aria-label','Get HD · '+name)
+        b.setAttribute('aria-label',action+' · '+name)
         line.append(detail,b)
         list.append(line)
       }
       download.append(list)
-      content.append(download)
+      if(choice)content.append(download)
+      else downloadPanel=download
     }
     if(pending.length){
       const upload=panel('New photos on this device')
-      upload.append(hint('Only selected photos of at least 1600 px on the long edge will upload. Google receives the JPEGs, dates, times, angle codes, sizes and identifiers.'))
+      upload.append(hint('Google receives the selected JPEGs at their saved size, including small photos, plus dates, times, angle codes, sizes and identifiers.'))
       const group=el('div','','hm-sync-grid')
-      const selected=new Set()
+      const {selected}=view
       const boxes=[]
-      const send=button('',()=>transfer('Checking resolution…',async (journalContext,sig,report,account)=>{
-        const chosen=pending.filter(p=>selected.has(p))
+      const summary=hint('')
+      const send=button('',()=>transfer('Checking photos…',async (journalContext,sig,report,account)=>{
+        if(account!==reviewedAccount)throw new SyncError('The Google account changed. Review the JPEGs again.')
+        const chosen=pending.filter(p=>selected.has(selectionKey(p)))
+        if(!chosen.length)throw new SyncError('Select at least one JPEG to export.')
         await journalContext.assertCurrent()
-        const {ready,small}=await prepareUploads(chosen,sig)
+        const {ready,small}=await prepareUploads(chosen,sig,measure)
         const api=cloud(sig,account)
-        let copied=0
-        async function verify(item){
-          await journalContext.assertCurrent()
-          if(!item)return
+        let copied=0,bytes=0
+        const originals=new Map(chosen.map(item=>[selectionKey(item),item.blob]))
+        function checkSelection(item){
           const session=journalContext.get().sessions.find(row=>row.id===item.sessionId)
           const photo=session?.photos[item.viewId]
-          if(!photo||photo.remote?.preview||(photo.remote?.sourceId??photo.id)!==item.photoId||session.date!==item.date){
+          if(!photo||photo.remote||photo.id!==item.photoId||session.date!==item.date||
+            session.created!==item.created||photo.blob!==originals.get(selectionKey(item))){
             throw new SyncError('A selected photo changed before upload. Refresh the list and review the selection.')
           }
         }
+        async function verify(item){
+          await journalContext.assertCurrent()
+          if(item)checkSelection(item)
+        }
+        for(const item of ready)checkSelection(item)
         const upload=()=>api.upload(ready,verify,
           (done,total)=>report('Confirmed '+done+' of '+total+' JPEGs in Drive…'),
           async item=>{
-            await journalContext.update(next=>rememberUploads(next,[item]))
             copied++
+            bytes+=item.size
+            view.receipt=copied+' of '+ready.length+
+              ' JPEGs confirmed · '+readableSize(bytes)+' · '+new Date().toLocaleTimeString()
+            if(!signal.aborted && drive.connection===account)showReceipt()
+            selected.delete(selectionKey(item))
+            try{
+              await journalContext.update(next=>rememberUploads(next,[item]))
+            }catch(error){
+              sig.throwIfAborted()
+              throw new SyncError('Drive confirmed the JPEG, but the link could not be saved here. Check browser storage and refresh the photo list.')
+            }
             if(!signal.aborted&&rows)rows=[...rows.filter(row=>row.fileId!==item.fileId),item]
           },journalContext.reservePhoto)
         const locks=globalThis.navigator?.locks
@@ -222,19 +279,23 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=connectWin
           if(!copied||sig.aborted||error.reconnect)throw error
           throw new SyncError(copied+' JPEGs confirmed. '+driveError(error,'Refresh the photo list before retrying.'))
         }
-        return copied+' JPEGs copied.'+(small.length?' '+small.length+' below 1600 px stayed local.':'')
+        return 'JPEG export confirmed.'+(small.length?' Included '+small.length+' below 1,600 px at saved resolution.':'')
       }),'primary')
       function count(){
-        send.textContent='Upload '+selected.size+(selected.size===1?' photo':' photos')
-        send.disabled=!selected.size
+        const chosen=pending.filter(item=>selected.has(selectionKey(item)))
+        const bytes=chosen.reduce((sum,item)=>sum+item.blob.size,0)
+        summary.textContent=readableSize(bytes)+' of readable JPEGs to '+drive.connection.email
+        send.textContent='Upload '+chosen.length+(chosen.length===1?' photo':' photos')
+        send.disabled=!chosen.length
+        toggle.textContent=chosen.length===pending.length?'Clear selection':'Select all new'
       }
       for(const item of pending){
         const tile=el('label')
         const check=el('input')
+        const key=selectionKey(item)
         check.type='checkbox'
-        check.checked=ctx.options.dates?.includes(item.date)??false
-        if(check.checked)selected.add(item)
-        check.onchange=()=>{if(check.checked)selected.add(item);else selected.delete(item);count()}
+        check.checked=selected.has(key)
+        check.onchange=()=>{if(check.checked)selected.add(key);else selected.delete(key);count()}
         boxes.push(check)
         const img=el('img')
         img.alt=''
@@ -244,26 +305,33 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=connectWin
         tile.append(img,check,el('span',title(item)+' · '+readableSize(item.blob.size)))
         group.append(tile)
       }
-      const toggle=button(selected.size===pending.length?'Clear selection':'Select all new',()=>{
-        const all=selected.size===pending.length
-        for(const box of boxes){box.checked=!all;box.onchange()}
-        toggle.textContent=all?'Select all new':'Clear selection'
+      const toggle=button('',()=>{
+        const all=boxes.every(box=>box.checked)
+        for(const [i,box] of boxes.entries()){
+          box.checked=!all
+          const key=selectionKey(pending[i])
+          if(all)selected.delete(key)
+          else selected.add(key)
+        }
+        count()
       },'quiet')
       count()
-      upload.append(toggle,group,send)
+      upload.append(toggle,group,summary,send)
       content.append(upload)
     }
-    if(full.length){
+    if(downloadPanel)content.append(downloadPanel)
+    const replaceable=full.filter(row=>row.edge>=PREVIEW_MIN_EDGE)
+    if(replaceable.length){
       const details=el('details','','panel')
       details.append(el('summary','Replace full photos with previews'))
       const tray=el('div','','stack hm-sync-list')
       details.append(hint('A 1024 px preview saves space in your journal. Backups and devices that sync this journal will use the preview.'),tray)
-      for(const row of full.sort(newest)){
+      for(const row of replaceable.sort(newest)){
         const item=el('details','','panel')
         const name=title(row)
         item.append(el('summary',name+' · '+row.edge+' px · '+readableSize(row.size)+' in Drive'))
         const shrink=button('Replace full photo with preview',()=>transfer('Checking the Drive copy…',async (journalContext,sig,report,account)=>{
-          const changed=await keepPreview(journalContext,cloud(sig,account),row,sig)
+          const changed=await keepPreview(journalContext,cloud(sig,account),row,sig,undefined,measure)
           return changed?'Preview saved in the journal. Use Get HD to restore full resolution.':'No space saved. Kept the full photo.'
         }))
         shrink.setAttribute('aria-label','Replace full photo with preview · '+name)
@@ -272,7 +340,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=connectWin
       }
       content.append(details)
     }
-    if(!pending.length&&!downloads.length)account.append(el('p',full.length?'No new photos to transfer.':'No photos yet. Add your first check-in to get started.'))
+    if(!pending.length&&!downloads.length&&!conflicts.length)account.append(el('p',full.length?'No new photos to transfer.':'No photos yet. Add your first check-in to get started.'))
   }
   function transfer(label,task){
     if(operation || signal.aborted)return
@@ -286,13 +354,17 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=connectWin
     const {photoBusy,photoStatus}=sync.read()
     const connectionChanged=lastConnection!==drive.connection
     lastConnection=drive.connection
-    if(transferStatus.textContent!==photoStatus)transferStatus.textContent=photoStatus
+    if((photoBusy||photoWasBusy) && transferStatus.textContent!==photoStatus)transferStatus.textContent=photoStatus
     stopPhoto.hidden=!photoBusy
-    if(connectionChanged)rows=null
+    if(connectionChanged){
+      rows=null
+      transferStatus.textContent=''
+    }
     const ended=photoWasBusy&&!photoBusy
     const photoChanged=photoWasBusy!==photoBusy
     photoWasBusy=photoBusy
     if(connectionChanged||photoChanged)render()
+    if(ended&&!drive.connection)transferStatus.textContent='Transfer stopped. Reconnect the same Google account to check confirmed copies and continue.'
     if(ended&&drive.connection&&!operation)void run('Checking dates and angles…',refresh)
   },signal)
   const unmountJournal=sync && mountJournalControls(journal,sync,drive,signal,run)
@@ -325,8 +397,9 @@ function mountJournalControls(root,sync,drive,signal,run){
   const pause=button('Pause journal sync',()=>run('Pausing journal sync…',pending=>sync.configure(false,pending)))
   const retry=button('Sync now',()=>sync.run(),'primary')
   let lastConflict
-  root.append(el('h2','Encrypted journal sync'),
-    hint('Sync saved check-ins, photos, preferences and reports. Finish or discard a draft to resume sync. Your journal password unlocks the files.'),
+  const connected=el('strong')
+  root.append(el('h2','Encrypted journal sync'),connected,
+    hint('Sync saved check-ins, photos, preferences and reports. Finish or discard a draft to resume. Keep your recovery key or password to unlock the files.'),
     hint('Hair Stills Journals in My Drive holds a full encrypted copy per version, including saved photos. All versions count toward your Drive storage. Earlier copies can include photos you later delete.'),
     status,storage,check,actions,review)
   actions.append(enable,retry,pause)
@@ -346,6 +419,9 @@ function mountJournalControls(root,sync,drive,signal,run){
 
   return sync.subscribe(()=>{
     const {enabled,result,syncing,inventory,statusText:summary}=sync.read()
+    root.hidden=!drive.connection&&!enabled
+    connected.textContent=drive.connection?.email??''
+    connected.hidden=!drive.connection
     storage.hidden=!enabled||!inventory||!drive.connection
     if(!storage.hidden){
       const text=inventory.count+' encrypted '+(inventory.count===1?'version':'versions')+' · '+readableSize(inventory.bytes)+' stored in Drive'
@@ -387,7 +463,8 @@ function mountJournalControls(root,sync,drive,signal,run){
 
 export function mountGoogleStart(root,{
   signal,onOpen,onBack,client=GOOGLE_CLIENT_ID,authorize=connectWindow,connect=createCloud,
-  createVault=create,restoreVault=restore,getCheckpoint=checkpoint,
+  createVault,restoreVault,getCheckpoint=checkpoint,mountRecovery,
+  autoStart=false,onAccount=async()=>false,
 }){
   root.className='stack hm-settings hm-sync'
   const status=hint('')
@@ -399,13 +476,15 @@ export function mountGoogleStart(root,{
   root.append(header,status,content)
   const lifetime=new AbortController()
   const pending=AbortSignal.any([signal,lifetime.signal])
-  let account,task=false
-  function render(){
+  let account,task=false,recovery
+  function render(start=false){
     if(pending.aborted)return
-    content.replaceChildren(el('p','Choose a Google account to restore an encrypted journal or start a new one. Your journal password unlocks your data.'))
+    content.replaceChildren(el('p','Choose a Google account to restore an encrypted journal or start a new one. Your recovery key or password unlocks your data.'))
     const choose=button('Choose Google account',()=>{
-      void open('Waiting for Google…',async()=>{
+      return open('Waiting for Google…',async()=>{
         account=await authorize(client,pending)
+        pending.throwIfAborted()
+        if(await onAccount(account,pending))return
         pending.throwIfAborted()
         await findVersions()
       })
@@ -413,8 +492,9 @@ export function mountGoogleStart(root,{
     choose.disabled=!client
     content.append(choose)
     if(!client)status.textContent='This site has no Google Drive connection.'
+    else if(start)void choose.onclick()
   }
-  async function open(label,work){
+  async function open(label,work,retry=false){
     if(task||pending.aborted)return
     task=true
     content.inert=true
@@ -426,6 +506,7 @@ export function mountGoogleStart(root,{
         status.className='problem'
         status.textContent=error instanceof ExportError ? error.message :
           driveError(error,'Could not open the journal. Check browser storage and try again.')
+        if(retry)throw error
       }
     }finally{
       task=false
@@ -436,14 +517,57 @@ export function mountGoogleStart(root,{
   async function findVersions(){
     status.textContent='Looking for encrypted journals…'
     const api=connect(account.token,pending)
-    const files=await api.listJournals()
-    const ids=new Set(files.map(file=>file.journalId))
-    const versions=[]
-    for(const id of ids) versions.push(...(await journalGraph(api,id)).heads)
+    const {files,incomplete}=api.discoverJournals ? await api.discoverJournals() :
+      {files:await api.listJournals(),incomplete:new Set()}
+    const groups=new Map()
+    for(const file of files){
+      if(!groups.has(file.journalId))groups.set(file.journalId,[])
+      groups.get(file.journalId).push(file)
+    }
+    const current=[], snapshots=[]
+    // A private snapshot contains all of its photos. Only a complete history
+    // can authorize sync. Keep the sync engine's strict parent checks intact.
+    for(const [id,group] of groups){
+      pending.throwIfAborted()
+      if(!incomplete.has(id)){
+        try{
+          const graph=await journalGraph({
+            listJournals:async()=>group,journalFile:key=>api.journalFile?.(key),
+          },id)
+          current.push(...graph.heads)
+          continue
+        }catch(error){
+          if(!['MISSING_VERSION','JOURNAL_REMOTE'].includes(error.code))throw error
+          incomplete.add(id)
+        }
+      }
+      snapshots.push(...group)
+    }
     pending.throwIfAborted()
-    versions.sort((a,b)=>b.created-a.created||a.id.localeCompare(b.id))
+    const latest=(a,b)=>b.created-a.created||a.id.localeCompare(b.id)
     status.textContent=''
-    showForm(versions)
+    const change=button('Change Google account',()=>{
+      recovery?.abort()
+      account=null
+      status.textContent=''
+      render()
+    },'quiet')
+    content.replaceChildren(el('strong',account.email))
+    if(!files.length&&!incomplete.size)showForm([])
+    if(current.length)showForm(current.sort(latest))
+    if(incomplete.size){
+      content.append(el('h2','Incomplete Drive history'),
+        hint('Some versions are missing or unavailable. Check Drive Trash and sharing to resume sync.'))
+      if(snapshots.length){
+        content.append(button('Recover a local copy',()=>{
+          content.replaceChildren(el('strong',account.email))
+          showForm(snapshots.sort(latest),true)
+          content.append(button('Back to journals',()=>open('Checking journals…',findVersions),'quiet'),change)
+        }))
+      }
+      content.append(button('Check again',()=>open('Checking journals…',findVersions)))
+    }
+    content.append(change)
   }
   function input(form,labelText,autocomplete){
     const label=el('label','','stack')
@@ -457,88 +581,136 @@ export function mountGoogleStart(root,{
     form.append(label)
     return field
   }
-  function showForm(versions){
+  const disclosure='This turns on encrypted sync for saved check-ins, photos and reports. Each version is a full copy in Hair Stills Journals in My Drive, and every copy uses Drive storage.'
+  function showForm(versions,localOnly=false){
     const fresh=!versions.length
+    const title=localOnly?'Recover on this device':fresh?'Start an encrypted journal':'Restore your encrypted journal'
+    const action=localOnly?'Verify and save locally':fresh?'Create and sync journal':'Restore and sync journal'
+    content.append(el('h2',title))
+    if(fresh&&mountRecovery){
+      const setup=el('div','','stack')
+      const start=button(action,()=>{
+        if(!checkAccess()||recovery&&!recovery.signal.aborted)return
+        recovery=new AbortController()
+        const signal=AbortSignal.any([pending,recovery.signal])
+        mountRecovery(setup,{signal,onReady:async secret=>{
+          signal.throwIfAborted()
+          await open('Creating encrypted journal…',()=>save(secret),true)
+        }})
+      },'primary')
+      setup.append(start)
+      content.append(hint(disclosure),setup)
+      return
+    }
     const form=el('form','','stack')
     const select=el('select')
-    const change=button('Change Google account',()=>{
-      account=null
-      status.textContent=''
-      render()
-    },'quiet')
     if(!fresh){
       const label=el('label','','stack')
       label.append(el('span','Encrypted journal version'),select)
       for(const file of versions){
-        const option=el('option',versionDate(file)+' · '+file.revision.slice(0,8))
+        const option=el('option',versionDate(file)+' · '+file.revision.slice(0,8)+
+          (file.size?' · '+readableSize(file.size):''))
         option.value=file.id
         select.append(option)
       }
+      select.value=versions[0].id
       form.append(label)
-      if(versions.length>1)form.append(hint('This account has more than one current version. Choose the journal you want to open. Drive keeps the other versions available.'))
+      if(versions.length>1)form.append(hint('Choose the version you want to open. Drive keeps the other versions available.'))
     }
-    const password=input(form,fresh?'Create a journal password':'Journal password',fresh?'new-password':'current-password')
+    const password=input(form,fresh?'Create a journal password':'Recovery key or journal password',fresh?'new-password':'current-password')
     const repeat=fresh&&input(form,'Repeat password','new-password')
-    const submit=el('button',fresh?'Create and sync journal':'Restore and sync journal','primary')
+    const submit=el('button',action,'primary')
     submit.type='submit'
-    form.append(hint('This turns on encrypted sync for saved check-ins, photos and reports. Each version is a full copy in Hair Stills Journals in My Drive, and every copy uses Drive storage. Keep your journal password to open it on another device.'),submit)
-    content.replaceChildren(el('strong',account.email),
-      el('h2',fresh?'Start an encrypted journal':'Restore your encrypted journal'),form,change)
+    form.append(hint(localOnly?
+      'This snapshot may be older than your last edits. Hair Stills checks the complete journal and photos before saving here. Sync stays off. Nothing is written to Drive.':
+      disclosure),submit)
+    content.append(form)
     form.onsubmit=event=>{
       event.preventDefault()
-      void open(fresh?'Creating encrypted journal…':'Downloading encrypted journal…',async()=>{
-        if(fresh&&password.value!==repeat.value){
-          status.className='problem'
-          status.textContent='Passwords do not match.'
-          repeat.focus()
-          return
-        }
-        if(account.expires<=Date.now())throw new ExportError('Google Drive access expired. Change Google account to reconnect.')
-        const selected=fresh?null:versions.find(file=>file.id===select.value)??versions[0]
-        let vault
-        if(fresh){
-          back.disabled=true
-          vault=await createVault(password.value,emptyJournal())
-        }else{
-          const blob=await connect(account.token,pending).downloadJournal(selected)
-          pending.throwIfAborted()
-          status.textContent='Unlocking and saving journal…'
-          back.disabled=true
-          vault=await restoreVault(blob,password.value)
-        }
-        if(pending.aborted){vault.close();return}
+      if(fresh&&password.value!==repeat.value){
+        status.className='problem'
+        status.textContent='Passwords do not match.'
+        repeat.focus()
+        return
+      }
+      const selected=fresh?null:versions.find(file=>file.id===select.value)
+      if(!fresh&&!selected)return
+      return open(fresh?'Creating encrypted journal…':'Downloading encrypted journal…',async()=>{
+        await save(password.value,selected,localOnly)
         password.value=''
         if(repeat)repeat.value=''
-        try{
-          if(selected&&(selected.journalId!==vault.journalId||selected.revision!==vault.revision)){
-            throw new ExportError('The verified backup differs from its Drive listing.')
-          }
-          const saved=getCheckpoint(vault.journalId)
-          await saved.write(await saved.read(),initialCheckpoint(account.accountId,selected?.id??null,
-            selected?vault.revision:null, selected?await journalFingerprint(vault.journal,vault.journalId):null),pending)
-        }catch{
-          if(pending.aborted){vault.close();return}
-          // The journal itself has already been saved. Allow the user to open
-          // it even if browser storage could not persist the opt-in setting.
-          const local=el('button','Open saved journal','primary')
-          local.type='button'
-          status.className='problem'
-          status.textContent='Journal saved here. Sync setup could not finish. Open the journal to retry from Settings.'
-          content.replaceChildren(local)
-          pending.addEventListener('abort',()=>{
-            if(!local.disabled)vault.close()
-          },{once:true})
-          local.onclick=()=>{
-            local.disabled=true
-            onOpen(vault,null)
-          }
-          return
-        }
-        if(pending.aborted){vault.close();return}
-        onOpen(vault,account)
       })
     }
   }
-  render()
+  function checkAccess(){
+    if(account.expires>Date.now())return true
+    status.className='problem'
+    status.textContent='Google Drive access expired. Change Google account to reconnect.'
+    return false
+  }
+  async function save(secret,selected=null,localOnly=false){
+    if(!checkAccess())throw new ExportError(status.textContent)
+    let vault
+    if(!selected){
+      back.disabled=true
+      vault=createVault?await createVault(secret,emptyJournal(),account):await create(secret,emptyJournal())
+    }else{
+      // Never silently resume an old checkpoint when recovering a disconnected copy.
+      if(localOnly&&await getCheckpoint(selected.journalId).read()){
+        throw new ExportError('This browser already has sync settings for that journal. Use a separate browser profile to recover a local copy.')
+      }
+      pending.throwIfAborted()
+      const blob=await connect(account.token,pending).downloadJournal(selected)
+      pending.throwIfAborted()
+      await checkSnapshot(blob,selected)
+      pending.throwIfAborted()
+      status.textContent='Unlocking and saving journal…'
+      back.disabled=true
+      vault=restoreVault?await restoreVault(blob,secret,account):await restore(blob,secret)
+    }
+    if(pending.aborted){vault.close();return}
+    if(selected&&(selected.journalId!==vault.journalId||selected.revision!==vault.revision)){
+      vault.close()
+      throw new ExportError('The saved journal differs from its Drive listing. Sync stays off.')
+    }
+    if(localOnly){
+      onOpen(vault,null)
+      return
+    }
+    try{
+      const saved=getCheckpoint(vault.journalId)
+      await saved.write(await saved.read(),initialCheckpoint(account.accountId,selected?.id??null,
+        selected?vault.revision:null, selected?await journalFingerprint(vault.journal,vault.journalId):null),pending)
+    }catch{
+      if(pending.aborted){vault.close();return}
+      // The journal is durable even if the opt-in could not be saved.
+      const local=button('Open saved journal',()=>{
+        local.disabled=true
+        onOpen(vault,null)
+      },'primary')
+      status.className='problem'
+      status.textContent='Journal saved here. Sync setup could not finish. Open the journal to retry from Settings.'
+      content.replaceChildren(local)
+      pending.addEventListener('abort',()=>{
+        if(!local.disabled)vault.close()
+      },{once:true})
+      return
+    }
+    if(pending.aborted){vault.close();return}
+    onOpen(vault,account)
+  }
+  render(autoStart)
   return ()=>{lifetime.abort();root.replaceChildren()}
+}
+
+// Compare the public HAIRST1 header to the selection before restore commits.
+// The vault still authenticates the manifest and every referenced photo.
+async function checkSnapshot(blob,selected){
+  const header=new Uint8Array(await blob.slice(0,60).arrayBuffer())
+  const decode=bytes=>new TextDecoder().decode(bytes)
+  const journalId=Array.from(header.slice(8,24),byte=>byte.toString(16).padStart(2,'0')).join('')
+  if(decode(header.slice(0,8))!=='HAIRST1\n'||journalId!==selected.journalId||
+    decode(header.slice(24))!==selected.revision){
+    throw new ExportError('The encrypted backup differs from its Drive listing. Choose another version.')
+  }
 }

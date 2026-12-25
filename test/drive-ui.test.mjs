@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mountGoogleStart, mountSync } from '../src/sync.mjs';
+import { createJournalSync, mountGoogleStart, mountSync } from '../src/sync.mjs';
 import { connectWindow, loadGoogle, signIn } from '../src/google.mjs';
 import { mountDrive } from '../src/drive.mjs';
-import { emptyJournal } from '../src/shared.mjs';
+import { initialBackup } from './fixtures/hair-stills-backups.mjs';
+import { mockDrive } from './fixtures/photo-drive.mjs';
+import { create, exists, restore, unlock } from '../src/vault.mjs';
+import { sha256, createCloud } from '../src/cloud.mjs';
+import { emptyJournal, writer } from '../src/shared.mjs';
 
 test('sign-in opens without an opener and abort closes its one-time channel', async () => {
   let channel, opened;
@@ -229,7 +233,7 @@ test('Google onboarding creates or restores a linked journal with consent in the
   mockGlobal(t, 'document', { createElement: tag => new Element(tag) });
   const account = { email: 'fictional@example.invalid', accountId: 'permission-id',
     token: 'fictional-token', expires: Date.now() + 10000 };
-  const vault = { journal: emptyJournal(), journalId: 'a'.repeat(32), revision: 'fictional-revision', close() {} };
+  const vault = { journal: emptyJournal(), ...await backupIdentity(initialBackup), close() {} };
   const version = { id: 'fixture-version', journalId: vault.journalId, revision: vault.revision, parents: [],
     created: Date.UTC(2026, 11, 2) };
   for (const fresh of [true, false]) {
@@ -240,7 +244,7 @@ test('Google onboarding creates or restores a linked journal with consent in the
       async listJournals() { return fresh ? [] : [version]; },
       async downloadJournal(row) {
         assert.equal(row.id, version.id);
-        return new Blob(['fictional encrypted journal'], { type: 'application/octet-stream' });
+        return initialBackup;
       },
     };
     const cleanup = mountGoogleStart(root, {
@@ -251,15 +255,18 @@ test('Google onboarding creates or restores a linked journal with consent in the
         assert.equal(id, vault.journalId);
         return { read: async () => null, write: async (_, value) => { optIn = value; } };
       },
-      async createVault(password) {
+      async createVault(password, journal, connected) {
+        assert.equal(connected, account);
+        assert.deepEqual(journal, emptyJournal());
         assert.ok(fresh);
         assert.equal(password, 'fictional password');
         return vault;
       },
-      async restoreVault(blob, password) {
+      async restoreVault(blob, password, connected) {
+        assert.equal(connected, account);
         assert.ok(!fresh);
         assert.equal(password, 'fictional password');
-        assert.equal(await blob.text(), 'fictional encrypted journal');
+        assert.equal(blob, initialBackup);
         return vault;
       },
       onOpen: (...args) => opened(args),
@@ -290,14 +297,14 @@ test('replacing a full photo requires a per-photo confirmation with cross-device
     condition: 'dry', notes: '', photos: { front: photo } };
   journal.sessions.push(session);
   const row = { photoId: photo.id, sessionId: session.id, date: session.date, created: session.created,
-    viewId: 'front', size: photo.blob.size, edge: 2000, fileId: 'fictional-file' };
+    viewId: 'front', size: photo.blob.size, sha256: await sha256(photo.blob), edge: 2000, fileId: 'fictional-file' };
   const controller = new AbortController();
   const drive = { connection: { token: 'fictional-token', expires: Date.now() + 60_000, email: 'fictional@example.invalid' } };
   const cleanup = mountSync(root, {
     drive, get: () => journal, options: {}, signal: controller.signal, async assertCurrent() {},
   }, { client: 'fictional-client', connect: () => ({ list: async () => [row] }) });
   t.after(cleanup);
-  await new Promise(setImmediate);
+  await t.waitFor(() => assert.ok(button(root, 'Replace full photo with preview')));
   const action = button(root, 'Replace full photo with preview');
   assert.ok(action);
   assert.equal(action.parent.tagName, 'details');
@@ -305,4 +312,293 @@ test('replacing a full photo requires a per-photo confirmation with cross-device
   assert.match(text(action.parent), /New backups there will contain the preview/);
   assert.ok(walk(root).some(element => element.tagName === 'summary' &&
     element.textContent === 'Replace full photos with previews'));
+});
+
+async function backupIdentity(blob) {
+  const header = Buffer.from(await blob.slice(0, 60).arrayBuffer());
+  return { journalId: header.subarray(8, 24).toString('hex'), revision: header.subarray(24).toString() };
+}
+
+// Simulate only the IndexedDB calls made by the vault and Drive checkpoints.
+// Each device has isolated stores and commits a transaction as a unit.
+function device() {
+  const databases = new Map();
+  return {
+    open(name) {
+      const request = {};
+      queueMicrotask(() => {
+        const fresh = !databases.has(name);
+        if (fresh) databases.set(name, new Map());
+        request.result = {
+          close() {},
+          createObjectStore: key => databases.get(name).set(key, new Map()),
+          transaction() {
+            const tasks = [];
+            let snapshot, aborted = false;
+            const tx = {
+              abort() { aborted = true; },
+              objectStore(key) {
+                function schedule(action) {
+                  const result = {};
+                  tasks.push(() => {
+                    result.result = structuredClone(action(snapshot.get(key)));
+                    result.onsuccess?.();
+                  });
+                  return result;
+                }
+                return {
+                  get: id => schedule(store => store.get(id)),
+                  getAll: () => schedule(store => [...store.values()]),
+                  count: () => schedule(store => store.size),
+                  delete: id => schedule(store => store.delete(id)),
+                  add: value => schedule(store => { store.set(value.key, structuredClone(value)); }),
+                  put: (value, id) => schedule(store => { store.set(id, structuredClone(value)); }),
+                };
+              },
+            };
+            queueMicrotask(() => {
+              snapshot = structuredClone(databases.get(name));
+              for (const task of tasks) {
+                if (aborted) break;
+                task();
+              }
+              if (aborted) return tx.onabort();
+              databases.set(name, snapshot);
+              tx.oncomplete();
+            });
+            return tx;
+          },
+        };
+        if (fresh) request.onupgradeneeded();
+        request.onsuccess();
+      });
+      return request;
+    },
+  };
+}
+
+const fictionalAccount = () => ({
+  email: 'fictional@example.invalid', accountId: 'fictional-account',
+  token: 'fictional-token', expires: Date.now() + 60000,
+});
+const makeSession = () => ({
+  id: crypto.randomUUID(), date: '2026-10-14', created: Date.parse('2026-10-14T23:59:59-04:00'),
+  notes: 'Fictional check-in', condition: 'dry',
+  photos: { crown: { id: crypto.randomUUID(), blob: new Blob(['fictional crown'], { type: 'image/jpeg' }) } },
+});
+const submit = root => walk(root).find(el => el.tagName === 'form').onsubmit({ preventDefault() {} });
+
+test('Google sign-in starts in the button gesture and a saved slot bypasses Drive discovery', async t => {
+  const { root } = rootAndHead();
+  mockGlobal(t, 'document', { createElement: tag => new Element(tag) });
+  let authorized = false, handled = false;
+  const account = fictionalAccount();
+  const cleanup = mountGoogleStart(root, {
+    client: 'fictional', signal: new AbortController().signal, autoStart: true,
+    authorize() { authorized = true; return account; },
+    async onAccount(value, signal) {
+      assert.equal(value, account);
+      signal.throwIfAborted();
+      handled = true;
+      return true;
+    },
+    connect: () => assert.fail('should open the existing slot'),
+  });
+  t.after(cleanup);
+  assert.equal(authorized, true);
+  await new Promise(setImmediate);
+  assert.ok(handled);
+  assert.doesNotMatch(text(root), /Could not open/);
+});
+
+test('a new Google journal requires sync consent and successful recovery setup, with retry', async t => {
+  const { root } = rootAndHead();
+  mockGlobal(t, 'document', { createElement: tag => new Element(tag) });
+  const account = fictionalAccount();
+  let ready, attempts = 0, opened = false, consent;
+  const cleanup = mountGoogleStart(root, {
+    client: 'fictional', signal: new AbortController().signal, authorize: async () => account,
+    connect: () => ({ async listJournals() { return []; } }),
+    mountRecovery(container, { onReady, signal }) {
+      assert.equal(container.parent.tagName, 'section');
+      assert.equal(signal.aborted, false);
+      container.replaceChildren(new Element('form'));
+      ready = onReady;
+    },
+    async createVault(secret, journal, owner) {
+      assert.equal(owner, account);
+      assert.equal(secret, 'fictional secret');
+      if (++attempts === 1) throw Error('simulated failure');
+      return { journal, journalId: 'fictional-journal', close() {} };
+    },
+    getCheckpoint: () => ({ read: async () => null, write: async (_, next) => { consent = next; } }),
+    onOpen: (vault, owner) => { opened = owner; },
+  });
+  t.after(cleanup);
+  await activate(button(root, 'Choose Google account'));
+  assert.equal(ready, undefined);
+  assert.match(text(root), /turns on encrypted sync/);
+  await activate(button(root, 'Create and sync journal'));
+  assert.equal(attempts, 0);
+  assert.equal(walk(root).filter(el => el.tagName === 'form').length, 1);
+  await assert.rejects(ready('fictional secret'), /simulated failure/);
+  assert.equal(opened, false);
+  assert.equal(consent, undefined);
+  await ready('fictional secret');
+  assert.equal(opened, account);
+  assert.equal(consent.enabled, true);
+  assert.equal(consent.accountId, account.accountId);
+});
+
+test('missing ancestry leaves healthy journals usable and allows only verified local snapshot recovery', async t => {
+  const { root } = rootAndHead();
+  mockGlobal(t, 'document', { createElement: tag => new Element(tag) });
+  mockGlobal(t, 'indexedDB', device());
+  const pass = 'Fictional sample only';
+  const journal = emptyJournal();
+  journal.sessions = [makeSession(), makeSession(), makeSession()];
+  journal.sessions[0].observations = [{ metric: '12', value: 0, view: '' }];
+  const source = await create(pass, journal);
+  journal.sessions.pop();
+  journal.sessions[1].notes = 'Fictional edit';
+  await source.save(journal);
+  const backup = await source.backup();
+  const snapshot = { ...await backupIdentity(backup), id: 'snapshot', parents: ['missing'], created: 1 };
+  const healthy = { ...await backupIdentity(initialBackup), id: 'healthy', parents: [], created: 2 };
+  source.close();
+  globalThis.indexedDB = device();
+  let selected, opened, data = initialBackup, checkpoint = { enabled: true }, writes = 0;
+  const api = {
+    listJournals: async () => [snapshot, healthy],
+    journalFile: async () => null,
+    downloadJournal: async item => { selected = item; return data; },
+  };
+  const cleanup = mountGoogleStart(root, {
+    client: 'fictional', signal: new AbortController().signal, authorize: async () => fictionalAccount(),
+    connect: () => api, getCheckpoint: () => ({
+      read: async () => checkpoint, write: async () => { writes++; },
+    }),
+    onOpen: (...args) => { opened = args; },
+  });
+  t.after(cleanup);
+  await activate(button(root, 'Choose Google account'));
+  assert.ok(button(root, 'Restore and sync journal'));
+  assert.equal(walk(root).find(node => node.tagName === 'select').value, healthy.id);
+  await activate(button(root, 'Recover a local copy'));
+  assert.ok(button(root, 'Verify and save locally'));
+  assert.match(text(root), /Sync stays off/);
+  assert.equal(button(root, 'Restore and sync journal'), undefined);
+  const input = walk(root).find(el => el.type === 'password');
+  input.value = pass;
+  await submit(root);
+  assert.match(text(root), /separate browser profile/);
+  assert.equal(selected, undefined);
+  checkpoint = null;
+  await submit(root);
+  assert.match(text(root), /differs from its Drive listing/);
+  assert.equal(selected.id, snapshot.id);
+  assert.equal(await exists(), false);
+  data = backup.slice(0, -1);
+  await submit(root);
+  assert.equal(await exists(), false);
+  data = backup;
+  input.value = 'fictional wrong key';
+  await submit(root);
+  assert.equal(await exists(), false);
+  input.value = pass;
+  await submit(root);
+  assert.equal(opened[1], null);
+  assert.equal(writes, 0);
+  opened[0].close();
+  const reopened = await unlock(pass);
+  assert.deepEqual(reopened.journal, journal);
+  for (const [i, session] of reopened.journal.sessions.entries()) {
+    assert.deepEqual(await session.photos.crown.blob.arrayBuffer(), await journal.sessions[i].photos.crown.blob.arrayBuffer());
+  }
+  reopened.close();
+  await assert.rejects(restore(backup, pass), { code: 'EXISTS' });
+  const retained = await unlock(pass);
+  assert.deepEqual(retained.journal, journal);
+  retained.close();
+});
+
+test('export review through real cloud upload keeps selection, receipts and confirmed links across a quota failure', async t => {
+  const { root } = rootAndHead();
+  mockGlobal(t, 'document', {
+    createElement: tag => new Element(tag),
+    createTextNode: value => Object.assign(new Element('#text'), { textContent: value }),
+  });
+  mockGlobal(t, 'indexedDB', device());
+  const journal = emptyJournal();
+  const session = makeSession();
+  const jpeg = bytes => ({ id: crypto.randomUUID(), blob: new Blob([bytes], { type: 'image/jpeg' }) });
+  session.photos.front = jpeg('fictional front');
+  session.photos.top = jpeg('unselected photo');
+  journal.sessions.push(session);
+  const lifetime = new AbortController();
+  const server = mockDrive();
+  const drive = {};
+  let options, attempts = 0, owner = fictionalAccount();
+  const vault = { journalId: 'fictional-journal', assertCurrent: server.verify, save: async () => {} };
+  const store = writer(vault, journal, () => true);
+  const sync = createJournalSync({ vault, store, drive, signal: lifetime.signal });
+  t.after(() => lifetime.abort());
+  const ctx = {
+    signal: lifetime.signal, get: store.get, drive, sync, assertCurrent: server.verify,
+    go(page, selection) { assert.equal(page, 'sync'); options = selection; },
+  };
+  const unmount = mountDrive(root, ctx, { client: 'fictional' });
+  await activate(button(root, 'Choose JPEGs for Google Drive'));
+  unmount();
+  assert.deepEqual(options.photoIds, Object.values(session.photos).map(photo => photo.id));
+  const connect = (token, signal) => createCloud(token, signal, async (url, init) => {
+    if (url.includes('/upload/') && ++attempts === 2) {
+      return Response.json({ error: { errors: [{ reason: 'storageQuotaExceeded' }] } }, { status: 403 });
+    }
+    return server.request(url, init);
+  });
+  const cleanup = mountSync(root, { ...ctx, options }, {
+    client: 'fictional', authorize: async () => owner, connect, measure: async () => 512,
+  });
+  t.after(cleanup);
+  await activate(button(root, 'Connect Google Drive'));
+  assert.match(text(root), /Encrypted journal sync/);
+  assert.match(text(root), /Readable JPEG exports/);
+  assert.ok(button(root, 'Upload 3 photos'));
+  const exclude = walk(root).filter(node => node.type === 'checkbox' && node.checked).at(-1);
+  exclude.checked = false;
+  exclude.onchange();
+  await activate(button(root, 'Refresh photo list'));
+  assert.equal(server.state.writes.length, 0);
+  await activate(button(root, 'Upload 2 photos'));
+  await t.waitFor(() => assert.ok(button(root, 'Upload 1 photo') && !walk(root).some(node => node.inert)));
+  assert.match(text(root), /1 of 2 JPEGs confirmed/);
+  assert.match(text(root), /storage is full/);
+  assert.equal(store.get().sessions[0].photos.crown.remote.preview, false);
+  assert.equal(store.get().sessions[0].photos.front.remote, undefined);
+  assert.equal(button(root, 'Replace full photo with preview'), undefined);
+  await activate(button(root, 'Upload 1 photo'));
+  await t.waitFor(() => assert.ok(!walk(root).some(node => node.inert)));
+  assert.match(text(root), /Last export to fictional@example.invalid · 1 of 1 JPEGs confirmed/);
+  assert.match(text(root), /2 matching JPEGs/);
+  assert.equal(button(root, 'Upload 0 photos').disabled, true);
+  assert.equal(store.get().sessions[0].photos.front.remote.preview, false);
+  assert.equal(store.get().sessions[0].photos.top.remote, undefined);
+  const uploaded = server.state.writes.filter(item => item.bytes);
+  assert.deepEqual(uploaded.map(item => item.bytes), ['fictional crown', 'fictional front']);
+  assert.ok(uploaded.every(item => item.body.appProperties.edge === '512'));
+  assert.equal(sync.read().enabled, false);
+  await activate(button(root, 'Select all new'));
+  await activate(button(root, 'Disconnect'));
+  assert.doesNotMatch(text(root), /fictional@example.invalid|Last export/);
+  owner = { ...fictionalAccount(), accountId: 'another-account', email: 'another@example.invalid' };
+  await activate(button(root, 'Connect Google Drive'));
+  assert.equal(button(root, 'Upload 0 photos').disabled, true);
+  assert.doesNotMatch(text(root), /fictional@example.invalid|Last export/);
+  await activate(button(root, 'Disconnect'));
+  owner = fictionalAccount();
+  await activate(button(root, 'Connect Google Drive'));
+  assert.ok(button(root, 'Upload 1 photo'));
+  assert.match(text(root), /Last export to fictional@example.invalid/);
+  assert.equal(server.state.writes.filter(item => item.bytes).length, 2);
 });

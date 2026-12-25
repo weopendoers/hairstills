@@ -2,7 +2,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import { archiveRetakes, emptyJournal, uid } from '../src/shared.mjs'
 import { validate } from '../src/vault.mjs'
-import { inventory, getHD, installPhoto, keepPreview, prepareUploads, rememberUploads } from '../src/photo-sync.mjs'
+import { inventory, verifyInventory, getHD, installPhoto, keepPreview, prepareUploads, rememberUploads } from '../src/photo-sync.mjs'
 import { sha256 } from '../src/cloud.mjs'
 
 const jpeg=s=>new Blob([s],{type:'image/jpeg'})
@@ -17,12 +17,13 @@ async function fixture(){
   const ctx={get:()=>journal,async update(fn){fn(journal);validate(journal)},async assertCurrent(){}}
   return {ctx,journal,p,row,s}
 }
-test('new photo uploads exclude private fields, skip smaller images and do not requeue linked files on account change',async()=>{
+test('new photo uploads exclude private fields, include smaller images and do not requeue linked files on account change',async()=>{
   const {journal,s,row}=await fixture()
   s.photos.top={id:uid(),blob:jpeg('small')}
   const {pending}=inventory(journal,[])
   const result=await prepareUploads(pending,signal(),async b=>b.size===5?1599:1600)
   assert.equal(result.small.length,1)
+  assert.deepEqual(result.ready.map(item=>item.edge),[1600,1599])
   assert.deepEqual(Object.keys(result.ready[0]).sort(),['blob','created','date','edge','photoId','sessionId','viewId'])
   journal.draft=structuredClone(s)
   rememberUploads(journal,[row])
@@ -43,7 +44,7 @@ test('a verified preview remains offline and only its selected HD file is fetche
   })
   const cloud={async verifyFile(r){calls.push('check '+r.fileId)},async download(r){calls.push('get '+r.fileId);return p.blob}}
   rememberUploads(journal,[row])
-  assert.equal(await keepPreview(ctx,cloud,row,signal(),async()=>jpeg('preview')),true)
+  assert.equal(await keepPreview(ctx,cloud,row,signal(),async()=>jpeg('preview'),async()=>2560),true)
   assert.equal(await s.photos.crown.blob.text(),'preview')
   assert.deepEqual(inventory(journal,list).previews,[row])
   assert.deepEqual(inventory(journal,list).available,[other])
@@ -78,11 +79,11 @@ test('checksum failure, private file change, stale view and small downloads leav
   const {ctx,s,row,p}=await fixture()
   const cloud={async verifyFile(){throw Error('shared')},async download(){return p.blob}}
   const encode=async()=>jpeg('tiny')
-  await assert.rejects(keepPreview(ctx,cloud,{...row,sha256:'a'.repeat(64)},signal(),encode),/changed/)
-  await assert.rejects(keepPreview(ctx,cloud,row,signal(),encode),/shared/)
+  await assert.rejects(keepPreview(ctx,cloud,{...row,sha256:'a'.repeat(64)},signal(),encode,async()=>2560),/changed/)
+  await assert.rejects(keepPreview(ctx,cloud,row,signal(),encode,async()=>2560),/shared/)
   await assert.rejects(getHD(ctx,cloud,row,signal(),async()=>1599),/resolution/)
   ctx.assertCurrent=async()=>{throw Error('stale')}
-  await assert.rejects(keepPreview(ctx,cloud,row,signal(),encode),/stale/)
+  await assert.rejects(keepPreview(ctx,cloud,row,signal(),encode,async()=>2560),/stale/)
   assert.equal(s.photos.crown,p)
 })
 test('new devices can retrieve both angles across a date correction in either order',async()=>{
@@ -117,4 +118,32 @@ test('new device imports one requested custom angle, preserves date, and never o
   assert.equal(inventory(journal,[item]).conflicts.length,1)
   await assert.rejects(getHD(ctx,cloud,item,signal(),async()=>2560),/changed/)
   assert.equal(await saved.photos[item.viewId].blob.text(),'retake')
+})
+
+test('only a matching unlinked JPEG can be counted in both places after a lost reply',async()=>{
+  const {journal,row,p}=await fixture()
+  assert.equal(inventory(journal,[row]).full.length,0)
+  const blocked=inventory(journal,[],new Set([p.id]))
+  assert.equal(blocked.pending.length,0)
+  assert.equal(blocked.conflicts.length,1)
+  const conflict={...row,sha256:'a'.repeat(64)}
+  assert.equal((await verifyInventory(journal,[conflict],signal())).conflicts.length,1)
+  assert.deepEqual((await verifyInventory(journal,[row],signal())).full,[row])
+  rememberUploads(journal,[row])
+  p.blob=jpeg('X'.repeat(row.size))
+  assert.equal((await verifyInventory(journal,[row],signal())).conflicts.length,1)
+})
+test('small saved JPEGs round-trip at the exact size and cannot be replaced even with overstated dimensions',async()=>{
+  const {ctx,journal,row,p}=await fixture()
+  const small={...row,edge:640}
+  journal.sessions=[]
+  const cloud={download:async()=>p.blob,verifyFile:()=>assert.fail('must not replace')}
+  await getHD(ctx,cloud,small,signal(),async()=>640)
+  assert.deepEqual(inventory(journal,[small]).full,[small])
+  const encode=()=>assert.fail('must not resize')
+  for(const candidate of [small,row]){
+    await assert.rejects(keepPreview(ctx,cloud,candidate,signal(),encode,async()=>640),/changed/)
+  }
+  assert.equal(journal.sessions[0].photos.crown.blob,p.blob)
+  await assert.rejects(prepareUploads([p],signal(),async()=>0),/could not be read/)
 })
