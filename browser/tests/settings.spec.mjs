@@ -125,10 +125,14 @@ test('review switches change what Chat does, and usage survives a lock', async (
   let requests = 0;
   await page.route('https://api.openai.com/**', route => {
     requests++;
-    return route.fulfill({ json: {
-      status: 'completed', usage: { input_tokens: 345, output_tokens: 22, total_tokens: 367 },
-      output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify({ tips: ['framing'] }) }] }],
-    } });
+    const text = 'Match the camera height.';
+    return route.fulfill({ contentType: 'text/event-stream', body: [
+      { type: 'response.output_text.delta', item_id: 'm', delta: text },
+      { type: 'response.completed', response: {
+        status: 'completed', usage: { input_tokens: 345, output_tokens: 22, total_tokens: 367 },
+        output: [{ type: 'message', content: [{ type: 'output_text', text }] }],
+      } },
+    ].map(event => 'data: ' + JSON.stringify(event) + '\n\n').join('') });
   });
   await createJournal(page);
   await visit(page, 'Settings');

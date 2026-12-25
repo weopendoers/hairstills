@@ -22,7 +22,7 @@ await rm(join(directory, 'sw.js'));
 
 const files = await previewServer(directory);
 const server = createServer((request, response) => {
-  if (request.method === 'POST' && request.url === '/mock/responses') void answer(request, response);
+  if (request.method === 'POST' && request.url === '/mock/responses') void answer(request, response, 150);
   else files.emit('request', request, response);
 });
 server.listen(port, '127.0.0.1', () => console.log(`Mock Chat preview at http://127.0.0.1:${port}/`));
