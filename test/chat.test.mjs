@@ -594,32 +594,43 @@ test('a key typed in a review is kept only when asked, and a model chosen in Cha
   assert.notEqual(mount(t, { aiSession }) && aiSession.readAI().chatSettings.model, 'gpt-6-luna')
 })
 
-test('the model chosen in Chat survives a lock, before anything can be sent directly', async t => {
+test('Context choices survive a new chat and a lock, before anything can be sent directly', async t => {
   const { vault } = reviewStorage(t)
   let stored = { revision: null, value: null }
   const gate = Promise.withResolvers()
-  const chatModel = { read: async () => stored, save: async (_, value) => { stored = { revision: 'next', value } } }
+  const chatSettings = { read: async () => stored, save: async (_, value) => { stored = { revision: 'next', value } } }
   const ctx = { vault, aiSession: {}, demo: false }
   sessionFor(ctx).key = key
   reviewChoice(ctx, 'text').remember()
-  const first = mount(t, { ...ctx, privateData: { ...savedChats(), chatModel } })
+  const first = mount(t, { ...ctx, privateData: { ...savedChats(), chatSettings } })
   await tick()
   sheet(first.root, 'Context')
   action(first.root, 'Context').click()
-  const [, model] = all(sheet(first.root, 'Context'), node => node.tag === 'select')
+  const [earlier, model] = all(sheet(first.root, 'Context'), node => node.tag === 'select')
+  earlier.value = '0'
+  earlier.dispatchEvent(new Event('change'))
   model.value = 'gpt-6-luna'
   model.dispatchEvent(new Event('change'))
   await tick()
   assert.equal(stored.value.model, 'gpt-6-luna')
+  assert.equal(stored.value.earlier, 0)
+  const contextChoice = root => {
+    sheet(root, 'Context')
+    action(root, 'Context').click()
+    return all(sheet(root, 'Context'), node => node.tag === 'option').find(node => node.selected).value
+  }
+  action(first.root, 'New chat').click()
+  assert.equal(contextChoice(first.root), '0')
   clearAISession(ctx.aiSession)
   sessionFor(ctx).key = key
-  const later = mount(t, { ...ctx, privateData: { ...savedChats(), chatModel: { ...chatModel, read: () => gate.promise } } })
+  const later = mount(t, { ...ctx, privateData: { ...savedChats(), chatSettings: { ...chatSettings, read: () => gate.promise } } })
   type(find(later.root, 'textarea'), 'QUESTION')
   assert.ok(action(later.root, 'Review before sending'))
   gate.resolve(stored)
   await tick()
   assert.ok(action(later.root, 'Send to OpenAI'))
   assert.match(visible(later.root), /costs less than \$0\.01/)
+  assert.equal(contextChoice(later.root), '0')
 })
 
 test('a revoked device key blocks Chat before dispatch and preserves the question', async t => {

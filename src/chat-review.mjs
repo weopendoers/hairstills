@@ -56,7 +56,7 @@ export function openReview({ page, ctx, session, settings, request, framing, app
     context.append(element('h3', 'Check-in details sent with it'))
     for (const row of checkIns) context.append(element('p', detailText(row), 'chat-text'))
   }
-  const images = panel('Cropped copies', 'Each copy starts without its bottom quarter, where a face often shows. Use Adjust crop to keep more or less. Check for faces and other identifying details. The originals stay in your journal.')
+  const images = panel('Cropped copies', 'Each copy starts without its bottom quarter, where a face often shows. Use Adjust crop to change that. At least one edge is always trimmed. Check for faces and other identifying details. The originals stay in your journal.')
   const grid = element('div', '', 'ai-grid')
   images.append(grid)
   const status = stage.status = element('p', '', 'ai-status')

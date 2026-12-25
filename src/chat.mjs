@@ -22,7 +22,7 @@ const minute = () => Math.floor(Date.now() / 60000) * 60000
 
 const emptyChat = (draft = '') => ({
   id: crypto.randomUUID(), draft, turns: [], notice: '', photos: [], framing: new Map(), refs: new Map(), lastRef: 0,
-  earlier: DEFAULT_EARLIER, details: false, temporary: undefined, stored: false, removed: [], saver: null, run: null,
+  details: false, temporary: undefined, stored: false, removed: [], saver: null, run: null,
 })
 
 const icons = {
@@ -106,30 +106,34 @@ export function mountChat(root, ctx) {
   let chat = session.chat ??= emptyChat()
   const page = element('div', '', 'stack chat-page')
   root.append(page)
-  // A model chosen here is kept for this journal until the default changes.
+  // Context choices are kept for this journal. A model chosen there gives way
+  // when the default changes.
   const defaults = session.model + '/' + session.effort
-  if (session.chatSettings?.defaults !== defaults) session.chatSettings = { defaults, model: session.model, effort: session.effort }
+  if (session.chatSettings?.defaults !== defaults) session.chatSettings = {
+    defaults, model: session.model, effort: session.effort, earlier: session.chatSettings?.earlier ?? DEFAULT_EARLIER,
+  }
   const settings = session.chatSettings
   const data = ctx.privateData?.history ? ctx.privateData : null
-  const chosen = () => ({ defaults, model: settings.model, effort: settings.effort })
+  const chosen = () => ({ defaults, model: settings.model, effort: settings.effort, earlier: settings.earlier })
   if (!settings.loaded) {
-    settings.saved = JSON.stringify(chosen())
-    if (!data?.chatModel) settings.loaded = true
-    else void data.chatModel.read().then(({ value }) => {
-      if (value?.defaults !== defaults || !Object.hasOwn(MODELS, value.model) || !EFFORTS.includes(value.effort)) return
-      if (settings.saved !== JSON.stringify(chosen())) return
-      Object.assign(settings, { model: value.model, effort: value.effort })
+    const before = settings.saved = JSON.stringify(chosen())
+    if (!data?.chatSettings) settings.loaded = true
+    else void data.chatSettings.read().then(({ value }) => {
+      if (!value || before !== JSON.stringify(chosen())) return
+      if (EARLIER.includes(value.earlier)) settings.earlier = value.earlier
+      if (value.defaults === defaults && Object.hasOwn(MODELS, value.model) && EFFORTS.includes(value.effort))
+        Object.assign(settings, { model: value.model, effort: value.effort })
       settings.saved = JSON.stringify(chosen())
     }).catch(() => {}).then(() => {
       settings.loaded = true
       view?.refresh()
     })
   }
-  function keepModel() {
+  function keepSettings() {
     const value = chosen()
-    if (!data?.chatModel || settings.saved === JSON.stringify(value)) return
+    if (!data?.chatSettings || settings.saved === JSON.stringify(value)) return
     settings.saved = JSON.stringify(value)
-    void data.chatModel.read().then(({ revision }) => data.chatModel.save(revision, value)).catch(() => {})
+    void data.chatSettings.read().then(({ revision }) => data.chatSettings.save(revision, value)).catch(() => {})
   }
   const urls = new Map()
   // The list of saved chats: undefined until read, null if it cannot be read.
@@ -165,7 +169,7 @@ export function mountChat(root, ctx) {
   // Everything a send would include. The composer estimate and review share it.
   function buildRequest(question) {
     const photos = attached()
-    return { question, photos, earlier: earlierTurns(chat.turns, chat.earlier),
+    return { question, photos, earlier: earlierTurns(chat.turns, settings.earlier),
       checkIns: chat.details ? checkInDetails(ctx.get(), photos) : [] }
   }
 
@@ -419,8 +423,8 @@ export function mountChat(root, ctx) {
         target.temporary = false
         target.saver = null
         if (target.turns.length && !await persist(target)) return false
-        if (first) {
-          target.notice = 'Saved. New chats are saved too, up to the latest ' + DEFAULT_LIMIT + ', until you turn Temporary on again.'
+        if (first || before) {
+          target.notice = 'Saved. New chats are saved too, up to the latest ' + (limit || DEFAULT_LIMIT) + ', until you turn Temporary on again.'
           view?.showNotice()
         }
         return true
@@ -452,7 +456,7 @@ export function mountChat(root, ctx) {
     const costs = element('p', '', 'hint chat-costs')
     function direct() {
       const choice = reviewChoice(ctx, chat.photos.length ? 'photos' : 'text')
-      // Never send directly before the model chosen earlier is known.
+      // Never send directly before the choices made earlier are known.
       return settings.loaded && choice.skip && session.key && !session.stale ? choice : null
     }
     function showNotice(text = chat.notice) {
@@ -602,8 +606,9 @@ export function mountChat(root, ctx) {
       return { dialog, open() {
         const answered = chat.turns.filter(turn => turn.answer).length
         const { label: earlier } = selectField('Earlier messages to send', EARLIER.map(n => [String(n), n ? 'Latest ' + count(n, 'question') + ' and repl' + (n === 1 ? 'y' : 'ies') : 'None']),
-          String(chat.earlier), value => {
-            chat.earlier = Number(value)
+          String(settings.earlier), value => {
+            settings.earlier = Number(value)
+            keepSettings()
             refresh()
           })
         const details = checkbox('Send check-in details', chat.details, value => {
@@ -615,10 +620,10 @@ export function mountChat(root, ctx) {
           earlier, element('p', answered ? count(answered, 'reply').replace('replys', 'replies') + ' in this chat so far. Follow-up questions need earlier messages to make sense.'
             : 'Follow-up questions need earlier messages to make sense.', 'hint'),
           details.label, element('h3', 'Model for Chat'), modelFields(settings, () => {
-            keepModel()
+            keepSettings()
             refresh()
           }),
-          element('p', 'Kept for Chat on this device. Settings has the default for all AI features.', 'hint'))
+          element('p', 'Kept for Chat on this device, like the number of earlier messages. Settings has the default model for all AI features.', 'hint'))
         dialog.showModal()
       } }
     }
@@ -697,7 +702,7 @@ export function mountChat(root, ctx) {
       },
       onStart() {
         review = null
-        keepModel()
+        keepSettings()
         target.run = run
         target.turns.push(turn)
         target.draft = target.notice = ''

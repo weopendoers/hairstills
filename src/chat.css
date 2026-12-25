@@ -72,6 +72,7 @@ body:has(.chat-composing) { height:100dvh; }
 .chat-strip figcaption { font-size:.76rem; line-height:1.25; margin-top:3px; color:var(--muted); }
 .chat-strip figcaption span { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .chat-page .chat-remove { position:absolute; z-index:1; top:-2px; right:-4px; width:44px; min-height:44px; padding:0; border:0; background:transparent; font-size:1.05rem; line-height:1; }
+.chat-page .chat-remove:not(:disabled):hover { background:transparent; }
 .chat-page .chat-remove::before { content:""; position:absolute; inset:8px; z-index:-1; border-radius:50%; background:var(--white); box-shadow:0 1px 4px #0003; }
 .chat-controls { display:flex; gap:6px; align-items:center; }
 .chat-page .chat-tool { padding:6px 12px; border:0; background:#eff4ec; border-radius:22px; }
@@ -128,7 +129,6 @@ html:has(.chat-review-bar) { scroll-padding-bottom:210px; }
 @media(max-width:640px) {
   .chat-welcome:has(.chat-setup:not([hidden])) img { display:none; }
   .chat-cost { flex-basis:100%; }
-  .chat-started .chat-taken { display:none; }
 }
 @media(max-height:620px) {
   .chat-welcome img { display:none; }
