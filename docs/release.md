@@ -46,7 +46,7 @@ A few modules build what is sent or stored. [`scripts/data-flows.mjs`](../script
 "review": { "version": "0.11.0", "note": "Requests are built in smaller steps. Their contents are the same." }
 ```
 
-Edits anywhere else need no record change. Run the check before opening a pull request. `npm run verify` does not include it.
+Edits anywhere else need no record change unless they add one of the entries above. A new web address needs an entry even in a comment. Run the check before opening a pull request. `npm run verify` does not include it.
 
 ```sh
 npm run check:release -- "$(git merge-base origin/main HEAD)"
@@ -57,6 +57,7 @@ The check is a reminder for someone who forgets the disclosure. It compares text
 - New information passed through a module that is not a listed sender, such as a new journal field or a page that hands more to an existing request.
 - Storage names that arrive as a function argument, are imported from another file or are set as a property, and new contents under an existing name.
 - Hosts, features or names that the code assembles from pieces, addresses without `https:`, content security policy sources outside `connect-src` and `form-action` that name no host, and a second use of a feature that is already listed.
+- Browser features that `scripts/data-flows.mjs` does not name.
 - A sender that was moved. The move itself asks for a note. Update the list in the same change.
 - Changes outside the shipped code, such as Cloudflare settings, the Google consent screen and the release tools. Review changes to `scripts/` and `.github/` as changes to the approval boundary.
 
