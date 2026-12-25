@@ -89,9 +89,10 @@ export function checkInDetails(journal, photos) {
   return [...rows.values()].filter(row => Object.keys(row).length > 1)
 }
 
-// The newest answered exchanges, oldest first, within a size limit.
+// The newest answered exchanges, oldest first, within a size limit. A stopped
+// or failed reply was not wanted or not finished, so it stays behind.
 export function earlierTurns(turns, count) {
-  const answered = turns.filter(turn => turn.answer.trim() && turn.status !== 'waiting')
+  const answered = turns.filter(turn => turn.answer.trim() && ['done', 'cut'].includes(turn.status))
   const chosen = []
   let size = 0
   for (const turn of answered.toReversed().slice(0, count)) {
@@ -159,12 +160,8 @@ export function estimateCost({ question = '', earlier = [], photos = [], checkIn
     earlier.reduce((sum, turn) => sum + turn.question.length + turn.answer.length, 0)
   const input = Math.ceil(text / 3) + photos.length * PHOTO_TOKENS
   const [, inputRate, outputRate] = MODELS[model]
-  const cost = output => (input * inputRate + output * outputRate) / 1_000_000
-  return [cost(300), cost(MAX_OUTPUT)]
+  return (input * inputRate + MAX_OUTPUT * outputRate) / 1_000_000
 }
 
-const cents = value => '$' + (Math.ceil(value * 100) / 100).toFixed(2)
-export function costRange([low, high]) {
-  if (high <= 0.01) return 'less than $0.01'
-  return 'about ' + cents(low) + ' to ' + cents(high)
-}
+// The most a question should cost, rounded up. Most cost much less.
+export const costLimit = value => value <= 0.01 ? 'less than $0.01' : 'up to about $' + (Math.ceil(value * 100) / 100).toFixed(2)

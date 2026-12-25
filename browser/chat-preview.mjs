@@ -16,7 +16,12 @@ const module = join(directory, 'ai-provider.mjs');
 const source = await readFile(module, 'utf8');
 const real = 'https://api.openai.com/v1/responses';
 if (!source.includes(real)) throw new Error('The provider address moved. Update this preview.');
-await writeFile(module, source.replaceAll(real, `http://127.0.0.1:${port}/mock/responses`));
+// Simulated users share a browser pane that is often covered. Report the page as
+// visible, as it would be for the person using it.
+const visible = `Object.defineProperties(document, { hidden: { get: () => false }, visibilityState: { get: () => 'visible' } });
+document.addEventListener('visibilitychange', event => event.stopImmediatePropagation(), true);
+`;
+await writeFile(module, visible + source.replaceAll(real, `http://127.0.0.1:${port}/mock/responses`));
 // The changed file no longer matches the offline manifest, so skip the worker.
 await rm(join(directory, 'sw.js'));
 

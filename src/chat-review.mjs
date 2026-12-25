@@ -3,7 +3,8 @@ import { button, element, panel } from './ai-ui.mjs'
 import { photoReview } from './ai-photos.mjs'
 import { OPENAI_ENDPOINT, streamOpenAI } from './ai-provider.mjs'
 import { isCurrent, reviewControls, trackRequest } from './ai-settings.mjs'
-import { MAX_OUTPUT, checkInDetails, checkPhotos, costRange, estimateCost, prepareChat } from './chat-request.mjs'
+import { answerNodes } from './chat-answer.mjs'
+import { MAX_OUTPUT, checkInDetails, checkPhotos, costLimit, estimateCost, prepareChat } from './chat-request.mjs'
 
 const count = (n, noun) => n + ' ' + noun + (n === 1 ? '' : 's')
 
@@ -40,16 +41,22 @@ export function openReview({ page, ctx, session, settings, request, framing, app
   context.append(element('p', question, 'chat-question'))
   if (earlier.length) {
     const list = element('details', '', 'ai-details')
-    list.open = true
-    list.append(element('summary', 'Earlier messages sent with it (' + earlier.length + ')'))
-    for (const turn of earlier) list.append(element('p', turn.question, 'chat-question'), element('p', turn.answer, 'chat-text'))
+    const summary = element('summary', 'Earlier messages sent with it (' + earlier.length + ')')
+    const latest = earlier.at(-1).question
+    summary.append(element('small', 'Latest: ' + (latest.length > 70 ? latest.slice(0, 70) + '…' : latest)))
+    list.append(summary)
+    for (const turn of earlier) {
+      const answer = element('div', '', 'chat-answer')
+      answer.append(...answerNodes(turn.answer))
+      list.append(element('p', turn.question, 'chat-question'), answer)
+    }
     context.append(list)
   }
   if (checkIns.length) {
     context.append(element('h3', 'Check-in details sent with it'))
     for (const row of checkIns) context.append(element('p', detailText(row), 'chat-text'))
   }
-  const images = panel('Cropped copies', 'Check for faces and identifying details. Adjust the edges to keep only the area you want to share. The original stays in your journal.')
+  const images = panel('Cropped copies', 'Each copy starts without its bottom quarter, where a face often shows. Use Adjust crop to keep more or less. Check for faces and other identifying details. The originals stay in your journal.')
   const grid = element('div', '', 'ai-grid')
   images.append(grid)
   const status = stage.status = element('p', '', 'ai-status')
@@ -63,9 +70,9 @@ export function openReview({ page, ctx, session, settings, request, framing, app
     photos.length ? count(photos.length, 'cropped photo') + ' with dates and angles' : 'No photos',
     ...(checkIns.length ? ['Check-in details'] : []),
   ].join(' · ') + '. Hair Stills adds its own fixed instructions.')
-  const cost = element('p', '', 'chat-cost')
+  const cost = element('p', '', 'hint chat-cost')
   const controls = reviewControls(ctx, settings, MAX_OUTPUT, refresh, refreshAction)
-  outgoing.append(cost, controls.node, details)
+  outgoing.append(controls.node, details)
   const choice = reviewChoice(ctx, photos.length ? 'photos' : 'text')
   const remember = rememberReview(outgoing, choice, (photos.length
     ? 'Your next questions with photos, including the crops and earlier messages, go to OpenAI as soon as you tap send. Preview stays available.'
@@ -75,13 +82,13 @@ export function openReview({ page, ctx, session, settings, request, framing, app
     'Stopping a reply may still cost money.', 'hint'))
   const send = button('Send to OpenAI', () => dispatch(), 'primary')
   const back = button('Cancel', () => cancel())
-  const actions = element('div', '', 'row ai-actions')
-  actions.append(back, send)
+  const actions = element('div', '', 'row ai-actions chat-review-bar')
   const preparePhoto = photoReview(stage, live, refresh)
   for (const photo of photos) grid.append(preparePhoto(photo, framing, undefined, true))
   page.replaceChildren(title, context)
   if (photos.length) page.append(images)
-  page.append(outgoing, status, stage.photoIssue, actions)
+  actions.append(status, stage.photoIssue, cost, back, send)
+  page.append(outgoing, actions)
   refresh()
   if (approval?.current()) void sendDirect(page, stage, live, () => dispatch(approval), () => cancel())
   else title.focus()
@@ -90,9 +97,8 @@ export function openReview({ page, ctx, session, settings, request, framing, app
     if (!open) return
     stage.prepared = null
     send.disabled = true
-    cost.textContent = 'Expected cost: ' + costRange(estimateCost(request, settings.model)) + ', charged by OpenAI to your account.'
     if (stage.copies.size !== photos.length) {
-      protocol.textContent = 'Waiting for your crops.'
+      protocol.textContent = cost.textContent = 'Preparing your cropped photos…'
       return
     }
     try { stage.prepared = prepareChat(request, stage.copies, settings) } catch {
@@ -117,6 +123,8 @@ export function openReview({ page, ctx, session, settings, request, framing, app
   function refreshAction() {
     send.disabled = !!document.hidden || stage.waiting || stage.copies.size !== photos.length ||
       !stage.prepared || !controls.ready()
+    if (stage.prepared) cost.textContent = 'Costs ' + costLimit(estimateCost(request, settings.model)) + ' on your OpenAI account.' +
+      (stage.waiting || controls.ready() ? '' : ' Enter an OpenAI key above to send.')
   }
 
   async function dispatch(direct) {

@@ -7,7 +7,7 @@ import { mountChat } from '../src/chat.mjs'
 import { sessionFor, clearAISession, mountAISettings } from '../src/ai-settings.mjs'
 import { OPENAI_ENDPOINT, streamOpenAI } from '../src/ai-provider.mjs'
 import {
-  MAX_EARLIER_CHARS, checkInDetails, checkPhotos, costRange, earlierTurns, estimateCost, fitPhotos, photoChoices, prepareChat,
+  MAX_EARLIER_CHARS, checkInDetails, checkPhotos, costLimit, earlierTurns, estimateCost, fitPhotos, photoChoices, prepareChat,
 } from '../src/chat-request.mjs'
 import { answerNodes, medicalNote, safetyNotes, urgentNote } from '../src/chat-answer.mjs'
 
@@ -198,7 +198,7 @@ test('the first screen says what a key is and what a question costs before anyth
   const visits = []
   const aiSession = {}
   const { root } = mount(t, { aiSession, go: (...args) => visits.push(args) })
-  assert.match(visible(root), /You need an OpenAI key to chat[^]*like a password[^]*OpenAI charges your account for each question\. Expect about \$0\.01 to \$0\.05/)
+  assert.match(visible(root), /You need an OpenAI key to chat[^]*like a password[^]*OpenAI charges your account for each question\. Each costs up to about \$0\.05 with/)
   assert.match(visible(root), /can’t diagnose or recommend treatment/)
   action(root, 'Add a key').click()
   assert.deepEqual(visits, [['settings', { section: 'ai' }]])
@@ -225,15 +225,15 @@ test('Stop keeps the partial reply and the next draft, and a late chunk changes 
   pending.send(delta(' LATE'))
   pending.send(completed('REPLACED'))
   await tick()
-  assert.match(visible(root), /Partial answer[^]*Stopped\. OpenAI may still charge/)
+  assert.match(visible(root), /Partial answer[^]*Stopped\. This question won’t go along[^]*OpenAI may still charge/)
   assert.doesNotMatch(visible(root), /LATE|REPLACED/)
   assert.equal(find(root, 'textarea').value, 'NEXT DRAFT')
   assert.equal(aiSession.readAI().chat.turns.length, 1)
-  action(root, 'Ask again').click()
+  action(root, 'Edit and ask again').click()
   assert.equal(find(root, 'textarea').value, 'QUESTION_ONE\n\nNEXT DRAFT')
-  // The person paid for the partial reply, so it stays and is marked when sent.
   review(root, 'AGAIN')
-  assert.match(find(root, 'pre').textContent, /unfinished/)
+  assert.match(visible(root), /No earlier messages/)
+  assert.doesNotMatch(find(root, 'pre').textContent, /Partial answer/)
 })
 
 test('failed replies keep the question, name the problem without provider text and never retry', async t => {
@@ -265,7 +265,7 @@ test('failed replies keep the question, name the problem without provider text a
     assert.match(visible(root), /QUESTION_ONE/)
     assert.doesNotMatch(visible(root), /PRIVATE_ERROR/)
     if (status === 'quota') assert.match(aiSession.readAI().usage[0].usage, /345 input tokens/)
-    action(root, 'Ask again').click()
+    action(root, 'Edit and ask again').click()
     assert.equal(find(root, 'textarea').value, 'QUESTION_ONE')
     assert.equal(attached(root).length, 1)
     assert.equal(calls, 1)
@@ -429,7 +429,7 @@ test('a stalled check or reply gives up without losing the question', async t =>
   assert.equal(calls, 1)
   t.mock.timers.tick(180_000)
   assert.match(visible(root), /Nothing arrived for 3 minutes/)
-  assert.ok(!action(root, 'Ask again').hidden)
+  assert.ok(!action(root, 'Edit and ask again').hidden)
 })
 
 test('exact version guards reject edited, archived, relabeled, substituted and missing evidence', () => {
@@ -553,7 +553,7 @@ test('clearing or replacing the shared key invalidates an open review, and a one
   action(root, 'Send to OpenAI').click()
   await tick()
   await tick()
-  action(root, 'Ask again').click()
+  action(root, 'Edit and ask again').click()
   action(root, 'Review before sending').click()
   action(root, 'Use another key once').click()
   type(all(root, node => node.type === 'password')[0], key + '-replacement')
@@ -752,16 +752,20 @@ test('a new chat asks about an unsaved one, and a deleted chat is never written 
   assert.equal(privateData.state.rows.length, 1)
 })
 
-test('a saved chat opens from a link, continues with its text and gives new photos fresh numbers', async t => {
+test('a saved chat opens from a link, continues with its text and keeps photo numbers', async t => {
   const id = crypto.randomUUID()
-  const turn = { id: crypto.randomUUID(), at: 60000, status: 'done', question: 'SAVED_QUESTION', answer: 'SAVED_ANSWER', photos: ['P2 · 2026-01-05 · Crown'] }
+  const turn = { id: crypto.randomUUID(), at: 60000, status: 'done', question: 'SAVED_QUESTION', answer: 'SAVED_ANSWER', photos: ['P2 · 2026-01-05 · from 2026-03-12 (check-in 1) · Crown · Earlier 1'] }
   const privateData = savedChats({ limit: 20, rows: [{ id, at: 60000, turns: [turn] }] })
   const requests = []
   const { root } = mount(t, { privateData, options: { chatId: id }, fetchMock: async (_, init) => { requests.push(init); return reply() } })
   await flush()
   assert.match(visible(root), /SAVED_QUESTION[^]*SAVED_ANSWER/)
+  assert.match(visible(root), /No photos attached\. The photos from earlier in this chat won’t go/)
+  action(root, 'Attach that photo again').click()
+  assert.match(attached(root)[0], /^P2 · 2026-01-05/)
   choosePhotos(root, 'PRIVATE_LABEL')
-  assert.match(attached(root)[0], /^P3/)
+  assert.match(attached(root)[1], /^P3 · 2026-03-12/)
+  assert.doesNotMatch(visible(root), /No photos attached/)
   review(root, 'And now?')
   await tick()
   authorize(root)
@@ -792,9 +796,9 @@ test('saved replies survive leaving Chat, and unreadable storage keeps the chat 
   assert.equal(temporary(broken.root).disabled, true)
 })
 
-test('earlier turns stay within count and size, skip unanswered ones and mark unfinished ones', () => {
+test('earlier turns stay within count and size, skip stopped and failed ones and mark cut ones', () => {
   const turn = (n, extra) => ({ question: 'Q' + n, answer: 'A' + n, status: 'done', ...extra })
-  const turns = [turn(1), turn(2, { status: 'stopped' }), turn(3, { answer: '', status: 'failed' }), turn(4), turn(5, { status: 'waiting' })]
+  const turns = [turn(1), turn(2, { status: 'cut' }), turn(3, { status: 'failed' }), turn(6, { status: 'stopped' }), turn(4), turn(5, { status: 'waiting' })]
   assert.deepEqual(earlierTurns(turns, 5).map(item => item.question), ['Q1', 'Q2', 'Q4'])
   assert.deepEqual(earlierTurns(turns, 1).map(item => item.question), ['Q4'])
   assert.deepEqual(earlierTurns(turns, 0), [])
@@ -805,13 +809,13 @@ test('earlier turns stay within count and size, skip unanswered ones and mark un
   assert.throws(() => prepareChat({ question: 'x'.repeat(3001) }, new Map(), { model: 'gpt-6-luna', effort: 'low' }))
 })
 
-test('cost ranges grow with photos and earlier text and never claim to be free', () => {
+test('the cost limit grows with photos and never claims to be free', () => {
   const photos = [{}, {}]
   const [plain, withPhotos] = [estimateCost({ question: 'Q' }, 'gpt-6.2-sol'), estimateCost({ question: 'Q', photos }, 'gpt-6.2-sol')]
   // 1,024 pixels a side is 1,024 patches, or 1,229 tokens each.
-  assert.ok(Math.abs(withPhotos[0] - plain[0] - 2 * 1229 * 2 / 1_000_000) < 1e-9)
-  assert.equal(costRange(plain), 'about $0.01 to $0.05')
-  assert.equal(costRange(estimateCost({ question: 'Q' }, 'gpt-6-luna')), 'less than $0.01')
+  assert.ok(Math.abs(withPhotos - plain - 2 * 1229 * 2 / 1_000_000) < 1e-9)
+  assert.equal(costLimit(plain), 'up to about $0.05')
+  assert.equal(costLimit(estimateCost({ question: 'Q' }, 'gpt-6-luna')), 'less than $0.01')
 })
 
 test('hostile text in notes, earlier replies and labels stays data in one message under fixed rules', () => {

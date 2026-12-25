@@ -124,7 +124,7 @@ export function mountPrivateData(root, ctx, kind) {
     return () => view.remove()
   }
   view.append(node('p', description),
-    node('p', 'Optional, and off at first. Encrypted in this browser and left out of Drive sync and journal backups. Clearing browser data removes it.', 'hint'))
+    node('p', 'Stays off until you turn it on. Encrypted in this browser and left out of Drive sync and journal backups. Clearing browser data removes it.', 'hint'))
   const controller = new AbortController()
   const { signal } = controller
   const urls = new Set()

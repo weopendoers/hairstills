@@ -15,6 +15,9 @@ body:has(.chat-composing) { height:100dvh; }
 .chat-thread {
   overflow:auto; padding:5px; min-height:68px; flex:1; overflow-wrap:anywhere;
   scrollbar-width:thin; scroll-padding-block:6px;
+  /* A shadow at the lower edge shows while there is more to read. */
+  background:linear-gradient(transparent, var(--bg) 70%) bottom / 100% 40px no-repeat local,
+    linear-gradient(transparent, #19391326) bottom / 100% 14px no-repeat scroll;
 }
 .chat-thread:focus-visible { outline-offset:-3px; border-radius:12px; }
 .chat-welcome {
@@ -79,7 +82,16 @@ body:has(.chat-composing) { height:100dvh; }
 .chat-note { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:0 10px; min-height:40px; text-align:center; }
 .chat-costs { font-size:.85rem; }
 .chat-note button { padding:0 6px; font-size:.87rem; text-decoration:underline; text-underline-offset:3px; }
-.chat-cost { padding:10px 12px; background:var(--mint); border-radius:10px; color:var(--ink); }
+.chat-page .chat-review-bar {
+  position:sticky; bottom:calc(var(--capture-bottom, 0px)); z-index:5; flex-flow:row wrap; align-items:center;
+  padding:10px 0; background:var(--bg); border-top:1px solid var(--line);
+}
+.chat-review-bar > .ai-status { flex:1 1 100%; }
+.chat-review-bar > .ai-status:empty { display:none; }
+.chat-cost { flex:1 1 230px; }
+html:has(.chat-review-bar) { scroll-padding-bottom:210px; }
+.chat-page summary small { display:block; margin-top:3px; font-weight:400; color:var(--muted); overflow-wrap:anywhere; }
+.chat-page .chat-attach { min-height:44px; margin:4px 0; }
 .chat-example { display:grid; justify-items:center; gap:8px; margin-top:10px; padding:14px; background:var(--white); border:1px solid var(--line); border-radius:19px; text-align:center; }
 .chat-example-note { text-align:center; padding-top:8px; font-size:.86rem; }
 
@@ -107,8 +119,9 @@ body:has(.chat-composing) { height:100dvh; }
 /* On a phone, leave the space to the conversation. */
 @media(max-width:640px) {
   .chat-welcome:has(.chat-setup:not([hidden])) img { display:none; }
+  .chat-cost { flex-basis:100%; }
   .chat-started .chat-strip img { height:44px; }
-  .chat-started :is(.chat-taken, .chat-strip-note) { display:none; }
+  .chat-started :is(.chat-taken, .chat-strip-note:not(.chat-missing)) { display:none; }
   .chat-started textarea { min-height:2.4em; }
 }
 @media(max-height:620px) {

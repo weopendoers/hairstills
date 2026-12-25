@@ -4,15 +4,15 @@ Open **Chat** to ask about your hair photos in your own words and follow up on t
 
 ## Before you start
 
-Chat needs an OpenAI key. A key is like a password that lets Hair Stills use your own OpenAI account. OpenAI charges that account for each question. The first screen says this and shows a cost range before you type. Every other part of Hair Stills works without a key. In the sample journal, Chat plays a short conversation written in advance and sends nothing.
+Chat needs an OpenAI key. A key is like a password that lets Hair Stills use your own OpenAI account. OpenAI charges that account for each question. The first screen says this and shows a cost limit before you type. Every other part of Hair Stills works without a key. In the sample journal, Chat plays a short conversation written in advance and sends nothing.
 
 ## Ask and follow up
 
-1. Tap **Photos** to attach up to eight saved photos. They stay attached to every question until you remove them. Each photo keeps one label, such as P1, for the whole chat. A removed label is never used again.
+1. Tap **Photos** to attach up to eight saved photos. They stay attached to every question until you remove them. Each photo keeps one label, such as P1, for the whole chat. A label never moves to another photo.
 2. Tap **Context** to change what else goes along: the latest 0, 1, 3, 5 or 10 questions with their replies (5 at first), and check-in details (hair condition, hair length and notes, off at first). Model and reasoning for this visit are here too.
-3. Type a question. The line below the box shows the likely cost for this question with the photos and earlier messages attached.
-4. Tap the arrow to review. The review shows your question, the earlier messages, check-in details and each cropped photo exactly as they will be sent. The first crop trims the lower quarter. At least one edge must be trimmed. Check for faces and other identifying details yourself. **Send to OpenAI** sends one request.
-5. The reply appears as it is written. **Stop** ends it and keeps what arrived. After a stopped or failed reply, **Ask again** puts the question back in the box. Hair Stills never retries by itself, and OpenAI may still charge for a stopped or failed reply.
+3. Type a question. The line below the box shows the most this question should cost with the photos and earlier messages attached. Most cost less. The actual cost appears under the reply.
+4. Tap the arrow to review. The review shows your question, check-in details and each cropped photo as they will be sent. Open **Earlier messages sent with it** to read those. The cost and **Send to OpenAI** stay in view. The first crop trims the lower quarter. At least one edge must be trimmed. Check for faces and other identifying details yourself. **Send to OpenAI** sends one request.
+5. The reply appears as it is written. **Stop** ends it and keeps what arrived. After a stopped or failed reply, **Edit and ask again** puts the question back in the box. A stopped or failed reply is never sent along with later questions. Hair Stills never retries by itself, and OpenAI may still charge for a stopped or failed reply.
 
 You can write the next question while a reply arrives, or open another page and come back. Locking or switching accounts ends the reply.
 
@@ -29,7 +29,7 @@ Every chat starts temporary until you choose otherwise. The **Temporary chat** s
 
 Saving is off at first because chat text can be sensitive and an accidental copy is harder to undo than a missing one. Saved chats hold text only: questions, replies and the date and angle of attached photos. They are encrypted on this device and left out of Drive sync and journal backups. **New chat** and opening another chat ask first if the current one would be lost.
 
-**History** lists saved chats to open, continue, download or delete. Reopening a chat restores its text but not its photos. Attach them again if a follow-up needs them. Questions saved by earlier versions appear in the same list and can be continued. See [private data](private-data.md) for storage details.
+**History** lists saved chats to open, continue, download or delete. Reopening a chat restores its text but not its photos. Chat says so and offers to attach the ones from the latest question again if they are still in the journal under the same date and angle. Questions saved by earlier versions appear in the same list and can be continued. See [private data](private-data.md) for storage details.
 
 ## What keeps replies in bounds
 
@@ -47,7 +47,7 @@ Fixed instructions tell the model to describe only what is visible, name the pho
 
 Chat shares [AI settings and key controls](ai.md#provider-and-cost) with analysis. Each question is one streamed OpenAI Responses request with one user message, no provider conversation ID or tools, a 4,000-token output limit that includes reasoning, and `store: false`. Provider policies can still allow retention. Photo copies are JPEGs with a maximum long edge of 1,024 pixels. Original files, filenames, private angle names and journal IDs stay out of the request. **Exact request text and format** in the review shows the serialized request, with image bytes represented by the JPEGs above it.
 
-Earlier messages are limited to 32,000 characters in total, dropping the oldest first. A partial reply is marked as unfinished when it goes along. Hair Stills clears the question if it recognizes a pasted OpenAI key. Other sensitive text can still be shared.
+Earlier messages are limited to 32,000 characters in total, dropping the oldest first. A reply cut off by the length limit is marked as unfinished when it goes along. Hair Stills clears the question if it recognizes a pasted OpenAI key. Other sensitive text can still be shared.
 
 Text is provisional until the finished response arrives and replaces it. A reply that ends early, reports an error or stays silent for three minutes is marked as failed. A reply cut off by the length limit is kept and says so. Provider error text is never shown. A failed check before sending returns to the draft and says nothing was sent.
 

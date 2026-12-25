@@ -79,7 +79,7 @@ test('says what Chat needs and costs first, then answers a question and a follow
   await visit(page, 'Chat');
   await expect(page.getByText('You need an OpenAI key to chat')).toBeVisible();
   await expect(page.getByText(/A key is like a password/)).toBeVisible();
-  await expect(page.getByText(/OpenAI charges your account for each question\. Expect .*\$0\.0\d/)).toBeVisible();
+  await expect(page.getByText(/OpenAI charges your account for each question\. Each costs .*\$0\.0\d/)).toBeVisible();
   await noOverflow(page);
   await page.screenshot({ path: info.outputPath('first-visit.png') });
   await addKey(page);
@@ -111,7 +111,13 @@ test('says what Chat needs and costs first, then answers a question and a follow
   await input(page).fill('Which of those should I fix first?');
   await page.getByRole('button', { name: 'Review before sending' }).click();
   await expect(page.getByText('Earlier messages sent with it (1)')).toBeVisible();
+  await expect(page.getByText('Latest: Why does my part look wider?')).toBeVisible();
+  await page.getByText('Earlier messages sent with it (1)').click();
   await expect(page.getByText(/I can’t tell the cause from photos/).first()).toBeVisible();
+  // Send stays in reach without scrolling past everything again.
+  await page.evaluate(() => scrollTo(0, 0));
+  await expect(page.getByRole('button', { name: 'Send to OpenAI' })).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: info.outputPath('follow-up-review.png') });
   await page.getByRole('button', { name: 'Send to OpenAI' }).click();
   await expect(thread(page).getByText(/You asked earlier: “Why does my part look wider\?”/)).toBeVisible();
   expect(requests[1].earlier).toHaveLength(1);
@@ -132,7 +138,7 @@ test('streams a reply, stops it, keeps a new draft and lets the person ask again
   await input(page).fill('My next question');
   await page.screenshot({ path: info.outputPath('streaming.png') });
   await page.getByRole('button', { name: 'Stop', exact: true }).click();
-  await expect(thread(page).getByText(/^Stopped\. OpenAI may still charge/)).toBeVisible();
+  await expect(thread(page).getByText(/^Stopped\..* OpenAI may still charge/)).toBeVisible();
   await expect(thread(page).getByText('How should I light the photo?')).toBeVisible();
   await expect(input(page)).toHaveValue('My next question');
 
@@ -140,7 +146,7 @@ test('streams a reply, stops it, keeps a new draft and lets the person ask again
   await page.evaluate(() => { window.mock.hold = false; });
   await ask(page, 'Second question');
   await expect(thread(page).getByText(/rate or quota limit/)).toBeVisible();
-  await thread(page).getByRole('button', { name: 'Ask again' }).last().click();
+  await thread(page).getByRole('button', { name: 'Edit and ask again' }).last().click();
   await expect(input(page)).toHaveValue('Second question');
   await page.getByRole('button', { name: 'Review before sending' }).click();
   await page.getByRole('button', { name: 'Send to OpenAI' }).click();
@@ -220,6 +226,44 @@ test('saves a chat only when asked, then finds, continues, exports and deletes i
   await visit(page, 'Chat');
   await expect(page.getByText(/deleted from your saved chats/)).toBeVisible();
   await expect(temporary(page)).toBeChecked();
+});
+
+test('a key typed during review works once, and a reopened chat offers its photos again', async ({ page }, info) => {
+  const requests = await mockProvider(page);
+  await createJournal(page);
+  await savePhotos(page);
+  await visit(page, 'Chat');
+  await page.getByRole('button', { name: 'Photos', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Photos' }).getByRole('checkbox').first().check();
+  await page.getByRole('dialog', { name: 'Photos' }).getByRole('button', { name: 'Done' }).click();
+  await temporary(page).click();
+  await expect(temporary(page)).not.toBeChecked();
+  await input(page).fill('Is my crown in focus?');
+  await page.getByRole('button', { name: 'Review before sending' }).click();
+  const send = page.getByRole('button', { name: 'Send to OpenAI' });
+  await expect(send).toBeDisabled();
+  const typed = page.getByLabel('OpenAI project key');
+  await typed.click();
+  await page.keyboard.type(key);
+  await expect(typed).toHaveValue(key);
+  await expect(send).toBeEnabled();
+  await expect(send).toHaveCSS('opacity', '1');
+  await page.screenshot({ path: info.outputPath('key-review.png') });
+  await send.click();
+  await expect(thread(page).getByText(/please see a clinician/)).toBeVisible();
+  expect(requests[0].images).toBe(1);
+
+  await navigation(page).getByRole('button', { name: 'Lock journal' }).click();
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Unlock' }).click();
+  await visit(page, 'Chat');
+  await page.getByRole('button', { name: 'History' }).click();
+  await history(page).getByRole('button', { name: /Is my crown in focus/ }).click();
+  await expect(page.getByText(/^No photos attached\./)).toBeVisible();
+  await noOverflow(page);
+  await page.screenshot({ path: info.outputPath('reopened.png') });
+  await page.getByRole('button', { name: 'Attach that photo again' }).click();
+  await expect(page.getByRole('button', { name: /^Remove P1 / })).toBeVisible();
 });
 
 test('attaches what fits from a large comparison and says what was left out', async ({ page }, info) => {

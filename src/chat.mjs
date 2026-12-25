@@ -6,7 +6,7 @@ import { MODELS, ProviderError, ReplyError, usageSummary } from './ai-provider.m
 import { isCurrent, modelFields, sessionFor } from './ai-settings.mjs'
 import { answerNodes, safetyNotes } from './chat-answer.mjs'
 import {
-  DEFAULT_EARLIER, EARLIER, MAX_IMAGES, MAX_OUTPUT, MAX_QUESTION, checkInDetails, costRange, currentPhotos, earlierTurns,
+  DEFAULT_EARLIER, EARLIER, MAX_IMAGES, MAX_OUTPUT, MAX_QUESTION, checkInDetails, costLimit, currentPhotos, earlierTurns,
   estimateCost, fitPhotos, photoChoices,
 } from './chat-request.mjs'
 import { openReview } from './chat-review.mjs'
@@ -17,6 +17,7 @@ import { mountPrivateData } from './private-data.mjs'
 const consumed = new WeakSet()
 const DEFAULT_LIMIT = 20
 const count = (n, noun) => n + ' ' + noun + (n === 1 ? '' : 's')
+const described = photo => photo.title + ' · ' + photo.viewName
 const minute = () => Math.floor(Date.now() / 60000) * 60000
 
 const emptyChat = (draft = '') => ({
@@ -67,7 +68,7 @@ function costText(usage) {
 
 const outcomes = {
   waiting: 'Waiting for a reply…',
-  stopped: 'Stopped. OpenAI may still charge for this question.',
+  stopped: 'Stopped. This question won’t go along with your next one. OpenAI may still charge for it.',
   cut: 'This reply reached the length limit, so the end is missing.',
   failed: 'No complete reply arrived. OpenAI may still charge for this question.',
 }
@@ -79,7 +80,7 @@ function exchange(turn, askAgain) {
   const notes = element('div', '', 'chat-notes')
   const answer = element('div', '', 'chat-answer')
   const outcome = element('p', '', 'hint chat-outcome')
-  const again = button('Ask again', () => askAgain?.(turn), 'chat-again')
+  const again = button('Edit and ask again', () => askAgain?.(turn), 'chat-again')
   const usage = element('p', '', 'hint chat-usage')
   node.append(element('p', turn.question, 'chat-question'))
   if (turn.photos.length) node.append(element('p', turn.photos.join('\n'), 'hint chat-text chat-sources'))
@@ -120,7 +121,12 @@ export function mountChat(root, ctx) {
     return urls.get(photo.id)
   }
   function refFor(photo) {
-    if (!chat.refs.has(photo.id)) chat.refs.set(photo.id, 'P' + ++chat.lastRef)
+    if (!chat.refs.has(photo.id)) {
+      // In a reopened chat, a photo keeps the label its earlier messages use.
+      const used = new Set(chat.refs.values())
+      const before = chat.turns.flatMap(turn => turn.photos).findLast(text => text.replace(/^P\d+ · /, '') === described(photo))?.split(' ')[0]
+      chat.refs.set(photo.id, before && !used.has(before) ? before : 'P' + ++chat.lastRef)
+    }
     return chat.refs.get(photo.id)
   }
   const attached = () => chat.photos.map(photo => ({ ...photo, ref: refFor(photo) }))
@@ -189,6 +195,8 @@ export function mountChat(root, ctx) {
     const row = history?.rows.find(item => item.id === id)
     if (!row) return false
     const next = emptyChat(chat.draft)
+    // Photos picked for a chat that never began come along, like its draft.
+    if (!chat.turns.length) next.photos = chat.photos
     next.id = row.id
     next.turns = row.turns.map(turn => ({ ...turn, photos: [...turn.photos] }))
     next.temporary = !history.limit
@@ -445,7 +453,20 @@ export function mountChat(root, ctx) {
     const context = contextSheet()
     const controls = element('div', '', 'chat-controls')
     controls.append(tool('photo', 'Photos', picker.open), tool('context', 'Context', context.open), action)
-    composer.append(strip, stripNote, input, controls)
+    // Reopening a chat restores only its text. Offer the photos its latest
+    // question used, unless the person removed them during this visit.
+    function earlierPhotos() {
+      const used = chat.turns.findLast(turn => turn.photos.length)?.photos
+      if (!used || chat.refs.size) return null
+      const names = used.map(text => text.replace(/^P\d+ · /, ''))
+      return { found: photoChoices(ctx.get()).filter(photo => names.includes(described(photo))) }
+    }
+    const attach = button('', () => {
+      chat.photos = earlierPhotos().found
+      refresh()
+      input.focus()
+    }, 'chat-attach')
+    composer.append(strip, stripNote, attach, input, controls)
     const footer = element('div', '', 'chat-note')
     footer.append(costs, preview, addKey)
 
@@ -459,16 +480,22 @@ export function mountChat(root, ctx) {
       action.disabled = !running && !input.value.trim()
       openHistory.disabled = fresh.disabled = running
       openHistory.title = fresh.title = running ? 'Stop the reply first' : ''
-      preview.hidden = running || !sending || !input.value.trim()
-      const range = costRange(estimateCost(buildRequest(input.value), settings.model))
+      // Keep its place while typing, so the send button stays put.
+      preview.hidden = running || !sending
+      preview.disabled = !input.value.trim()
+      const limit = costLimit(estimateCost(buildRequest(input.value), settings.model))
       setup.hidden = !!session.key || kind > 0
       // With photos attached the card would push them away.
       addKey.hidden = !!session.key || !setup.hidden && !chat.turns.length
-      setupCost.textContent = 'OpenAI charges your account for each question. Expect ' + range + ' with ' + MODELS[settings.model][0] +
-        ', and more with photos. The rest of Hair Stills works without a key.'
+      setupCost.textContent = 'OpenAI charges your account for each question. Each costs ' + limit + ' with ' + MODELS[settings.model][0] +
+        '. Photos and longer chats can add a few cents. The rest of Hair Stills works without a key.'
       costs.textContent = (sending ? 'Goes straight to OpenAI. ' : 'You check everything before it goes to OpenAI. ') +
-        'This question costs ' + range + '.' + (session.key ? '' : ' Needs an OpenAI key.')
-      strip.hidden = stripNote.hidden = !kind
+        'This question costs ' + limit + '.' + (session.key ? '' : ' Needs an OpenAI key.')
+      strip.hidden = !kind
+      const before = kind || running ? null : earlierPhotos()
+      stripNote.hidden = !kind && !before
+      stripNote.classList.toggle('chat-missing', !!before)
+      attach.hidden = !before?.found.length
       strip.replaceChildren(...attached().map(photo => {
         const item = element('figure')
         const image = element('img')
@@ -486,7 +513,9 @@ export function mountChat(root, ctx) {
         item.append(image, caption, remove)
         return item
       }))
-      stripNote.textContent = 'Cropped copies go with every question until you remove them.'
+      stripNote.textContent = !before ? 'Cropped copies go with every question until you remove them.' :
+        'No photos attached. The photos from earlier in this chat won’t go with your next question.'
+      attach.textContent = before?.found.length === 1 ? 'Attach that photo again' : 'Attach those ' + before?.found.length + ' photos again'
       temporary.input.checked = chat.temporary !== false
       temporary.input.disabled = !data || !history
       temporaryNote.textContent = history === undefined ? 'Checking saved chats…' :
