@@ -1,4 +1,5 @@
-import { expect, openSample, test, visit } from './helpers.mjs';
+import { readFile } from 'node:fs/promises';
+import { createJournal, expect, importPhotos, navigation, openSample, password, syntheticPhoto, test, visit } from './helpers.mjs';
 
 test.use({ actionTimeout: 5_000 });
 
@@ -170,7 +171,7 @@ test('a finger or wheel starting on an unzoomed photo scrolls the page', async (
   }
 });
 
-test('manual alignment and export still work with zoom', async ({ page }) => {
+test('manual alignment works with zoom and outlasts a visit to another page', async ({ page }) => {
   await openPair(page, 'split');
   await page.locator('.compare-alignment summary').first().click();
   const align = page.locator('.compare-alignment').first();
@@ -185,12 +186,145 @@ test('manual alignment and export still work with zoom', async ({ page }) => {
   const images = page.locator('.compare-split-stage').first().locator('img');
   await expect.poll(async () => (await placement(images.nth(0)))[1]).toBeGreaterThan(0);
   await expect.poll(async () => (await placement(images.nth(1)))[1]).toBe(0);
-  await page.getByRole('button', { name: 'Export comparison' }).click();
-  await page.getByLabel('Include reduced photo copies').check();
-  await expect(page.locator('.compare-sheet img').first()).toBeVisible();
+});
+
+// Average colors in a grid over part of an image, to compare a saved picture with the screen.
+const colors = (page, bytes, region) => page.evaluate(async ({ base64, region }) => {
+  const data = Uint8Array.from(atob(base64), char => char.charCodeAt(0));
+  const bitmap = await createImageBitmap(new Blob([data]));
+  const canvas = new OffscreenCanvas(24, 30);
+  const draw = canvas.getContext('2d');
+  draw.imageSmoothingQuality = 'high';
+  const { x, y, width, height } = region ?? { x: 0, y: 0, width: bitmap.width, height: bitmap.height };
+  draw.drawImage(bitmap, x, y, width, height, 0, 0, 24, 30);
+  return { width: bitmap.width, height: bitmap.height, pixels: [...draw.getImageData(1, 1, 22, 28).data] };
+}, { base64: bytes.toString('base64'), region });
+const difference = (one, two) => one.pixels.reduce((sum, value, i) => sum + Math.abs(value - two.pixels[i]), 0) / one.pixels.length;
+
+async function savedBytes(page, name) {
   const download = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Download with photos' }).click();
-  expect((await download).suggestedFilename()).toBe('Hair-Stills-comparison.html');
+  await page.getByRole('button', { name, exact: true }).click();
+  const file = await download;
+  return { name: file.suggestedFilename(), bytes: await readFile(await file.path()) };
+}
+
+test('a saved picture has the pixels, zoom and alignment on screen', async ({ page }) => {
+  await openPair(page);
+  const section = page.locator('.compare-angle').first();
+  const align = section.locator('.compare-alignment');
+  await align.locator('summary').click();
+  await align.getByRole('slider', { name: 'Left / right' }).fill('18');
+  await align.getByRole('slider', { name: 'Size' }).fill('130');
+  await align.locator('summary').click();
+
+  const save = async () => {
+    await section.getByRole('button', { name: /^Save picture of/ }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.locator('.compare-picture img')).toBeVisible();
+    await expect(dialog).toContainText('password does not protect it');
+    const file = await savedBytes(page, 'Save picture');
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    return file;
+  };
+  const full = await save();
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  for (const key of ['ArrowRight', 'ArrowDown', 'ArrowDown']) await page.keyboard.press(key);
+  const zoomed = await save();
+  expect(zoomed.name).toBe('Hair-Stills-comparison.jpg');
+  // Only the plain image header: no camera, place or color data segments.
+  expect(zoomed.bytes.includes('Exif')).toBe(false);
+  expect(zoomed.bytes.includes('http')).toBe(false);
+
+  await page.waitForTimeout(250);
+  await section.evaluate(node => node.scrollIntoView({ block: 'center' }));
+  const frames = section.locator('.compare-viewport');
+  const box = await frames.first().boundingBox();
+  const height = Math.round(1080 * box.height / box.width);
+  const whole = await colors(page, zoomed.bytes);
+  expect(whole.width).toBe(2 * 1080 + 24 + 64);
+  const region = i => ({ x: 32 + i * 1104, y: whole.height - 32 - height, width: 1080, height });
+  const screens = [];
+  for (const i of [0, 1]) {
+    screens.push(await colors(page, await frames.nth(i).screenshot()));
+    expect(difference(await colors(page, zoomed.bytes, region(i)), screens[i])).toBeLessThan(4);
+  }
+  // The same measure notices a picture without the zoom, and photos that swapped places.
+  expect(difference(await colors(page, full.bytes, region(1)), screens[1])).toBeGreaterThan(8);
+  expect(difference(await colors(page, zoomed.bytes, region(0)), screens[1])).toBeGreaterThan(8);
+  // Reset only the alignment: the saved picture must no longer match.
+  await align.locator('summary').click();
+  await align.getByRole('button', { name: 'Reset' }).click();
+  const unaligned = await save();
+  expect(difference(await colors(page, unaligned.bytes, region(1)), screens[1])).toBeGreaterThan(8);
+});
+
+test('a split picture keeps the divider where it is', async ({ page }) => {
+  await openPair(page, 'split');
+  await page.getByRole('slider', { name: 'Divider' }).fill('30');
+  const stage = page.locator('.compare-split-stage').first();
+  await page.getByRole('button', { name: /^Save picture of/ }).first().click();
+  const { bytes } = await savedBytes(page, 'Save picture');
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+  await page.addStyleTag({ content: '.compare-split-divider { visibility: hidden } .compare-split-stage { border-radius: 0 !important }' });
+  await stage.evaluate(node => node.scrollIntoView({ block: 'center' }));
+  const box = await stage.boundingBox();
+  const height = Math.round(1440 * box.height / box.width);
+  const whole = await colors(page, bytes);
+  const picture = await colors(page, bytes, { x: 32, y: whole.height - 32 - height, width: 1440, height });
+  expect(difference(picture, await colors(page, await stage.screenshot()))).toBeLessThan(5);
+});
+
+test('the page of all dates starts photos level and is saved with them', async ({ page }) => {
+  await openPair(page);
+  await page.getByRole('button', { name: 'Share or save this comparison' }).click();
+  await page.getByText('All selected dates and angles on one page').click();
+  const images = page.locator('.compare-sheet img');
+  await expect(images.first()).toBeVisible();
+  // Force one caption to wrap, as a long label does on a phone.
+  await page.locator('.compare-sheet figcaption').first().evaluate(node => { node.textContent += ' · Earlier photo version · P12'; });
+  const [first, second] = [await images.nth(0).boundingBox(), await images.nth(1).boundingBox()];
+  expect(Math.abs(first.y - second.y)).toBeLessThan(1);
+  const { name, bytes } = await savedBytes(page, 'Save page with photos');
+  expect(name).toBe('Hair-Stills-comparison.html');
+  expect(bytes.includes('data:image/jpeg;base64,')).toBe(true);
+});
+
+async function saveCheckIn(page, hue) {
+  await visit(page, 'Capture');
+  if (await page.getByRole('button', { name: 'Continue to photos' }).isVisible()) {
+    await page.getByRole('button', { name: 'Continue to photos' }).click();
+  }
+  await importPhotos(page, [await syntheticPhoto(page, { hue })]);
+  await expect(page.getByRole('button', { name: 'Front, photo added' })).toBeVisible();
+  await page.getByRole('button', { name: 'Save check-in' }).click();
+  await expect(page).toHaveTitle('Hair Stills · Journal');
+}
+
+test('alignment is still there after locking and unlocking, and is never stored', async ({ page }) => {
+  await createJournal(page);
+  await saveCheckIn(page, 20);
+  await saveCheckIn(page, 200);
+  await visit(page, 'Compare');
+  const align = page.locator('.compare-alignment').first();
+  await align.locator('summary').click();
+  await align.getByRole('slider', { name: 'Up / down' }).fill('-23');
+  await expect(align).toContainText('until you log out or close this page');
+  await navigation(page).getByRole('button', { name: 'Lock journal' }).click();
+  const unlock = async () => {
+    await page.getByLabel('Password', { exact: true }).fill(password);
+    await page.getByRole('button', { name: 'Unlock' }).click();
+    await expect(page).toHaveTitle('Hair Stills · Overview');
+    await visit(page, 'Compare');
+  };
+  await unlock();
+  await expect(align.locator('summary')).toContainText('Adjusted');
+  await expect(align.getByRole('slider', { name: 'Up / down', includeHidden: true })).toHaveValue('-23');
+  const stored = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]));
+  expect(stored).not.toContain('shift');
+  await page.reload();
+  await unlock();
+  await expect(align.locator('summary')).toContainText('Not lined up');
 });
 
 test('an enlarged journal photo zooms, pans and swipes without mixing them up', async ({ page }, info) => {

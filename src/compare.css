@@ -78,7 +78,6 @@
 
 .compare-alignment {
   min-width: 0;
-  padding-inline: .25rem;
   color: var(--green);
 }
 
@@ -91,7 +90,7 @@
   overflow-wrap: anywhere;
   border: 1px solid var(--line);
   border-radius: 12px;
-  padding-inline: .8rem;
+  padding-inline: .6rem;
   background: var(--white);
 }
 
@@ -102,7 +101,7 @@
 
 .compare-alignment[open] {
   background: var(--white);
-  padding-block-end: .75rem;
+  padding: 0 .25rem .75rem;
   border-radius: .75rem;
 }
 
@@ -520,6 +519,49 @@ figcaption.compare-pair > .compare-caption:last-child {
   margin-block-start: .7rem;
 }
 
+.compare-picture img {
+  display: block;
+  max-width: 100%;
+  max-height: 52dvh;
+  margin-inline: auto;
+  border: 1px solid var(--line);
+  border-radius: .5rem;
+}
+
+.compare-report {
+  border-block-start: 1px solid var(--line);
+  padding-block-start: .5rem;
+}
+
+.compare-report summary {
+  min-height: 44px;
+  padding-block: .65rem;
+  font-weight: 500;
+  color: var(--green);
+  cursor: pointer;
+}
+
+.compare-report > :not(summary) {
+  margin-block-start: .7rem;
+}
+
+.compare-below {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  justify-content: space-between;
+  gap: 0 .35rem;
+}
+
+.compare-below > button {
+  padding-inline: .7rem;
+  margin-block-start: .4rem;
+}
+
+.compare-below > .compare-alignment[open] {
+  flex: 1 1 100%;
+}
+
 .compare-sheet {
   padding: .8rem;
   border: 1px solid var(--line);
@@ -533,17 +575,17 @@ figcaption.compare-pair > .compare-caption:last-child {
   gap: .5rem;
 }
 
-@media (max-width: 32rem) {
-  .compare-sheet section {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
 .compare-sheet h3 {
   grid-column: 1 / -1;
 }
 
+/* Captions of one row share a height, so the photos start level. */
 .compare-sheet figure {
+  display: grid;
+  grid-row: span 2;
+  grid-template-rows: subgrid;
+  align-content: start;
+  margin: 0;
   padding: .4rem;
   border-radius: .5rem;
   border: 1px solid var(--line);

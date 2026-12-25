@@ -1,6 +1,7 @@
 import { angleNames, chronologicalSessions, labels } from './shared.mjs';
 
 const dateFormat = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' });
+export const conditions = { dry: 'Dry', damp: 'Damp', wet: 'Wet', unknown: 'Condition unknown' };
 
 export function sessionLabels(journal) {
   const sessions = chronologicalSessions(journal);

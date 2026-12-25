@@ -1,13 +1,20 @@
-// Apply only to the viewer. Each slider changes a CSS variable on the target,
-// so dragging never reopens a photo or changes evidence used for a review.
-// Keyed by the images in the open journal, so an adjustment outlasts a visit to
-// another page and disappears when the journal closes. Nothing is saved.
-const byPair = new WeakMap();
-export function alignmentFor(baseline, photo) {
-  if (!byPair.has(baseline.blob)) byPair.set(baseline.blob, new WeakMap());
-  const photos = byPair.get(baseline.blob);
-  if (!photos.has(photo.blob)) photos.set(photo.blob, {});
-  return photos.get(photo.blob);
+// Alignment changes only how Compare shows a photo. It never edits a photo or
+// the evidence used for a review. It stays in this page's memory across a lock,
+// under photo IDs, and holds nothing but offsets and a size. Never store it.
+const kept = new Map();
+let owner;
+export function forgetAlignments() { kept.clear(); }
+globalThis.addEventListener?.('pagehide', forgetAlignments);
+
+// Returns the lookup for one journal. Opening a different journal forgets the last one.
+export function alignmentsFor(journalId) {
+  if (journalId !== owner) forgetAlignments();
+  owner = journalId;
+  return (baseline, photo) => {
+    const pair = baseline.id + '/' + photo.id;
+    if (!kept.has(pair)) kept.set(pair, {});
+    return kept.get(pair);
+  };
 }
 
 function show(target, key, value) {
@@ -66,7 +73,7 @@ export function alignPhoto(target, values, date) {
   function mountControls() {
     const hint = document.createElement('p');
     hint.className = 'hint';
-    hint.textContent = 'Move this photo to match the baseline. Your saved photo does not change. Reset to undo.';
+    hint.textContent = 'Move this photo to match the baseline. Your saved photo does not change. This stays until you log out or close this page.';
     details.append(hint, adjustments(target, values, [
       ['shift-x', 'Left / right', -50, 50, 0, 1],
       ['shift-y', 'Up / down', -50, 50, 0, 1],
