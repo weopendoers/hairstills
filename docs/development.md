@@ -1,6 +1,6 @@
 # Development recommendation
 
-This document records the original plan. See the [V0 overview](../README.md) for shipped scope. The owner subsequently authorized development and temporary hosting with a private source repository. V0 brings dated photo exports forward. Full synchronization and quantitative measurements remain future work.
+This document records the original plan. See the [current overview](../README.md) for implemented scope. The owner subsequently authorized development and temporary hosting with a private source repository. V0 brings dated photo exports forward. The 0.1.0 work adds optional encrypted journal sync, all 33 observation topics and instant capture. The earlier milestone and timer proposals below are historical. Automatic physical measurements and area percentages still require repeatability studies.
 
 ## What to decide first
 

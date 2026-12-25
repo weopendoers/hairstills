@@ -1,0 +1,165 @@
+import assert from 'node:assert/strict'
+import {readFile} from 'node:fs/promises'
+import {registerHooks} from 'node:module'
+import {setImmediate} from 'node:timers/promises'
+import test from 'node:test'
+import {emptyJournal} from '../src/shared.mjs'
+
+const appURL=new URL('../src/app.mjs',import.meta.url)
+const index=await readFile(new URL('../src/index.html',import.meta.url),'utf8')
+
+class Element {
+  children=[]
+  textContent=''
+  value=''
+  markup=''
+  hidden=false
+
+  set innerHTML(markup){
+    this.markup=markup
+    this.children=Array.from(markup.matchAll(/<[a-z][^>]+\sid="([^"]+)"[^>]*>/gi),match=>{
+      const child=new Element()
+      child.id=match[1]
+      return child
+    })
+  }
+
+  append(...children){this.children.push(...children)}
+  replaceChildren(){this.innerHTML=''}
+  querySelectorAll(){return []}
+  querySelector(){return new Element()}
+  setAttribute(){}
+  focus(){}
+
+  find(id){
+    if(this.id===id)return this
+    for(const child of this.children){
+      const match=child.find(id)
+      if(match)return match
+    }
+  }
+}
+
+async function fixture(t,{configured,existing=false,linked=false}){
+  const root=new Element()
+  root.innerHTML=index
+  const get=id=>root.find(id)
+  const doc=Object.assign(new EventTarget(),{getElementById:get,createElement:()=>new Element()})
+  const win=Object.assign(new EventTarget(),{scrollTo(){},setInterval(){}})
+  const nav={onLine:!linked}
+  let openedGoogle=0,openedSync=0,unlockCount=0,changeCount=0,account,renderStorage,googleFlow
+  let storage={enabled:linked,result:{kind:linked?'reconnect':'off'}}
+  const appFixture={
+    exists:async()=>existing,
+    unlock:async()=>{unlockCount++;return {journal:emptyJournal()}},
+    createJournalSync({drive}){
+      account=drive
+      return {
+        changed:()=>changeCount++,busy:()=>false,mountStatus(){},close(){},
+        read:()=>storage,
+        subscribe(callback){renderStorage=callback;callback()},
+      }
+    },
+    mountGoogleStart(root,options){openedGoogle++;googleFlow=options},
+    mountSync(){openedSync++},
+  }
+  for(const [key,value] of Object.entries({document:doc,window:win,navigator:nav,BroadcastChannel:undefined,appFixture})){
+    const previous=Object.getOwnPropertyDescriptor(globalThis,key)
+    Object.defineProperty(globalThis,key,{value,configurable:true,writable:true})
+    t.after(()=>{
+      if(previous)Object.defineProperty(globalThis,key,previous)
+      else delete globalThis[key]
+    })
+  }
+
+  const modules={
+    './config.mjs':`export const GOOGLE_CLIENT_ID = ${JSON.stringify(configured?'fixture-client':'')}`,
+    './vault.mjs':'export const {exists,unlock}=globalThis.appFixture; export const create=()=>{},restore=()=>{}',
+    './sample.mjs':'export const study=()=>{},sample=()=>{}',
+    './sync.mjs':'export const {createJournalSync,mountSync,mountGoogleStart}=globalThis.appFixture',
+  }
+  const hooks=registerHooks({resolve(specifier,context,next){
+    if(context.parentURL?.startsWith(appURL.href+'?')&&Object.hasOwn(modules,specifier)){
+      return {shortCircuit:true,url:'data:text/javascript,'+encodeURIComponent(modules[specifier]+'\n// '+context.parentURL)}
+    }
+    return next(specifier,context)
+  }})
+  t.after(()=>hooks.deregister())
+  await import(appURL.href+'?fixture='+encodeURIComponent(t.name))
+  await setImmediate()
+
+  return {
+    get,
+    main:()=>get('main').markup,
+    counts:()=>({openedGoogle,openedSync,unlockCount,changeCount}),
+    connection:()=>account?.connection,
+    async unlock(){
+      get('password').value='fictional password'
+      get('auth').onsubmit({preventDefault(){}})
+      await setImmediate()
+    },
+    openFromGoogle(connection){
+      storage={enabled:true,result:{kind:'waiting'}}
+      googleFlow.onOpen({journal:emptyJournal()},connection)
+    },
+    connect(email){
+      nav.onLine=true
+      account.connection={email}
+      storage={enabled:true,result:{kind:'synced'}}
+      renderStorage()
+    },
+  }
+}
+
+test('configured onboarding offers Google first, with local, sample and backup routes',async t=>{
+  const app=await fixture(t,{configured:true})
+  assert.match(app.main(),/<button class="primary" id="google">Continue with Google<\/button><button id="start">This browser only/)
+  assert.match(app.main(),/Drive stores an encrypted copy/)
+  assert.ok(app.get('sample'))
+  app.get('restore').onclick()
+  assert.ok(app.get('file'))
+  app.get('back').onclick()
+  app.get('start').onclick()
+  assert.match(app.main(),/Your journal stays encrypted in this browser/)
+  app.get('back').onclick()
+  assert.equal(app.counts().openedGoogle,0)
+  app.get('google').onclick()
+  assert.equal(app.counts().openedGoogle,1)
+  assert.doesNotMatch(app.get('bar').markup,/Local journal/)
+  const connection={email:'sample@example.invalid'}
+  app.openFromGoogle(connection)
+  assert.equal(app.connection(),connection)
+  assert.equal(app.get('storage-mode').textContent,'Google Drive · sample@example.invalid')
+})
+
+test('unconfigured onboarding explains Drive availability and opens local setup',async t=>{
+  const app=await fixture(t,{configured:false})
+  assert.match(app.main(),/Google Drive is unavailable/)
+  assert.equal(app.get('google'),undefined)
+  app.get('start').onclick()
+  assert.match(app.main(),/Create your journal/)
+  assert.equal(app.counts().openedGoogle,0)
+})
+
+test('returning browser-only users unlock locally and can opt in from Journal',async t=>{
+  const app=await fixture(t,{configured:true,existing:true})
+  assert.match(app.main(),/unlock it offline/)
+  await app.unlock()
+  assert.equal(app.get('storage-mode').textContent,'This browser only')
+  assert.equal(app.get('cloud').textContent,'Set up Drive sync')
+  assert.deepEqual(app.counts(),{openedGoogle:0,openedSync:0,unlockCount:1,changeCount:0})
+  app.get('cloud').onclick()
+  assert.equal(app.counts().openedSync,1)
+  assert.equal(app.counts().changeCount,0)
+})
+
+test('a linked journal opens offline and updates the account label when reconnected',async t=>{
+  const app=await fixture(t,{configured:true,existing:true,linked:true})
+  await app.unlock()
+  assert.equal(app.get('storage-mode').textContent,'Google Drive · Sync paused')
+  assert.equal(app.get('cloud').textContent,'Reconnect Google Drive')
+  assert.equal(app.counts().openedGoogle,0)
+  app.connect('sample@example.invalid')
+  assert.equal(app.get('storage-mode').textContent,'Google Drive · sample@example.invalid')
+  assert.equal(app.get('cloud').textContent,'Manage Drive sync')
+})

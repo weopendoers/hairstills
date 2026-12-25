@@ -24,7 +24,7 @@ button.danger,.problem{color:#982d1c}
 .stack{display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
 .panel{background:white;padding:clamp(16px,3vw,26px);border:1px solid var(--line);border-radius:20px;min-width:0}
 #bar{background:#fffefa;border-bottom:1px solid var(--line)}
-.bar-inner,#main,#credits{width:min(1060px,92%);margin-inline:auto}
+.bar-inner,#main,#credits,.hm-update{width:min(1060px,92%);margin-inline:auto}
 .bar-inner,.hm-heading,#credits{justify-content:space-between}
 .bar-inner{min-height:80px;padding:10px 0}
 .hm-brand{gap:10px;font-weight:710;font-size:21px;letter-spacing:-.7px;padding:0;border:0;background:transparent;color:var(--ink);text-align:left;line-height:1.15}
@@ -39,6 +39,11 @@ button.danger,.problem{color:#982d1c}
 #credits{font-size:13px;border-top:1px solid var(--line);padding:14px 0 calc(14px + env(safe-area-inset-bottom));color:var(--green)}
 #credits span{color:var(--muted);margin-left:4px}
 #credits button{font-size:13px;padding:4px 0}
+.hm-update,.hm-journal-change{background:var(--mint);border-radius:14px;padding:12px 16px}
+.hm-update{margin-top:16px}
+.hm-update .hint:empty,.hm-update-status:empty{display:none}
+.hm-journal-change{margin-bottom:18px}
+#storage-mode{overflow-wrap:anywhere}
 .hm-eyebrow{font-size:.76rem;font-weight:660;letter-spacing:.12em;color:var(--green);text-transform:uppercase}
 .hm-start{display:grid;grid-template-columns:1fr 1fr;gap:clamp(20px,6vw,68px);align-items:center;margin:clamp(10px,6vh,68px) auto}
 .hm-start h1,.hm-empty h2{font-family:Georgia,serif;font-weight:450;letter-spacing:-.045em}
@@ -48,6 +53,7 @@ button.danger,.problem{color:#982d1c}
 .hm-actions button{padding:13px 19px}
 .hm-start .hint{font-size:.89rem}
 .hm-start .quiet,.hm-empty .quiet{padding:4px 0;justify-self:start;text-decoration:underline;text-underline-offset:4px}
+.hm-start-links{column-gap:18px}
 .hm-study{padding:clamp(14px,2.5vw,26px);background:#eff2e8;border-radius:24px}
 .hm-study .hm-heading{margin-bottom:15px}
 .hm-study figure{margin:0}
