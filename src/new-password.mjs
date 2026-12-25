@@ -15,7 +15,8 @@ function easyToGuess(password) {
   // Typing a short password or a year twice adds length but hardly any work.
   const plain = password.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
   const once = plain.replace(/(.{3,}?)\1+/gu, '$1')
-  if (/^(.+?)\1+$/u.test(plain) || (once !== plain && [...once].length < 12)) return true
+  if (plain.length * 2 > password.length &&
+    (/^(.+?)\1+$/u.test(plain) || (once !== plain && [...once].length < 10))) return true
   const text = [...password.toLowerCase().replace(COMMON, '\0')]
   const pairs = new Set()
   let count = 0

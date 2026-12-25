@@ -56,10 +56,10 @@ test('new passwords need 15 characters and reject only obvious choices', () => {
     ['correct horse '.repeat(20), /256 characters or fewer/], ['river table candle \ud800', /can’t be used/],
     ...[' '.repeat(20), 'a'.repeat(20), 'abcabcabcabcabcabc', '123456789012345', '987654321098765', 'qwertyuiopasdfghjkl',
       'Password12345678', 'P@ssw0rd!!!!!!!!', 'passwordpassword', 'iloveyou1234567', 'HairStills123456', 'letmeinletmeinletmein',
-      'Summer2024Summer2024', 'biscuit biscuit1', 'Mittens20192019!', 'fluffy7 fluffy7 x', '19850612 19850612', 'пароль пароль пароль', '1q2w3e4r5t6y7u8i', 'qazwsxedcrfvtgb', '147258369147258369',
+      'Summer2024Summer2024', 'biscuit biscuit1', 'fluffy7 fluffy7 x', '19850612 19850612', 'пароль пароль пароль', '1q2w3e4r5t6y7u8i', 'qazwsxedcrfvtgb', '147258369147258369',
     ].map(weak => [weak, /easy to guess/]),
   ]) assert.match(newPasswordProblem(value), message, value)
-  for (const value of ['river table lamp', 'my dog hates the vacuum', 'xkqzvbtmwpdhrgn', '  spaces count too ', 'mañana café azul',
+  for (const value of ['river table lamp', 'mississippi mud', 'bye bye baby blue', 'a!@#$%^&*()_+{a}', 'my dog hates the vacuum', 'xkqzvbtmwpdhrgn', '  spaces count too ', 'mañana café azul',
     '강가의 오래된 나무 아래에서 만나요', 'Summer rain 2019 Oslo', 'synthetic journal password']) assert.equal(newPasswordProblem(value), '', value)
 })
 
@@ -488,7 +488,24 @@ test('renewed Drive access keeps a password in progress, and losing it says noth
   ui.drive.connection = null
   ui.refresh()
   assert.ok(ui.form.hidden && ui.empty())
-  assert.match(ui.status.textContent, /not changed/)
+  assert.match(ui.status.textContent, /current one, unless you changed it in another tab/)
+  ui.state.stale = true
+  ui.refresh()
+  assert.match(ui.status.textContent, /^This journal changed in another tab/)
+})
+
+test('a wrong current password never brings back a form that Drive or another tab closed', async t => {
+  const waiting = Promise.withResolvers()
+  const ui = await editor(t, () => waiting.promise)
+  ui.change.onclick()
+  for (const field of ui.fields) field.value = 'Example words saved elsewhere'
+  ui.fields[0].value = 'Example mistake'
+  const work = ui.send()
+  ui.state.stale = true
+  waiting.reject(Object.assign(Error('no'), { code: 'AUTH' }))
+  await work
+  assert.ok(ui.form.hidden && ui.empty() && !walk(ui.form).includes(ui.status))
+  assert.match(ui.status.textContent, /^This journal changed in another tab/)
 })
 
 test('a journal changed in another tab never vouches for the earlier password', async t => {

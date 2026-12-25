@@ -4,6 +4,12 @@ import { placeProblem } from './password-reveal.mjs'
 
 const safeErrors = new Set(['PASSWORD_CHANGE', 'AUTH', 'PASSWORD', 'DEVICE', 'DEVICE_CANCELED', 'CONFLICT'])
 
+// Another tab may have changed the password without this one knowing yet.
+export const UNFINISHED = 'You didn’t finish changing your password here. Keep using your current one, unless you changed it in another tab.'
+export const changedText = result => (result.pending ? 'Password changed here. Retry Drive sync before switching devices.' :
+  result.synced ? 'Password updated here and in Drive.' : 'Password updated in this browser.') +
+  ' Download a new encrypted backup.' + (result.deviceRemoved ? ' Set up Face ID or your passkey again.' : '')
+
 // The host checks the active vault and Drive version. Only submit invokes
 // verification, so choosing a method never triggers a passkey prompt.
 export function mountPasswordSettings(root, ctx, { signal, refreshDevice, setBusy }) {
@@ -99,11 +105,9 @@ export function mountPasswordSettings(root, ctx, { signal, refreshDevice, setBus
     scope = mode
     connection = account
     reset()
-    // Another tab can change the password itself, so never vouch for the old one.
-    if (interrupted) {
-      tell(stale ? 'This journal changed in another tab. If you changed the password there, use the new one.' :
-        'Your password was not changed. Keep using the current one.')
-    }
+    // Being out of date outranks anything said earlier about the password.
+    if (stale) tell('This journal changed in another tab. If you changed the password there, use the new one.')
+    else if (interrupted) tell(UNFINISHED)
     hint.textContent = stale ? 'Reopen this journal before changing its password.' :
       loading ? 'Checking sync settings…' : blocked ? 'Reconnect the linked account and turn on journal sync before updating this password.' :
       enabled ? 'Sync all devices before changing your password. Already changed it elsewhere? Use the latest password from your Drive journal.' :
@@ -191,9 +195,7 @@ export function mountPasswordSettings(root, ctx, { signal, refreshDevice, setBus
       const result = await work
       if (signal.aborted) return
       reset()
-      tell((result.pending ? 'Password changed here. Retry Drive sync before switching devices.' :
-        result.synced ? 'Password updated here and in Drive.' : 'Password updated in this browser.') +
-        ' Download a new encrypted backup.' + (result.deviceRemoved ? ' Set up Face ID or your passkey again.' : ''))
+      tell(changedText(result))
       backup.hidden = !ctx.go
       if (result.deviceRemoved) refreshDevice()
       change.focus()
@@ -212,7 +214,7 @@ export function mountPasswordSettings(root, ctx, { signal, refreshDevice, setBus
         setBusy(false)
         if (!form.hidden) next.disable(adoptDrive)
         update()
-        if (keep) problem('That isn’t your current password. Your new password is still filled in.', current.input)
+        if (keep && !form.hidden) problem('That isn’t your current password. Your new password is still filled in.', current.input)
       }
     }
   }

@@ -155,7 +155,7 @@ test('a lock during a password change explains that the earlier password still w
   await openChange(page, password);
   await press(page, 'Suggest a password');
   await page.clock.runFor(6 * 60_000);
-  await expect(page.locator('#unlock-info')).toContainText('You didn’t finish changing your password. Keep using your current one.');
+  await expect(page.locator('#unlock-info')).toContainText('You didn’t finish changing your password here. Keep using your current one');
   await field(page, 'Password').pressSequentially(password);
   await press(page, 'Show password');
   await expect(page.locator('#password-visible')).toHaveText(password);
@@ -235,7 +235,7 @@ test('leaving a password change halfway says nothing changed', async ({ page }) 
   await openChange(page, password);
   await press(page, 'Suggest a password');
   await press(page, 'Close settings');
-  await expect(dialogText(page)).toContainText('Keep using your current one.');
+  await expect(dialogText(page)).toContainText('Keep using your current one');
   await page.keyboard.press('Escape');
   await lock(page);
   await expect(page.locator('#unlock-info')).not.toContainText('finish changing');
@@ -253,7 +253,7 @@ for (const after of [false, true]) {
     if (after) await page.waitForFunction(() => window.changeSaved);
     await press(page, 'Close settings');
     await page.evaluate(() => window.releaseChange());
-    await expect(dialogText(page)).toContainText(after ? 'Use your new password from now on.' : 'Keep using your current password.');
+    await expect(dialogText(page)).toContainText(after ? 'Use your new password from now on.' : 'Keep using your current one');
     await page.keyboard.press('Escape');
     await lock(page);
     await unlock(page, after ? longer : password);
@@ -266,6 +266,17 @@ test('locking while a change is being saved says to try the new password first',
   await holdChange(page, true);
   await submitChange(page);
   await page.waitForFunction(() => window.changeSaved);
+  await press(page, 'Close settings');
+  // A second attempt that is left behind must not vouch for the earlier password.
+  await openChange(page, password);
+  await field(page, 'New journal password').fill('another set of words');
+  await press(page, 'Close settings');
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await openChange(page, password);
+  await field(page, 'New journal password').fill('another set of words');
+  await field(page, 'Confirm new password').fill('another set of words');
+  await press(page, 'Save new password');
+  await expect(page.getByText('Wait for sync', { exact: false })).toBeVisible();
   await press(page, 'Close settings');
   await lock(page);
   await expect(page.locator('#unlock-info')).toContainText('Try it first, then the one before it.');
