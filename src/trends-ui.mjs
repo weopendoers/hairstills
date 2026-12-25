@@ -200,17 +200,17 @@ function graph(series, range, actions, others) {
   // Up to nine check-ins fit side by side on a phone, so nothing hides off screen.
   if (slots.length <= 9) plot.classList.add('tr-fit')
   const crossesYears = range.sessions[0]?.date.slice(0, 4) !== range.sessions.at(-1)?.date.slice(0, 4)
-  // An event on a day without a check-in sits on the line between its neighbors.
+  // Each event day without a check-in gets its own line between its neighbors.
   const eventSessions = new Set()
-  const eventsBefore = new Set()
-  let eventsAfter = false
+  const eventsBefore = new Map()
+  const eventsAfter = new Set()
   if (!paired) for (const { date, session } of range.events) {
     const sameDate = session.date === date && slots.some(([{ id }]) => id === session.id) ? session
       : range.sessions.find(item => item.date === date)
     const next = range.sessions.find(item => item.date > date)
     if (sameDate) eventSessions.add(sameDate.id)
-    else if (next) eventsBefore.add(next.id)
-    else eventsAfter = true
+    else if (next) eventsBefore.set(next.id, (eventsBefore.get(next.id) ?? new Set()).add(date))
+    else eventsAfter.add(date)
   }
   const sameDay = new Map()
   let ordinal = 1
@@ -259,8 +259,14 @@ function graph(series, range, actions, others) {
       tick.append(line)
     }
     if (eventSessions.has(session.id)) tick.classList.add('tr-mark')
-    if (eventsBefore.has(session.id)) action.append(node('span', undefined, 'tr-event-line'))
-    if (eventsAfter && session === slots.at(-1)[0]) action.append(node('span', undefined, 'tr-event-line tr-event-last'))
+    const lines = (dates, className = '') => [...dates].forEach((_date, index) => {
+      const line = node('span', undefined, 'tr-event-line' + className)
+      line.style.setProperty('--shift', (className ? index - dates.size + 1
+        : session === slots[0][0] ? index : index - (dates.size - 1) / 2) * Math.min(9, 36 / dates.size) + 'px')
+      action.append(line)
+    })
+    lines(eventsBefore.get(session.id) ?? [])
+    if (session === slots.at(-1)[0]) lines(eventsAfter, ' tr-event-last')
     action.append(area, tick)
     plot.append(action)
   }

@@ -232,6 +232,21 @@ test('an event keeps the day it happened on the chart, in the journal and in Cap
   await length.scrollIntoViewIfNeeded();
   await noOverflow(page);
 
+  // Another day gets its own line. It is removed again before the rest of the test.
+  const events = page.locator('details', { hasText: 'Haircuts and other events' });
+  const later = await page.evaluate(() => { const date = new Date(Date.now() - 5 * 86400000); return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-'); });
+  await events.getByRole('button', { name: 'Add event' }).click();
+  await page.getByLabel('Date', { exact: true }).fill(later);
+  await page.getByRole('dialog').getByRole('combobox').selectOption('cut');
+  await page.getByRole('button', { name: 'Save event' }).click();
+  await expect(length.locator('.tr-event-line')).toHaveCount(2);
+  const [left, right] = await length.locator('.tr-event-line').evaluateAll(lines => lines.map(line => line.getBoundingClientRect().left));
+  expect(right - left).toBeGreaterThan(7);
+  await events.getByRole('button', { name: /^Haircut · / }).click();
+  await page.getByRole('button', { name: 'Remove event' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove event' }).last().click();
+  await expect(length.locator('.tr-event-line')).toHaveCount(1);
+
   await visit(page, 'Journal');
   await expect(page.locator('.hm-event')).toHaveText('Routine change · ' + dates[1].text + 'New shampoo');
 

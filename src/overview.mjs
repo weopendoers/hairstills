@@ -27,12 +27,13 @@ export function filterCheckIns(sessions, names, {query='', from='', to='', inclu
   const terms = queryText.split(/\s+/)
   const calendar = new Intl.DateTimeFormat('en-US',{dateStyle:'long',timeZone:'UTC'})
   return sessions.filter(s => {
-    if (from && s.date < from || to && s.date > to) return false
+    const days = [s.date, ...(s.events || []).map(event => eventDate(event, s))]
+    if (!days.some(day => (!from || day >= from) && (!to || day <= to))) return false
     if (!normalized) return true
     const title = titles?.get(s.id)
     if (ordinal && !title?.endsWith(' · Check-in '+ordinal[1])) return false
     if (month) {
-      return [s.date, ...(s.events || []).map(event => eventDate(event, s))].some(day => {
+      return days.some(day => {
         const [year,m,d] = day.split('-')
         return Number(m) === month && Number(d) === Number(date[2]) && (!date[3] || year === date[3])
       })

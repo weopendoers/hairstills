@@ -72,6 +72,10 @@ test('charts, months, cut intervals, search and exports use the real date', asyn
   assert.equal(filterCheckIns(journal.sessions, angleNames(journal), { query: 'Feb 1' }).length, 1)
   assert.equal(filterCheckIns(journal.sessions, angleNames(journal), { query: 'Feb 2' }).length, 0)
 
+  const between = (from, to) => filterCheckIns(journal.sessions, angleNames(journal), { from, to }).length
+  assert.equal(between('2026-02-01', '2026-02-28'), 1)
+  assert.equal(between('2026-01-11', '2026-01-31'), 0)
+
   const { records } = JSON.parse(await readableFile(journal, 'json', true).text())
   const row = records.find(item => item.type === 'event')
   assert.equal(row.date, '2026-02-01')
