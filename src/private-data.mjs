@@ -36,12 +36,41 @@ function activityControls(body, data, { enabled, rows, revision, missed }, run) 
   body.append(list)
 }
 
-function historyControls(body, data, { limit, rows, revision }, run, download) {
+const saved = count => count + (count === 1 ? ' saved chat' : ' saved chats')
+
+function historyControls(body, data, { limit, rows, revision }, run, download, open) {
+  if (rows.length) {
+    const list = node('ul', '', 'chat-saved')
+    for (const { id, at, turns, older } of rows) {
+      const title = turns[0].question
+      const row = node('li')
+      const choose = button('', () => open?.(id), 'quiet chat-open')
+      choose.append(node('span', title.length > 90 ? title.slice(0, 90) + '…' : title),
+        node('small', time(at) + ' · ' + turns.length + (turns.length === 1 ? ' question' : ' questions') +
+          (older ? ' · saved by an earlier version' : '')))
+      const menu = node('details', '', 'chat-row-menu')
+      const summary = node('summary', 'More')
+      summary.setAttribute('aria-label', 'More for ' + title.slice(0, 60))
+      const actions = node('div', '', 'row')
+      actions.append(button('Download', () => {
+        if (confirm('Download this chat as an unencrypted file? Anyone with the file can read it.'))
+          return run(() => data.exportHistory(revision, download, id), 'Download requested. Check your downloads.', { download: true })
+      }), button('Delete', () => {
+        if (confirm('Delete this saved chat? This cannot be undone. Downloaded copies will remain.'))
+          return run(() => data.deleteChat(id, revision), 'Chat deleted.')
+      }, 'danger'))
+      menu.append(summary, actions)
+      row.append(choose, menu)
+      list.append(row)
+    }
+    body.append(list)
+  } else body.append(node('p', limit ? 'No saved chats yet.' : 'No saved chats. Saving is off.', 'hint'))
+
   const controls = node('div', '', 'row')
-  const label = node('label', 'Save new exchanges ')
+  const label = node('label', 'Save new chats ')
   const select = node('select')
   for (const count of limits) {
-    const option = node('option', count ? 'Latest ' + count : 'Off')
+    const option = node('option', count ? 'Keep the latest ' + count : 'Off')
     option.value = String(count)
     select.append(option)
   }
@@ -49,59 +78,44 @@ function historyControls(body, data, { limit, rows, revision }, run, download) {
   label.append(select)
   const apply = button('Apply', () => {
     const count = Number(select.value)
-    const removed = rows.length - count
-    if (removed > 0 && !confirm((count ? 'Delete the oldest ' + removed + ' saved exchanges?' : 'Stop saving and delete all saved exchanges?') +
+    const removed = count ? rows.filter(row => !row.older).length - count : rows.length
+    if (removed > 0 && !confirm((count ? 'Delete the ' + removed + ' oldest saved chats?' : 'Stop saving and delete ' + saved(rows.length) + '?') +
       ' This cannot be undone. Downloaded copies will remain.')) {
       select.value = String(limit)
       apply.disabled = true
       return
     }
-    return run(() => data.setHistoryLimit(count, revision), count ? 'Saving up to ' + count + ' exchanges.' : 'Chat history is off.')
+    return run(() => data.setHistoryLimit(count, revision), count ? 'Saving new chats. Keeping the latest ' + count + '.' : 'Saving is off.')
   })
   apply.disabled = true
   select.onchange = () => { apply.disabled = Number(select.value) === limit }
   controls.append(label, apply)
   body.append(controls)
-  if (!rows.length) return body.append(node('p', 'No saved exchanges.', 'hint'))
-
-  const list = node('details')
-  list.append(node('summary', 'Saved exchanges (' + rows.length + ')'))
-  const content = node('div', '', 'stack')
-  for (const { at, question, answer, id } of rows) {
-    const row = node('details')
-    row.append(node('summary', time(at) + ' · ' + question.slice(0, 65) + (question.length > 65 ? '…' : ''), 'hm-text'),
-      node('h3', 'You'), node('p', question, 'hm-text'), node('h3', 'Assistant'), node('p', answer, 'hm-text'),
-      button('Delete exchange', () => {
-        if (confirm('Delete this saved exchange? This cannot be undone. Downloaded copies will remain.'))
-          return run(() => data.deleteChat(id, revision), 'Exchange deleted.')
-      }, 'danger'))
-    content.append(row)
-  }
-  list.append(content)
+  if (!rows.length) return
   const transfers = node('div', '', 'row')
-  transfers.append(button('Download readable JSON', () => {
-    if (confirm('Download all saved questions and answers as an unencrypted file? Anyone with the file can read it. Keep it somewhere private.'))
+  transfers.append(button('Download all chats', () => {
+    if (confirm('Download all saved chats as an unencrypted file? Anyone with the file can read it. Keep it somewhere private.'))
       return run(() => data.exportHistory(revision, download), 'Download requested. Check your downloads.', { download: true })
-  }), button('Clear chat history', () => {
-    if (confirm('Delete all saved exchanges? This cannot be undone. Your saving choice and downloaded copies will remain.'))
-      return run(() => data.clearHistory(revision), 'Chat history cleared.')
+  }), button('Delete all chats', () => {
+    if (confirm('Delete ' + saved(rows.length) + '? This cannot be undone. Your saving choice and downloaded copies will remain.'))
+      return run(() => data.clearHistory(revision), 'Saved chats deleted.')
   }, 'danger'))
-  body.append(list, transfers)
+  body.append(transfers)
 }
 
 const lists = {
   activity: {
-    title: 'Activity log', read: data => data.activity(), render: activityControls,
+    title: 'Activity log', events: ['activity'], read: data => data.activity(), render: activityControls,
     description: 'See when this journal was unlocked here, plus Drive syncs, backups, exports and requests to OpenAI. It starts when you turn it on and cannot show anything earlier or wrong password attempts. It keeps the latest 50 with their time to the minute, and no names, photos or message text. A request can still fail after sending.',
   },
   chats: {
-    title: 'Chat history', read: data => data.history(), render: historyControls,
-    description: 'Choose a limit here, then check Save for each reply you want to keep. Only the text is saved, never photos. Saved exchanges are never added to new requests automatically. The oldest drops off when you reach your limit.',
+    title: 'Chat history', events: ['conversations', 'chats'], read: data => data.history(), render: historyControls,
+    description: 'Open a saved chat to read it or carry on. Only the text is saved, never photos. Temporary chats never appear here. The oldest drops off when you reach your limit.',
   },
 }
 
 export function mountPrivateData(root, ctx, kind) {
-  const { title, description, read, render } = lists[kind]
+  const { title, description, events, read, render } = lists[kind]
   const data = ctx.privateData
   const view = node('div', '', 'stack')
   root.append(view)
@@ -136,6 +150,7 @@ export function mountPrivateData(root, ctx, kind) {
     setTimeout(() => { if (urls.delete(url)) URL.revokeObjectURL(url) }, 30000)
   }
 
+  const open = ctx.openChat ?? (id => ctx.go?.('chat', { chatId: id }))
   const status = node('p', '', 'hint')
   status.setAttribute('role', 'status')
   const body = node('div', '', 'stack')
@@ -156,7 +171,7 @@ export function mountPrivateData(root, ctx, kind) {
       // A focus check should not close an exchange or reset a pending choice.
       if (displayed && state.revision === displayed.revision && state.missed === displayed.missed) return
       body.replaceChildren()
-      render(body, data, state, run, download)
+      render(body, data, state, run, download, open)
       displayed = { revision: state.revision, missed: state.missed }
       status.textContent = message
       status.hidden = !message
@@ -172,7 +187,7 @@ export function mountPrivateData(root, ctx, kind) {
       body.append(button('Try again', () => refresh({ focus: true })))
       if (error.code === 'DAMAGED') body.append(button('Delete unreadable list and turn off', () => {
         if (confirm('Delete this unreadable list and stop saving? This cannot be undone.'))
-          return run(() => data.resetDamaged(kind, error.revision), 'List deleted. Saving is off.')
+          return run(() => data.resetDamaged(error.kind ?? kind, error.revision), 'List deleted. Saving is off.')
       }, 'danger'))
     }
     if (focus && !status.hidden) {
@@ -205,7 +220,7 @@ export function mountPrivateData(root, ctx, kind) {
       if (signal.aborted && !download && !data.signal.aborted) ctx.sessionNotice?.(title + ' · ' + success)
     }
   }
-  data.events.addEventListener(kind, () => refresh(), { signal })
+  for (const name of events) data.events.addEventListener(name, () => refresh(), { signal })
   window.addEventListener('focus', () => {
     // An error panel (null) can recover. Leave an initial or post-action read alone.
     if (displayed !== undefined) void refresh({ background: true })
