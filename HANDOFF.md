@@ -202,7 +202,7 @@ Updated 2026-12-25. Keep this section current so that anyone can continue after 
 
 **Owner decisions.** Release tested work first, then release the rest when it is tested. Pushing, merging and deploying that work is authorized. Still ask before deleting branches or worktrees, sending paid AI requests or changing Google permissions.
 
-**Release 0.11.0** contains wave one. It is prepared on `release/0.11.0`, which was cut from `fix/real-features` at `d3ea8de`. Chat is hidden through `CHAT` in `src/app.mjs`, passed on as `ctx.chat`. When 2A merges, undo that: restore Chat in `navNames`, the six-column phone navigation in `src/style.css`, the Settings review rows and text, the shell and smoke tests, and the skipped Chat test in `browser/tests/settings.spec.mjs`.
+**Release 0.11.0** is live since 2026-12-25 from `main` at `90ba0e1`. It contains wave one. The [release run](https://github.com/weopendoers/hairstills/actions/runs/51859666766) passed and checked every live file. The lead then checked the live sample at phone and desktop sizes. The in-app browser pane cannot register any service worker, on this or other sites, so offline start was checked in Chrome on the same commit served locally. Chat is hidden through `CHAT` in `src/app.mjs`, passed on as `ctx.chat`. When 2A merges, undo that: restore Chat in `navNames`, the six-column phone navigation in `src/style.css`, the Settings review rows and text, the shell and smoke tests, and the skipped Chat test in `browser/tests/settings.spec.mjs`.
 
 **Unfinished work.** Each branch is a worktree of the same name under `.work/`. Reports come from its session. Read `git log` and `git status` there first.
 
@@ -239,7 +239,7 @@ Update this after each step. Put evidence in [docs/progress.md](docs/progress.md
 | 1C Trends | Done | `fix/trends-focus` `2f55ccd`, merged | 822 unit, 82 browser on branch | 12 testers in 6 rounds. Part width on Top photos fixed by lead | Past lengths need a photo |
 | 1D Settings and sample | Done | `fix/settings-groups` `31164cd`, merged | 801 unit, 28 browser on branch | 7 testers, no blocker left | Last three wording changes in combined round |
 | 1E Release checks | Done | `fix/release-checks` `ac3446e`, merged | 791 unit, 4 browser on branch | Not user-facing. 4 reviewers | No real CI run yet. `main` must require the `browser` job |
-| 1 Lead items and integration | Done, releasing as 0.11.0 | `fix/real-features` `d3ea8de` | 822 unit, 88 browser pass | Phone and desktop testers reached all goals, no blocker, would keep using it | Four majors remain in the follow-ups above |
+| 1 Lead items and integration | Done, live in 0.11.0 | `fix/real-features` `d3ea8de` | 822 unit, 88 browser pass | Phone and desktop testers reached all goals, no blocker, would keep using it | Four majors remain in the follow-ups above |
 | 2A Chat | In progress | `fix/chat-conversations` | | |  |
 | 2B Passwords | In progress | `fix/password-strength` | | |  |
 | 2 Integration | Not started | | | | |
