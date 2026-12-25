@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { beforeEach, test } from 'node:test'
-import { create, exists, restore, unlock, validate } from '../src/vault.mjs'
+import { deviceAvailable } from '../src/passkey.mjs'
+import { create, exists, hasDeviceUnlock, restore, unlock, unlockWithDevice, validate } from '../src/vault.mjs'
 import { archiveRetakes, emptyJournal, removeHistoryPhoto, writer } from '../src/shared.mjs'
 import { accountSlot } from '../src/accounts.mjs'
 import { generateRecoveryKey } from '../src/recovery.mjs'
@@ -806,4 +807,177 @@ test('account slots isolate journals, checkpoint IDs and photo objects without c
   await assertJournal((await unlock(secret, first)).journal, expected)
   await assertJournal((await unlock(PASSWORD)).journal, local.journal)
   assert.ok([...storage.databases.keys()].every(name => !name.includes('fictional-id')))
+})
+
+function mockPlatform(t) {
+  const id = crypto.getRandomValues(new Uint8Array(16))
+  const output = crypto.getRandomValues(new Uint8Array(32))
+  const platform = {
+    enabled: true, flags: 5, output, id, creates: 0, gets: 0,
+    async create({ publicKey }) {
+      this.creates++
+      this.creation = publicKey
+      return {
+        type: 'public-key', rawId: id.buffer.slice(0),
+        getClientExtensionResults: () => ({ prf: { enabled: this.enabled } }),
+      }
+    },
+    async get({ publicKey }) {
+      this.gets++
+      this.request = publicKey
+      await this.beforeGet?.()
+      const auth = new Uint8Array(37)
+      auth[32] = this.flags
+      return {
+        type: 'public-key', rawId: this.id.buffer.slice(0),
+        response: { authenticatorData: auth.buffer },
+        getClientExtensionResults: () => ({ prf: { results: { first: this.output?.buffer.slice(0) } } }),
+      }
+    },
+  }
+  for (const [name, value] of Object.entries({
+    isSecureContext: true,
+    PublicKeyCredential: { isUserVerifyingPlatformAuthenticatorAvailable: async () => true },
+    navigator: { credentials: platform },
+  })) {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, name)
+    Object.defineProperty(globalThis, name, { configurable: true, value })
+    t.after(() => {
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor)
+      else delete globalThis[name]
+    })
+  }
+  return platform
+}
+
+test('explicit device setup and local revocation leave journal, backup and manual access intact', async t => {
+  const platform = mockPlatform(t)
+  const expected = journalWithObservations()
+  const password = generateRecoveryKey()
+  const owner = await create(password, expected)
+  const before = await owner.backup()
+  assert.equal(await deviceAvailable(), true)
+  assert.equal(await hasDeviceUnlock(), false)
+  await assert.rejects(unlockWithDevice(), { code: 'DEVICE' })
+  await assert.rejects(owner.enableDeviceUnlock(PASSWORD), { code: 'AUTH' })
+  assert.equal(platform.creates, 0)
+  await owner.enableDeviceUnlock(password)
+  assert.equal(platform.creates, 1)
+  assert.equal(platform.gets, 1)
+  assert.equal(platform.creation.authenticatorSelection.userVerification, 'required')
+  assert.equal(platform.creation.authenticatorSelection.authenticatorAttachment, 'platform')
+  assert.equal(platform.request.userVerification, 'required')
+  assert.deepEqual(platform.request.allowCredentials[0].id, platform.id)
+  assert.equal(platform.request.extensions.prf.eval.first.length, 32)
+  assert.equal(await hasDeviceUnlock(), true)
+  const local = storage.stores.get('vault')
+  const record = local.get('device-unlock')
+  assert.deepEqual(Object.keys(record).sort(), ['id', 'input', 'iv', 'revision', 'version', 'wrapped'])
+  assert.equal(record.wrapped.byteLength, 48)
+  const backup = await owner.backup()
+  assert.ok(Buffer.from(await before.arrayBuffer()).equals(Buffer.from(await backup.arrayBuffer())))
+  for (const bytes of [Buffer.from(await backup.arrayBuffer()), Buffer.from(record.wrapped),
+    Buffer.from(JSON.stringify([record, platform.creation, platform.request]))]) {
+    assert.ok(!bytes.includes(password) && !bytes.includes(platform.output))
+  }
+  await assert.rejects(owner.enableDeviceUnlock(password), { code: 'CONFLICT' })
+  owner.close()
+  const reopened = await unlockWithDevice()
+  await assertJournal(reopened.journal, expected)
+  const marker = crypto.randomUUID()
+  await reopened.save(emptyJournal(), { syncMarker: marker })
+  reopened.close()
+  const current = await unlockWithDevice()
+  assert.equal(current.syncMarker, marker)
+  await assert.rejects(current.revokeDeviceUnlock(PASSWORD), { code: 'AUTH' })
+  assert.equal(await hasDeviceUnlock(), true)
+  await current.revokeDeviceUnlock(password)
+  current.close()
+  assert.deepEqual(Object.keys(storage.stores.get('vault').get('device-unlock')), ['revision'])
+  assert.equal(await hasDeviceUnlock(), false)
+  await assert.rejects(unlockWithDevice(), { code: 'DEVICE' })
+  const fallback = await unlock(password)
+  await assertJournal(fallback.journal, emptyJournal())
+  assert.equal(platform.creates, 1)
+  assert.equal(platform.gets, 3)
+  isolatedStorage()
+  const restored = await restore(backup, password)
+  assert.equal(await hasDeviceUnlock(), false)
+  await assertJournal(restored.journal, expected)
+})
+
+test('missing PRF, cancellation, invalid verification and failed writes never install access', async t => {
+  const platform = mockPlatform(t)
+  const owner = await create(SHORT_PASSWORD, emptyJournal())
+  for (const [patch, code] of [
+    [{ enabled: false }, 'DEVICE'],
+    [{ flags: 1 }, 'DEVICE_CANCELED'],
+    [{ flags: 4 }, 'DEVICE_CANCELED'],
+    [{ output: undefined }, 'DEVICE'],
+    [{ output: new Uint8Array(31) }, 'DEVICE'],
+    [{ id: new Uint8Array(8) }, 'DEVICE_CANCELED'],
+    [{ beforeGet() { throw Error('Synthetic credential error') } }, 'DEVICE_CANCELED'],
+  ]) {
+    const original = { ...platform }
+    Object.assign(platform, patch)
+    await assert.rejects(owner.enableDeviceUnlock(SHORT_PASSWORD), error =>
+      error.code === code && !error.message.includes('Synthetic'))
+    assert.equal(await hasDeviceUnlock(), false)
+    Object.assign(platform, { beforeGet: null }, original)
+  }
+  storage.interruptNextWrite = 'put'
+  await assert.rejects(owner.enableDeviceUnlock(SHORT_PASSWORD), { name: 'QuotaExceededError' })
+  assert.equal(await hasDeviceUnlock(), false)
+  await owner.enableDeviceUnlock(SHORT_PASSWORD)
+  storage.interruptNextWrite = 'put'
+  await assert.rejects(owner.revokeDeviceUnlock(SHORT_PASSWORD), { name: 'QuotaExceededError' })
+  assert.equal(await hasDeviceUnlock(), true)
+  const original = platform.output
+  platform.output = crypto.getRandomValues(new Uint8Array(32))
+  await assert.rejects(unlockWithDevice(), { code: 'DEVICE' })
+  platform.output = original
+  await unlockWithDevice()
+  await unlock(SHORT_PASSWORD)
+})
+
+test('device key is bound to slot, journal and authenticated record even with identical PRF output', async t => {
+  mockPlatform(t)
+  const owner = await create(PASSWORD, journal())
+  await owner.enableDeviceUnlock(PASSWORD)
+  const record = storage.stores.get('vault').get('device-unlock')
+  const options = { slot: await accountSlot('fictional-03') }
+  await restore(await owner.backup(), PASSWORD, options)
+  assert.equal(await hasDeviceUnlock(options), false)
+  const account = [...storage.databases.values()].at(-1)
+  account.get('vault').set('device-unlock', structuredClone(record))
+  await assert.rejects(unlockWithDevice(options), { code: 'DEVICE' })
+  new Uint8Array(record.wrapped)[0] ^= 1
+  await assert.rejects(unlockWithDevice(), { code: 'DEVICE' })
+  new Uint8Array(record.wrapped)[0] ^= 1
+  const replacement = isolatedStorage()
+  await create(PASSWORD, emptyJournal())
+  replacement.stores.get('vault').set('device-unlock', structuredClone(record))
+  await assert.rejects(unlockWithDevice(), { code: 'DEVICE' })
+  await unlock(PASSWORD)
+})
+
+test('closing, aborting and concurrent revocation invalidate pending device operations', async t => {
+  const platform = mockPlatform(t)
+  const owner = await create(PASSWORD, journal())
+  const other = await unlock(PASSWORD)
+  platform.beforeGet = () => owner.close()
+  await assert.rejects(owner.enableDeviceUnlock(PASSWORD), { name: 'AbortError' })
+  assert.equal(await hasDeviceUnlock(), false)
+  platform.beforeGet = () => other.revokeDeviceUnlock(PASSWORD)
+  await assert.rejects(other.enableDeviceUnlock(PASSWORD), { code: 'CONFLICT' })
+  assert.equal(await hasDeviceUnlock(), false)
+  platform.beforeGet = null
+  await other.enableDeviceUnlock(PASSWORD)
+  const controller = new AbortController()
+  platform.beforeGet = () => controller.abort()
+  await assert.rejects(unlockWithDevice({ signal: controller.signal }), { name: 'AbortError' })
+  platform.beforeGet = () => other.revokeDeviceUnlock(PASSWORD)
+  await assert.rejects(unlockWithDevice(), { code: 'CONFLICT' })
+  assert.equal(await hasDeviceUnlock(), false)
+  await unlock(PASSWORD)
 })

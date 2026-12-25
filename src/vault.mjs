@@ -1,10 +1,12 @@
 import { cloneJournal, VIEWS } from './shared.mjs'
 import { METRIC_BY_ID, validObservationValue } from './metrics.mjs'
+import { openDevice, protectDevice } from './passkey.mjs'
 import { vaultDatabase } from './accounts.mjs'
 
 const VAULT_STORE = 'vault'
 const PHOTO_STORE = 'photos'
 const HEADER_KEY = 'journal'
+const DEVICE_KEY = 'device-unlock'
 const MAX_PHOTO = 4 * 1024 * 1024
 const MAX_MANIFEST = 64 * 1024 * 1024
 const JPEG = 'image/jpeg'
@@ -283,14 +285,18 @@ function requirePassword(password) {
   // Reject unpaired UTF-16 surrogates before TextEncoder can replace them.
   const unpairedSurrogate = /[\uD800-\uDFFF]/u
   if (typeof password !== 'string' || password.length < 6 || password.length > 256 || unpairedSurrogate.test(password)) {
-    throw failure('PASSWORD', 'Enter a password with 6 to 256 characters.')
+    throw failure('PASSWORD', 'Enter your recovery key or a password with 6 to 256 characters.')
   }
+}
+
+function derivation(salt) {
+  return { name: 'PBKDF2', hash: 'SHA-256', salt, iterations: ITERATIONS }
 }
 
 async function deriveKey(password, salt) {
   const material = await crypto.subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveKey'])
   return crypto.subtle.deriveKey(
-    { name: 'PBKDF2', hash: 'SHA-256', salt, iterations: ITERATIONS },
+    derivation(salt),
     material,
     { name: 'AES-GCM', length: 256 },
     false,
@@ -379,7 +385,7 @@ async function readManifest(key, header) {
   try {
     bytes = await unseal(key, 'manifest', header.revision, header.ciphertext)
   } catch {
-    throw failure('AUTH', 'The password is incorrect or the encrypted journal could not be authenticated.')
+    throw failure('AUTH', 'Check your recovery key or password. The encrypted journal could not be authenticated.')
   }
   try {
     const manifest = JSON.parse(decoder.decode(bytes))
@@ -518,26 +524,129 @@ async function commit(db, expected, { header, writes, deletes }, activeWrites) {
   }
 }
 
+function journalId(header) {
+  return Array.from(header.salt, byte => byte.toString(16).padStart(2, '0')).join('')
+}
+
+function deviceScope(db, header) {
+  return db.name + ':' + journalId(header)
+}
+
+function deviceConflict() {
+  return failure('CONFLICT', 'The journal or device setting changed. Reopen the journal and try again.')
+}
+
+// Keep device data in its own local record. A revision-only tombstone prevents
+// an older enrollment from restoring access after another tab revoked it.
+async function deviceState(db) {
+  const tx = db.transaction([VAULT_STORE], 'readonly')
+  const store = tx.objectStore(VAULT_STORE)
+  const header = store.get(HEADER_KEY)
+  const device = store.get(DEVICE_KEY)
+  await transactionDone(tx)
+  return { header: header.result, device: device.result }
+}
+
+async function saveDevice(db, expected, next, signal) {
+  signal.throwIfAborted()
+  const tx = db.transaction([VAULT_STORE], 'readwrite', { durability: 'strict' })
+  const done = transactionDone(tx)
+  const abort = () => {
+    try { tx.abort() } catch { /* Already committed or aborted. */ }
+  }
+  signal.addEventListener('abort', abort, { once: true })
+  const store = tx.objectStore(VAULT_STORE)
+  const header = store.get(HEADER_KEY)
+  const device = store.get(DEVICE_KEY)
+  let conflict = false
+  device.onsuccess = () => {
+    if (header.result?.revision !== expected.header.revision ||
+        device.result?.revision !== expected.device?.revision) {
+      conflict = true
+      tx.abort()
+      return
+    }
+    store.put(next, DEVICE_KEY)
+  }
+  try {
+    await done
+  } catch (error) {
+    if (conflict) throw deviceConflict()
+    throw error
+  } finally {
+    signal.removeEventListener('abort', abort)
+  }
+}
+
 function vault(db, key, journal, header, refs) {
   const activeWrites = new Set()
+  const lifetime = new AbortController()
 
   function checkOpen() {
     if (!key) throw failure('CLOSED', 'The journal is locked.')
   }
 
+  async function changeDevice(password, enable, signal) {
+    checkOpen()
+    requirePassword(password)
+    const operation = signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal
+    operation.throwIfAborted()
+    const expected = await deviceState(db)
+    operation.throwIfAborted()
+    if (expected.header?.revision !== header.revision || (enable && expected.device?.wrapped)) {
+      throw deviceConflict()
+    }
+
+    // Confirm possession independently of the open session. Only enrollment
+    // needs temporary raw key bytes. Never export the in-use CryptoKey.
+    const salt = expected.header.salt
+    let next
+    if (enable) {
+      const material = await crypto.subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveBits'])
+      const bytes = new Uint8Array(await crypto.subtle.deriveBits(derivation(salt), material, 256))
+      try {
+        const candidate = await crypto.subtle.importKey('raw', bytes, 'AES-GCM', false, ['decrypt'])
+        await readManifest(candidate, expected.header)
+        next = await protectDevice(deviceScope(db, expected.header), bytes, operation)
+      } finally {
+        bytes.fill(0)
+      }
+    } else {
+      const candidate = await deriveKey(password, salt)
+      await readManifest(candidate, expected.header)
+      next = { revision: crypto.randomUUID() }
+    }
+    await saveDevice(db, expected, next, operation)
+  }
+
   return {
+    async hasDeviceUnlock() {
+      checkOpen()
+      const state = await deviceState(db)
+      checkOpen()
+      return Boolean(state.device?.wrapped)
+    },
+
+    enableDeviceUnlock(password, { signal } = {}) {
+      return changeDevice(password, true, signal)
+    },
+
+    revokeDeviceUnlock(password, { signal } = {}) {
+      return changeDevice(password, false, signal)
+    },
+
     get journal() {
       return journal
     },
 
     get journalId() {
-      return header ? Array.from(header.salt, byte => byte.toString(16).padStart(2, '0')).join('') : null
+      return header ? journalId(header) : null
     },
 
     // Per-installation checkpoint namespace. Keep old local checkpoints intact.
     get storageId() {
       if (!header) return null
-      return db.name === vaultDatabase() ? this.journalId : db.name + ':' + this.journalId
+      return db.name === vaultDatabase() ? journalId(header) : deviceScope(db, header)
     },
 
     get revision() {
@@ -644,6 +753,7 @@ function vault(db, key, journal, header, refs) {
 
     close() {
       key = null
+      lifetime.abort()
       journal = null
       header = null
       refs = null
@@ -768,6 +878,42 @@ export async function restore(file, password, options) {
     const { journal, refs, objects } = await decodeBackup(key, file, header, end)
     const writes = [...objects].map(([key, ciphertext]) => ({ key, ciphertext }))
     await commit(db, undefined, { header, writes, deletes: [] })
+    return vault(db, key, journal, header, refs)
+  } catch (error) {
+    db.close()
+    throw error
+  }
+}
+
+export async function hasDeviceUnlock(options) {
+  const db = await openDatabase(options)
+  try {
+    const { header, device } = await deviceState(db)
+    return usableHeader(header) && Boolean(device?.wrapped)
+  } finally {
+    db.close()
+  }
+}
+
+export async function unlockWithDevice(options) {
+  const signal = options?.signal
+  signal?.throwIfAborted()
+  const db = await openDatabase(options)
+  try {
+    const { header, device } = await deviceState(db)
+    if (!usableHeader(header)) throw failure('MISSING', 'Open a saved journal first.')
+    const key = await openDevice(deviceScope(db, header), device, signal)
+    signal?.throwIfAborted()
+    const snapshot = await readSnapshot(db)
+    if (snapshot.header?.revision !== header.revision) throw deviceConflict()
+    const { manifest, refs } = await readManifest(key, header)
+    const journal = await hydrate(key, manifest, refs, snapshot.objects)
+    // A lock, account switch or revocation may race a prompt or photo read.
+    const current = await deviceState(db)
+    signal?.throwIfAborted()
+    if (current.device?.revision !== device.revision || current.header?.revision !== header.revision) {
+      throw deviceConflict()
+    }
     return vault(db, key, journal, header, refs)
   } catch (error) {
     db.close()

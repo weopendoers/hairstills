@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { mountDeviceSettings } from '../src/access-device.mjs'
 import { mountRecovery } from '../src/access.mjs'
 import { generateRecoveryKey } from '../src/recovery.mjs'
 
@@ -99,4 +100,49 @@ test('aborts or unmounts synchronously and ignores late events and callback fail
   field.value = original
   retry.controller.abort()
   assert.ok(!field.value)
+})
+
+test('device settings require explicit confirmation, clear inputs and ignore a late result after leaving', async () => {
+  const root = element('div')
+  const controller = new AbortController()
+  const pending = Promise.withResolvers()
+  let calls = 0
+  let signal
+  const vault = {
+    hasDeviceUnlock: async () => true,
+    async revokeDeviceUnlock(secret, options) {
+      signal = options.signal
+      if (++calls === 1) throw Object.assign(new Error(secret), { code: 'AUTH' })
+      return pending.promise
+    },
+  }
+  mountDeviceSettings(root, { signal: controller.signal, vault })
+  await Promise.resolve()
+  const [panel] = root.children
+  const action = panel.children.at(-1)
+  assert.match(action.textContent, /Turn off/)
+  assert.equal(calls, 0)
+  action.onclick()
+  const [, , form, status] = panel.children
+  const [label, submit, cancel] = form.children
+  const [input] = label.children
+  const event = { preventDefault() {} }
+  input.value = 'Synthetic entry'
+  cancel.onclick()
+  await Promise.resolve()
+  assert.ok(!input.value && calls === 0)
+  action.onclick()
+  input.value = 'Synthetic entry'
+  await form.onsubmit(event)
+  assert.ok(!input.value && !status.textContent.includes('Synthetic'))
+  assert.equal(calls, 1)
+  input.value = 'Synthetic entry'
+  const work = form.onsubmit(event)
+  await form.onsubmit(event)
+  assert.ok(!input.value && calls === 2 && submit.disabled)
+  controller.abort()
+  assert.ok(signal.aborted && !root.children.length)
+  pending.resolve()
+  await work
+  assert.equal(root.children.length, 0)
 })
