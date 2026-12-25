@@ -132,6 +132,7 @@
 .tr-categories{display:grid;gap:4px}
 .tr-category{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr) minmax(68px,auto);text-align:start;border:0}
 .tr-category-track{height:12px;border-radius:4px;background:linear-gradient(to right,#70977b var(--share),var(--mint) var(--share))}
+.tr-newer{justify-self:start;text-align:start}
 .tr-legend{font-size:.84rem}
 .tr-legend::before{content:"";display:inline-block;width:6px;height:6px;margin:0 7px 2px 0;border-radius:50%;background:#ad843b}
 .tr-open{justify-self:start;padding-inline:0;margin-bottom:-8px}

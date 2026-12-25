@@ -7,7 +7,7 @@ export const HISTORY_INPUTS = {
   '30': ['07', '08', '09'],
   '31': ['16'],
 }
-const conditions = { dry: 'Dry hair', wet: 'Wet hair', damp: 'Damp hair', unknown: 'Hair condition not recorded' }
+export const conditions = { dry: 'Dry hair', wet: 'Wet hair', damp: 'Damp hair', unknown: 'Hair condition not recorded' }
 const dateFormat = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' })
 export const dateText = date => dateFormat.format(Date.parse(date))
 export const number = n => n.toLocaleString('en', { maximumSignificantDigits: 6 })

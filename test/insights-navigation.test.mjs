@@ -449,7 +449,8 @@ test('editing a manual grid is reversible and synchronizes only with an unchange
     observations: [{ metric: '02', view: 'top', value: 0, measure: { points: [] } }] }]
   journal.draft = structuredClone(journal.sessions[0])
   const { root, journal: current } = mountFixture(t, journal)
-  click(root, '+ Add')
+  root.querySelector('.tr-column').dispatchEvent(new Event('click'))
+  click(root, 'Edit reading')
   const dialog = root.querySelector('dialog')
   const grid = dialog.querySelector('.tr-grid')
   assert.equal(grid.children.length, 25)
@@ -462,7 +463,8 @@ test('editing a manual grid is reversible and synchronizes only with an unchange
   assert.deepEqual(current().sessions[0].observations[0].measure, { points: [1, 3] })
   assert.deepEqual(current().draft.observations, current().sessions[0].observations)
   current().draft.observations[0].measure = { points: [7] }
-  click(root, '+ Add')
+  root.querySelector('.tr-column').dispatchEvent(new Event('click'))
+  click(root, 'Edit reading')
   dialog.querySelector('.tr-grid').children[3].dispatchEvent(new Event('click'))
   dialog.querySelector('form').dispatchEvent(new Event('submit', { cancelable: true }))
   await new Promise(resolve => setImmediate(resolve))
@@ -504,8 +506,9 @@ test('Trends respects the selected date window and uses the matching condition, 
   assert.ok(labeled(volume(), 'strong', 'Slight lift'))
   click(volume(), '+ Add')
   const picker = root.querySelector('form').querySelector('select')
-  assert.deepEqual(picker.options.map(opt => opt.value), ['session-3', 'session-2', 'session-1', 'session-0'])
-  assert.equal(picker.value, 'session-1')
+  assert.deepEqual(picker.options.map(opt => opt.value), ['', 'session-3', 'session-2', 'session-1', 'session-0'])
+  // The newest photo is already rated, so nothing is preselected for replacement.
+  assert.equal(picker.value, '')
 })
 
 test('topics move between Trends and More without losing readings, and the last topic stays', async t => {
@@ -743,24 +746,47 @@ test('history pagination focuses the first newly revealed reading and preserves 
   assert.equal(root.querySelector('.tr-bars').scrollLeft, 42)
 })
 
-test('Record value prefers the chart condition and identifies other conditions before writing', async t => {
+test('adding a rating picks the newest unrated photo and shows it even under another hair condition', async t => {
   const journal = emptyJournal()
   journal.prefs.favorites = ['10']
-  journal.sessions = ['dry', 'dry', 'wet'].map((condition, i) => ({
+  journal.sessions = ['dry', 'dry', 'unknown'].map((condition, i) => ({
     id: 'date-' + i, date: '2026-02-0' + (i + 1), condition, created: i,
     photos: { crown: { id: 'crown-' + i, blob: new Blob() } },
-    observations: [{ metric: '10', view: 'crown', value: i }],
+    observations: i === 2 ? [] : [{ metric: '10', view: 'crown', value: i }],
   }))
   const { root, journal: current } = mountFixture(t, journal)
+  assert.ok(labeled(root, 'strong', 'Exposure well beyond the whorl'))
   click(root, '+ Add')
-  const form = root.querySelector('form')
+  let form = root.querySelector('form')
   const [picker, value] = form.querySelectorAll('select')
-  assert.equal(picker.value, 'date-1')
-  assert.match(picker.options[0].textContent, /Wet hair/)
+  assert.equal(picker.value, 'date-2')
+  assert.match(picker.options[0].textContent, /Hair condition not recorded/)
   assert.match(picker.options[1].textContent, /Dry hair/)
+  assert.ok(find(form, item => /gets its own chart/.test(item.textContent) && !item.hidden)[0])
   value.value = '4'
   await submitForm(form)
-  assert.deepEqual(current().sessions.map(item => item.observations[0].value), [0, 4, 2])
+  assert.deepEqual(current().sessions.map(item => item.observations[0].value), [0, 1, 4])
+  // The card shows the new rating at once, not the older dry series.
+  assert.ok(labeled(card(root, 'Crown coverage'), 'strong', 'Whorl mostly covered'))
+
+  // A second Add never preselects a rated check-in.
+  click(root, '+ Add')
+  form = root.querySelector('form')
+  assert.equal(form.querySelector('select').value, '')
+  await submitForm(form)
+  assert.deepEqual(current().sessions.map(item => item.observations[0].value), [0, 1, 4])
+})
+
+test('a card points to a newer reading kept under another hair condition', t => {
+  const journal = emptyJournal()
+  journal.sessions = ['dry', 'dry', 'wet'].map((condition, i) => ({
+    id: 'date-' + i, date: '2026-02-0' + (i + 1), condition, created: i,
+    photos: { crown: { id: 'crown-' + i, blob: new Blob() } }, observations: [{ metric: '10', view: 'crown', value: i }],
+  }))
+  const { root } = mountFixture(t, journal)
+  click(root, 'Newer reading: Exposure around the whorl · Feb 3, 2026 · Wet hair')
+  assert.ok(labeled(root, 'strong', 'Exposure around the whorl'))
+  assert.equal(root.querySelector('.tr-newer'), undefined)
 })
 
 test('confirmed removal clears the exact manual reading and keeps other metrics and draft notes', async t => {

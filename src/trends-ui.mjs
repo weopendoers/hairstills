@@ -317,7 +317,7 @@ export function trendCard({ id, range, choices, opened, actions }) {
   title.dataset.insightsFocus = 'chart-' + id
   header.append(title)
   if (metric.kind !== 'change') {
-    const add = button('+ Add', () => actions.add(metric, view, { condition: group.condition }), 'quiet', 'add-' + id)
+    const add = button('+ Add', () => actions.add(metric, view), 'quiet', 'add-' + id)
     add.setAttribute('aria-label', 'Add a reading · ' + metric.name)
     header.append(add)
   }
@@ -346,6 +346,16 @@ export function trendCard({ id, range, choices, opened, actions }) {
   if (available.length > 1) pick('Readings', 'source',
     available.map(item => [item.key, item.source]), group.key, value => ({ view, key: value }))
   if (controls.children.length) card.append(controls)
+  // The fullest series leads. Point out a later reading kept in another one.
+  const newer = available.filter(item => item.kind !== 'change' && item.latestDate > group.latestDate)
+    .sort((a, b) => b.latestDate.localeCompare(a.latestDate))[0]
+  if (newer && group.kind !== 'change') {
+    const latest = chartSummary(newer)
+    card.append(button('Newer reading: ' + latest.latest + ' · ' + dateText(latest.date) + ' · ' + newer.source, () => {
+      choices.set(id, { view, key: newer.key })
+      actions.refresh('chart-' + id)
+    }, 'tr-newer'))
+  }
 
   // One comparison is already stated in full above. A lone bar adds nothing.
   if (group.kind !== 'change' || group.points.length > 1) card.append(graph(group, range, actions))

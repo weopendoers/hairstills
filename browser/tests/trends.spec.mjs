@@ -107,3 +107,20 @@ test('a reading for a saved photo appears at once and no empty charts are drawn'
   await expect(page.locator('.tr-card')).toHaveCount(1);
   await expect(page.locator('.tr-starter')).toHaveCount(4);
 });
+
+test('a rating for a new photo shows at once and a second Add cannot replace it by default', async ({ page }) => {
+  await createJournal(page);
+  await saveCheckIn(page, 20);
+  await visit(page, 'Trends');
+  await page.getByText(/^More topics/).click();
+  await page.getByRole('button', { name: 'Volume', exact: true }).click();
+  await page.locator('.hm-insights-detail').getByRole('button', { name: 'Add a reading' }).click();
+  await page.getByLabel('Description').selectOption({ label: '4 · Full silhouette' });
+  await page.getByRole('button', { name: 'Save reading' }).click();
+  const volume = card(page, 'Volume');
+  await expect(volume.getByText('Full silhouette', { exact: true })).toBeInViewport();
+  await volume.getByRole('button', { name: 'Add a reading · Volume' }).click();
+  await expect(page.getByText('Your latest front photo already has this rating.', { exact: false })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: /^Check-in/ })).toHaveValue('');
+  await expect(page.getByLabel('Description')).toBeDisabled();
+});
