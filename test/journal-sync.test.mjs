@@ -84,7 +84,7 @@ const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const owner = { token: 'fictional-token', accountId: 'fictional-id', email: 'fictional@example.invalid',
   expires: Date.now() + 600_000 };
 
-function simulatedDrive() {
+function simulatedDrive({ beforeMultipart, afterMultipart } = {}) {
   const files = new Map();
   const folders = new Map();
   const puts = [];
@@ -187,7 +187,9 @@ function simulatedDrive() {
     const mediaStart = buffer.indexOf('\r\n\r\n', mediaBoundary) + 4;
     const mediaEnd = buffer.indexOf('\r\n--' + boundary, mediaStart);
     puts.push({ id: file.id, size: mediaEnd - mediaStart });
+    beforeMultipart?.(file);
     const entry = save(file, buffer.subarray(mediaStart, mediaEnd));
+    if (afterMultipart) await afterMultipart(entry);
     if (loseNext) {
       loseNext = false;
       unavailable.add(entry.id);
@@ -417,6 +419,132 @@ test('a missing confirmed Drive version stops even a pending upload from recreat
     local.vault.close();
   }
 });
+
+test('an offline edit survives restart and a second save during its retry needs its own acknowledgment',
+  { timeout: 10_000 }, async t => {
+    globalThis.indexedDB = memoryDatabase();
+    const { locks } = navigator;
+    let online = true, rejectUpload = false;
+    t.mock.getter(globalThis, 'navigator', () => ({ locks, onLine: online }));
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+    const replies = new Map();
+    function hold(revision) {
+      const stored = Promise.withResolvers(), release = Promise.withResolvers();
+      replies.set(revision, { stored, release });
+      return { stored: stored.promise, acknowledge: release.resolve };
+    }
+    const cloud = simulatedDrive({
+      beforeMultipart() {
+        if (rejectUpload) throw new Error('Fictional network outage before commit');
+      },
+      async afterMultipart(file) {
+        const reply = replies.get(file.appProperties.revision);
+        if (!reply) return;
+        reply.stored.resolve(file.id);
+        await reply.release.promise;
+      },
+    });
+    const original = session('01', 'Original note'), second = session('02', 'Another check-in');
+    const edited = { ...original, notes: 'Edited offline' };
+    const records = journal => journal.sessions.map(({ id, notes, photos }) => [id, notes, photos.front.id]);
+    const expected = (...sessions) => records({ sessions });
+    const remote = async (vault, id) => records(await vault.readBackup(new Blob([cloud.files.get(id).bytes], { type: binary })));
+    function open(vault) {
+      const store = writer(vault, vault.journal, () => true);
+      const sync = createJournalSync({ vault, store, drive: {}, connect: cloud.api });
+      return { vault, store, sync, progress: checkpoint(vault.storageId), close() { sync.close(); vault.close(); } };
+    }
+
+    let client = open(await create(password, { ...emptyJournal(), sessions: [original] }));
+    try {
+      await client.sync.connected(owner);
+      await client.sync.configure(true);
+      await client.sync.run();
+      const base = await client.progress.read();
+      assert.equal(client.sync.read().result.kind, 'synced');
+      assert.equal(base.revision, client.vault.revision);
+      assert.equal(cloud.files.get(base.head).appProperties.revision, base.revision);
+
+      online = false;
+      await client.store.update(next => { next.sessions[0].notes = edited.notes; });
+      client.sync.changed();
+      assert.equal(client.sync.read().result.kind, 'offline');
+      const firstRevision = client.vault.revision;
+      assert.notEqual(firstRevision, base.revision);
+      // The browser reports connectivity before the endpoint can accept writes.
+      online = true;
+      rejectUpload = true;
+      await client.sync.run();
+      assert.equal(client.sync.read().result.kind, 'error');
+      assert.match(client.sync.read().statusText, /retry automatically/);
+      const { pending } = await client.progress.read();
+      assert.equal(pending.record.revision, firstRevision);
+      assert.equal(pending.dispatched, true);
+      assert.equal(cloud.files.size, 1);
+      assert.deepEqual(await remote(client.vault, base.head), expected(original));
+      client.close();
+
+      online = false;
+      const requests = cloud.requests.length;
+      client = open(await unlock(password));
+      const { store, sync, vault, progress } = client;
+      const statuses = [];
+      sync.subscribe(() => statuses.push(sync.read().result.kind));
+      await sync.connected(owner);
+      await sync.run();
+      assert.equal(sync.read().result.kind, 'offline');
+      assert.equal(cloud.requests.length, requests);
+      assert.equal(vault.revision, firstRevision);
+      assert.deepEqual(records(store.get()), expected(edited));
+      assert.equal((await progress.read()).pending.record.id, pending.record.id);
+
+      online = true;
+      rejectUpload = false;
+      const first = hold(firstRevision);
+      const retry = sync.run();
+      assert.equal(await Promise.race([first.stored, retry]), pending.record.id);
+      await store.update(next => { next.sessions.push(second); });
+      sync.changed();
+      assert.equal(sync.read().result.kind, 'waiting');
+      const secondRevision = vault.revision;
+      assert.notEqual(secondRevision, firstRevision);
+      const last = hold(secondRevision);
+      first.acknowledge();
+      const lastId = await Promise.race([last.stored, retry]);
+      const during = await progress.read();
+      assert.equal(during.head, pending.record.id);
+      assert.equal(during.revision, firstRevision);
+      assert.equal(during.pending.record.id, lastId);
+      assert.equal(during.pending.record.revision, secondRevision);
+      assert.equal(statuses.includes('synced'), false);
+      last.acknowledge();
+      await retry;
+      assert.equal(sync.read().result.kind, 'synced');
+      assert.deepEqual(cloud.puts.map(put => put.id), [base.head, pending.record.id, pending.record.id, lastId]);
+      assert.deepEqual([...cloud.files.values()].map(file => [file.id, file.appProperties.revision, file.appProperties.parent1]), [
+        [base.head, base.revision, undefined], [pending.record.id, firstRevision, base.head],
+        [lastId, secondRevision, pending.record.id],
+      ]);
+      assert.deepEqual(await remote(vault, pending.record.id), expected(edited));
+      assert.deepEqual(await remote(vault, lastId), expected(edited, second));
+      client.close();
+
+      client = open(await unlock(password));
+      const final = await client.progress.read();
+      assert.equal(final.head, lastId);
+      assert.equal(final.pending, null);
+      assert.equal(final.revision, secondRevision);
+      assert.equal(client.vault.revision, secondRevision);
+      assert.deepEqual(records(client.store.get()), expected(edited, second));
+      await client.sync.connected(owner);
+      await client.sync.run();
+      assert.equal(client.sync.read().result.kind, 'synced');
+      assert.equal(cloud.puts.length, 4);
+    } finally {
+      for (const reply of replies.values()) reply.release.resolve();
+      client.close();
+    }
+  });
 
 test('pending status appears immediately and a saved edit during upload waits for its own confirmation', async () => {
   const cloud = simulatedDrive();
