@@ -27,16 +27,22 @@ const daysAfter = (date, amount) => {
   return result < '0001-01-01' ? '0001-01-01' : result
 }
 
-// Adjacent periods never overlap. Counting whole steps back from the newest
-// period lets a later step return to exactly the same dates, even at month ends.
-export function periodAt({ months, max, from, to }, steps) {
+// Adjacent periods never overlap. Counting whole steps from one fixed period
+// lets a later step return to exactly the same dates, even at month ends.
+// `anchor` ends that fixed period. Negative steps move forward from it.
+export function periodAt({ months, max, anchor = max, from, to }, steps) {
   if (months < 0) {
     const days = (Date.parse(to) - Date.parse(from)) / 86400000 + 1
     const end = daysAfter(to, -steps * days)
     return { start: daysAfter(from, -steps * days), end: end > max ? max : end }
   }
-  let end = max
+  let end = anchor
   let start = startOfRange(end, months)
+  for (let i = 0; i > steps && end < max; i--) {
+    start = daysAfter(end, 1)
+    end = startOfRange(start, -months)
+    if (end > max) end = max
+  }
   for (let i = 0; i < steps; i++) {
     end = daysAfter(start, -1)
     start = startOfRange(end, months)

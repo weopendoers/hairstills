@@ -8,7 +8,7 @@ import {
   latestLengthInterval, manualDifference, monthlyReview, reading,
 } from './insights-data.mjs'
 
-import { HISTORY_INPUTS, chartIds, chartSeries, conditions, dateText, hasChart, number, periodAt, readingCount, windowData } from './trends.mjs'
+import { HISTORY_INPUTS, chartIds, chartSeries, conditions, dateText, hasChart, number, pairedLabel, periodAt, readingCount, windowData } from './trends.mjs'
 import {
   node, button, selectField, control, trendCard, customizeCharts, dateToolbar, explain, periodText, starterTopics,
 } from './trends-ui.mjs'
@@ -32,6 +32,7 @@ const hasValue = item => item.value !== null
 const clarificationLabel = entry => 'Hair condition clarified for this review · ' + conditions[entry.clarifiedCondition]
 const hasReport = ({ reports }, { photos }) => reports.some(({ photoIds }) =>
   Object.values(photos).some(({ id }) => photoIds.includes(id)))
+const hairChoices = [['unknown', 'Not recorded'], ['dry', 'Dry'], ['damp', 'Damp'], ['wet', 'Wet']]
 const sameEvent = (a, b) => a?.type === b?.type && a?.note === b?.note
 
 function details(title, ...children) {
@@ -82,6 +83,7 @@ export function mountInsights(root, ctx) {
   const choices = new Map()
   let start, end, max, ids, readings
   let steps = 0
+  let anchor
   let custom
   const initial = ctx.options?.metric
   if (METRIC_BY_ID[initial]) choices.set(initial, { view: ctx.options.view })
@@ -108,7 +110,7 @@ export function mountInsights(root, ctx) {
   }
 
   function periodFor(step) {
-    if (months) return periodAt({ months, max, ...custom }, step)
+    if (months) return periodAt({ months, max, anchor, ...custom }, step)
     const first = data.sessions[0]?.date ?? max
     const last = data.sessions.at(-1)?.date ?? max
     return { start: first, end: last > max ? last : max }
@@ -376,6 +378,7 @@ export function mountInsights(root, ctx) {
   function reveal(id, angle, { id: sessionId, date }) {
     const before = date < start
     if (before || date > end) {
+      anchor = undefined
       if (months < 0) months = steps = 0
       else {
         steps = 0
@@ -457,13 +460,13 @@ export function mountInsights(root, ctx) {
     const choose = blocked || rated
     const options = eligible.map(session => [session.id, (session.date === date ? 'Today, ' : '') +
       (session === newCheckIn ? dateText(date) : sessionName(session)) +
-      (personal ? '' : ' · ' + conditions[session.condition])])
+      (personal || session.condition === 'unknown' ? '' : ' · ' + conditions[session.condition])])
     const checkIn = selectField('Check-in', options, choose ? '' : eligible[0].id, choose ? 'Choose a check-in' : undefined)
     checkIn.select.required = true
     const inputLabel = node('label', undefined, 'hm-insights-field')
     const photoNote = node('p', 'Today has no photo yet. Your reading is kept here as a note and joins your charts once you add one.', 'hint')
     const existing = node('p', 'This check-in already has a reading. Saving replaces it.', 'hint')
-    const hair = selectField('Hair in this photo (optional)', [['unknown', 'Not recorded'], ['dry', 'Dry'], ['damp', 'Damp'], ['wet', 'Wet']])
+    const hair = selectField('Hair in this photo (optional)', hairChoices)
     const conditionField = control(hair)
     const conditionNote = node('p', '', 'hint')
     const error = node('p', '', 'problem')
@@ -497,11 +500,12 @@ export function mountInsights(root, ctx) {
     actions.append(submit, remove)
     if (fixedSession && chosenView) content.append(node('p', viewName(chosenView), 'hint'))
     content.append(control(checkIn), photoNote, existing, inputLabel)
+    if (metric.id === '10') content.append(node('p', 'The whorl is the spiral at your crown where hair grows outward.', 'hint'))
     if (!personal) content.append(conditionField, conditionNote)
     content.append(measurement, error, actions)
     if (personal && !fixedSession && !blocked) {
-      content.append(node('p', 'For a date that is not listed, add a check-in with a photo from that day. You can enter the reading there.', 'hint'),
-        button(journal.draft ? 'Resume check-in' : 'Add an earlier check-in', () => ctx.go('capture'), 'quiet'))
+      content.append(node('p', 'For a date that is not listed, first save a check-in with a photo from that day. Set its date under “Add details”, then add the reading here.', 'hint'),
+        button(journal.draft ? 'Resume check-in' : 'New check-in', () => ctx.go('capture'), 'quiet'))
     }
 
     // Keep the source in view while classifying or measuring it. The photo
@@ -687,6 +691,59 @@ export function mountInsights(root, ctx) {
     })
     popup(title, content)
     fillValue()
+  }
+
+  // Manual ratings that cannot join a chart yet. A saved review locks its check-in.
+  const unrecordedSessions = (id, angle) => data.entries.filter(entry => entry.metric === id && entry.view === angle &&
+    !entry.report && METRIC_BY_ID[id].source === 'photo' && entry.session.condition === 'unknown' && !hasReport(data, entry.session))
+    .map(entry => entry.session)
+
+  // Fix every rating at once. One at a time would split them into separate charts.
+  function editConditions(metric, angle) {
+    const sessions = unrecordedSessions(metric.id, angle)
+    const content = node('form', undefined, 'stack')
+    const error = node('p', '', 'problem')
+    error.setAttribute('role', 'alert')
+    content.append(node('p', 'Hair looks different when wet, so changes are shown only between photos taken in the same condition.'))
+    const rows = sessions.map(session => {
+      const field = selectField(sessionName(session), hairChoices, 'unknown')
+      const img = node('img', undefined, 'tr-condition-photo')
+      img.alt = ''
+      const row = node('div', undefined, 'tr-condition')
+      row.append(img, control(field))
+      content.append(row)
+      return { session, img, select: field.select }
+    })
+    const submit = node('button', 'Save hair condition', 'primary')
+    submit.type = 'submit'
+    content.append(error, submit)
+    content.addEventListener('submit', async event => {
+      event.preventDefault()
+      const chosen = rows.filter(({ select }) => select.value !== 'unknown')
+        .map(({ session, select }) => ({ session, condition: select.value }))
+      if (!chosen.length) {
+        error.textContent = 'Choose dry, damp or wet for at least one photo.'
+        return
+      }
+      submit.disabled = true
+      await save(next => {
+        for (const { session, condition } of chosen) {
+          const target = next.sessions.find(({ id }) => id === session.id)
+          if (!target || target.date !== session.date || target.condition !== 'unknown' || hasReport(next, target) ||
+              target.photos[angle]?.id !== session.photos[angle]?.id) throw Error('Check-in changed.')
+          const draft = next.draft?.id === target.id ? next.draft : null
+          if (draft && draft.condition !== 'unknown') throw openCaptureConflict()
+          for (const checkIn of draft ? [target, draft] : [target]) checkIn.condition = condition
+        }
+      }, 'Hair condition saved.', () => reveal(metric.id, angle, chosen.at(-1).session), text => { error.textContent = text })
+      submit.disabled = false
+    })
+    popup('Hair condition', content)
+    for (const { session, img } of rows) {
+      const url = URL.createObjectURL(session.photos[angle].blob)
+      dialogUrls.add(url)
+      img.src = url
+    }
   }
 
   function editEvent(existing, preferredType = '', monthSessions) {
@@ -886,19 +943,19 @@ export function mountInsights(root, ctx) {
     return section
   }
 
-  function trendRows(metric, points, paired = false, scale = 0) {
+  function trendRows(metric, points, paired = false, scale = 0, labels = new Map()) {
     const el = node('ul', undefined, 'hm-insights-trend')
     for (const entry of points) {
       const row = node('li')
       const topic = METRIC_BY_ID[entry.metric]
       const title = node('span', pointCaption(entry), 'hm-insights-point-date')
-      const description = node('span', reading(entry, paired), 'hm-insights-point-value')
+      const description = node('span', labels.get(entry) ?? reading(entry, paired), 'hm-insights-point-value')
       const condition = !paired && topic.source === 'photo' && entry.frames[0] ? ' · ' + conditions[entry.frames[0].condition] : ''
-      const direction = paired && topic.source === 'photo' && hasValue(entry) ? ' · ' + directionFor(topic.id) : ''
+      const direction = paired && !entry.unit && topic.source === 'photo' && hasValue(entry) ? ' · ' + directionFor(topic.id) : ''
       const clarification = entry.clarifiedCondition ? ' · ' + conditions[entry.clarifiedCondition] + ' clarified' : ''
-      const measurement = entry.measure ? ' · ' + measuredPercent(entry.metric, entry.measure) + '%' : ''
+      const measurement = entry.measure && !entry.unit ? ' · ' + measuredPercent(entry.metric, entry.measure) + '%' : ''
       const quality = paired && entry.comparability === 'limited' ? ' · Limited comparison' : ''
-      const source = node('span', readingSource(entry) + measurement + condition + direction + clarification + quality, 'hm-insights-point-source')
+      const source = node('span', (entry.unit === 'pp' ? GRID_FEATURE[entry.metric] ? 'My dot count' : 'My size ratio' : readingSource(entry)) + measurement + condition + direction + clarification + quality, 'hm-insights-point-source')
       const tile = button('', () => showEntry(entry), 'hm-insights-point')
       tile.append(title, description, source)
       if (hasValue(entry) && !paired && (metric.kind === 'ordinal' || metric.kind === 'length')) {
@@ -928,22 +985,26 @@ export function mountInsights(root, ctx) {
     const paired = metric.kind === 'change'
     const allChanges = range.changes.filter(item => item.metric === metric.id ||
       paired && matchingTopics(metric).includes(item.metric))
-    const points = (paired ? allChanges : range.entries.filter(item => item.metric === metric.id))
+    // Differences between two personal ratings count as comparisons too.
+    const comparisons = new Map(paired ? chartSeries(range, metric.id).flatMap(({ points }) =>
+      points.map(({ entry, value }) => [entry, entry.unit ? pairedLabel(entry, value) : reading(entry, true)])) : [])
+    const points = (paired ? [...comparisons.keys()].sort((a, b) => a.session.date.localeCompare(b.session.date))
+      : range.entries.filter(item => item.metric === metric.id))
       .filter(item => item.view === selectedView).reverse()
     const chosen = points.slice(0, visible)
     const scale = metric.kind === 'length' ? points.reduce((max, item) => Math.max(max, item.value), 0) : 0
     const section = node('section', undefined, 'hm-insights-series')
     if (points.length) {
-      section.append(heading(paired ? 'Saved comparisons' : 'Recorded observations', 'h3'))
+      section.append(heading(paired ? 'Comparisons' : 'Recorded observations', 'h3'))
       if (metric.kind === 'ordinal' || paired) {
         section.append(node('p', paired
-          ? 'Each row compares two exact photos for its named topic.'
+          ? 'Each row compares two photos. Select one to see them.'
           : 'The highlighted mark shows the level from 1 to 5. Select a row for details.', 'hint'))
       }
       if (metric.kind === 'length' && scale > 0) {
         section.append(node('p', 'Measurement bars start at 0 cm and share the same scale.', 'hint'))
       }
-      section.append(trendRows(metric, chosen, paired, scale))
+      section.append(trendRows(metric, chosen, paired, scale, comparisons))
       if (chosen.length < points.length) section.append(button('Show older entries', () => {
         const firstNew = visible
         visible += 6
@@ -952,7 +1013,7 @@ export function mountInsights(root, ctx) {
         next?.focus()
       }))
     } else section.append(node('p', paired
-      ? 'No saved comparisons for this angle in the selected period.'
+      ? 'No comparisons for this angle in the selected period.'
       : 'No observations recorded for this selection.'))
 
     if (!paired) {
@@ -1019,7 +1080,8 @@ export function mountInsights(root, ctx) {
     if (!views.includes(view)) {
       const evidence = [...range.entries, ...range.changes]
         .filter(item => views.includes(item.view) && (item.metric === metric.id || matchingTopics(metric).includes(item.metric)))
-      const first = evidence.find(hasValue) ?? evidence[0]
+      const first = metric.kind === 'change' && chartSeries(range, metric.id).find(item => views.includes(item.view)) ||
+        (evidence.find(hasValue) ?? evidence[0])
       view = first?.view ?? (views.includes('') ? '' : views.find(id => range.sessions.some(session => session.photos[id])) ?? views[0])
     }
     if (views.length > 1) {
@@ -1035,8 +1097,7 @@ export function mountInsights(root, ctx) {
     }
 
     section.append(observationsPanel(metric, view))
-    const outside = readings.get(metric.id) && !windowData(data, start, end)[metric.kind === 'change' ? 'changes' : 'entries']
-      .some(item => item.metric === metric.id)
+    const outside = readings.get(metric.id) && !readingCount(range, metric.id)
     if (outside && months) section.append(button('Show all dates', () => {
       months = steps = 0
       render('metric-detail')
@@ -1172,13 +1233,13 @@ export function mountInsights(root, ctx) {
 
   function setDates(span, from, to) {
     detailGroup = undefined
-    // Keep the dates being viewed in sight when only the length changes.
+    // A new length ends where the dates being viewed end.
     const oldest = data.sessions[0]?.date ?? max
     const viewed = end < oldest ? oldest : end
     months = span
     steps = 0
     custom = span < 0 ? { from, to } : undefined
-    while (span > 0 && periodFor(steps).start > viewed) steps++
+    anchor = span > 0 && viewed < max ? viewed : undefined
     visible = 6
     render('range-' + span)
   }
@@ -1206,6 +1267,7 @@ export function mountInsights(root, ctx) {
     const actions = {
       offsets, start, end, viewNames, viewName, sessionName, frameName, canRecord,
       detail: openTopic, close: closeDetail, more: id => readingCount(range, id) < readings.get(id), showEntry, refresh: render, add: editObservation, edit: editObservation,
+      unrecorded: (id, angle) => unrecordedSessions(id, angle).length, conditions: editConditions,
       openCategory(label, matches) {
         popup(label, list(matches.toReversed().map(point =>
           button(sessionName(point.entry.session), () => showEntry(point.entry), 'hm-insights-link'))))
@@ -1352,7 +1414,7 @@ export function mountInsights(root, ctx) {
       parts.push(empty)
     }
     if (data.sessions.length) {
-      if (unstarted.length) parts.push(starterTopics({ ids: unstarted, first: !recorded, detail: openTopic,
+      if (unstarted.length) parts.push(starterTopics({ ids: unstarted, first: !recorded, chosen: !!journal.prefs.favorites?.length, detail: openTopic,
         add: metric => editObservation(metric) }))
       const browser = topicBrowser()
       if (browser) parts.push(browser)

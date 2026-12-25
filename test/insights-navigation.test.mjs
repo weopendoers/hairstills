@@ -760,7 +760,7 @@ test('adding a rating picks the newest unrated photo and shows it even under ano
   let form = root.querySelector('form')
   const [picker, value] = form.querySelectorAll('select')
   assert.equal(picker.value, 'date-2')
-  assert.match(picker.options[0].textContent, /Hair condition not recorded/)
+  assert.doesNotMatch(picker.options[0].textContent, /condition/)
   assert.match(picker.options[1].textContent, /Dry hair/)
   assert.equal(labeled(form, 'span', 'Hair in this photo (optional)').parentElement.hidden, false)
   value.value = '4'
@@ -777,29 +777,33 @@ test('adding a rating picks the newest unrated photo and shows it even under ano
   assert.deepEqual(current().sessions.map(item => item.observations[0].value), [0, 1, 4])
 })
 
-test('a card without a recorded hair condition offers to add it, except under a saved review', async t => {
+test('hair condition is added to every rating at once, except under a saved review', async t => {
   const journal = emptyJournal()
-  journal.prefs.favorites = ['10']
-  journal.sessions = ['dry', 'unknown'].map((condition, i) => ({
-    id: 'date-' + i, date: '2026-02-0' + (i + 1), condition, created: i, photos: { crown: { id: 'crown-' + i, blob: new Blob() } },
-    observations: i ? [{ metric: '10', view: 'crown', value: 3 }] : [],
+  journal.prefs.favorites = ['02', '29']
+  journal.sessions = ['unknown', 'unknown', 'unknown'].map((condition, i) => ({
+    id: 'date-' + i, date: '2026-0' + (i + 1) + '-01', condition, created: i, photos: { top: { id: 'top-' + i, blob: new Blob() } },
+    observations: [{ metric: '02', view: 'top', value: 3 - i }],
   }))
+  journal.reports = [{ id: 'r', created: 1, model: 'm', photoIds: ['top-2'], text: 'Saved', findings: [] }]
   const { root, journal: current } = mountFixture(t, journal)
   click(root, 'Add hair condition')
-  const form = root.querySelector('form')
-  choose(form, 'Hair in this photo (optional)', 'dry')
+  let form = root.querySelector('form')
+  assert.equal(form.querySelectorAll('select').length, 2)
   await submitForm(form)
-  assert.equal(current().sessions[1].condition, 'dry')
-  assert.deepEqual(current().sessions[1].observations, [{ metric: '10', view: 'crown', value: 3 }])
+  assert.deepEqual(current().sessions, journal.sessions)
+  for (const select of form.querySelectorAll('select')) select.value = 'dry'
+  await submitForm(form)
+  assert.deepEqual(current().sessions.map(item => item.condition), ['dry', 'dry', 'unknown'])
+  assert.deepEqual(current().sessions.map(item => item.observations), journal.sessions.map(item => item.observations))
   assert.equal(labeled(root, 'button', 'Add hair condition'), undefined)
+  assert.match(card(root, 'Scalp visibility').textContent + find(card(root, 'Scalp visibility'), item => item.tag === 'span')
+    .map(item => item.textContent).join(), /Was “/)
 
-  const reviewed = structuredClone(journal)
-  reviewed.reports = [{ id: 'r', created: 1, model: 'm', photoIds: ['crown-1'], text: 'Saved', findings: [] }]
-  const second = mountFixture(t, reviewed)
-  click(second.root, 'Add hair condition')
-  const locked = second.root.querySelector('form')
-  assert.equal(labeled(locked, 'span', 'Hair in this photo (optional)').parentElement.hidden, true)
-  assert.ok(find(locked, item => /a saved review uses this photo/.test(item.textContent) && !item.hidden)[0])
+  // The change topic lists the same pair it counts.
+  openCard(root, 'Change in coverage')
+  const row = root.querySelector('.hm-insights-detail').querySelectorAll('.hm-insights-point')
+  assert.equal(row.length, 1)
+  assert.equal(row[0].children[1].textContent, 'Scalp visibility · 1 step down')
 })
 
 test('choosing a shorter period stays with the dates being viewed', t => {
@@ -813,8 +817,15 @@ test('choosing a shorter period stays with the dates being viewed', t => {
   click(root, '‹')
   assert.ok(labeled(root, 'button', 'Jul 7, 2025 – Jan 7, 2026'))
   click(root, '1M')
-  // The month that holds January 7, not the newest one.
-  assert.ok(labeled(root, 'button', 'Jan 3, 2026 – Feb 3, 2026'))
+  assert.ok(labeled(root, 'button', 'Dec 7, 2025 – Jan 7, 2026'))
+  click(root, '›')
+  assert.ok(labeled(root, 'button', 'Jan 8, 2026 – Feb 8, 2026'))
+  click(root, '‹')
+  click(root, '1Y')
+  assert.ok(labeled(root, 'button', 'Jan 7, 2025 – Jan 7, 2026'))
+  click(root, '›')
+  assert.ok(labeled(root, 'button', 'Jan 8, 2026 – Jul 8, 2026'))
+  assert.equal(labeled(root, 'button', '›').disabled, true)
 })
 
 test('a card points to a newer reading kept under another hair condition', t => {

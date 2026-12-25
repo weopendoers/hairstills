@@ -327,15 +327,13 @@ export function trendCard({ id, range, choices, opened, actions }) {
   const change = changeLabel(summary)
   if (change) headline.append(node('span', change))
   card.append(header, headline, node('p', readingLabel(summary, actions.viewNames), 'tr-caption'))
-  if (!change && group.kind !== 'change') card.append(node('p', group.condition === 'unknown'
+  const missing = group.kind === 'change' ? 0 : actions.unrecorded(id, view)
+  if (group.kind !== 'change' && (!change || missing)) card.append(node('p', group.condition === 'unknown'
     ? 'No change is shown because it was not recorded whether hair was dry, damp or wet.' :
+    missing ? 'Ratings without a recorded hair condition are charted separately.' :
     actions.more(id) ? 'One comparable reading in this period. Choose a longer period to see a change.' : 'Add this reading to a check-in on another date to see a change.', 'hint'))
 
-  const last = group.points.at(-1).entry
-  if (group.condition === 'unknown' && group.kind !== 'change' && !last.report) {
-    card.append(button('Add hair condition', () =>
-      actions.edit(metric, view, { fixedSession: last.session, requireMeasure: group.kind === 'percent' }), 'tr-newer', 'condition-' + id))
-  }
+  if (missing) card.append(button('Add hair condition', () => actions.conditions(metric, view), 'tr-newer', 'condition-' + id))
 
   const controls = node('div', undefined, 'tr-controls')
   function pick(name, key, options, value, choose) {
@@ -387,9 +385,9 @@ const purposes = {
   '08': 'How far the hairline sets back at each temple.',
 }
 
-export function starterTopics({ ids, first, add, detail }) {
+export function starterTopics({ ids, first, chosen, add, detail }) {
   const section = node('section', undefined, 'panel tr-starters')
-  section.append(node('h2', first ? 'Start with one topic' : 'Also worth tracking'))
+  section.append(node('h2', first ? 'Start with one topic' : chosen ? 'Your topics without a chart yet' : 'Also worth tracking'))
   const rows = node('ul', undefined, 'hm-insights-list')
   for (const id of ids) {
     const metric = METRIC_BY_ID[id]

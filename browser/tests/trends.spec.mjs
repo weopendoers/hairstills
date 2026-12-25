@@ -46,6 +46,11 @@ test('arrows move by the selected period, show new dates and stop at the ends', 
   await expect(card(page, 'Hair length').getByText('+1.9 cm since Jul 8, 2025')).toBeVisible();
   await expect(previous).toBeDisabled();
   await expect(period(page)).toBeFocused();
+  // A shorter length keeps the same end date.
+  await page.getByRole('button', { name: '3M', exact: true }).click();
+  await expect(period(page)).toHaveText('Oct 7, 2025 – Jan 7, 2026');
+  await page.getByRole('button', { name: '6M', exact: true }).click();
+  await expect(period(page)).toHaveText('Jul 7, 2025 – Jan 7, 2026');
   await next.click();
   await expect(period(page)).toHaveText('Jan 8, 2026 – Jul 8, 2026');
   await page.getByRole('button', { name: 'All', exact: true }).click();
@@ -120,8 +125,8 @@ test('a rating for a new photo shows at once and a second Add cannot replace it 
   const volume = card(page, 'Volume');
   await expect(volume.getByText('Full silhouette', { exact: true })).toBeInViewport();
   await volume.getByRole('button', { name: 'Add hair condition' }).click();
-  await page.getByLabel('Hair in this photo (optional)').selectOption('Dry');
-  await page.getByRole('button', { name: 'Update reading' }).click();
+  await page.getByRole('dialog').getByRole('combobox').selectOption('Dry');
+  await page.getByRole('button', { name: 'Save hair condition' }).click();
   await expect(volume.getByText('Full silhouette', { exact: true })).toBeVisible();
   await expect(volume.getByRole('button', { name: 'Add hair condition' })).toHaveCount(0);
   await volume.getByRole('button', { name: 'Add a reading · Volume' }).click();
