@@ -1,5 +1,5 @@
 import { bindSelection, reviewNames } from './ai-selection.mjs'
-import { EFFORTS, MODELS, OPENAI_ENDPOINT, hasKeys, invalidReply, structuredOutput, postOpenAI, usageSummary } from './ai-provider.mjs'
+import { EFFORTS, MODELS, OPENAI_ENDPOINT, hasKeys, invalidReply, structuredOutput, postOpenAI, ProviderError, usageSummary } from './ai-provider.mjs'
 import { MAX_JPEG_CHARS, PHOTO_URL, photoCaption, photoReview, sessionTitles } from './ai-photos.mjs'
 import { button, checkbox, element, panel, selectField } from './ai-ui.mjs'
 import { isCurrent, reviewControls, sessionFor, trackRequest } from './ai-settings.mjs'
@@ -409,7 +409,7 @@ export function mountAI(root, ctx) {
     stage?.attempt?.abort()
     stage?.copies.clear()
     if (stage) stage.prepared = null
-    stage?.controls?.clear()
+    stage?.controls?.dispose()
     stage = null
   }
 
@@ -746,8 +746,18 @@ export function mountAI(root, ctx) {
     cancel.hidden = true
     actions.append(back, send, cancel)
 
+    if (!ctx.demo && !onlyLimits) document.addEventListener('visibilitychange', () => {
+      if (!current()) return
+      if (document.hidden) {
+        if (!review.dispatched) review.attempt?.abort()
+        consent.input.checked = false
+        controls.clear()
+      }
+      refreshAction()
+    }, { signal: review.controller.signal })
+
     function refreshAction() {
-      consent.input.disabled = !!review.attempt || !review.prepared
+      consent.input.disabled = !!document.hidden || !!review.attempt || !review.prepared
       if (consent.input.disabled) consent.input.checked = false
       send.disabled = !!review.attempt || review.copies.size !== plan.photos.length ||
         (!ctx.demo && !onlyLimits && (!review.prepared || !consent.input.checked || !controls.ready()))
@@ -771,7 +781,7 @@ export function mountAI(root, ctx) {
     }
 
     async function sendAnalysis() {
-      if (ctx.demo || !current() || send.disabled || !consent.input.checked) return
+      if (ctx.demo || document.hidden || !current() || send.disabled || !consent.input.checked) return
       try {
         ensureCurrent(ctx.get(), plan)
       } catch (error) {
@@ -785,7 +795,7 @@ export function mountAI(root, ctx) {
       const signal = AbortSignal.any([attempt.signal, timeout, review.controller.signal])
       review.attempt = attempt
       let credential = controls.take()
-      let dispatched = false
+      review.dispatched = false
       const prepared = review.prepared
       controls.disable(true)
       consent.input.checked = false
@@ -814,7 +824,7 @@ export function mountAI(root, ctx) {
       }
       function stopped() {
         if (!pending()) return
-        status.textContent = !dispatched ? 'Nothing sent. Review your photos before trying again.'
+        status.textContent = !review.dispatched ? 'Nothing sent. Review your photos before trying again.'
           : timeout.aborted ? 'The request timed out. Check OpenAI usage before trying again.'
             : 'Stopped waiting. Check OpenAI usage before making a new request.'
         release()
@@ -823,14 +833,17 @@ export function mountAI(root, ctx) {
       try {
         await ctx.assertCurrent()
         signal.throwIfAborted()
-        ensureCurrent(ctx.get(), plan)
-        if (!controls.current() || review.prepared !== prepared) throw Error('Review the AI settings again.')
-        status.textContent = 'Waiting for OpenAI…'
-        const complete = trackRequest(ctx, 'Analysis', model)
-        void ctx.privateData?.record('ai')
-        dispatched = true
-        const result = await requestAnalysis(prepared, plan, credential, signal, fetch, usage => {
-          if (pending() && controls.current()) complete(usage)
+        const result = await controls.dispatch(() => {
+          signal.throwIfAborted()
+          ensureCurrent(ctx.get(), plan)
+          if (document.hidden || !controls.current() || review.prepared !== prepared) throw Error('Review the AI settings again.')
+          status.textContent = 'Waiting for OpenAI…'
+          const complete = trackRequest(ctx, 'Analysis', model)
+          void ctx.privateData?.record('ai')
+          review.dispatched = true
+          return requestAnalysis(prepared, plan, credential, signal, fetch, usage => {
+            if (pending() && controls.current()) complete(usage)
+          })
         })
         signal.throwIfAborted()
         await ctx.assertCurrent()
@@ -840,7 +853,13 @@ export function mountAI(root, ctx) {
         if (!controls.current()) throw Error('The account changed. Check your OpenAI usage.')
         finish(result.findings, result.usage, false)
       } catch (error) {
-        if (pending()) status.textContent = error.message
+        if (pending()) {
+          status.textContent = error.message
+          if (error instanceof ProviderError && error.keyRejected && controls.current()) {
+            release()
+            controls.changeKey()
+          }
+        }
       } finally {
         signal.removeEventListener('abort', stopped)
         release()

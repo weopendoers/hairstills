@@ -1,7 +1,7 @@
 import { bindSelection } from './ai-selection.mjs'
 import { button, checkbox, element, panel } from './ai-ui.mjs'
 import { photoCaption, photoReview } from './ai-photos.mjs'
-import { OPENAI_ENDPOINT, postOpenAI, usageSummary } from './ai-provider.mjs'
+import { OPENAI_ENDPOINT, postOpenAI, ProviderError, usageSummary } from './ai-provider.mjs'
 import { isCurrent, reviewControls, sessionFor, trackRequest } from './ai-settings.mjs'
 import {
   MAX_IMAGES, MAX_OUTPUT, MAX_PRIOR, MAX_QUESTION, checkPhotos, photoChoices, prepareChat, readChat,
@@ -64,7 +64,7 @@ export function mountChat(root, ctx) {
   function closeReview() {
     if (!review) return
     review.controller.abort()
-    review.controls.clear()
+    review.controls.dispose()
     review.copies.clear()
     review.prepared = null
     review = null
@@ -294,8 +294,17 @@ export function mountChat(root, ctx) {
       refreshAction()
     }
 
+    document.addEventListener('visibilitychange', () => {
+      if (!live() || stage.dispatched) return
+      if (document.hidden) {
+        if (stage.waiting) return cancel()
+        controls.clear()
+      }
+      refreshAction()
+    }, { signal: stage.controller.signal })
+
     function refreshAction() {
-      send.disabled = stage.waiting || stage.copies.size !== photos.length ||
+      send.disabled = !!document.hidden || stage.waiting || stage.copies.size !== photos.length ||
         (!ctx.demo && (!stage.prepared || !controls.ready()))
     }
 
@@ -339,11 +348,16 @@ export function mountChat(root, ctx) {
       }
       try {
         await ctx.assertCurrent()
-        verify()
-        status.textContent = 'Waiting for OpenAI…'
-        const complete = trackRequest(ctx, 'Chat', model)
-        stage.dispatched = true
-        const reply = await postOpenAI(prepared, key, signal)
+        signal.throwIfAborted()
+        let complete
+        const reply = await controls.dispatch(() => {
+          verify()
+          if (document.hidden) throw Error()
+          status.textContent = 'Waiting for OpenAI…'
+          complete = trackRequest(ctx, 'Chat', model)
+          stage.dispatched = true
+          return postOpenAI(prepared, key, signal)
+        })
         verify()
         await ctx.assertCurrent()
         verify()
@@ -366,11 +380,27 @@ export function mountChat(root, ctx) {
             if (owned()) report('Reply received. Could not save text.')
           }
         }).finally(completed)
-      } catch {
+      } catch (error) {
         if (!live()) return
+        if (error instanceof ProviderError && current() && controls.current()) {
+          // Keep the exact reviewed selection. A fresh tap is required for every request.
+          stage.waiting = stage.dispatched = images.inert = false
+          controls.disable(false)
+          if (stage.saveChoice) {
+            keep = stage.saveChoice.checked = false
+            stage.saveChoice.disabled = false
+          }
+          back.textContent = 'Cancel'
+          status.textContent = stage.failure = error.message
+          if (error.keyRejected) controls.changeKey()
+          refreshAction()
+          return
+        }
         cancel(stage.dispatched
-          ? 'No usable reply. Check your connection, key, model access and OpenAI usage before sending again.'
-          : 'Nothing sent. Reopen Chat and check your account and photo selection.')
+          ? signal.reason?.name === 'TimeoutError'
+            ? 'The request timed out. Check OpenAI usage before trying again.'
+            : 'No usable reply. Check OpenAI usage before sending again.'
+          : 'Nothing sent. Check your AI settings, account and photo selection.')
       }
     }
   }
@@ -378,7 +408,7 @@ export function mountChat(root, ctx) {
   function cancel(message) {
     if (!review) return
     chat.notice = message ?? (review.dispatched
-      ? 'Stopped waiting. Check OpenAI usage before sending again.' : 'Nothing sent. Your draft is here.')
+      ? 'Stopped waiting. Check OpenAI usage before sending again.' : review.failure ?? 'Nothing sent. Your draft is here.')
     compose('question')
   }
   function escape(event) {
@@ -387,9 +417,6 @@ export function mountChat(root, ctx) {
       cancel()
     }
   }
-  function hidden() {
-    if (document.hidden && review && !review.dispatched) cancel()
-  }
   function cleanup() {
     if (!active) return
     active = false
@@ -397,13 +424,11 @@ export function mountChat(root, ctx) {
     closeReview()
     resetContext()
     document.removeEventListener('keydown', escape)
-    document.removeEventListener('visibilitychange', hidden)
     ctx.signal?.removeEventListener('abort', cleanup)
     page.remove()
   }
   ctx.signal?.addEventListener('abort', cleanup, { once: true })
   document.addEventListener('keydown', escape)
-  document.addEventListener('visibilitychange', hidden)
   compose()
   return cleanup
 }

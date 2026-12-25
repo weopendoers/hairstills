@@ -69,6 +69,20 @@ export function usageSummary(usage, model, maxOutput) {
     ' output tokens · estimated $' + estimate.toFixed(4) + ' USD'
 }
 
+// Keep the response body and transport exceptions out of the page and logs.
+export class ProviderError extends Error {
+  constructor(status) {
+    const message = {
+      401: 'Check your OpenAI project key. The key was rejected. Enter a different key to try again.',
+      403: 'OpenAI denied access. Choose a model your project can use or check project permissions.',
+      429: 'OpenAI reached a rate or quota limit. Check project usage and billing before trying again.',
+      offline: 'No reply arrived from OpenAI. Check your connection and API usage before trying again.',
+    }[status]
+    super(message || 'OpenAI could not complete the request. Check model access and API usage before trying again.')
+    this.keyRejected = status === 401
+  }
+}
+
 export async function postOpenAI(prepared, key, signal, request = fetch) {
   if (!KEY_PATTERN.test(key)) throw Error('Enter a dedicated OpenAI project key.')
   signal?.throwIfAborted()
@@ -81,12 +95,10 @@ export async function postOpenAI(prepared, key, signal, request = fetch) {
     })
   } catch {
     signal?.throwIfAborted()
-    throw Error('No reply arrived from OpenAI. Check your connection and API usage before trying again.')
+    throw new ProviderError('offline')
   }
   signal?.throwIfAborted()
-  if ([401, 403].includes(response.status)) throw Error('Check your OpenAI project key and access to this model.')
-  if (response.status === 429) throw Error('OpenAI reached a rate or quota limit. Check your project settings and usage.')
-  if (!response.ok) throw Error('OpenAI could not complete the request. Check model access and API usage before trying again.')
+  if (!response.ok) throw new ProviderError(response.status)
   let reply
   try { reply = await response.json() } catch {
     signal?.throwIfAborted()

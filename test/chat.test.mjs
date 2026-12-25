@@ -156,6 +156,16 @@ test('cancel, Escape and hidden review keep draft and crop, release the key and 
       else {
         document.hidden = true
         document.dispatchEvent(new Event('visibilitychange'))
+        assert.equal(password.value, '')
+        assert.equal(action(root, 'Send to OpenAI').disabled, true)
+        document.hidden = false
+        document.dispatchEvent(new Event('visibilitychange'))
+        assert.equal(action(root, 'Send to OpenAI').disabled, true)
+        assert.equal(find(root, 'textarea'), undefined)
+        assert.equal(all(root, node => node['aria-label'] === 'Trim bottom')[0], trim)
+        assert.equal(Number(trim.value), 12)
+        assert.match(text(root), /QUESTION_ONE/)
+        action(root, 'Cancel').click()
       }
     }
     assert.equal(password.value, '')
@@ -489,4 +499,93 @@ test('chat history choice freezes at send and completed answers survive navigati
   assert.equal(rows.length,1)
   assert.equal(rows[0].question,'QUESTION_ONE')
   assert.equal(notices.length,1)
+})
+
+test('Chat keeps the preview and offers specific, safe recovery without retrying', async t => {
+  for (const [status, expected] of [
+    [401, /key was rejected/], [403, /denied access/], [429, /rate or quota limit/],
+    [503, /could not complete/], [0, /Check your connection/],
+  ]) await t.test(String(status), async t => {
+    let calls = 0
+    const { root } = mount(t, { fetchMock: async () => {
+      if (++calls > 1) return reply({ p1: 'clear' })
+      if (!status) throw Error('PRIVATE_TRANSPORT_ERROR')
+      return Response.json({ error: { message: 'PRIVATE_PROVIDER_ERROR' } }, { status })
+    } })
+    toggle(root, 'Earlier 1')
+    review(root)
+    await tick()
+    const crop = find(root, 'img')
+    const send = authorize(root)
+    await tick()
+    assert.equal(calls, 1)
+    assert.equal(send.disabled, true)
+    assert.equal(find(root, 'img'), crop)
+    assert.match(text(root), expected)
+    assert.doesNotMatch(text(root), /PRIVATE_.*ERROR/)
+    assert.equal(all(root, node => node.type === 'password')[0].value, '')
+    authorize(root)
+    await tick()
+    assert.equal(calls, 2)
+    assert.equal(find(root, 'textarea').value, '')
+  })
+})
+
+test('replacing a rejected session key in Chat only changes one request', async t => {
+  const aiSession = {}
+  const replacement = key + '-replacement'
+  const sentWith = []
+  const options = { aiSession, fetchMock: async (_, init) => {
+    sentWith.push(init.headers.Authorization)
+    return sentWith.length === 1 ? new Response(null, { status: 401 }) : reply()
+  } }
+  const settings = mountScreen(t, mountAISettings, options)
+  type(all(settings.root, node => node.type === 'password')[0], key)
+  action(settings.root, 'Use until lock').click()
+  settings.cleanup()
+  const { root } = mount(t, options)
+  review(root)
+  const send = action(root, 'Send to OpenAI')
+  send.click()
+  await tick()
+  assert.equal(send.disabled, true)
+  const field = all(root, node => node.type === 'password')[0]
+  assert.equal(field.value, '')
+  type(field, replacement)
+  assert.equal(sentWith.length, 1)
+  send.click()
+  await tick()
+  assert.equal(field.value, '')
+  assert.deepEqual(sentWith, ['Bearer ' + key, 'Bearer ' + replacement])
+  assert.equal(aiSession.readAI().key, key)
+})
+
+test('a revoked device key blocks Chat before dispatch and preserves the question', async t => {
+  let calls = 0, checks = 0
+  const aiSession = {}
+  const privateData = {
+    history: async () => ({ limit: 0 }),
+    dispatchWithKey: async () => { checks++; throw Error('PRIVATE_TRANSACTION_ERROR') },
+  }
+  const { root } = mount(t, { aiSession, privateData, fetchMock: () => { calls++ } })
+  Object.assign(aiSession.readAI(), { device: true, key, savedRevision: crypto.randomUUID() })
+  review(root)
+  action(root, 'Send to OpenAI').click()
+  await tick()
+  assert.equal(calls, 0)
+  assert.equal(checks, 1)
+  assert.equal(find(root, 'textarea').value, 'QUESTION_ONE')
+  assert.match(text(root), /Nothing sent/)
+  assert.doesNotMatch(text(root), /PRIVATE_TRANSACTION_ERROR/)
+})
+
+test('cancel after a lost connection still warns to check usage', async t => {
+  const { root } = mount(t, { fetchMock: async () => { throw Error('OFFLINE') } })
+  review(root)
+  authorize(root)
+  await tick()
+  action(root, 'Cancel').click()
+  assert.match(text(root), /Check your connection and API usage/)
+  assert.doesNotMatch(text(root), /Nothing sent/)
+  assert.equal(find(root, 'textarea').value, 'QUESTION_ONE')
 })
