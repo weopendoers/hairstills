@@ -361,3 +361,15 @@ test('onboarding isolates unreadable journal descriptors while scoped sync remai
   assert.deepEqual([...incomplete], [broken.appProperties.journalId]);
   await assert.rejects(cloud.listJournals(broken.appProperties.journalId), { code: 'JOURNAL_REMOTE' });
 });
+
+test('replacement references reject gaps, malformed counts, duplicates, parent aliases and overflow',async()=>{
+  const {replacementFields,replacements}=await import('../src/cloud.mjs')
+  const base={id:'new-id',parents:['parent'],supersedes:'old-id'}
+  for(const supersededIds of [[],['parent'],['old-id'],['new-id'],['invalid/id'],['other','other'],Array.from({length:12},(_,i)=>'older-'+i)]){
+    assert.throws(()=>replacementFields({...base,supersededIds}))
+  }
+  const fields=replacementFields({...base,supersededIds:['older','oldest']})
+  for(const props of [{...fields,replacementCount:'2'},{...fields,replacementCount:'4'},{...fields,replacementCount:'03'},{supersedes2:'older'}]){
+    assert.throws(()=>replacements(props,base.id,base.parents))
+  }
+})

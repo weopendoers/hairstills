@@ -1430,13 +1430,14 @@ test('Drive guards only actual media as journal dispatch and preserves supersess
     const encrypted = new Uint8Array(size);
     const blob = new Blob([encrypted], { type: binary });
     const record = { id: await api.reserveJournalId(), journalId: 'a'.repeat(32),
-      size, sha256: hash(encrypted), revision: crypto.randomUUID(), parents: [], supersedes: 'reserved-old' };
+      size, sha256: hash(encrypted), revision: crypto.randomUUID(), parents: [], supersedes: 'reserved-old', supersededIds: ['reserved-later','reserved-last'] };
     const started = [];
     const verify = (start, media) => { started.push(media); return start(); };
     verify.supportsDispatch = true;
     const saved = await api.publishJournal(record, blob, verify);
     assert.deepEqual(started, size === 128 ? [false, true] : [false, false, true, true]);
     assert.equal(saved.supersedes, record.supersedes);
+    assert.deepEqual(saved.supersededIds, record.supersededIds);
     assert.equal((await api.listJournals(record.journalId))[0].supersedes, record.supersedes);
     await assert.rejects(api.publishJournal({ ...record, supersedes: 'another-id' }, blob, verify));
   }

@@ -496,6 +496,39 @@ async function reserveFileId(call) {
   return result.ids[0];
 }
 
+// A single replacement must cover every uncertain predecessor, even when
+// only the newest timed-out upload eventually appears on another device.
+export function replacementFields({id, parents, supersedes, supersededIds}) {
+  if (supersedes === undefined && supersededIds === undefined) return {};
+  if (supersededIds !== undefined &&
+      (!Array.isArray(supersededIds) || !supersededIds.length || supersededIds.length > 11)) throw journalError();
+  const ids = [supersedes, ...(supersededIds ?? [])];
+  if (new Set(ids).size !== ids.length ||
+      ids.some(value => !fileId(value) || value === id || parents.includes(value))) throw journalError();
+  const fields = { supersedes };
+  if (ids.length > 1) {
+    fields.replacementCount = String(ids.length);
+    ids.slice(1).forEach((value, index) => { fields['supersedes' + (index + 2)] = value; });
+  }
+  return fields;
+}
+
+export function replacements(props, id, parents) {
+  const count = props.replacementCount === undefined ? 1 : Number(props.replacementCount);
+  if (props.replacementCount !== undefined &&
+      (!Number.isInteger(count) || count < 2 || count > 12 || String(count) !== props.replacementCount)) throw journalError();
+  const result = props.supersedes === undefined ? {} : { supersedes: props.supersedes };
+  if (count > 1) result.supersededIds = Array.from({length: count - 1}, (_, i) => props['supersedes' + (i + 2)]);
+  const fields = replacementFields({id, parents, ...result});
+  if (Object.keys(props).some(key => key.startsWith('supersedes') && !Object.hasOwn(fields, key))) throw journalError();
+  return result;
+}
+
+export function sameReplacements(a, b) {
+  return a.supersedes === b.supersedes && a.supersededIds?.length === b.supersededIds?.length &&
+    (a.supersededIds === undefined || a.supersededIds.every((id, i) => id === b.supersededIds[i]));
+}
+
 function journalCloud({ call, find, fileURL, signal }) {
   const folderQuery = "appProperties has { key='hair-stills' and value='" + JOURNAL_FOLDER_MARKER + "' }";
   const folderError = () => new CloudError('JOURNAL_FOLDER',
@@ -547,7 +580,7 @@ function journalCloud({ call, find, fileURL, signal }) {
         !Number.isSafeInteger(size) || size <= 0 || size > JOURNAL_LIMIT ||
         !validHash(file.sha256Checksum) || file.sha256Checksum !== props.digest || !Number.isFinite(created)) throw journalError();
     return { id: file.id, journalId: props.journalId, revision: props.revision, parents,
-      ...(props.supersedes ? { supersedes: props.supersedes } : {}), size, sha256: file.sha256Checksum, created };
+      ...replacements(props, file.id, parents), size, sha256: file.sha256Checksum, created };
   }
 
   async function listJournals(journalId) {
@@ -594,7 +627,7 @@ function journalCloud({ call, find, fileURL, signal }) {
   }
 
   function sameVersion(a, b) {
-    return a?.id === b.id && a.supersedes === b.supersedes && a.journalId === b.journalId && a.revision === b.revision &&
+    return a?.id === b.id && sameReplacements(a, b) && a.journalId === b.journalId && a.revision === b.revision &&
       a.size === b.size && a.sha256 === b.sha256 && a.parents.length === b.parents.length &&
       a.parents.every((id, index) => id === b.parents[index]);
   }
@@ -653,10 +686,7 @@ function journalCloud({ call, find, fileURL, signal }) {
         !record.parents.every(id => fileId(id) && id !== record.id) ||
         new Set(record.parents).size !== record.parents.length) throw journalError();
     const appProperties = { 'hair-stills': JOURNAL_MARKER, journalId: record.journalId, revision: record.revision, digest: record.sha256 };
-    if (record.supersedes !== undefined) {
-      if (!fileId(record.supersedes) || record.supersedes === record.id) throw journalError();
-      appProperties.supersedes = record.supersedes;
-    }
+    Object.assign(appProperties, replacementFields(record));
     for (const [index, parent] of record.parents.entries()) appProperties['parent' + (index + 1)] = parent;
     const folder = await findDestination(verify);
     const metadata = { id: record.id, name: 'Hair Stills encrypted journal ' + record.revision + '.hair-stills',

@@ -658,8 +658,10 @@ test('optional supersession survives discovery, absent late writes, retries and 
   }
   assert.equal(drive.uploads.length, attempts);
   record.supersedes = await api.reserveJournalId();
+  record.supersededIds = [await api.reserveJournalId(), await api.reserveJournalId()];
   const replacement = await api.publishJournal(record, blob, noop);
   assert.equal(replacement.supersedes, record.supersedes);
+  assert.deepEqual(replacement.supersededIds, record.supersededIds);
   const file = drive.files.get(record.id);
   assert.equal(file.appProperties.supersedes, record.supersedes);
   assert.equal(JSON.parse(file.bytes).supersedes, record.supersedes);

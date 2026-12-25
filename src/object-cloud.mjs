@@ -1,4 +1,4 @@
-import { CloudError, createCloud, sha256 } from './cloud.mjs';
+import { replacementFields, replacements, CloudError, createCloud, sha256 } from './cloud.mjs';
 import { journalGraph } from './journal-sync-engine.mjs';
 import { BINARY, checkBackup, invalid, localObjects, readParts, sameRecord, splitBackup, validateRecord } from './object-format.mjs';
 import { MANIFEST, OBJECT, marker, objectDrive, usableFile } from './object-drive.mjs';
@@ -14,10 +14,10 @@ function markIncomplete(incomplete, file, error) {
 
 function describe(file, folder) {
   if (!usableFile(file, MANIFEST, folder)) throw invalid();
-  const { journalId, revision, parent1, parent2, supersedes, length, backup } = file.appProperties;
+  const { journalId, revision, parent1, parent2, length, backup } = file.appProperties;
   const parents = [parent1, parent2].filter(id => id !== undefined);
   const record = { objectVersion: 1, id: file.id, journalId, revision, parents, sha256: backup,
-    ...(supersedes === undefined ? {} : { supersedes }), size: Number(length), created: Date.parse(file.createdTime) };
+    ...replacements(file.appProperties, file.id, parents), size: Number(length), created: Date.parse(file.createdTime) };
   validateRecord(record);
   if (String(record.size) !== length || !Number.isFinite(record.created) ||
       (parent2 !== undefined && parent1 === undefined)) throw invalid();
@@ -112,7 +112,7 @@ export function createObjectCloud(token, signal, { vault, request = fetch } = {}
       }
     }
     const parents = new Set([...records, ...versions.values()].flatMap(record =>
-      (record.supersedes ? [...record.parents, record.supersedes] : record.parents)
+      (record.supersedes ? [...record.parents, record.supersedes, ...(record.supersededIds ?? [])] : record.parents)
         .map(id => record.journalId + '/' + id)));
     const objects = await catalog(folder);
     async function checkReferences(file, record) {
@@ -253,7 +253,7 @@ export function createObjectCloud(token, signal, { vault, request = fetch } = {}
     }
     const properties = { journalId: record.journalId, revision: record.revision,
       backup: record.sha256, length: String(record.size) };
-    if (record.supersedes !== undefined) properties.supersedes = record.supersedes;
+    Object.assign(properties, replacementFields(record));
     record.parents.forEach((id, index) => { properties['parent' + (index + 1)] = id; });
     const file = await drive.put(folder, record.id, MANIFEST, manifest, hash, verify, properties);
     const saved = describe(file, folder);

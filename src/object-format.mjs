@@ -1,4 +1,4 @@
-import { CloudError, JOURNAL_LIMIT, sha256 } from './cloud.mjs';
+import { replacementFields, sameReplacements, CloudError, JOURNAL_LIMIT, sha256 } from './cloud.mjs';
 
 export const BINARY = 'application/octet-stream';
 export const LIMIT = 4 * 1024 * 1024 + 28; // One maximum-size HAIRST1 photo including nonce and tag.
@@ -7,7 +7,9 @@ export const invalid = () => new CloudError('JOURNAL_REMOTE',
 export const fileId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,200}$/.test(value);
 export const digest = value => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
 
-export function validateRecord({ id, journalId, revision, parents, supersedes, size, sha256 }) {
+export function validateRecord({ id, journalId, revision, parents, supersedes, supersededIds, size, sha256 }) {
+  if (!Array.isArray(parents)) throw invalid();
+  replacementFields({id, parents, supersedes, supersededIds});
   if (!fileId(id) || typeof journalId !== 'string' || !/^[a-f0-9]{32}$/.test(journalId) ||
       typeof revision !== 'string' || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(revision) ||
       !Array.isArray(parents) || parents.length > 2 || new Set(parents).size !== parents.length ||
@@ -17,7 +19,7 @@ export function validateRecord({ id, journalId, revision, parents, supersedes, s
 }
 
 export function sameRecord(a, b) {
-  return a.id === b.id && a.supersedes === b.supersedes && a.journalId === b.journalId && a.revision === b.revision &&
+  return a.id === b.id && sameReplacements(a, b) && a.journalId === b.journalId && a.revision === b.revision &&
     a.size === b.size && a.sha256 === b.sha256 && a.parents.length === b.parents.length &&
     a.parents.every((parent, i) => parent === b.parents[i]);
 }
@@ -82,8 +84,8 @@ async function sliceObjects(journal, blob, end, signal) {
   return { objects, parts };
 }
 
-function encode({ id, journalId, revision, parents, supersedes, size, sha256 }, parts) {
-  const data = { version: 1, id, journalId, revision, parents, supersedes, size, sha256, parts };
+function encode({ id, journalId, revision, parents, supersedes, supersededIds, size, sha256 }, parts) {
+  const data = { version: 1, id, journalId, revision, parents, supersedes, supersededIds, size, sha256, parts };
   return new Blob([JSON.stringify(data)], { type: BINARY });
 }
 
