@@ -2023,6 +2023,10 @@ export function mountCapture(root, ctx) {
       }
     }, 350)
   }, listenerOptions)
+  detailsPanel.addEventListener("keydown", event => {
+    // Enter in a field must not save the check-in before its warnings are read.
+    if (event.key === "Enter" && event.target.tagName === "INPUT") event.preventDefault()
+  }, listenerOptions)
   form.addEventListener("submit", event => {
     event.preventDefault()
     finalize(() => saveSession())

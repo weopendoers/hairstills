@@ -92,7 +92,8 @@ test('keeps an own angle, its order and photographed angles', async ({ page }) =
   await page.getByRole('button', { name: 'Move up Scar' }).click();
   await expect(angles(page)).toHaveText(['Front', 'Scar', 'Crown']);
   await page.getByRole('button', { name: 'Rename Scar' }).click();
-  await page.getByLabel('Angle name').fill('Left scar');
+  await page.getByLabel('Angle name').press('ControlOrMeta+a');
+  await page.getByLabel('Angle name').pressSequentially('Left scar');
   await page.getByRole('button', { name: 'Save name' }).click();
   await expect(choice(page, 'Left scar')).toBeChecked();
 
@@ -139,6 +140,11 @@ test('explains a missing photo, keeps length and notes, and edits the saved chec
   await expect(length).toBeFocused();
   await expect.poll(() => length.evaluate(node =>
     node.getBoundingClientRect().bottom <= document.querySelector('.capture-footer').getBoundingClientRect().top)).toBe(true);
+  await length.press('ControlOrMeta+a');
+  await length.pressSequentially('2800');
+  await length.press('Enter');
+  await expect(page.getByText('Check the hair length. 2,800 cm')).toBeInViewport({ ratio: 1 });
+  await expect(page).toHaveTitle('Hair Stills · Capture');
   await length.fill('12.5');
   await save.click();
   await expect(page.locator('#records img')).toHaveCount(1);
