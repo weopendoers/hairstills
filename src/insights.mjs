@@ -505,7 +505,7 @@ export function mountInsights(root, ctx) {
     if (!personal) content.append(conditionField, conditionNote)
     content.append(measurement, error, actions)
     if (personal && !fixedSession && !blocked) {
-      content.append(node('p', 'For a date that is not listed, first save a check-in with a photo from that day. Set its date under “Add details”, then add the reading here.', 'hint'),
+      content.append(node('p', 'For a date that is not listed, first save a check-in with a photo from that day and change its date from today. Then add the reading here.', 'hint'),
         button(journal.draft ? 'Resume check-in' : 'New check-in', () => ctx.go('capture'), 'quiet'))
     }
 
