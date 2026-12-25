@@ -249,6 +249,7 @@
 }
 
 .compare-caption strong {
+  text-wrap: balance;
   font-size: .95rem;
 }
 

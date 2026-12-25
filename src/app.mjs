@@ -817,7 +817,10 @@ function mountJournal(root,ctx){
   delete ctx.options.savedId
   // A backdated import can be many pages down. Show that exact visit with
   // the normal Clear filters escape, and never fall back to a different one.
-  if(savedId&&sessions[0]?.id!==savedId)ctx.options.sessionId=savedId
+  if(savedId){
+    ctx.options.focusId=savedId
+    if(sessions[0]?.id!==savedId)ctx.options.sessionId=savedId
+  }
   let limit=8, matches=sessions
   const resume=!!j.draft
   let saving=false
@@ -931,7 +934,7 @@ function mountJournal(root,ctx){
         const heading=el.querySelector('h2')
         heading.tabIndex=-1
         heading.focus({preventScroll:true})
-        heading.scrollIntoView({block:'center'})
+        heading.scrollIntoView({block:savedId?'nearest':'center'})
       })
     }
   }
