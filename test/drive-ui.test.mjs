@@ -631,3 +631,76 @@ test('a stale Get HD button cannot turn a deleted preview into a fresh import', 
   assert.equal(reads, 0);
   assert.deepEqual(store.get().sessions, []);
 });
+
+test('only an explicit file permission denial isolates a parent lookup to its own journal', async t => {
+  mockGlobal(t, 'document', { createElement: tag => new Element(tag) });
+  const owner = fictionalAccount();
+  const identity = await backupIdentity(initialBackup);
+  const digest = await sha256(initialBackup);
+  const healthy = {
+    id: 'healthy', ownedByMe: true, shared: false, trashed: false, mimeType: 'application/octet-stream',
+    size: String(initialBackup.size), sha256Checksum: digest, createdTime: '2026-10-11T09:00:00Z',
+    appProperties: { 'hair-stills': 'journal-snapshot-v1', ...identity, digest },
+  };
+  const restricted = {
+    ...healthy, id: 'restricted',
+    appProperties: { ...healthy.appProperties, journalId: 'a'.repeat(32), parent1: 'denied-parent' },
+  };
+  for (const [status, reasons, globalError] of [
+    [403, ['insufficientFilePermissions']],
+    [403, ['appNotAuthorizedToFile']],
+    [403, ['userRateLimitExceeded'], /request limit/],
+    [403, ['insufficientFilePermissions', 'rateLimitExceeded'], /request limit/],
+    [403, ['storageQuotaExceeded'], /storage is full/],
+    [403, ['forbidden'], /denied access/],
+    [403, [], /denied access/],
+    [401, [], /expired/],
+    [429, [], /request limit/],
+    [503, [], /temporarily unavailable/],
+  ]) {
+    const { root } = rootAndHead();
+    const requests = [], writes = [];
+    let opened;
+    const request = async (target, options) => {
+      assert.equal(options.method ?? 'GET', 'GET');
+      const url = new URL(target);
+      const id = url.pathname.split('/').at(-1);
+      requests.push(id);
+      if (url.searchParams.has('q')) return Response.json({ files: [restricted, healthy] });
+      if (id === 'denied-parent') return Response.json({
+        error: { message: 'sensitive details', errors: reasons.map(reason => ({ reason })) },
+      }, { status });
+      assert.equal(id, healthy.id);
+      return url.searchParams.has('alt') ? new Response(initialBackup) : Response.json(healthy);
+    };
+    const cleanup = mountGoogleStart(root, {
+      client: 'fictional', signal: new AbortController().signal, authorize: async () => owner,
+      connect: (token, signal) => createCloud(token, signal, request),
+      restoreVault: async () => ({ ...identity, journal: emptyJournal() }),
+      getCheckpoint: id => ({ read: async () => null, write: async (_, state) => writes.push([id, state.head]) }),
+      onOpen: (_, account) => { opened = account; },
+    });
+    try {
+      await activate(button(root, 'Choose Google account'));
+      assert.deepEqual(requests, ['files', 'denied-parent']);
+      assert.doesNotMatch(text(root), /sensitive details/);
+      assert.equal(button(root, 'Create and sync journal'), undefined);
+      if (globalError) {
+        assert.match(text(root), globalError);
+        assert.equal(button(root, 'Restore and sync journal'), undefined);
+        assert.equal(button(root, 'Recover a local copy'), undefined);
+        assert.deepEqual(writes, []);
+      } else {
+        assert.ok(button(root, 'Recover a local copy'));
+        assert.ok(button(root, 'Restore and sync journal'));
+        assert.deepEqual(walk(root).filter(el => el.tagName === 'option').map(el => el.value), [healthy.id]);
+        await submit(root);
+        assert.equal(opened, owner);
+        assert.deepEqual(writes, [[identity.journalId, healthy.id]]);
+        assert.deepEqual(requests.slice(2), [healthy.id, healthy.id]);
+      }
+    } finally {
+      cleanup();
+    }
+  }
+});

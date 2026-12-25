@@ -168,14 +168,18 @@ async function readMedia(response, item, signal, mimeType, invalid) {
 // Only map known reasons to our own messages. Provider errors can contain private details.
 async function requestFailure(response) {
   const status = response.status;
-  let reason;
+  let reasons = [];
   if (status === 403) {
-    try { reason = (await response.json()).error?.errors?.[0]?.reason; } catch {}
+    try {
+      const errors = (await response.json()).error?.errors;
+      if (Array.isArray(errors)) reasons = errors.map(error => error?.reason);
+    } catch {}
   }
   let message = 'Drive could not finish this request. Refresh the list and try again.';
-  if (status === 507 || reason === 'storageQuotaExceeded') {
+  if (status === 507 || reasons.includes('storageQuotaExceeded')) {
     message = 'Google Drive storage is full. Free up space, then try again. You can still save a backup here.';
-  } else if (status === 429 || ['userRateLimitExceeded', 'rateLimitExceeded', 'dailyLimitExceeded'].includes(reason)) {
+  } else if (status === 429 || reasons.some(reason =>
+    ['userRateLimitExceeded', 'rateLimitExceeded', 'dailyLimitExceeded'].includes(reason))) {
     message = 'Google Drive has reached a request limit. Wait before trying again.';
   } else if (status === 403) {
     message = 'Drive denied access. Check file permissions and reconnect the same Google account.';
@@ -184,7 +188,14 @@ async function requestFailure(response) {
   } else if (status >= 500) {
     message = 'Google Drive is temporarily unavailable. Check again in a few minutes.';
   }
-  return Object.assign(new CloudError('REQUEST_FAILED', message), { status });
+  const failure = Object.assign(new CloudError('REQUEST_FAILED', message), { status });
+  // Only a file-specific denial can be isolated during parent discovery.
+  // Ambiguous, mixed, account-wide and quota failures must stop the scan.
+  if (reasons.length && reasons.every(reason =>
+    reason === 'insufficientFilePermissions' || reason === 'appNotAuthorizedToFile')) {
+    failure.filePermission = true;
+  }
+  return failure;
 }
 
 export function createCloud(token, signal, request = fetch) {

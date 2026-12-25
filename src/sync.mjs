@@ -537,7 +537,8 @@ export function mountGoogleStart(root,{
           current.push(...graph.heads)
           continue
         }catch(error){
-          if(!['MISSING_VERSION','JOURNAL_REMOTE'].includes(error.code))throw error
+          const deniedParent=error.status===403 && error.filePermission===true
+          if(!deniedParent && !['MISSING_VERSION','JOURNAL_REMOTE','JOURNAL_FOLDER'].includes(error.code))throw error
           incomplete.add(id)
         }
       }
