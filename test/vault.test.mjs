@@ -2,8 +2,12 @@ import assert from 'node:assert/strict'
 import { beforeEach, test } from 'node:test'
 import { deviceAvailable } from '../src/passkey.mjs'
 import { create, exists, hasDeviceUnlock, restore, unlock, unlockWithDevice, validate } from '../src/vault.mjs'
-import { archiveRetakes, emptyJournal, removeHistoryPhoto, writer } from '../src/shared.mjs'
+import { archiveRetakes, emptyJournal, removeHistoryPhoto, removeSession, sorted, writer } from '../src/shared.mjs'
 import { accountSlot, recoverySlot } from '../src/accounts.mjs'
+import { checkpoint, initialCheckpoint } from '../src/journal-sync-state.mjs'
+import { reconcileJournal } from '../src/journal-sync-engine.mjs'
+import { sha256 } from '../src/cloud.mjs'
+import { previewMerge } from '../src/drive-merge.mjs'
 import { initialBackup } from './fixtures/hair-stills-backups.mjs'
 
 const PASSWORD = 'Fictional rehearsal only'
@@ -93,7 +97,7 @@ function journalWithObservations() {
 }
 
 // The tests exercise the real Web Crypto API. This simulator models only the
-// IndexedDB calls used by the vault, including serialized writes and rollback.
+// IndexedDB calls used by the vault and checkpoints, including serialized writes and rollback.
 function isolatedStorage() {
   const databases = new Map()
   const local = new Map()
@@ -118,6 +122,7 @@ function isolatedStorage() {
           },
           transaction(names, mode) {
             if (closed) throw new DOMException('Closed', 'InvalidStateError')
+            if (typeof names === 'string') names = [names]
             const requests = []
             let aborted = false
             let finished = false
@@ -1050,3 +1055,231 @@ test('a canceled or stale password copy cannot complete', async () => {
   other.close()
   source.close()
 })
+
+async function mergeFixture() {
+  const connection = { accountId: 'fixture-merge', email: 'merge@example.invalid', expires: Date.now() + 600_000 }
+  const target = { slot: await accountSlot(connection.accountId) }
+  const local = journalWithObservations()
+  const remote = journal()
+  remote.draft = null
+  remote.sessions[0].date = local.sessions[0].date
+  const deleted = session()
+  const source = await create(PASSWORD, { ...local, sessions: [...local.sessions, deleted] })
+  const edited = structuredClone(source.journal)
+  removeSession(edited, deleted.id)
+  edited.draft.notes = local.draft.notes = 'Unfinished changes stay here'
+  await source.save(edited)
+  const device = await create(SHORT_PASSWORD, remote, { slot: await accountSlot('fixture-second-device') })
+  const blob = await device.backup()
+  const file = {
+    id: 'first', journalId: device.journalId, revision: device.revision, parents: [],
+    created: Date.now(), size: blob.size, sha256: await sha256(blob),
+  }
+  device.close()
+  const versions = [file]
+  const data = new Map([[file.id, blob]])
+  const api = {
+    listJournals: async () => [...versions],
+    journalFile: async id => versions.find(item => item.id === id),
+    downloadJournal: async item => data.get(item.id),
+    reserveJournalId: async () => 'next-' + versions.length,
+    publishJournal: (record, bytes, dispatch) => dispatch(() => {
+      assert.equal(data.has(record.id), false)
+      versions.push(record)
+      data.set(record.id, bytes)
+      return record
+    }, true),
+  }
+  const signal = new AbortController().signal
+  const ctx = {
+    vault: source, get: () => source.journal, assertCurrent: () => source.assertCurrent(),
+    drive: { connection }, sync: { read: () => ({ enabled: false }) },
+  }
+  const preview = (password = SHORT_PASSWORD, progress = checkpoint) =>
+    previewMerge(ctx, api, versions.at(-1), password, signal, { checkpoint: progress })
+  async function sync(vault) {
+    const persistence = checkpoint(vault.storageId)
+    return reconcileJournal({
+      vault, api, persistence, signal, store: writer(vault, vault.journal, () => true),
+      state: await persistence.read(), progress() {}, onRemoteChange() {},
+    })
+  }
+  async function checkOriginals() {
+    const original = await unlock(PASSWORD)
+    await assertJournal(original.journal, local)
+    original.close()
+    assert.equal(await checkpoint(source.storageId).read(), null)
+    assert.equal(await sha256(data.get(file.id)), file.sha256)
+    await assertJournal(await source.readBackup(await source.backup()), local)
+  }
+  return { ctx, preview, sync, target, local, remote, versions, data, checkOriginals }
+}
+
+test('merge keeps both passwords scoped to their journals and appends one restorable Drive version', async () => {
+  const { preview, sync, target, local, remote, versions, data, checkOriginals } = await mergeFixture()
+  const expected = structuredClone(remote)
+  expected.sessions.push(...sorted(local))
+  expected.reports.push(...local.reports)
+  expected.prefs.custom.push(...local.prefs.custom)
+  expected.prefs.favorites = local.prefs.favorites
+  const plan = await preview()
+  assert.equal(plan.addedSessions, 2)
+  assert.equal(plan.addedReports, 1)
+  assert.equal(plan.duplicates, 0)
+  assert.equal(plan.driveCount, 2)
+  assert.equal(plan.total, 4)
+  assert.equal(await exists(target), false)
+  const { vault, options } = await plan.commit()
+  plan.close()
+  assert.deepEqual(options, target)
+  assert.equal(vault.journalId, versions[0].journalId)
+  assert.equal(versions.length, 1)
+  await assertJournal(vault.journal, expected)
+  vault.close()
+  await assert.rejects(unlock(PASSWORD, target), { code: 'AUTH' })
+  const reopened = await unlock(SHORT_PASSWORD, target)
+  await assertJournal(reopened.journal, expected)
+  assert.equal((await sync(reopened)).kind, 'synced')
+  reopened.close()
+  assert.equal(versions.length, 2)
+  assert.deepEqual(versions[1].parents, [versions[0].id])
+  assert.equal(versions[1].size, plan.bytes)
+  const repeat = await preview()
+  assert.equal(repeat.addedSessions, 0)
+  assert.equal(repeat.addedReports, 0)
+  assert.equal(repeat.duplicates, 3)
+  const again = await repeat.commit()
+  await assertJournal(again.vault.journal, expected)
+  assert.equal((await sync(again.vault)).kind, 'synced')
+  assert.equal(versions.length, 2)
+  again.vault.close()
+  await checkOriginals()
+
+  // Restore from the uploaded bytes alone on an empty offline device.
+  isolatedStorage()
+  const backup = data.get(versions[1].id)
+  const installed = await restore(backup, SHORT_PASSWORD)
+  installed.close()
+  await assert.rejects(restore(backup, SHORT_PASSWORD), { code: 'EXISTS' })
+  const offline = await unlock(SHORT_PASSWORD)
+  await assertJournal(offline.journal, expected)
+  offline.close()
+})
+
+test('wrong password, cancel and a changed Drive head leave both original journals intact', async () => {
+  const { preview, target, checkOriginals, versions } = await mergeFixture()
+  await assert.rejects(preview(PASSWORD), { code: 'AUTH' })
+  const canceled = await preview()
+  canceled.close()
+  await assert.rejects(canceled.commit(), { code: 'MERGE_CONFLICT' })
+  const reviewed = await preview()
+  versions.push({ ...versions[0], id: 'newer', revision: crypto.randomUUID(), parents: [versions[0].id] })
+  await assert.rejects(reviewed.commit(), { code: 'MERGE_CONFLICT' })
+  reviewed.close()
+  assert.equal(await exists(target), false)
+  await checkOriginals()
+})
+
+test('a full destination cannot erase the source or Drive copy, and retry preserves the draft', async () => {
+  const { preview, checkOriginals, versions } = await mergeFixture()
+  const plan = await preview()
+  storage.interruptNextWrite = 'add'
+  await assert.rejects(plan.commit(), { name: 'QuotaExceededError' })
+  plan.close()
+  assert.equal(storage.interruptNextWrite, null)
+  await checkOriginals()
+  const retry = await preview()
+  const { vault } = await retry.commit()
+  assert.equal(vault.journal.sessions.length, 4)
+  assert.equal(vault.journal.draft, null)
+  vault.close()
+  assert.equal(versions.length, 1)
+  await checkOriginals()
+})
+
+test('a destination draft cannot quietly attach to an incoming check-in and never leaves the browser', async () => {
+  const { preview, sync, target, local, data, versions, checkOriginals } = await mergeFixture()
+  const existing = await restore(data.get('first'), SHORT_PASSWORD, target)
+  await existing.save({ ...existing.journal, draft: { ...session(), id: local.sessions[0].id } })
+  await assert.rejects(preview(), { code: 'MERGE_CONFLICT' })
+  await existing.assertCurrent()
+  const draft = session()
+  await existing.save({ ...existing.journal, draft })
+  existing.close()
+  const plan = await preview()
+  const { vault } = await plan.commit()
+  assert.deepEqual(vault.journal.draft, draft)
+  assert.equal((await sync(vault)).kind, 'synced')
+  const uploaded = await vault.readBackup(data.get(versions.at(-1).id))
+  await assertJournal(uploaded, { ...vault.journal, draft: null })
+  vault.close()
+  const reopened = await unlock(SHORT_PASSWORD, target)
+  assert.deepEqual(reopened.journal.draft, draft)
+  reopened.close()
+  await checkOriginals()
+})
+
+test('a different account or another tab editing the source invalidates the reviewed merge', async () => {
+  const { preview, ctx, target, versions } = await mergeFixture()
+  const account = ctx.drive.connection
+  const switched = await preview()
+  ctx.drive.connection = { ...account, accountId: 'other' }
+  await assert.rejects(switched.commit(), { code: 'MERGE_CONFLICT' })
+  switched.close()
+  ctx.drive.connection = account
+  const stale = await preview()
+  const other = await unlock(PASSWORD)
+  const next = structuredClone(other.journal)
+  next.sessions[0].notes = 'Newer offline observation'
+  await other.save(next)
+  await assert.rejects(stale.commit(), { code: 'CONFLICT' })
+  stale.close()
+  assert.equal(await exists(target), false)
+  assert.equal(versions.length, 1)
+  await other.assertCurrent()
+  await assertJournal(other.journal, next)
+  other.close()
+})
+
+async function interruptedActivation(existing) {
+  const { preview, sync, target, checkOriginals, versions, data, ctx } = await mergeFixture()
+  if (existing) {
+    const destination = await restore(data.get('first'), SHORT_PASSWORD, target)
+    const state = initialCheckpoint(ctx.drive.connection.accountId, 'first', destination.revision)
+    await checkpoint(destination.storageId).write(null, state)
+    destination.close()
+  }
+  const interrupted = await preview(SHORT_PASSWORD, id => {
+    const progress = checkpoint(id)
+    return {
+      read: progress.read,
+      write(previous, next, ...args) {
+        if (next.enabled) throw new Error('Simulated interruption')
+        return progress.write(previous, next, ...args)
+      },
+    }
+  })
+  await assert.rejects(interrupted.commit(), /Simulated interruption/)
+  await checkOriginals()
+  const saved = await unlock(SHORT_PASSWORD, target)
+  const progress = await checkpoint(saved.storageId).read()
+  assert.equal(progress.head, 'first')
+  assert.equal(progress.enabled, false)
+  assert.equal(saved.journal.sessions.length, 4)
+  const revision = saved.revision
+  saved.close()
+
+  const retry = await preview()
+  const { vault } = await retry.commit()
+  assert.equal(vault.revision, revision)
+  assert.equal((await sync(vault)).kind, 'synced')
+  assert.equal(versions.length, 2)
+  assert.deepEqual(versions[1].parents, ['first'])
+  vault.close()
+  await checkOriginals()
+}
+
+test('an interrupted merge into a new target resumes with the exact union and original Drive parent',
+  () => interruptedActivation(false))
+test('an interrupted merge pauses an enabled target until the saved union can be verified and retried',
+  () => interruptedActivation(true))

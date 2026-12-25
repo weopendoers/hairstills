@@ -415,7 +415,7 @@ export function createJournalSync({
 
 export function driveError(error, fallback) {
   return error instanceof CloudError || error instanceof SyncError || error instanceof JournalSyncError ||
-    ['AUTH', 'PASSWORD', 'INVALID_BACKUP', 'DIFFERENT_JOURNAL', 'CORRUPT', 'EXISTS', 'CONFLICT'].includes(error?.code) ?
+    ['AUTH', 'PASSWORD', 'MERGE_CONFLICT', 'DRIVE_TARGET', 'INVALID_BACKUP', 'DIFFERENT_JOURNAL', 'CORRUPT', 'EXISTS', 'CONFLICT'].includes(error?.code) ?
     error.message : fallback;
 }
 

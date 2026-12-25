@@ -900,13 +900,13 @@ async function decodeBackup(key, file, header, offset) {
 }
 
 // Identify the original installation without reading photos or unlocking it.
-export async function originalId() {
-  const db = await openDatabase()
+export async function originalId(options) {
+  const db = await openDatabase(options)
   try {
     const { header } = await readSnapshot(db, false)
     if (header === undefined) return null
     if (!usableHeader(header)) throw failure('CORRUPT', 'The original journal header is damaged or unsupported.')
-    return Array.from(header.salt, byte => byte.toString(16).padStart(2, '0')).join('')
+    return journalId(header)
   } finally {
     db.close()
   }
@@ -958,22 +958,45 @@ export async function unlock(password, options) {
   }
 }
 
+// Authenticate the whole file in memory. Only a confirmed restore may claim
+// an empty slot, even if a second tab finishes while the user is reviewing.
+export async function inspectBackup(file, password) {
+  requirePassword(password)
+  const { header, end } = await parseBackup(file)
+  const key = await deriveKey(password, header.salt)
+  const { journal, refs, objects } = await decodeBackup(key, file, header, end)
+  return {
+    journal: cloneJournal(journal), journalId: journalId(header), revision: header.revision,
+    async install(options, signal) {
+      const db = await openDatabase(options)
+      try {
+        signal?.throwIfAborted()
+        const writes = [...objects].map(([key, ciphertext]) => ({ key, ciphertext }))
+        await commit(db, undefined, { header, writes, deletes: [] })
+        return vault(db, key, journal, header, refs)
+      } catch (error) {
+        db.close()
+        throw error
+      }
+    },
+  }
+}
+
 export async function restore(file, password, options) {
   requirePassword(password)
-  const db = await openDatabase(options)
-  try {
-    const { header: current } = await readSnapshot(db, false)
-    if (current !== undefined) throw failure('EXISTS', 'This browser already has a journal.')
-    const { header, end } = await parseBackup(file)
-    const key = await deriveKey(password, header.salt)
-    const { journal, refs, objects } = await decodeBackup(key, file, header, end)
-    const writes = [...objects].map(([key, ciphertext]) => ({ key, ciphertext }))
-    await commit(db, undefined, { header, writes, deletes: [] })
-    return vault(db, key, journal, header, refs)
-  } catch (error) {
-    db.close()
-    throw error
-  }
+  if (await exists(options)) throw failure('EXISTS', 'This browser already has a journal.')
+  return (await inspectBackup(file, password)).install(options)
+}
+
+// HAIRST1 uses a fixed-width UUID per encrypted object. A draft never
+// contributes bytes to a Drive snapshot, even if it shares a saved photo.
+export function committedSize(journal) {
+  let size = BACKUP_HEADER_BYTES + OVERHEAD
+  const manifest = mapPhotos({ ...journal, draft: null }, ({ id, blob, remote }) => {
+    size += blob.size + OVERHEAD
+    return { id, key: id, size: blob.size, remote }
+  })
+  return size + encoder.encode(JSON.stringify(manifest)).length
 }
 
 export async function hasDeviceUnlock(options) {

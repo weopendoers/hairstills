@@ -2,6 +2,23 @@
 // belongs in the database name. This identifier selects storage, never access.
 export const accountSlot = id => slotFor(id, 'drive')
 export const recoverySlot = id => slotFor(id, 'recovery')
+export async function journalSlot(accountId, journalId) {
+  if (typeof journalId !== 'string' || !/^[a-f0-9]{32}$/.test(journalId)) {
+    throw Object.assign(new Error('Choose a valid Drive journal.'), {code:'DRIVE_TARGET'})
+  }
+  return slotFor(accountId, 'drive-journal/' + journalId)
+}
+
+// A remembered selector or OAuth return alone cannot associate a vault with
+// an account. Verify the pair using the journal ID from its actual header.
+export async function matchesJournalSlot(accountId, slot, originalId) {
+  try {
+    const id = await originalId({slot})
+    return !!id && await journalSlot(accountId, id) === slot
+  } catch {
+    return false
+  }
+}
 
 async function slotFor(accountId, purpose) {
   if (typeof accountId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(accountId)) {

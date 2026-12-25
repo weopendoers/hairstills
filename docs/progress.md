@@ -6,6 +6,18 @@ The owner requested a standalone application with familiar Menumoir workflows. T
 
 Update a row with the reviewed revision, observed result and next action at each handoff. A change needs a separate reviewer, corrections and a recheck, then an integrated check. Track local review, provider tests, publication and live verification separately. No rollout or conversion of existing data is implied. Use fictional records. The build, tests, offline app, OAuth configuration, storage and releases belong to Hair Stills alone. Read the [development background](development.md) for design history.
 
+## Google sign-in and journal merging
+
+Local work from `dc5c05a` on December 24, 2026. See [journal access](access.md#merge-with-a-drive-journal) for password selection, consent and recovery.
+
+| Work | Acceptance criteria | Verification |
+| --- | --- | --- |
+| Sign-in | Offer the Drive picker after local unlock failure. Keep unlinked originals, recovery copies, offline selection and the existing writer’s checkpoint. | Independent review and recheck covered account isolation, stale selections and recovery routing. The original saved-journal-only prompt and duplicate version discovery were replaced. |
+| Merge | Preserve both originals, photo bytes, retakes, notes, custom angles and review links. Block conflicting IDs, stale versions and draft collisions. | Two plus two records produced four check-ins and two reports. A fresh HAIRST1 restore matched the saved content. Repeating the merge added nothing. Pausing the destination before verification fixed a reproduced interrupted-activation failure. Quota and retry tests passed. |
+| Integration | Verify the picker, cancel, retry, sync and reopen. | Node 24.13.0 passed 553 tests and 87 build checksums for `a3bd310c817b` without Google configuration. The in-app browser with fictional Google and Drive services exercised a 375 px frame and desktop, including the original password mismatch, return to the source, merge, lock and reopening the combined journal. |
+
+No live Google access, personal data, physical phone, publication or deployment in this round. Before release, verify the real account chooser, folder binding, device restart and cross-device sync with fictional data.
+
 ## Mobile improvements · round 1
 
 Base `28764aa` on December 24, 2026. Track implementation, independent review, phone-size browser checks and physical device checks separately. Publication is outside this round.

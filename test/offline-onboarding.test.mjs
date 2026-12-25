@@ -42,7 +42,7 @@ class Element {
   }
 }
 
-async function fixture(t,{configured,existing=false,linked=false,install}){
+async function fixture(t,{configured,existing=false,linked=false,install,wrongPassword=false}){
   const root=new Element()
   root.innerHTML=index
   const get=id=>root.find(id)
@@ -55,7 +55,11 @@ async function fixture(t,{configured,existing=false,linked=false,install}){
   const appFixture={
     exists:async()=>existing,
     restore:async()=>{await install();existing=true;return {close(){},journal:emptyJournal()}},
-    unlock:async()=>{unlockCount++;return {journal:emptyJournal()}},
+    unlock:async()=>{
+      unlockCount++
+      if(wrongPassword)throw Object.assign(new Error('Check your password.'),{code:'AUTH'})
+      return {journal:emptyJournal()}
+    },
     createJournalSync({drive,onRemoteChange}){
       appFixture.pull=onRemoteChange
       account=drive
@@ -100,6 +104,7 @@ async function fixture(t,{configured,existing=false,linked=false,install}){
 
   return {
     get,
+    google:()=>googleFlow,
     pull:()=>appFixture.pull(),
     main:()=>get('main').markup,
     counts:()=>({openedGoogle,openedSync,unlockCount,changeCount}),
@@ -264,4 +269,26 @@ test('a late restore after pagehide returns to unlock without opening the journa
   assert.equal(app.get('start'),undefined)
   assert.equal(app.get('password').value,'')
   assert.equal(app.counts().unlockCount,0)
+})
+
+test('a local password mismatch after Google sign-in offers Drive without another sign-in or write',async t=>{
+  const app=await fixture(t,{configured:true,existing:true,wrongPassword:true})
+  const connection={accountId:'fixture',email:'fixture@example.invalid',expires:Date.now()+60000}
+  app.get('google').onclick()
+  const signIn=app.google()
+  assert.equal(await signIn.onAccount(connection,signIn.signal),true)
+  assert.match(app.main(),/Google sign-in is complete/)
+  await app.unlock()
+  assert.match(app.get('problem').textContent,/original password or choose a journal from Drive/)
+  app.get('drive-choose').onclick()
+  assert.equal(app.google().returned,connection)
+  assert.equal(app.google().browseOnly,true)
+  assert.equal(app.google().copyOnly,false)
+  app.google().onBack()
+  assert.ok(app.get('drive-choose'))
+  assert.equal(app.get('password').value,'')
+  app.get('back').onclick()
+  assert.match(app.main(),/unlock it offline/)
+  assert.equal(app.counts().changeCount,0)
+  assert.equal(app.counts().unlockCount,1)
 })
