@@ -1,5 +1,5 @@
 import { METRICS, METRIC_BY_ID, GRID_FEATURE, DISTANCE_FEATURE } from './metrics.mjs'
-import { chartSeries, chartSummary, number, pairedLabel } from './trends.mjs'
+import { chartSeries, chartSummary, changeLabel, dateText, number, pairedLabel, readingLabel } from './trends.mjs'
 import { EVENT_NAMES, reading } from './insights-data.mjs'
 
 export function node(tag, text, classes) {
@@ -36,7 +36,8 @@ export function control(field) {
 
 const displayDate = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', timeZone: 'UTC' })
 const shortDate = date => displayDate.format(Date.parse(date))
-const ranges = [[1, '1M'], [3, '3M'], [6, '6M'], [12, '1Y'], [0, 'All'], [-1, 'Custom']]
+const ranges = [[1, '1M', '1 month'], [3, '3M', '3 months'], [6, '6M', '6 months'], [12, '1Y', '1 year'],
+  [0, 'All', 'All dates'], [-1, 'Custom', 'Custom dates']]
 
 function labeledButton(label, icon, action, key) {
   const control = button(icon, action, 'quiet', key)
@@ -45,12 +46,10 @@ function labeledButton(label, icon, action, key) {
   return control
 }
 
-export function dateToolbar({ start, end, max, months, popup, close, setDates, shift, customize }) {
+export const periodText = (start, end) => start === end ? dateText(end) : dateText(start) + ' – ' + dateText(end)
+
+export function dateToolbar({ start, end, max, months, older, newer, popup, close, setDates, shift }) {
   const bar = node('div', undefined, 'tr-toolbar')
-  const title = node('div', undefined, 'row')
-  const heading = node('h1', 'Trends')
-  heading.tabIndex = -1
-  title.append(heading, button('Customize', customize, 'tr-custom', 'customize'))
   const dates = node('div', undefined, 'tr-dates')
   const buttons = node('div', undefined, 'tr-period')
   buttons.setAttribute('role', 'group')
@@ -75,7 +74,7 @@ export function dateToolbar({ start, end, max, months, popup, close, setDates, s
     form.addEventListener('submit', event => {
       event.preventDefault()
       if (!from.value || !to.value || from.value > to.value || to.value > max) {
-        warning.textContent = 'Choose a start date on or before the end date, up to ' + max + '.'
+        warning.textContent = 'Choose a start date on or before the end date, up to ' + dateText(max) + '.'
         return
       }
       close()
@@ -84,20 +83,25 @@ export function dateToolbar({ start, end, max, months, popup, close, setDates, s
     popup('Date range', form)
   }
 
-  const previous = labeledButton('One day earlier', '‹', () => shift(-1), 'prev-day')
-  const next = labeledButton('One day later', '›', () => shift(1), 'next-day')
-  previous.disabled = !months || start <= '0001-01-01'
-  next.disabled = !months || end >= max
-  const period = start === end ? shortDate(end) + ', ' + end.slice(0, 4) :
-    shortDate(start) + (start.slice(0, 4) === end.slice(0, 4) ? '' : ', ' + start.slice(0, 4)) +
-      ' – ' + shortDate(end) + ', ' + end.slice(0, 4)
-  dates.append(previous, button(period, chooseDates, 'quiet', 'pick-dates'), next)
-  for (const [span, label] of ranges) {
-    const filter = button(label, span === -1 ? chooseDates : () => setDates(span), 'quiet', 'range-' + span)
-    filter.setAttribute('aria-pressed', String(months === span))
+  const span = months > 0 ? ranges.find(([value]) => value === months)[2].replace(/^1 /, '') : 'period'
+  if (months) {
+    const previous = labeledButton('Previous ' + span, '‹', () => shift(1), 'prev-period')
+    previous.disabled = !older
+    dates.append(previous)
+  }
+  dates.append(button(periodText(start, end), chooseDates, 'quiet', 'pick-dates'))
+  if (months) {
+    const next = labeledButton('Next ' + span, '›', () => shift(-1), 'next-period')
+    next.disabled = !newer
+    dates.append(next)
+  }
+  for (const [value, label, name] of ranges) {
+    const filter = button(label, value === -1 ? chooseDates : () => setDates(value), 'quiet', 'range-' + value)
+    filter.setAttribute('aria-pressed', String(months === value))
+    filter.title = name
     buttons.append(filter)
   }
-  bar.append(title, dates, buttons)
+  bar.append(dates, buttons)
   return bar
 }
 
@@ -111,12 +115,12 @@ export function customizeCharts({ ids, demo, popup, save }) {
   const rows = node('div', undefined, 'tr-order')
   const warning = node('p', '', 'problem')
   warning.setAttribute('role', 'alert')
-  const apply = button('Save charts', async () => {
+  const apply = button('Save topics', async () => {
     apply.disabled = true
     await save([...order], text => { warning.textContent = text })
     apply.disabled = false
   }, 'primary')
-  content.append(node('p', 'Add and reorder the charts on Trends and Overview.' +
+  content.append(node('p', 'Choose the topics to follow on Trends and Overview. Readings for other topics are kept.' +
     (demo ? ' Sample changes last until you exit.' : '')), rows, warning, apply)
   function rebuild(focus, direction) {
     rows.replaceChildren()
@@ -142,9 +146,9 @@ export function customizeCharts({ ids, demo, popup, save }) {
       line.append(node('strong', name), up, down, remove)
       rows.append(line)
     })
-    const add = selectField('Add metric', metricOptions(order), '', '+ Add metric')
+    const add = selectField('Add topic', metricOptions(order), '', '+ Add topic')
     add.select.disabled = order.length === METRICS.length
-    add.select.setAttribute('aria-label', 'Add metric')
+    add.select.setAttribute('aria-label', 'Add topic')
     add.select.addEventListener('change', () => {
       if (!add.select.value || order.includes(add.select.value)) return
       order.push(add.select.value)
@@ -154,22 +158,7 @@ export function customizeCharts({ ids, demo, popup, save }) {
     if (focus) (target?.disabled ? add.select : target).focus()
   }
   rebuild()
-  popup('Customize Trends', content)
-}
-
-function statistics(summary) {
-  const row = node('div', undefined, 'tr-stats')
-  const paired = summary.kind === 'change'
-  const category = summary.kind === 'category'
-  function stat(label, value) {
-    const cell = node('div')
-    cell.append(node('small', label), node('strong', value))
-    row.append(cell)
-  }
-  stat(paired ? 'Latest pair' : 'Latest', summary.latest)
-  stat(category ? 'Frequency' : paired ? 'Direction' : 'Change', summary.change)
-  stat(paired ? 'Rated pairs' : 'Check-ins', summary.coverage)
-  return row
+  popup('Customize topics', content)
 }
 
 function graph(series, range, actions) {
@@ -225,9 +214,8 @@ function graph(series, range, actions) {
       else if (canFill) actions.edit(metric, series.view, { fixedSession: session, requireMeasure: kind === 'percent' })
     }, 'tr-column')
     action.disabled = !entry && !canFill
-    const unit = !valid ? '' : kind === 'length' ? 'cm' : kind === 'percent' ? GRID_FEATURE[id] ? 'grid sample' : 'landmark ratio' :
-      paired ? pairedLabel(entry) : reading(entry)
-    const description = valid ? label + ' ' + unit : entry ? 'Insufficient evidence' : canFill ? 'Add reading' : 'No reading'
+    const description = valid ? paired ? pairedLabel(entry, value) : kind === 'length' ? label + ' cm' :
+      kind === 'percent' ? label + (GRID_FEATURE[id] ? ' of the dots' : ' size ratio') : value + ' of 5 · ' + reading(entry) : entry ? 'Insufficient evidence' : canFill ? 'Add reading' : 'No reading'
     const dates = paired ? entry.frames.map(actions.frameName).join(' to ') : actions.sessionName(session)
     action.setAttribute('aria-label', dates + ' · ' + description)
     const area = node('span', undefined, 'tr-area')
@@ -293,121 +281,108 @@ function graph(series, range, actions) {
   return chart
 }
 
-function explain(series) {
+export function explain(series) {
   const { kind, id, condition } = series
   if (condition === 'unknown' && !['change', 'category'].includes(kind))
-    return 'Hair condition was not recorded. Readings are shown without a change estimate.'
-  if (kind === 'percent') return (GRID_FEATURE[id] ? 'Marked points in a 25-point sample of the center of each photo.' :
-    DISTANCE_FEATURE[id].join(' divided by ') + ', as a percentage.') + ' Change is in percentage points (pp). Match framing across dates.'
-  if (kind === 'length') return 'Measure the same section each time. Cuts and styling can affect length. Monthly rates use 30.44 days.'
-  if (series.unit) return 'Each bar shows the difference between two manual readings, in ' +
-    (series.unit === 'pp' ? 'percentage points.' : 'steps on the 1–5 scale.') +
-    (id === '33' ? ' It compares the nearest dates on either side of this event. Timing alone cannot establish cause.' : '')
+    return 'Hair condition was not recorded, so readings are shown without a change.'
+  if (kind === 'percent') return (GRID_FEATURE[id] ? 'Marked dots out of 25 in the center of each photo.' :
+    DISTANCE_FEATURE[id].join(' divided by ') + ', as a percentage.') + ' Match framing across dates.'
+  if (kind === 'length') return 'Measure the same section each time. Cuts and styling can affect length.'
+  if (series.unit) return 'Each bar shows the difference between two of your readings, in ' +
+    (series.unit === 'pp' ? 'percentage points.' : 'steps on a scale of 1 to 5.') +
+    (id === '33' ? ' It compares the nearest dates on either side of the routine change. Timing alone cannot establish cause.' : '')
   if (kind === 'change') return 'Each bar compares two photos. −2 less, −1 possibly less, 0 similar, +1 possibly more, +2 more. Only matched pairs with adequate evidence receive scores.'
-  if (kind === 'category') return 'Count and share of recorded check-ins in each category. Select a category to inspect the dates.'
-  const labels = METRIC_BY_ID[id].labels
-  return 'Descriptive scale from 1 (' + labels[0] + ') to 5 (' + labels.at(-1) + '). Change counts steps on this scale.'
+  if (kind === 'category') return 'How often you chose each description. Select one to see its dates.'
+  return 'A scale from 1 to 5. ' + METRIC_BY_ID[id].labels.map((label, i) => (i + 1) + ' · ' + label).join(' / ')
 }
 
-export function trendCard({ id, ids, data, range, choices, actions }) {
+// A card always has readings to show. Topics without any are offered as
+// starting points instead of empty charts.
+export function trendCard({ id, range, choices, opened, actions }) {
   const metric = METRIC_BY_ID[id]
-  const series = chartSeries(data, id)
+  const series = chartSeries(range, id).filter(item => item.usable)
   const selected = choices.get(id) ?? {}
-  const visible = chartSeries(range, id)
-  const views = [...new Set([...series.map(item => item.view), ...actions.views(metric)])]
-  const fallback = views.includes('') ? '' : views.find(v => range.sessions.some(s => s.photos[v])) ?? views[0]
-  const angle = selected.view ?? visible[0]?.view ?? series[0]?.view ?? fallback
-  const available = series.filter(s => s.view === angle)
-  const chosen = available.find(item => item.key === selected.key) ??
-    visible.find(item => item.view === angle) ?? available[0]
-  const group = chosen && visible.find(item => item.key === chosen.key)
-  const eligible = session => actions.canRecord(metric, angle, session)
-  const canEdit = range.sessions.some(eligible)
-  const outsideRange = !canEdit && data.sessions.some(eligible)
+  const views = [...new Set(series.map(item => item.view))]
+  const view = views.includes(selected.view) ? selected.view : series[0].view
+  const available = series.filter(item => item.view === view)
+  const group = available.find(item => item.key === selected.key) ?? available[0]
+  const summary = chartSummary(group)
   const card = node('section', undefined, 'panel tr-card')
   card.setAttribute('aria-label', metric.name)
-  const header = node('div', undefined, 'hm-insights-heading')
-  const title = node('h2')
-  const open = () => actions.detail(id, angle, group)
-  const name = button(metric.name, open, 'tr-name', 'chart-' + id)
-  title.append(name)
-  const change = selectField('Metric', metricOptions(ids), '', 'Change')
-  change.select.disabled = ids.length === METRICS.length
-  change.select.setAttribute('aria-label', 'Metric for ' + metric.name)
-  change.select.dataset.insightsFocus = 'pick-' + id
-  change.select.addEventListener('change', () => actions.replace(id, change.select.value))
-  if (!change.select.disabled) header.append(title, change.select)
-  else header.append(title)
-  card.append(header)
+  const header = node('div', undefined, 'tr-card-head')
+  const title = node('h2', metric.name)
+  title.tabIndex = -1
+  title.dataset.insightsFocus = 'chart-' + id
+  header.append(title)
+  if (metric.kind !== 'change') {
+    const add = button('+ Add', () => actions.add(metric, view, { condition: group.condition }), 'quiet', 'add-' + id)
+    add.setAttribute('aria-label', 'Add a reading · ' + metric.name)
+    header.append(add)
+  }
+  const headline = node('div', undefined, 'tr-headline')
+  headline.append(node('strong', summary.latest))
+  const change = changeLabel(summary)
+  if (change) headline.append(node('span', change))
+  card.append(header, headline, node('p', readingLabel(summary, actions.viewNames), 'tr-caption'))
+  if (!change && group.kind !== 'change') card.append(node('p', group.condition === 'unknown'
+    ? 'Hair condition was not recorded, so no change is shown.' : 'Add a reading on another date to see a change.', 'hint'))
+
   const controls = node('div', undefined, 'tr-controls')
-  if (views.length > 1) {
-    const picker = selectField('Angle for ' + metric.name, views.map(v => [v, actions.viewName(v)]), angle)
+  function pick(name, key, options, value, choose) {
+    const picker = selectField(name + ' for ' + metric.name, options, value)
     picker.select.setAttribute('aria-label', picker.name)
-    picker.select.dataset.insightsFocus = 'angle-' + id
+    picker.select.dataset.insightsFocus = key + '-' + id
     picker.select.addEventListener('change', () => {
-      choices.set(id, { view: picker.select.value })
-      actions.refresh('angle-' + id)
+      choices.set(id, choose(picker.select.value))
+      actions.refresh(key + '-' + id)
     })
     controls.append(picker.select)
-  } else if (angle) controls.append(node('small', actions.viewName(angle)))
-  if (available.length > 1) {
-    const source = selectField('Source for ' + metric.name, available.map(s => [s.key, s.source]), chosen.key)
-    source.select.setAttribute('aria-label', source.name)
-    source.select.dataset.insightsFocus = 'source-' + id
-    source.select.addEventListener('change', () => {
-      choices.set(id, { view: angle, key: source.select.value })
-      actions.refresh('source-' + id)
-    })
-    controls.append(source.select)
-  } else if (chosen && chosen.kind !== 'change') controls.append(node('small', chosen.source))
-  card.append(controls)
-  if (group?.points.length) {
-    const summary = chartSummary(group, range)
-    card.append(statistics(summary))
-    if (summary.date) {
-      const label = (summary.previousDate ? actions.dateLabel(summary.previousDate) + ' → ' : '') +
-        (group.kind === 'change' ? '' : actions.dateLabel(summary.date) + ' · ') + summary.caption
-      card.append(node('p', label, 'tr-caption'))
-    }
-    if (group.kind === 'change') card.append(node('p', group.source, 'hint'))
-    if (group.usable) {
-      card.append(graph(group, range, actions))
-      const hints = node('details', undefined, 'tr-help')
-      hints.append(node('summary', 'How to read this chart'),
-        node('p', 'Swipe or drag long charts. Select a reading for details. A dash marks a gap.', 'hint'),
-        node('p', explain(group), 'hint'))
-      if (group.kind === 'ordinal') {
-        hints.append(node('p', metric.labels.map((label, i) => (i + 1) + ' · ' + label).join(' / '), 'hint'))
-      }
-      card.append(hints)
-      if (group.kind !== 'change' && new Set(group.points.filter(p => p.value !== null).map(p => p.entry.session.date)).size < 2) {
-        card.append(node('p', 'Add another date for this selection to see a trend.', 'hint'))
-      }
-    } else card.append(node('p', 'Insufficient evidence. Check the original readings and conditions below.'))
-  } else if (chosen || outsideRange) {
-    card.append(node('p', outsideRange ? 'Matching check-ins are outside this period.' :
-      'No readings for this selection in this period.'), button('Show all dates', () => actions.all(id)))
-  } else {
-    const message = id === '33' ? 'Choose a routine event between two check-ins with matching photos.' :
-      metric.kind === 'change' ? 'Compare matching photos from different dates to see a change.' :
-      canEdit ? 'No readings yet. Record a value on a saved check-in.' :
-      metric.source === 'photo' && angle?.startsWith('custom-') ? 'Choose a standard angle for manual readings.' :
-      metric.source === 'photo' ? 'Save a check-in with a ' + actions.viewName(angle) + ' photo to record a value.' :
-      'Save a check-in to record a value.'
-    card.append(node('p', message))
   }
-  if (range.events.length && group?.usable) {
-    const events = node('div', undefined, 'tr-events')
-    for (const event of range.events) events.append(button(EVENT_NAMES[event.type] + ' · ' + actions.sessionName(event.session),
-      () => actions.event(event), 'quiet'))
-    card.append(events)
+  if (views.length > 1) pick(metric.kind === 'length' ? 'Area' : 'Angle', 'angle',
+    views.map(item => [item, actions.viewName(item)]), view, value => ({ view: value }))
+  if (available.length > 1) pick('Readings', 'source',
+    available.map(item => [item.key, item.source]), group.key, value => ({ view, key: value }))
+  if (controls.children.length) card.append(controls)
+
+  // One comparison is already stated in full above. A lone bar adds nothing.
+  if (group.kind !== 'change' || group.points.length > 1) card.append(graph(group, range, actions))
+  const marked = group.kind === 'category' || group.kind === 'change' ? [] : range.events
+  if (marked.length) {
+    const days = [...new Set(marked.map(event => event.session.date))]
+    card.append(node('p', days.length > 2 ? 'Dots mark check-ins with an event.' : days.map(date =>
+      shortDate(date) + ': ' + marked.filter(event => event.session.date === date).map(event => EVENT_NAMES[event.type].toLowerCase()).join(', ')).join(' · '), 'tr-legend'))
   }
-  const row = node('div', undefined, 'row tr-actions')
-  row.append(button(metric.kind === 'change' ? 'Compare dates' : 'View readings', open, 'quiet'))
-  if (canEdit) row.append(button('Record value', () => actions.edit(metric, angle, { condition: group?.condition }), 'quiet'))
-  else if (metric.kind !== 'change' && !outsideRange && !angle?.startsWith('custom-')) {
-    row.append(button(actions.draft ? 'Resume check-in' : 'Capture', () => actions.capture(angle), 'quiet'))
-  }
-  card.append(row)
+  const open = button(opened ? 'Hide readings' : metric.kind === 'change' ? 'Compare dates' : 'View readings',
+    () => opened ? actions.close(id) : actions.detail(id, view, group), 'quiet tr-open', 'open-' + id)
+  open.setAttribute('aria-expanded', String(opened))
+  card.append(open)
   return card
+}
+
+const purposes = {
+  '32': 'Measure the same section each time.',
+  '02': 'How much scalp shows through from above.',
+  '04': 'How wide the line of scalp at your part looks.',
+  '10': 'How well hair covers the crown.',
+  '08': 'How far the hairline sets back at each temple.',
+}
+
+export function starterTopics({ ids, first, add, detail }) {
+  const section = node('section', undefined, 'panel tr-starters')
+  section.append(node('h2', first ? 'Start with one topic' : 'Also worth tracking'))
+  const rows = node('ul', undefined, 'hm-insights-list')
+  for (const id of ids) {
+    const metric = METRIC_BY_ID[id]
+    const row = node('li', undefined, 'tr-starter')
+    const text = node('div')
+    text.append(node('strong', metric.name))
+    if (purposes[id]) text.append(node('small', purposes[id]))
+    const start = metric.kind === 'change' ? button('Compare', () => detail(id), 'quiet', 'open-' + id)
+      : button('+ Add', () => add(metric), 'quiet', 'add-' + id)
+    start.setAttribute('aria-label', start.textContent.replace('+ Add', 'Add a reading') + ' · ' + metric.name)
+    row.append(text, start)
+    rows.append(row)
+  }
+  section.append(rows)
+  return section
 }

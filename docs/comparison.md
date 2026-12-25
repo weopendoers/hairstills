@@ -40,9 +40,9 @@ The file excludes notes, custom labels, review text, identifiers, credentials an
 
 ## Trends
 
-Under **Browse topics**, open a metric and choose **Add chart** or **Remove chart**. **Customize** manages the same list and sets the order. Keep at least one chart. The first six appear on Overview.
+Open a topic from its card or under **More topics**, then choose **Show on Trends** or **Hide from Trends**. **Customize** manages the same list and sets the order. Keep at least one topic. The first six with readings appear on Overview.
 
-**Monthly review** starts with the latest month containing check-ins. It uses saved dates, independently of the chart range above it. Same-day check-ins count separately but contribute one day. Photo totals count current versions. A single date cannot establish a trend.
+**Month by month** starts with the latest month containing check-ins. It uses saved dates, independently of the chart range above it. Same-day check-ins count separately but contribute one day. Photo totals count current versions. A single date cannot establish a trend.
 
 - Open **Check-ins and angles** to inspect a check-in or compare one angle across the month, including missing slots.
 - Choose **Add event** in the month panel to record a haircut, color change, routine change or other event on one of that month's check-ins. Expand **Events** to edit a record or see the photos from that visit. Timing alone cannot establish a cause.

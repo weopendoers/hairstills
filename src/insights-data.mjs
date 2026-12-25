@@ -149,9 +149,10 @@ export function latestLengthInterval(entries, events, view) {
   if (lengths.length < 2) return null
   const [first, second] = lengths.slice(-2)
   if (first.session.date === second.session.date || lengths.at(-3)?.session.date === first.session.date) return null
-  return {
-    first, second,
-    difference: Number((second.value - first.value).toPrecision(12)),
-    cuts: contextBetween(events, first.session.date, second.session.date, ['cut']),
-  }
+  const difference = Number((second.value - first.value).toPrecision(12))
+  const cuts = contextBetween(events, first.session.date, second.session.date, ['cut'])
+  const days = (Date.parse(second.session.date) - Date.parse(first.session.date)) / 86400000
+  // A short gap or a haircut says nothing useful about a monthly pace.
+  const monthly = cuts.length || days < 28 ? null : Math.round(difference * 30.4375 / days * 100) / 100
+  return { first, second, difference, cuts, monthly }
 }

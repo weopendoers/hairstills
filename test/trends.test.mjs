@@ -1,11 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { emptyJournal } from '../src/shared.mjs'
+import { emptyJournal, VIEWS } from '../src/shared.mjs'
 import { validate } from '../src/vault.mjs'
 import { readableFile } from '../src/portability.mjs'
 import { insightsData } from '../src/insights-data.mjs'
 import { METRICS, measuredPercent, validMeasure } from '../src/metrics.mjs'
-import { chartSeries, chartSummary, trendSummaries, windowData } from '../src/trends.mjs'
+import {
+  DEFAULT_TOPICS, changeLabel, chartIds, chartSeries, chartSummary, periodAt, readingCount, readingLabel, trendSummaries, windowData,
+} from '../src/trends.mjs'
 
 function session(date, views = ['top']) {
   const photos = Object.fromEntries(views.map(view => [view, { id: crypto.randomUUID(),
@@ -40,23 +42,20 @@ test('all 33 metrics yield auditable quantitative summaries without an AI accoun
     assert.equal(s.date, '2026-07-08')
     if (metric.kind === 'category') {
       assert.equal(s.latest, metric.labels[2])
-      assert.equal(s.change, '1 of 3 (33%)')
+      assert.equal(s.change, '1 of 3 readings')
       assert.deepEqual(s.points, [])
     } else if (metric.kind === 'change') {
-      assert.equal(s.latest, metric.id === '33' ? '+2' : '+1')
-      assert.equal(s.change, 'Higher')
-      assert.equal(s.coverage, metric.id === '33' ? '1 / 1' : '2 / 2')
+      assert.equal(s.latest, metric.id === '33' ? '2 steps up' : '1 step up')
       assert.equal(s.points.length, 0)
     } else if (metric.kind === 'length') {
       assert.equal(s.latest, '14 cm')
-      assert.equal(s.change, '+1 cm')
+      assert.equal(s.change, '+2 cm')
       assert.deepEqual(s.points, [12, 13, 14])
-      assert.match(s.caption, /0.34 cm\/month/)
     } else {
-      assert.equal(s.latest, '3/5')
-      assert.equal(s.change, '+1 level')
+      assert.equal(s.latest, metric.labels[2])
+      assert.equal(s.previous, metric.labels[0])
+      assert.equal(s.change, '2 steps up')
       assert.deepEqual(s.points, [1, 2, 3])
-      assert.equal(s.coverage, '3 / 3')
     }
   }
 })
@@ -71,12 +70,12 @@ test('point sample, landmarks and units remain distinct from legacy ratings and 
   const data = insightsData(journal)
   const groups = chartSeries(data, '02')
   assert.equal(groups.length, 2)
-  assert.equal(chartSummary(groups[0], data).latest, '3/5')
-  const sample = chartSummary(groups[1], data)
+  assert.equal(chartSummary(groups[0]).latest, 'Some scalp visible')
+  const sample = chartSummary(groups[1])
   assert.equal(sample.latest, '12%')
-  assert.equal(sample.change, '+12 pp')
+  assert.equal(sample.change, '12 points up')
+  assert.equal(sample.meaning, 'Visible scalp at 3 of 25 dots')
   assert.deepEqual(sample.points, [0, 12])
-  assert.equal(sample.coverage, '2 / 3')
   const json = JSON.parse(await readableFile(journal, 'json').text())
   assert.equal(json.records.find(item => item.reference === 50).percent, 150)
   assert.equal(json.records.find(item => item.points?.length === 0).percent, 0)
@@ -106,8 +105,8 @@ test('angle and condition split, unknown conditions and ambiguous dates suppress
   a.condition = 'unknown'
   data = insightsData(journal)
   const group = chartSeries(data, '02').find(item => item.view === 'top' && item.condition === 'unknown')
-  assert.equal(chartSummary(group, data).change, '—')
-  assert.deepEqual(chartSummary(group, data).points, [])
+  assert.equal(chartSummary(group).change, '—')
+  assert.deepEqual(chartSummary(group).points, [])
   a.condition = b.condition = c.condition = 'dry'
   b.date = c.date
   assert.equal(chartSeries(insightsData(journal), '29').length, 0)
@@ -115,10 +114,8 @@ test('angle and condition split, unknown conditions and ambiguous dates suppress
   assert.equal(trendSummaries(journal).find(row => row.id === '02').change, '—')
 })
 
-test('a cut suppresses inferred monthly rate and both ends of a pair must be present', () => {
+test('both ends of a pair must be present', () => {
   const journal = fixture()
-  journal.sessions[2].events = [{ type: 'cut', note: 'Trim' }]
-  assert.match(trendSummaries(journal).find(item => item.id === '32').caption, /Rate unavailable/)
   const data = insightsData(journal)
   assert.equal(chartSeries(windowData(data, '2026-01-09', '2026-07-08'), '33').length, 0)
   assert.equal(chartSeries(windowData(data, '2026-01-08', '2026-07-07'), '33').length, 0)
@@ -137,13 +134,13 @@ test('matched AI changes use signed confidence codes. Limited and unanswered pai
     makeReport(a, c, 'matched', 2, 'Sample B')]
   const data = insightsData(journal)
   const groups = chartSeries(data, '29')
-  const byModel = model => groups.find(item => item.source.includes(model))
-  assert.equal(chartSummary(byModel('Sample A'), data).latest, '-2')
-  assert.equal(chartSummary(byModel('Sample A'), data).coverage, '1 / 2')
-  assert.equal(chartSummary(byModel('Sample B'), data).latest, '0')
-  assert.match(byModel('Sample A').source, /visible scalp/)
-  assert.equal(chartSeries(windowData(data, b.date, c.date), '29').find(item => item.source.includes('Sample A')).usable, 0)
-  assert.ok(groups.some(item => item.source.startsWith('Manual')))
+  const byModel = model => groups.find(item => item.about.model === model)
+  assert.equal(chartSummary(byModel('Sample A')).latest, 'Less')
+  assert.equal(chartSummary(byModel('Sample A')).meaning, 'Visible scalp')
+  assert.deepEqual(byModel('Sample A').points.map(point => point.value), [-2, null])
+  assert.equal(chartSummary(byModel('Sample B')).latest, 'No clear difference')
+  assert.equal(chartSeries(windowData(data, b.date, c.date), '29').find(item => item.about.model === 'Sample A').usable, 0)
+  assert.ok(groups.some(item => item.about.method === 'My ratings'))
 })
 
 test('ratio differences and routine comparisons skip category-only rows while preserving angle and dates', () => {
@@ -153,10 +150,10 @@ test('ratio differences and routine comparisons skip category-only rows while pr
   last.observations.find(o => o.metric === '07').measure = { span: 7, reference: 10 }
   const data = insightsData(journal)
   const base = chartSeries(data, '07').find(group => group.kind === 'percent')
-  assert.equal(chartSummary(base, data).change, '+20 pp')
+  assert.equal(chartSummary(base).change, '20 points up')
   for (const id of ['30', '33']) {
     const series = chartSeries(data, id).find(group => group.unit === 'pp' && group.view === 'front')
-    assert.equal(chartSummary(series, data).latest, '+20 pp')
+    assert.equal(chartSummary(series).latest, '20 points up')
     assert.deepEqual(series.points[0].entry.frames.map(frame => frame.sessionId), [first.id, last.id])
   }
 })
@@ -195,4 +192,68 @@ test('equally populated routine charts open on the most recent usable interval, 
   assert.equal(trendSummaries(journal)[0].date, '2026-05-08')
   const range = windowData(insightsData(journal), '2026-01-01', '2026-04-30')
   assert.equal(chartSeries(range, '33')[0].event.session.date, '2026-02-08')
+})
+
+test('series and reading labels stay plain, distinct and free of internal terms for all topics', () => {
+  const journal = fixture()
+  const [first, second, last] = journal.sessions
+  for (const row of [first, last]) row.observations.find(item => item.metric === '02').measure = { points: [1] }
+  second.events.push({ type: 'routine', note: 'New brush' })
+  const data = insightsData(journal)
+  for (const { id } of METRICS) {
+    const series = chartSeries(data, id)
+    for (const view of new Set(series.map(item => item.view))) {
+      const names = series.filter(item => item.view === view).map(item => item.source)
+      assert.equal(new Set(names).size, names.length, names.join(' | '))
+    }
+    for (const group of series) {
+      const summary = chartSummary(group)
+      const text = [group.source, summary.latest, readingLabel(summary, VIEWS), changeLabel(summary)].join(' | ')
+      assert.doesNotMatch(text, /\(pp\)|\bpp\b|levels|\d{4}-\d{2}-\d{2}|Manual change|undefined|null/, text)
+    }
+  }
+  const routine = trendSummaries(journal).find(item => item.id === '33')
+  assert.match(readingLabel(routine, VIEWS), /Jan 8, 2026 → Jul 8, 2026 · routine change on Apr 9, 2026$/)
+  const length = trendSummaries(journal).find(item => item.id === '32')
+  assert.equal(readingLabel(length, VIEWS), 'Jul 8, 2026')
+  assert.equal(changeLabel(length), '+2 cm since Jan 8, 2026')
+  assert.equal(chartSeries(data, '32')[0].source, 'My measurements')
+})
+
+test('periods sit next to each other without gaps and return to the same dates', () => {
+  for (const months of [1, 3, 6, 12]) {
+    for (const max of ['2026-07-08', '2026-03-31', '2024-02-29', '2026-12-31']) {
+      let previous = periodAt({ months, max }, 0)
+      assert.equal(previous.end, max)
+      for (let step = 1; step < 30; step++) {
+        const period = periodAt({ months, max }, step)
+        assert.equal(Date.parse(previous.start) - Date.parse(period.end), 86400000)
+        assert.ok(period.start < period.end)
+        previous = period
+      }
+    }
+  }
+  assert.deepEqual(periodAt({ months: 12, max: '2026-07-08' }, 1), { start: '2024-07-07', end: '2025-07-07' })
+  const custom = { months: -1, max: '2026-07-08', from: '2026-06-01', to: '2026-06-30' }
+  assert.deepEqual(periodAt(custom, 1), { start: '2026-05-02', end: '2026-05-31' })
+  assert.deepEqual(periodAt(custom, -1), { start: '2026-07-01', end: '2026-07-08' })
+})
+
+test('five default topics are followed until readings or saved choices say otherwise', () => {
+  const journal = emptyJournal()
+  const ids = () => chartIds(journal, insightsData(journal))
+  assert.deepEqual(ids(), [...DEFAULT_TOPICS])
+  assert.ok(DEFAULT_TOPICS.length >= 3 && DEFAULT_TOPICS.length <= 5)
+  const row = session('2026-03-01', ['front', 'crown'])
+  row.observations = [{ metric: '06', view: 'front', value: 2 }, { metric: '10', view: 'crown', value: 2 }]
+  journal.sessions = [row]
+  assert.deepEqual(ids(), ['10', '06', '32', '02', '04', '08'])
+  journal.prefs.favorites = ['21']
+  assert.deepEqual(ids(), ['21'])
+
+  const full = fixture()
+  delete full.prefs.favorites
+  const data = insightsData(full)
+  assert.deepEqual(chartIds(full, data), [...DEFAULT_TOPICS])
+  for (const { id } of METRICS) assert.ok(readingCount(data, id), id)
 })

@@ -1,24 +1,24 @@
 import { METRICS, METRIC_BY_ID, validObservationValue, measuredPercent, validMeasure, GRID_FEATURE, DISTANCE_FEATURE } from './metrics.mjs'
 import { evidenceJournal } from './compare.mjs'
 import { openSelection, selectionSource } from './compare-selection.mjs'
-import { today, removeHistoryPhoto } from './shared.mjs'
+import { today, removeHistoryPhoto, uid } from './shared.mjs'
 import { directionFor, metricApplies } from './ai-observations.mjs'
 import {
-  EVENT_NAMES, contextBetween, insightsData, startOfRange,
+  EVENT_NAMES, contextBetween, insightsData,
   latestLengthInterval, manualDifference, monthlyReview, reading,
 } from './insights-data.mjs'
 
-import { HISTORY_INPUTS, chartIds, windowData } from './trends.mjs'
-import { node, button, selectField, control, trendCard, customizeCharts, dateToolbar } from './trends-ui.mjs'
+import { HISTORY_INPUTS, chartIds, chartSeries, dateText, hasChart, number, periodAt, readingCount, windowData } from './trends.mjs'
+import {
+  node, button, selectField, control, trendCard, customizeCharts, dateToolbar, explain, periodText, starterTopics,
+} from './trends-ui.mjs'
 
 const groups = [...new Set(METRICS.map(({ group }) => group))]
-const dateFormat = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' })
 const monthFormat = new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric', timeZone: 'UTC' })
 const countLabel = (n, noun) => n + ' ' + noun + (n === 1 ? '' : 's')
-const dateLabel = date => dateFormat.format(new Date(date + 'T00:00:00Z'))
 const createdLabel = created => {
   const date = new Date(created)
-  return Number.isFinite(date.valueOf()) ? dateFormat.format(date) : 'Date unavailable'
+  return Number.isFinite(date.valueOf()) ? dateText(date.toISOString().slice(0, 10)) : 'Date unavailable'
 }
 const conditions = { dry: 'Dry hair', damp: 'Damp hair', wet: 'Wet hair', unknown: 'Condition unrecorded' }
 const comparabilityLabels = { matched: 'Matched photos', limited: 'Limited comparison', unusable: 'Cannot compare', single: 'Single photo' }
@@ -57,11 +57,6 @@ function readingSource(entry) {
   return [entry.source, entry.report?.model].filter(Boolean).join(' · ')
 }
 
-function sourceName(metric) {
-  if (metric.kind === 'length') return 'Measurement'
-  return metric.source === 'self' ? 'Self-report' : 'Manual photo observation'
-}
-
 function matchingTopics(metric) {
   return HISTORY_INPUTS[metric.id] ?? []
 }
@@ -75,14 +70,19 @@ export function mountInsights(root, ctx) {
   const dialogUrls = new Set()
   let dialogTrigger
   let dialogGeneration = 0
+  // Rebuilding the page would silence a live region inside it.
+  const announcer = node('p', undefined, 'tr-announcer')
+  announcer.setAttribute('role', 'status')
+  root.append(announcer)
   let data, range, journal, viewNames, sessionNames, rendered
   const choices = new Map()
-  let start, end, max, ids
+  let start, end, max, ids, readings
+  let steps = 0
+  let custom
   const initial = ctx.options?.metric
   if (METRIC_BY_ID[initial]) choices.set(initial, { view: ctx.options.view })
   let months = initial ? 0 : 12
   let reviewMonth
-  let group = groups[0]
   let metricId, detailGroup
   let view
   let visible = 6
@@ -92,25 +92,36 @@ export function mountInsights(root, ctx) {
     journal = ctx.get()
     data = insightsData(journal)
     max = ctx.demo && data.sessions.length ? data.sessions.at(-1).date : today()
-    end ??= max
-    start ??= months ? startOfRange(end, months) : data.sessions[0]?.date ?? end
-    range = windowData(data, start, end)
+    readings = new Map(METRICS.map(({ id }) => [id, readingCount(data, id)]))
     ids = chartIds(journal, data)
+    // An older journal should open on its readings, not on an empty year.
+    if (start === undefined && data.sessions.length && data.sessions.at(-1).date < periodAt({ months, max }, 0).start) months = 0
+    ;({ start, end } = periodFor(steps))
+    range = windowData(data, start, end)
     rendered = selectionSource(journal)
     viewNames = rendered.viewNames
     sessionNames = rendered.sessionNames
   }
 
+  function periodFor(step) {
+    if (months) return periodAt({ months, max, ...custom }, step)
+    const first = data.sessions[0]?.date ?? max
+    const last = data.sessions.at(-1)?.date ?? max
+    return { start: first, end: last > max ? last : max }
+  }
+
   const viewName = id => id ? viewNames[id] ?? id : 'Overall'
-  const sessionName = session => sessionNames.get(session.id) ?? dateLabel(session.date)
-  const frameName = frame => frame.archived ? dateLabel(frame.date) + ' · Earlier version' :
-    sessionNames.get(frame.sessionId) ?? dateLabel(frame.date)
+  const sessionName = session => sessionNames.get(session.id) ?? dateText(session.date)
+  const frameName = frame => frame.archived ? dateText(frame.date) + ' · Earlier version' :
+    sessionNames.get(frame.sessionId) ?? dateText(frame.date)
   const pointCaption = entry => entry.frames.length === 2 ? entry.frames.map(frameName).join(' → ') : sessionName(entry.session)
   const evidenceFor = report => report.photoIds.map(id => data.photos.get(id)).filter(Boolean)
 
   function focusKey(key) {
-    const target = [...root.querySelectorAll('[data-insights-focus]')].find(el => el.dataset.insightsFocus === key)
-    const focus = target ?? body.querySelector('h1')
+    const find = name => [...root.querySelectorAll('[data-insights-focus]')]
+      .find(el => el.dataset.insightsFocus === name && !el.disabled)
+    // An arrow turns off at the last period. Keep focus beside the dates.
+    const focus = find(key) ?? (key.endsWith('-period') ? find('pick-dates') : undefined) ?? body.querySelector('h1')
     focus.focus({ preventScroll: true })
     return focus
   }
@@ -152,7 +163,7 @@ export function mountInsights(root, ctx) {
       if (ctx.signal.aborted) return
       if (dialog.open && dialogGeneration === generation) dialog.close()
       ctx.notify(message)
-      render(key)
+      render(typeof key === 'function' ? key() : key)
     } catch (failure) {
       if (!ctx.signal.aborted) {
         const error = failure.code === 'VIEW_STALE' || failure.code === 'OPEN_CAPTURE'
@@ -241,7 +252,7 @@ export function mountInsights(root, ctx) {
       const content = node('div', undefined, 'stack')
       for (const item of [entry.before, entry.after]) {
         const value = entry.unit === 'pp' ? measuredPercent(item.metric, item.measure) + '%' :
-          (item.value + 1) + '/5 · ' + reading(item)
+          (item.value + 1) + ' of 5 · ' + reading(item)
         content.append(button(sessionName(item.session) + ' · ' + value, () => showEntry(item)))
       }
       content.append(node('div', undefined, 'hm-insights-photos'), evidenceActions(entry.frames))
@@ -274,7 +285,7 @@ export function mountInsights(root, ctx) {
         openSelection(ctx, rendered, 'compare', [entry.session], Object.keys(entry.session.photos))))
     }
     if (entry.report) actions.append(button('Read saved review', () => showReport(entry.report)))
-    else actions.append(button('Edit entry', () => editObservation(metric, entry.view, { fixedSession: entry.session })))
+    else actions.append(button('Edit reading', () => editObservation(metric, entry.view, { fixedSession: entry.session })))
     content.append(actions)
     popup(metric.name, content, entry.frames.length > 0)
     content.querySelector('.hm-insights-photos')?.append(...entry.frames.map(frame => photoFigure(frame, entry.report)))
@@ -345,47 +356,129 @@ export function mountInsights(root, ctx) {
     return (metric.kind === 'length' || metric.source === 'self') && (angle === '' || metric.views.includes(angle))
   }
 
-  function editObservation(metric, chosenView, { fixedSession, condition, requireMeasure } = {}) {
-    const eligible = fixedSession ? [fixedSession] : range.sessions.toReversed().filter(session =>
+  // The saved format needs a photo in every check-in. Until today's has one,
+  // a personal reading waits in the same draft that Capture opens.
+  function unsavedDraft() {
+    const { draft, sessions } = journal
+    return draft && !sessions.some(session => session.id === draft.id) ? draft : undefined
+  }
+
+  function recordViews(metric) {
+    if (metric.source !== 'photo') return ['', ...metric.views]
+    return metric.views.filter(view => data.sessions.some(session => session.photos[view]))
+  }
+
+  // After saving, show the period that holds the new reading.
+  function reveal(id, angle, date) {
+    choices.set(id, { view: angle })
+    const before = date < start
+    if (before || date > end) {
+      if (months < 0) months = steps = 0
+      else {
+        steps = 0
+        while (months && date < periodFor(steps).start) steps++
+      }
+    }
+    const next = ctx.get()
+    const latest = insightsData(next)
+    if (chartIds(next, latest).includes(id) && hasChart(latest, id)) return 'chart-' + id
+    metricId = id
+    view = angle
+    return 'metric-detail'
+  }
+
+  function editObservation(metric, chosenView, { fixedSession, condition, requireMeasure, pick } = {}) {
+    const personal = metric.source !== 'photo'
+    const angles = recordViews(metric)
+    if (!fixedSession && !angles.includes(chosenView)) {
+      const latest = data.sessions.findLast(session => angles.some(angle => session.photos[angle]))
+      chosenView = personal ? '' : angles.find(angle => latest?.photos[angle]) ?? metric.views[0]
+    }
+    const date = today()
+    const unsaved = unsavedDraft()
+    const eligible = fixedSession ? [fixedSession] : data.sessions.toReversed().filter(session =>
       canRecord(metric, chosenView, session))
-    if (!eligible.length) return
+    const missingToday = !fixedSession && personal && !data.sessions.some(session => session.date === date)
+    const startsToday = missingToday && (!journal.draft || unsaved?.date === date)
+    const newCheckIn = startsToday ? unsaved ?? { id: 'today', date, condition: 'unknown', photos: {} } : undefined
+    if (newCheckIn) eligible.unshift(newCheckIn)
+    // Never let another date stand in for today while an older draft is open.
+    const blocked = missingToday && !startsToday
+
     const content = node('form', undefined, 'stack')
-    const preferred = eligible.find(session => session.condition === condition) ?? eligible[0]
-    const options = eligible.map(session => [session.id, sessionName(session) +
-      (metric.source === 'photo' ? ' · ' + conditions[session.condition] : '')])
-    const date = selectField('Check-in', options, preferred.id)
+    const reopen = (nextMetric, angle, focus) => {
+      editObservation(nextMetric, angle, { pick, condition })
+      ;[...dialog.querySelectorAll('[data-insights-focus]')].find(el => el.dataset.insightsFocus === focus)?.focus()
+    }
+    if (pick) {
+      const order = [...new Set([...ids, ...METRICS.map(({ id }) => id)])].map(id => METRIC_BY_ID[id])
+      const topic = selectField('Topic', order.filter(({ kind }) => kind !== 'change').map(({ id, name }) => [id, name]), metric.id)
+      topic.select.dataset.insightsFocus = 'form-topic'
+      topic.select.addEventListener('change', () => reopen(METRIC_BY_ID[topic.select.value], undefined, 'form-topic'))
+      content.append(control(topic))
+    }
+    if (!fixedSession && angles.length > 1) {
+      const area = selectField(personal ? 'Area' : 'Angle', angles.map(id => [id, viewName(id)]), chosenView)
+      area.select.dataset.insightsFocus = 'form-view'
+      area.select.addEventListener('change', () => reopen(metric, area.select.value, 'form-view'))
+      content.append(control(area))
+    }
+    const title = pick ? 'Add a reading' : metric.name
+    if (blocked) {
+      content.append(node('p', 'Your unfinished check-in from ' + dateText(journal.draft.date) +
+        ' is still open. Save or discard it before you add a reading for today.'),
+        button('Resume check-in', () => ctx.go('capture')))
+    }
+    if (!eligible.length) {
+      if (!blocked) {
+        content.append(node('p', 'This reading describes a photo. Take one from the ' + viewName(metric.views[0]).toLowerCase() + ' first.'),
+          button(journal.draft ? 'Resume check-in' : 'Add a photo', () =>
+            ctx.go('capture', journal.draft ? {} : { view: metric.views[0] }), 'primary'))
+      }
+      popup(title, content)
+      return
+    }
+    const inPeriod = eligible.filter(session => session.date >= start && session.date <= end)
+    const preferred = personal ? eligible[0] : [...inPeriod, ...eligible].find(session => session.condition === condition) ??
+      inPeriod[0] ?? eligible[0]
+    const options = eligible.map(session => [session.id, (session.date === date ? 'Today, ' : '') +
+      (session === newCheckIn ? dateText(date) : sessionName(session)) +
+      (personal ? '' : ' · ' + conditions[session.condition])])
+    const checkIn = selectField('Check-in', options, blocked ? '' : preferred.id, blocked ? 'Choose a check-in' : undefined)
+    checkIn.select.required = true
     const inputLabel = node('label', undefined, 'hm-insights-field')
+    const photoNote = node('p', 'Today has no check-in yet. The reading joins your charts when you add a photo for today.', 'hint')
     const error = node('p', '', 'problem')
     error.setAttribute('role', 'alert')
-    const submit = node('button', 'Save entry', 'primary')
+    const submit = node('button', 'Save reading', 'primary')
     submit.type = 'submit'
-    const returnKey = metricId === metric.id ? 'add-reading' : 'chart-' + metric.id
-    const remove = button('Remove entry', () => {
-      const message = node('p', 'Remove this reading from ' + sessionName(session) + '?' +
+    const returnKey = () => session === newCheckIn ? 'pending' : reveal(metric.id, chosenView, session.date)
+    const remove = button('Remove reading', () => {
+      const message = node('p', 'Remove this reading from ' + (session === newCheckIn ? 'today' : sessionName(session)) + '?' +
         (original.measure ? ' This also removes its measurement.' : ''))
       const cancel = button('Cancel', () => {
-        date.select.disabled = !!fixedSession
+        checkIn.select.disabled = !!fixedSession
         input.disabled = measurement.inert = false
         actions.replaceChildren(submit, remove)
         remove.focus()
       })
-      const confirmRemoval = button('Remove entry', async () => {
+      const confirmRemoval = button('Remove reading', async () => {
         confirmRemoval.disabled = cancel.disabled = true
-        await save(changeObservation(null), 'Entry removed.', returnKey, text => { error.textContent = text })
+        await save(changeObservation(null), 'Reading removed.', returnKey, text => { error.textContent = text })
         confirmRemoval.disabled = cancel.disabled = false
       }, 'danger')
-      date.select.disabled = input.disabled = measurement.inert = true
+      checkIn.select.disabled = input.disabled = measurement.inert = true
       actions.replaceChildren(message, confirmRemoval, cancel)
       cancel.focus()
     }, 'danger')
     let session, original, input, photoURL, readMeasure
     const measurement = node('div', undefined, 'tr-measure')
     measurement.hidden = metric.source !== 'photo'
-    date.select.disabled = !!fixedSession
+    checkIn.select.disabled = !!fixedSession
     const actions = node('div', undefined, 'row')
     actions.append(submit, remove)
-    content.append(node('p', sourceName(metric) + ' · ' + viewName(chosenView), 'hint'),
-      control(date), inputLabel, measurement, error, actions)
+    if (fixedSession && chosenView) content.append(node('p', viewName(chosenView), 'hint'))
+    content.append(control(checkIn), photoNote, inputLabel, measurement, error, actions)
 
     // Keep the source in view while classifying or measuring it. The photo
     // belongs only to the selected check-in and angle, including on a retake.
@@ -477,32 +570,47 @@ export function mountInsights(root, ctx) {
     }
 
     function fillValue() {
-      session = eligible.find(item => item.id === date.select.value)
-      original = session.observations?.find(item => item.metric === metric.id && item.view === chosenView)
+      session = eligible.find(item => item.id === checkIn.select.value)
+      original = session?.observations?.find(item => item.metric === metric.id && item.view === chosenView)
       if (metric.kind === 'length') {
         input = node('input')
         Object.assign(input, { type: 'number', min: '0', step: 'any', inputMode: 'decimal', value: original?.value ?? '' })
       } else {
         input = selectField('Observation', metric.labels.map((label, i) => [String(i),
-          metric.kind === 'ordinal' ? (i + 1) + '/5 · ' + label : label]),
+          metric.kind === 'ordinal' ? (i + 1) + ' · ' + label : label]),
           original ? String(original.value) : '', 'Choose a description').select
       }
       input.required = true
-      inputLabel.replaceChildren(node('span', metric.kind === 'length' ? 'Length in centimeters' : metric.name), input)
+      inputLabel.replaceChildren(node('span', metric.kind === 'length' ? 'Length in centimeters' : 'Description'), input)
+      photoNote.hidden = !session || session !== newCheckIn || !!Object.keys(session.photos).length
       showMeasure()
       remove.hidden = !original
       error.textContent = ''
     }
 
     function changeObservation(value, measure) {
+      const matches = item => item.metric === metric.id && item.view === chosenView
+      const same = item => item?.value === original?.value &&
+        JSON.stringify(item?.measure) === JSON.stringify(original?.measure)
+      const reading = { metric: metric.id, view: chosenView, value, ...(measure ? { measure } : {}) }
+      if (session === newCheckIn) return next => {
+        const { draft } = next
+        if (draft?.id !== unsaved?.id || draft && draft.date !== date || next.sessions.some(item => item.date === date) ||
+            !same(draft?.observations?.find(matches))) throw openCaptureConflict()
+        const target = draft ?? { id: uid(), date, created: Date.now(), notes: '', condition: 'unknown', photos: {} }
+        target.observations = (target.observations ?? []).filter(item => !matches(item))
+        if (value !== null) target.observations.push(reading)
+        if (!target.observations.length) delete target.observations
+        // Removing the only reading should not leave an empty draft to resume.
+        const empty = !Object.keys(target.photos).length && !target.observations && !target.notes &&
+          !target.events?.length && target.condition === 'unknown'
+        next.draft = empty ? null : target
+      }
       return next => {
         const target = next.sessions.find(item => item.id === session.id)
         if (!target || target.date !== session.date || target.condition !== session.condition ||
             target.photos[chosenView]?.id !== session.photos[chosenView]?.id) throw Error('Check-in changed.')
         const draft = next.draft?.id === target.id ? next.draft : null
-        const matches = item => item.metric === metric.id && item.view === chosenView
-        const same = item => item?.value === original?.value &&
-          JSON.stringify(item?.measure) === JSON.stringify(original?.measure)
         if (!same(target.observations?.find(matches))) throw Error('Entry changed.')
         if (draft && (draft.date !== target.date || !same(draft.observations?.find(matches)) ||
             metric.source === 'photo' && (draft.condition !== target.condition ||
@@ -511,20 +619,18 @@ export function mountInsights(root, ctx) {
         }
         for (const checkIn of draft ? [target, draft] : [target]) {
           checkIn.observations = (checkIn.observations ?? []).filter(item => !matches(item))
-          if (value !== null) checkIn.observations.push({
-            metric: metric.id, view: chosenView, value, ...(measure ? { measure } : {}),
-          })
+          if (value !== null) checkIn.observations.push({ ...reading })
         }
       }
     }
 
-    date.select.addEventListener('change', fillValue)
+    checkIn.select.addEventListener('change', fillValue)
     content.addEventListener('submit', async event => {
       event.preventDefault()
-      if (input.disabled) return
+      if (input.disabled || !session) return
       const value = input.value === '' ? NaN : Number(input.value)
       if (!validObservationValue(metric, value)) {
-        error.textContent = 'Enter a valid observation.'
+        error.textContent = metric.kind === 'length' ? 'Enter a length of 0 cm or more.' : 'Choose a description.'
         return
       }
       const measure = readMeasure()
@@ -536,14 +642,15 @@ export function mountInsights(root, ctx) {
         error.textContent = 'Check both distances. The reference must be positive and the part cannot be wider than the head.'
         return
       }
-      for (const field of [date.select, input, submit, remove]) field.disabled = true
+      for (const field of [checkIn.select, input, submit, remove]) field.disabled = true
       measurement.inert = true
-      await save(changeObservation(value, measure), 'Entry saved.', returnKey, text => { error.textContent = text })
+      const saved = metric.kind === 'length' ? number(value) + ' cm' : metric.labels[value]
+      await save(changeObservation(value, measure), metric.name + ' saved: ' + saved + '.', returnKey, text => { error.textContent = text })
       measurement.inert = false
-      date.select.disabled = !!fixedSession
+      checkIn.select.disabled = !!fixedSession
       input.disabled = submit.disabled = remove.disabled = false
     })
-    popup(metric.name, content)
+    popup(title, content)
     fillValue()
   }
 
@@ -712,7 +819,7 @@ export function mountInsights(root, ctx) {
       }
       if (!manual && !estimates.length && comparable) result.append(node('p', 'These photos have no saved assessment for this topic.', 'hint'))
       if (context.length) result.append(node('p', 'Events in this interval · ' +
-        context.map(event => EVENT_NAMES[event.type] + ' (' + dateLabel(event.session.date) + ')').join(', '), 'hint'))
+        context.map(event => EVENT_NAMES[event.type] + ' (' + dateText(event.session.date) + ')').join(', '), 'hint'))
       if (routine) result.append(node('p', 'Other changes may have happened in the same interval. The photos alone cannot establish a cause.', 'hint'))
       const actions = node('div', undefined, 'row')
       actions.append(button('Compare source photos', () => showEvidence(frames, 'Source photos')),
@@ -832,11 +939,11 @@ export function mountInsights(root, ctx) {
       const settings = 'Use the same section of hair and measuring method across dates.'
       section.append(node('p', settings, 'hint'))
       if (interval) {
-        const { first, second, difference, cuts } = interval
-        const dateSpan = dateLabel(first.session.date) + ' → ' + dateLabel(second.session.date)
-        const change = (difference > 0 ? '+' : '') + difference.toLocaleString('en', { maximumSignificantDigits: 12 }) + ' cm'
-        section.append(node('p', dateSpan + ' · ' + change + ' in measured length' +
-          (cuts.length ? ' · Haircut recorded in this interval' : '')))
+        const { first, second, difference, cuts, monthly } = interval
+        const signed = value => (value > 0 ? '+' : '') + number(value)
+        section.append(node('p', 'Last interval · ' + dateText(first.session.date) + ' → ' + dateText(second.session.date) +
+          ' · ' + signed(difference) + ' cm' + (monthly === null ? '' : ', about ' + signed(monthly) + ' cm a month') +
+          (cuts.length ? ' · Haircut in between' : '')))
       }
     }
     return section
@@ -853,19 +960,19 @@ export function mountInsights(root, ctx) {
   function detailPanel(metric, charted) {
     const section = node('section', undefined, 'panel stack hm-insights-detail')
     const header = node('div', undefined, 'hm-insights-heading')
-    const title = heading(metric.name)
+    const title = heading(charted ? metric.name + ' readings' : metric.name)
     title.dataset.insightsFocus = 'metric-detail'
-    const toggleChart = button(charted ? 'Remove chart' : 'Add chart', async () => {
+    const tracked = ids.includes(metric.id)
+    const toggle = button(tracked ? 'Hide from Trends' : 'Show on Trends', async () => {
       if (saving) return
-      toggleChart.disabled = true
+      toggle.disabled = true
       await save(next => {
-        next.prefs.favorites = charted ? ids.filter(id => id !== metric.id) : [...ids, metric.id]
-      }, charted ? 'Chart removed.' : 'Chart added.', 'toggle-chart')
-      toggleChart.disabled = false
-    }, undefined, 'toggle-chart')
-    toggleChart.disabled = charted && ids.length === 1
-    header.append(title, toggleChart)
-    if (charted) header.append(button('Back to chart', () => focusKey('chart-' + metric.id).scrollIntoView({ block: 'start' }), 'quiet'))
+        next.prefs.favorites = tracked ? ids.filter(id => id !== metric.id) : [...ids, metric.id]
+      }, tracked ? 'Topic hidden. Its readings are kept.' : 'Topic added to Trends.', 'toggle-topic')
+      toggle.disabled = false
+    }, 'quiet', 'toggle-topic')
+    toggle.disabled = tracked && ids.length === 1
+    header.append(title, toggle, button('Close', () => closeDetail(metric.id), 'quiet'))
     section.append(header)
 
     if (metric.id === '33') {
@@ -893,12 +1000,25 @@ export function mountInsights(root, ctx) {
     }
 
     section.append(observationsPanel(metric, view))
+    const outside = readings.get(metric.id) && !windowData(data, start, end)[metric.kind === 'change' ? 'changes' : 'entries']
+      .some(item => item.metric === metric.id)
+    if (outside && months) section.append(button('Show all dates', () => {
+      months = steps = 0
+      render('metric-detail')
+    }))
+    const shown = chartSeries(range, metric.id).find(item => item.usable && item.view === view)
+    if (shown) {
+      const help = details('How to read this chart')
+      help.append(node('p', explain(detailGroup?.id === metric.id && detailGroup.view === view ? detailGroup : shown), 'hint'))
+      if (shown.kind !== 'category') help.append(node('p', 'Swipe or drag long charts. Select a reading for details. A dash marks a gap.', 'hint'))
+      section.append(help)
+    }
     if (metric.kind === 'change') {
       section.append(pairReview(metric, view))
     } else {
       const actions = node('div', undefined, 'row hm-insights-detail-actions')
-      const manualAvailable = range.sessions.some(session => canRecord(metric, view, session))
-      if (manualAvailable) actions.append(button('Add entry', () => editObservation(metric, view), 'primary', 'add-reading'))
+      const manualAvailable = metric.source !== 'photo' || data.sessions.some(session => canRecord(metric, view, session))
+      if (manualAvailable) actions.append(button('Add a reading', () => editObservation(metric, view), 'primary'))
       if (metric.source === 'photo') {
         const withAngle = range.sessions.filter(session => session.photos[view])
         if (withAngle.length) {
@@ -911,36 +1031,33 @@ export function mountInsights(root, ctx) {
           }
         }
       }
-      if (!manualAvailable || metric.source === 'photo') {
-        const focused = metric.source === 'photo' && !journal.draft
-        const label = journal.draft ? 'Resume check-in' :
-          focused ? 'Capture ' + viewName(view) + ' in a new check-in' : 'Capture a check-in'
-        actions.append(button(label, () => ctx.go('capture', focused ? { view } : {})))
+      if (metric.source === 'photo') {
+        const label = journal.draft ? 'Resume check-in' : 'Capture ' + viewName(view) + ' in a new check-in'
+        actions.append(button(label, () => ctx.go('capture', journal.draft ? {} : { view })))
       }
       section.append(actions)
     }
     return section
   }
 
-  function selectTopic(id, angle, selected) {
+  function openTopic(id, angle, selected) {
     detailGroup = selected
     metricId = id
-    group = METRIC_BY_ID[id].group
     view = angle
     visible = 6
     render('metric-detail', true)
   }
 
+  function closeDetail(id) {
+    metricId = detailGroup = undefined
+    render(body.querySelectorAll('.tr-card').length && ids.includes(id) ? 'open-' + id : 'more-topics')
+  }
+
   function monthlyPanel() {
-    const section = node('section', undefined, 'panel hm-insights-summary hm-insights-month')
+    const section = details('Month by month')
+    section.classList.add('hm-insights-month')
+    section.firstChild.dataset.insightsFocus = 'monthly-review'
     const header = node('div', undefined, 'hm-insights-heading')
-    header.append(heading('Monthly review'))
-    section.append(header)
-    if (!data.sessions.length) {
-      section.append(node('p', 'Save a check-in to review your photos and events here.'),
-        button('New check-in', () => ctx.go('capture'), 'primary'))
-      return section
-    }
     const available = [...new Set(data.sessions.map(session => session.date.slice(0, 7)))].reverse()
     if (!available.includes(reviewMonth)) reviewMonth = available[0]
     const picker = selectField('Month', available.map(key =>
@@ -953,7 +1070,7 @@ export function mountInsights(root, ctx) {
       renderMonth(content)
     })
     header.append(picker.select)
-    section.append(content)
+    section.append(header, content)
     renderMonth(content)
     return section
   }
@@ -1020,87 +1137,116 @@ export function mountInsights(root, ctx) {
   function setDates(span, from, to) {
     detailGroup = undefined
     months = span
-    start = from
-    end = to
+    steps = 0
+    custom = span < 0 ? { from, to } : undefined
     visible = 6
     render('range-' + span)
   }
 
-  const moveDate = (date, amount) => new Date(Date.parse(date) + amount * 86400000).toISOString().slice(0, 10)
+  const hasOlder = () => data.sessions.some(({ date }) => date < start)
+  const hasNewer = () => steps > 0 || data.sessions.some(({ date }) => date > end)
   function shift(amount) {
-    if (!months || amount < 0 && start <= '0001-01-01' || amount > 0 && end >= max) return
+    if (!months || !(amount > 0 ? hasOlder() : hasNewer())) return
     detailGroup = undefined
-    end = moveDate(end, amount)
-    start = months > 0 ? startOfRange(end, months) : moveDate(start, amount)
+    steps += amount
     visible = 6
-    render(amount < 0 ? 'prev-day' : 'next-day')
+    render(amount > 0 ? 'prev-period' : 'next-period')
+    const count = range.sessions.length
+    announcer.textContent = periodText(start, end) + ' · ' + countLabel(count, 'check-in')
   }
 
   function customize() {
     customizeCharts({ ids, demo: ctx.demo, popup,
-      save: (order, error) => save(next => { next.prefs.favorites = order }, 'Charts saved.', 'customize', error),
+      save: (order, error) => save(next => { next.prefs.favorites = order }, 'Topics saved.', 'customize', error),
     })
   }
 
-  function charts() {
+  function cards(charted) {
     const offsets = new Map([...body.querySelectorAll('.tr-bars')].map(plot => [plot.dataset.series, plot.scrollLeft]))
     const actions = {
-      offsets, start, end,
-      viewName, sessionName, frameName, dateLabel, detail: selectTopic, showEntry, refresh: render,
-      views: availableViews, event: editEvent, draft: !!journal.draft, edit: editObservation,
-      all(id) {
-        setDates(0)
-        focusKey('chart-' + id).scrollIntoView({ block: 'start' })
-      },
-      capture: angle => ctx.go('capture', journal.draft || !angle ? {} : { view: angle }),
-      canRecord,
+      offsets, start, end, viewNames, viewName, sessionName, frameName, canRecord,
+      detail: openTopic, close: closeDetail, showEntry, refresh: render, add: editObservation, edit: editObservation,
       openCategory(label, matches) {
         popup(label, list(matches.toReversed().map(point =>
           button(sessionName(point.entry.session), () => showEntry(point.entry), 'hm-insights-link'))))
       },
-      replace(oldId, newId) {
-        if (!METRIC_BY_ID[newId] || ids.includes(newId)) return
-        const replacement = ids.map(item => item === oldId ? newId : item)
-        save(next => { next.prefs.favorites = replacement }, 'Chart updated.', 'pick-' + newId)
-      },
     }
-    const toolbar = dateToolbar({ start, end, max, months, shift, customize, popup, close: () => dialog.close(), setDates })
-    return [toolbar, ...ids.map(id => trendCard({ id, ids, data, range, choices, actions }))]
+    return charted.flatMap(id => {
+      const opened = id === metricId
+      const card = trendCard({ id, range, choices, opened, actions })
+      return opened ? [card, detailPanel(METRIC_BY_ID[id], true)] : [card]
+    })
+  }
+
+  function pendingPanel() {
+    const draft = unsavedDraft()
+    const waiting = draft?.observations?.filter(item => METRIC_BY_ID[item.metric].source !== 'photo') ?? []
+    if (!waiting.length) return
+    const section = node('section', undefined, 'panel tr-pending')
+    const title = heading('Noted ' + (draft.date === today() ? 'today' : dateText(draft.date)))
+    title.dataset.insightsFocus = 'pending'
+    section.append(title)
+    for (const item of waiting) {
+      const metric = METRIC_BY_ID[item.metric]
+      const row = node('div', undefined, 'hm-insights-heading')
+      row.append(node('p', metric.name + (item.view ? ' · ' + viewName(item.view) : '')), node('strong', reading(item)))
+      // An older draft belongs to Capture, where its date can change too.
+      if (draft.date === today() && !data.sessions.some(({ date }) => date === draft.date)) {
+        const edit = button('Edit', () => editObservation(metric, item.view), 'quiet')
+        edit.setAttribute('aria-label', 'Edit · ' + metric.name)
+        row.append(edit)
+      }
+      section.append(row)
+    }
+    section.append(node('p', 'Saved as a draft. Add a photo to finish this check-in and see the reading in your charts.', 'hint'),
+      button(Object.keys(draft.photos).length ? 'Finish check-in' : 'Add a photo', () => ctx.go('capture'), 'primary'))
+    return section
+  }
+
+  function firstSteps(pending) {
+    const section = node('section', undefined, 'panel tr-first')
+    section.append(heading('See how your hair changes'),
+      node('p', 'Add a photo from the same angle every few weeks, or note your hair length. Your charts start here.'))
+    const actions = node('div', undefined, 'row')
+    if (!pending) actions.append(button(journal.draft ? 'Resume check-in' : 'Add a photo', () => ctx.go('capture'), 'primary'))
+    actions.append(button(pending ? 'Add another reading' : 'Note hair length', () =>
+      editObservation(METRIC_BY_ID['32'], '', { pick: !!pending }), undefined, 'add-reading'))
+    section.append(actions)
+    return section
   }
 
   function topicBrowser() {
-    const browser = node('section', undefined, 'panel hm-insights-topics')
-    const title = heading('Browse topics')
-    const controls = node('div', undefined, 'row hm-insights-groups')
-    controls.setAttribute('aria-label', 'Observation groups')
-    controls.setAttribute('role', 'group')
-    for (const name of groups) {
-      const tab = button(name, () => {
-        group = name
-        metricId = undefined
-        render('group-' + name)
-      }, undefined, 'group-' + name)
-      tab.setAttribute('aria-pressed', String(group === name))
-      controls.append(tab)
+    const others = METRICS.filter(({ id }) => !ids.includes(id))
+    if (!others.length) return
+    const recorded = others.filter(({ id }) => readings.get(id))
+    const browser = details('More topics (' + others.length + ')' +
+      (recorded.length ? ' · ' + recorded.length + ' with readings' : ''))
+    browser.firstChild.dataset.insightsFocus = 'more-topics'
+    const topicList = metrics => {
+      const topics = list(metrics.map(metric => {
+        const link = button('', () => openTopic(metric.id), 'hm-insights-link', 'topic-' + metric.id)
+        const count = readings.get(metric.id)
+        link.append(node('span', metric.name))
+        if (count) link.append(node('small', countLabel(count, metric.kind === 'change' ? 'comparison' : 'reading')))
+        if (metricId === metric.id) link.setAttribute('aria-current', 'true')
+        return link
+      }))
+      topics.classList.add('hm-insights-topic-list')
+      return topics
     }
-    const topics = list(METRICS.filter(metric => metric.group === group).map(metric => {
-      const link = button(metric.name, () => selectTopic(metric.id), 'hm-insights-link')
-      if (metricId === metric.id) link.setAttribute('aria-current', 'true')
-      return link
-    }))
-    topics.classList.add('hm-insights-topic-list')
-    browser.append(title, controls, topics)
+    if (recorded.length) browser.append(heading('With readings', 'h3'), topicList(recorded))
+    for (const name of groups) {
+      const metrics = others.filter(metric => metric.group === name && !recorded.includes(metric))
+      if (metrics.length) browser.append(heading(name, 'h3'), topicList(metrics))
+    }
     return browser
   }
 
   function journalExtras() {
-    const extras = node('div', undefined, 'stack')
-    const events = details('Context events' + (range.events.length ? ' (' + range.events.length + ')' : ''))
-    const reports = details('Saved reviews' + (data.reports.length ? ' (' + data.reports.length + ')' : ''))
-    const history = details('Earlier photos' + (data.history.length ? ' (' + data.history.length + ')' : ''))
+    const events = details('Haircuts and other events' + (range.events.length ? ' (' + range.events.length + ')' : ''))
+    const reports = details('Saved AI reviews' + (data.reports.length ? ' (' + data.reports.length + ')' : ''))
     events.firstChild.dataset.insightsFocus = 'context-events'
     reports.firstChild.dataset.insightsFocus = 'saved-reviews'
-    history.firstChild.dataset.insightsFocus = 'photo-history'
     if (range.events.length) events.append(list([...range.events].reverse().map(event => {
       const link = button('', () => editEvent(event), 'hm-insights-link')
       link.append(node('strong', EVENT_NAMES[event.type] + ' · ' + sessionName(event.session)))
@@ -1109,8 +1255,7 @@ export function mountInsights(root, ctx) {
     })))
     else events.append(node('p', 'No events in this date range.'))
     events.append(range.sessions.length ? button('Add event', () => editEvent(null))
-      : data.sessions.length ? button('Show all dates', () => setDates(0))
-      : button('Capture a check-in', () => ctx.go('capture')))
+      : button('Show all dates', () => setDates(0)))
     if (data.reports.length) reports.append(list(data.reports.map(report => {
       const link = button('', () => showReport(report), 'hm-insights-link')
       link.append(node('strong', 'Review saved ' + createdLabel(report.created)),
@@ -1119,10 +1264,15 @@ export function mountInsights(root, ctx) {
       return link
     })))
     else reports.append(node('p', 'No saved reviews yet.'))
-    if (data.history.length) history.append(list(data.history.map(frame =>
-      button(viewName(frame.view) + ' · ' + dateLabel(frame.date), () => showHistory(frame), 'hm-insights-link'))))
-    else history.append(node('p', 'No earlier photo versions.'))
-    extras.append(events, reports, history)
+    reports.append(button('New AI review', () => ctx.go('ai')))
+    const extras = [events, reports]
+    if (data.history.length) {
+      const history = details('Earlier photos (' + data.history.length + ')')
+      history.firstChild.dataset.insightsFocus = 'photo-history'
+      history.append(list(data.history.map(frame =>
+        button(viewName(frame.view) + ' · ' + dateText(frame.date), () => showHistory(frame), 'hm-insights-link'))))
+      extras.push(history)
+    }
     return extras
   }
 
@@ -1130,24 +1280,54 @@ export function mountInsights(root, ctx) {
     const opened = [...body.querySelectorAll('.hm-insights-disclosure[open] > summary[data-insights-focus]')]
       .map(el => el.dataset.insightsFocus)
     reload()
-    body.replaceChildren(...charts())
-    if (metricId) body.append(detailPanel(METRIC_BY_ID[metricId], ids.includes(metricId)))
-    const tools = node('div', undefined, 'row')
-    tools.append(button('New AI review', () => ctx.go('ai')))
-    if (range.sessions.length) tools.append(button('Add event', () => editEvent(null)))
-    body.append(tools, monthlyPanel(), topicBrowser(), journalExtras())
+    const pending = pendingPanel()
+    const recorded = [...readings.values()].some(Boolean)
+    const charted = ids.filter(id => hasChart(range, id))
+    const elsewhere = ids.filter(id => !charted.includes(id) && hasChart(data, id))
+    const unstarted = ids.filter(id => !hasChart(data, id))
+
+    const title = node('div', undefined, 'tr-title')
+    title.append(heading('Trends', 'h1'))
+    if (data.sessions.length) {
+      title.append(button('Customize', customize, 'tr-custom', 'customize'),
+        button('Add a reading', () => editObservation(METRIC_BY_ID[ids.find(id => METRIC_BY_ID[id].kind !== 'change') ?? '32'],
+          undefined, { pick: true }), 'primary', 'add-reading'))
+    }
+    const parts = [title]
+    if (recorded) parts.push(dateToolbar({ start, end, max, months, older: hasOlder(), newer: hasNewer(),
+      shift, popup, close: () => dialog.close(), setDates }))
+    if (pending) parts.push(pending)
+    if (!data.sessions.length) parts.push(firstSteps(pending))
+    parts.push(...cards(charted))
+    if (elsewhere.length) {
+      const empty = node('section', undefined, 'panel tr-elsewhere')
+      empty.append(node('p', charted.length ? 'No readings in this period for ' + elsewhere.map(id => METRIC_BY_ID[id].name).join(', ') + '.'
+        : 'No readings from ' + periodText(start, end) + '.'), button('Show all dates', () => setDates(0)))
+      parts.push(empty)
+    }
+    if (data.sessions.length) {
+      if (unstarted.length) parts.push(starterTopics({ ids: unstarted, first: !recorded, detail: openTopic,
+        add: metric => editObservation(metric) }))
+      const browser = topicBrowser()
+      if (browser) parts.push(browser)
+      if (metricId && !charted.includes(metricId)) parts.push(detailPanel(METRIC_BY_ID[metricId], false))
+      parts.push(monthlyPanel(), ...journalExtras())
+    }
+    body.replaceChildren(...parts)
     for (const el of body.querySelectorAll('summary[data-insights-focus]')) {
       if (opened.includes(el.dataset.insightsFocus) || key === el.dataset.insightsFocus) el.parentElement.open = true
     }
-    if (key) focusKey(key)
+    const focused = key && focusKey(key)
     if (scroll) body.querySelector('.hm-insights-detail')?.scrollIntoView({ block: 'start' })
+    else if (key) focused.scrollIntoView({ block: key.startsWith('chart-') ? 'start' : 'nearest' })
   }
 
   render()
-  if (ctx.options?.customize) customize()
-  else if (initial && ids.includes(initial)) {
+  if (ctx.options?.customize && data.sessions.length) customize()
+  else if (METRIC_BY_ID[initial]) {
     const first = [...body.querySelectorAll('[data-insights-focus]')].find(el => el.dataset.insightsFocus === 'chart-' + initial)
-    first?.scrollIntoView({ block: 'start' })
+    if (first) first.scrollIntoView({ block: 'start' })
+    else openTopic(initial, ctx.options.view)
   }
   return () => {
     dialogTrigger = undefined

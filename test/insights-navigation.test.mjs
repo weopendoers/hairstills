@@ -66,7 +66,13 @@ function choose(root, label, value) {
   select.dispatchEvent(new Event('change'))
 }
 
-function mountFixture(t, initial) {
+// A topic is a card with readings, or an entry under More topics.
+const card = (root, name) => find(root, item => item['aria-label'] === name && item.tag === 'section')[0]
+const openCard = (root, name) => click(card(root, name), card(root, name).querySelectorAll('button').at(-1).textContent)
+const openMore = (root, name) => labeled(root, 'span', name).parentElement.dispatchEvent(new Event('click'))
+const named = (root, name) => find(root, item => item['aria-label'] === name)[0]
+
+function mountFixture(t, initial, options) {
   const root = new Element('main')
   const controller = new AbortController()
   const prior = Object.getOwnPropertyDescriptor(globalThis, 'document')
@@ -81,7 +87,7 @@ function mountFixture(t, initial) {
   const navigation = []
   const messages = []
   const cleanup = mountInsights(root, {
-    demo: true, get: () => journal, signal: controller.signal,
+    demo: true, options, get: () => journal, signal: controller.signal,
     go: (page, options) => navigation.push([page, options]),
     notify: message => messages.push(message),
     async update(mutator) {
@@ -109,8 +115,8 @@ test('Trends edits a sample measurement and scopes a routine review to the exact
   journal.draft = structuredClone(journal.sessions[2])
   journal.draft.notes = 'Unsaved note in Capture'
   const { root, journal: current, navigation, messages } = mountFixture(t, journal)
-  click(root, 'Measured hair length')
-  click(root, 'Add entry')
+  card(root, 'Hair length').querySelectorAll('.tr-column')[2].dispatchEvent(new Event('click'))
+  click(root, 'Edit reading')
   const form = root.querySelector('form')
   assert.equal(form.querySelector('input').value, 12)
   form.querySelector('input').value = '13.5'
@@ -119,9 +125,9 @@ test('Trends edits a sample measurement and scopes a routine review to the exact
   assert.deepEqual(current().sessions[2].observations, [{ metric: '32', view: '', value: 13.5 }])
   assert.deepEqual(current().draft.observations, current().sessions[2].observations)
   assert.equal(current().draft.notes, 'Unsaved note in Capture')
-  assert.deepEqual(messages, ['Entry saved.'])
+  assert.deepEqual(messages, ['Hair length saved: 13.5 cm.'])
 
-  click(root, 'Visible change around a routine')
+  find(root, item => item.dataset.insightsFocus === 'open-33')[0].dispatchEvent(new Event('click'))
   choose(root, 'Routine event', '0')
   choose(root, 'Earlier check-in', 'date-0')
   choose(root, 'Later check-in', 'date-2')
@@ -158,7 +164,7 @@ test('Trends shows custom-angle findings and discloses the moisture clarificatio
     ],
   }]
   const { root } = mountFixture(t, journal)
-  click(root, 'Crown coverage')
+  openCard(root, 'Crown coverage')
   choose(root, 'Angle', custom)
   assert.ok(labeled(root, 'span', 'Broad scalp exposure'))
   const change = labeled(root, 'span', 'More')
@@ -178,8 +184,7 @@ test('Trends uses new Capture for a historical photo and edit Capture for today'
     { id: 'old', date: today(oldDate), created: +oldDate, condition: 'dry', photos: { [custom]: { id: 'detail' } } },
     { id: 'current', date: today(), created: Date.now(), condition: 'dry', photos: { crown: { id: 'crown' } } },
   ]
-  const { root, navigation } = mountFixture(t, journal)
-  click(root, 'Crown coverage')
+  const { root, navigation } = mountFixture(t, journal, { metric: '10' })
   choose(root, 'Angle', custom)
   click(root, 'Capture Crown detail in a new check-in')
   choose(root, 'Angle', 'crown')
@@ -236,9 +241,14 @@ test('monthly review scopes events, observations and missing angles to their ori
   assert.equal(document.activeElement, month().querySelector('select'))
 })
 
-test('empty monthly review leads to a manual check-in', t => {
+test('an empty journal offers one starting point and no charts, topics or dates', t => {
   const { root, navigation } = mountFixture(t, emptyJournal())
-  click(root.querySelector('.hm-insights-month'), 'New check-in')
+  assert.equal(root.querySelectorAll('section').length, 1)
+  for (const name of ['.tr-card', '.tr-toolbar', '.hm-insights-month', '.tr-starters']) {
+    assert.equal(root.querySelectorAll(name).length, 0, name)
+  }
+  assert.equal(root.querySelectorAll('details').length, 0)
+  click(root, 'Add a photo')
   assert.deepEqual(navigation, [['capture', undefined]])
 })
 
@@ -359,7 +369,7 @@ test('Trends rejects a renamed custom angle and changed same-ID Blob before hand
     events: i === 1 ? [{ type: 'routine', note: '' }] : [],
   }))
   const { root, messages, navigation } = mountFixture(t, journal)
-  click(root, 'Visible change around a routine')
+  find(root, item => item.dataset.insightsFocus === 'open-33')[0].dispatchEvent(new Event('click'))
   choose(root, 'Routine event', '0')
   choose(root, 'Matching angle', custom)
   choose(root, 'Earlier check-in', 'first')
@@ -401,10 +411,10 @@ test('Trends opens exact chart dates, customizes and preserves order, picks cust
   assert.deepEqual(current().prefs.favorites, ['32', '21'])
   click(root, 'Customize')
   labeledButton('Move Hair dryness up').dispatchEvent(new Event('click'))
-  const add = labeledButton('Add metric')
+  const add = labeledButton('Add topic')
   add.value = '16'
   add.dispatchEvent(new Event('change'))
-  click(dialog, 'Save charts')
+  click(dialog, 'Save topics')
   await new Promise(resolve => setImmediate(resolve))
   assert.deepEqual(current().prefs.favorites, ['21', '32', '16'])
   click(root, 'Custom')
@@ -422,8 +432,12 @@ test('Trends opens exact chart dates, customizes and preserves order, picks cust
   assert.equal(plot().children.length, 3)
   click(root, '1M')
   assert.equal(plot().children.length, 2)
+  assert.equal(labeled(root, 'button', '‹').disabled, false)
   click(root, '‹')
-  assert.equal(plot().children.length, 1)
+  // The month before holds no check-in, so the page says so instead of drawing empty charts.
+  assert.equal(plot(), undefined)
+  assert.ok(labeled(root, 'button', 'May 1, 2026 – Jun 1, 2026'))
+  assert.ok(labeled(root, 'p', 'No readings from May 1, 2026 – Jun 1, 2026.'))
 })
 
 test('editing a manual grid is reversible and synchronizes only with an unchanged draft', async t => {
@@ -434,7 +448,7 @@ test('editing a manual grid is reversible and synchronizes only with an unchange
     observations: [{ metric: '02', view: 'top', value: 0, measure: { points: [] } }] }]
   journal.draft = structuredClone(journal.sessions[0])
   const { root, journal: current } = mountFixture(t, journal)
-  click(root, 'Record value')
+  click(root, '+ Add')
   const dialog = root.querySelector('dialog')
   const grid = dialog.querySelector('.tr-grid')
   assert.equal(grid.children.length, 25)
@@ -447,7 +461,7 @@ test('editing a manual grid is reversible and synchronizes only with an unchange
   assert.deepEqual(current().sessions[0].observations[0].measure, { points: [1, 3] })
   assert.deepEqual(current().draft.observations, current().sessions[0].observations)
   current().draft.observations[0].measure = { points: [7] }
-  click(root, 'Record value')
+  click(root, '+ Add')
   dialog.querySelector('.tr-grid').children[3].dispatchEvent(new Event('click'))
   dialog.querySelector('form').dispatchEvent(new Event('submit', { cancelable: true }))
   await new Promise(resolve => setImmediate(resolve))
@@ -468,48 +482,52 @@ test('Trends respects the selected date window and uses the matching condition, 
   const { root } = mountFixture(t, journal)
   const detail = () => root.querySelector('.hm-insights-detail')
   const selected = name => find(detail(), el => el.tag === 'label' && el.firstChild.textContent === name)[0].lastChild.value
-  click(root, 'Change in coverage')
+  openCard(root, 'Change in coverage')
   assert.equal(selected('Angle'), 'front')
   assert.equal(selected('Evidence topic'), '06')
-  click(root, 'Visible change around a routine')
+  find(root, item => item.dataset.insightsFocus === 'open-33')[0].dispatchEvent(new Event('click'))
   assert.equal(selected('Routine event'), '0')
   assert.equal(selected('Evidence topic'), '06')
   assert.equal(selected('Matching angle'), 'front')
   assert.equal(selected('Earlier check-in'), 'session-0')
   assert.equal(selected('Later check-in'), 'session-2')
   click(root, '1M')
-  const volume = () => root.querySelectorAll('.tr-card')[2]
-  assert.ok(labeled(volume(), 'strong', '4/5'))
+  const volume = () => card(root, 'Volume')
+  assert.ok(labeled(volume(), 'strong', 'Full silhouette'))
   click(root, 'Custom')
   const form = root.querySelector('form')
   const [start, end] = form.querySelectorAll('input')
   start.value = '2026-01-02'
   end.value = '2026-02-02'
   form.dispatchEvent(new Event('submit', { cancelable: true }))
-  assert.ok(labeled(volume(), 'strong', '2/5'))
-  click(volume(), 'Record value')
+  assert.ok(labeled(volume(), 'strong', 'Slight lift'))
+  click(volume(), '+ Add')
   const picker = root.querySelector('form').querySelector('select')
-  assert.deepEqual(picker.options.map(opt => opt.value), ['session-1', 'session-0'])
+  assert.deepEqual(picker.options.map(opt => opt.value), ['session-3', 'session-2', 'session-1', 'session-0'])
   assert.equal(picker.value, 'session-1')
 })
 
-test('topic actions update the same chart order as Customize and keep the final chart', async t => {
+test('topics move between Trends and More without losing readings, and the last topic stays', async t => {
   const journal = emptyJournal()
   journal.prefs.favorites = ['32']
+  journal.sessions = [{ id: 'a', date: '2026-02-03', created: 1, condition: 'dry', photos: { top: { id: 'top', blob: new Blob() } },
+    observations: [{ metric: '32', view: '', value: 9 }, { metric: '02', view: 'top', value: 1 }] }]
   const { root, journal: current, messages } = mountFixture(t, journal)
-  click(root, 'Measured hair length')
-  assert.equal(labeled(root, 'button', 'Remove chart').disabled, true)
-  click(root, 'Coverage and density')
-  click(root, 'Scalp visibility')
-  click(root, 'Add chart')
-  await new Promise(resolve => setImmediate(resolve))
+  assert.ok(labeled(root, 'summary', 'More topics (32) · 1 with readings'))
+  openCard(root, 'Hair length')
+  assert.equal(labeled(root, 'button', 'Hide from Trends').disabled, true)
+  openMore(root, 'Scalp visibility')
+  assert.ok(labeled(root, 'span', 'Small glimpses'))
+  click(root, 'Show on Trends')
+  await settle()
   assert.deepEqual(current().prefs.favorites, ['32', '02'])
   assert.equal(root.querySelectorAll('.tr-card').length, 2)
-  click(root, 'Remove chart')
-  await new Promise(resolve => setImmediate(resolve))
+  click(root, 'Hide from Trends')
+  await settle()
   assert.deepEqual(current().prefs.favorites, ['32'])
   assert.equal(root.querySelectorAll('.tr-card').length, 1)
-  assert.deepEqual(messages, ['Chart added.', 'Chart removed.'])
+  assert.equal(current().sessions[0].observations.length, 2)
+  assert.deepEqual(messages, ['Topic added to Trends.', 'Topic hidden. Its readings are kept.'])
 })
 
 const settle = () => new Promise(resolve => setImmediate(resolve))
@@ -530,7 +548,7 @@ test('a manual chart fills only eligible gaps on the exact same-day check-in and
   }))
   const { root, journal: current } = mountFixture(t, journal)
   const source = root.querySelector('.tr-controls').querySelectorAll('select').at(-1)
-  source.value = source.options.find(o => o.textContent.includes('Grid sample')).value
+  source.value = source.options.find(o => o.textContent.includes('Dot count')).value
   source.dispatchEvent(new Event('change'))
   const columns = root.querySelectorAll('.tr-column')
   assert.equal(columns[1].disabled, false)
@@ -558,30 +576,100 @@ test('a manual chart fills only eligible gaps on the exact same-day check-in and
   assert.deepEqual(current().sessions[0].observations[0].measure.points, [3])
   click(root, 'View readings')
   assert.match(root.querySelector('.hm-insights-point-source').textContent, /4%/)
-  click(root, 'Back to chart')
-  assert.equal(document.activeElement.dataset.insightsFocus, 'chart-02')
+  click(root, 'Hide readings')
+  assert.equal(root.querySelector('.hm-insights-detail'), undefined)
+  assert.equal(document.activeElement.dataset.insightsFocus, 'open-02')
 })
 
-test('empty windows offer older check-ins before capture and empty length charts start with Overall', t => {
+test('topics without readings are short starting points and photo topics pick a check-in with the angle', t => {
   const journal = emptyJournal()
-  journal.prefs.favorites = ['32', '10']
+  journal.prefs.favorites = ['32', '10', '04']
   journal.sessions = [
     { id: 'a', date: '2024-06-01', created: 1, condition: 'dry', photos: { crown: { id: 'c', blob: new Blob() } } },
     { id: 'b', date: '2026-06-01', created: 2, condition: 'dry', photos: { back: { id: 'b', blob: new Blob() } } },
   ]
-  const { root } = mountFixture(t, journal)
-  const [length, crown] = root.querySelectorAll('.tr-card')
-  assert.equal(length.querySelector('.tr-controls').querySelector('select').value, '')
-  click(crown, 'Show all dates')
-  click(root.querySelectorAll('.tr-card')[1], 'Record value')
+  const { root, navigation } = mountFixture(t, journal)
+  assert.equal(root.querySelectorAll('.tr-card').length, 0)
+  assert.equal(root.querySelectorAll('.tr-starter').length, 3)
+  named(root, 'Add a reading · Crown coverage').dispatchEvent(new Event('click'))
   assert.equal(root.querySelector('form').querySelector('select').value, 'a')
+  named(root, 'Add a reading · Part width').dispatchEvent(new Event('click'))
+  click(root.querySelector('form'), 'Add a photo')
+  assert.deepEqual(navigation, [['capture', { view: 'part' }]])
+})
+
+test('a reading for today waits in the draft, stays visible and never lands on an older check-in', async t => {
+  const journal = findingJournal()
+  journal.reports = []
+  const { root, journal: current, messages } = mountFixture(t, journal)
+  const before = structuredClone(journal.sessions.map(row => row.observations))
+  named(root, 'Add a reading · Hair length').dispatchEvent(new Event('click'))
+  let form = root.querySelector('form')
+  assert.match(find(form, item => item.tag === 'option' && item.value === 'today')[0].textContent, /^Today, /)
+  form.querySelector('input').value = '14.5'
+  await submitForm(form)
+  assert.deepEqual(current().draft.observations, [{ metric: '32', view: '', value: 14.5 }])
+  assert.equal(current().draft.date, today())
+  assert.deepEqual(current().draft.photos, {})
+  assert.deepEqual(current().sessions.map(row => row.observations), before)
+  assert.deepEqual(messages, ['Hair length saved: 14.5 cm.'])
+  assert.ok(labeled(root.querySelector('.tr-pending'), 'strong', '14.5 cm'))
+  assert.equal(document.activeElement.textContent, 'Noted today')
+
+  named(root, 'Edit · Hair length').dispatchEvent(new Event('click'))
+  form = root.querySelector('form')
+  assert.equal(form.querySelector('input').value, 14.5)
+  click(form, 'Remove reading')
+  click(form, 'Remove reading')
+  await settle()
+  assert.equal(current().draft, null)
+  assert.equal(root.querySelector('.tr-pending'), undefined)
+})
+
+test('an unfinished check-in from another day blocks today instead of choosing a different date', async t => {
+  const journal = findingJournal()
+  journal.draft = { id: 'open', date: '2026-06-04', created: 9, notes: 'Keep me', condition: 'dry', photos: {} }
+  const { root, journal: current, navigation } = mountFixture(t, journal)
+  named(root, 'Add a reading · Hair length').dispatchEvent(new Event('click'))
+  const form = root.querySelector('form')
+  assert.ok(find(form, item => /unfinished check-in from Jun 4, 2026/.test(item.textContent))[0])
+  assert.equal(form.querySelectorAll('select').at(-1).value, '')
+  form.querySelector('input').value = '14'
+  await submitForm(form)
+  assert.deepEqual(current().sessions, journal.sessions)
+  assert.deepEqual(current().draft, journal.draft)
+  click(form, 'Resume check-in')
+  assert.deepEqual(navigation, [['capture', undefined]])
+})
+
+test('saving a reading opens the period and topic that show it', async t => {
+  const journal = emptyJournal()
+  journal.prefs.favorites = ['32']
+  journal.sessions = ['2024-02-01', '2026-02-01'].map((date, i) => ({ id: 's' + i, date, created: i, condition: 'dry',
+    photos: { crown: { id: 'c' + i, blob: new Blob() } }, observations: [{ metric: '32', view: '', value: 8 + i }] }))
+  const { root, journal: current } = mountFixture(t, journal)
+  assert.equal(root.querySelectorAll('.tr-column').length, 1)
+  click(root, 'Add a reading')
+  choose(root, 'Topic', '10')
+  choose(root, 'Check-in', 's0')
+  const form = root.querySelector('form')
+  form.querySelectorAll('select').at(-1).value = '3'
+  await submitForm(form)
+  assert.deepEqual(current().sessions[0].observations.at(-1), { metric: '10', view: 'crown', value: 3 })
+  const detail = root.querySelector('.hm-insights-detail')
+  assert.ok(labeled(detail, 'span', 'Scalp visible at the whorl'))
+  assert.equal(labeled(root, 'button', '›').disabled, false)
 })
 
 test('filtered event entry never defaults to a check-in outside the requested period', t => {
   const journal = findingJournal()
   const { root } = mountFixture(t, journal)
-  click(root, '‹')
-  click(root, 'Add event')
+  click(root, 'Custom')
+  const dates = root.querySelector('form')
+  const [start, end] = dates.querySelectorAll('input')
+  start.value = end.value = '2026-06-01'
+  dates.dispatchEvent(new Event('submit', { cancelable: true }))
+  click(labeled(root, 'summary', 'Haircuts and other events').parentElement, 'Add event')
   const picker = root.querySelector('form').querySelector('select')
   assert.deepEqual(picker.options.map(option => option.value), ['a'])
 })
@@ -599,7 +687,7 @@ test('history distinguishes models for the same photos, with no manual recording
   const { root } = mountFixture(t, journal)
   const cards = root.querySelectorAll('.tr-card')
   assert.ok(cards[1].querySelectorAll('.tr-column')[1].disabled)
-  click(cards[0], 'Compare dates')
+  openCard(root, 'Change in coverage')
   const detail = root.querySelector('.hm-insights-detail')
   const rows = detail.querySelectorAll('.hm-insights-point-source')
   assert.ok(rows.some(row => row.textContent.includes(' · A')))
@@ -615,10 +703,11 @@ test('cancelling removal keeps the correction and a draft moved to another day b
   journal.draft = structuredClone(journal.sessions[1])
   journal.draft.date = '2026-06-04'
   const { root, journal: current } = mountFixture(t, journal)
-  click(root, 'Record value')
+  root.querySelectorAll('.tr-column').at(-1).dispatchEvent(new Event('click'))
+  click(root, 'Edit reading')
   const dialog = root.querySelector('dialog')
   dialog.querySelector('input').value = '10.5'
-  click(dialog, 'Remove entry')
+  click(dialog, 'Remove reading')
   click(dialog, 'Cancel')
   assert.ok(dialog.open)
   assert.equal(dialog.querySelector('input').value, '10.5')
@@ -658,7 +747,7 @@ test('Record value prefers the chart condition and identifies other conditions b
     observations: [{ metric: '10', view: 'crown', value: i }],
   }))
   const { root, journal: current } = mountFixture(t, journal)
-  click(root, 'Record value')
+  click(root, '+ Add')
   const form = root.querySelector('form')
   const [picker, value] = form.querySelectorAll('select')
   assert.equal(picker.value, 'date-1')
@@ -677,11 +766,12 @@ test('confirmed removal clears the exact manual reading and keeps other metrics 
   journal.draft = structuredClone(latest)
   journal.draft.notes = 'Fictional draft note'
   const { root, journal: current, messages } = mountFixture(t, journal)
-  click(root, 'Record value')
-  click(root, 'Remove entry')
-  click(root, 'Remove entry')
+  root.querySelectorAll('.tr-column').at(-1).dispatchEvent(new Event('click'))
+  click(root, 'Edit reading')
+  click(root, 'Remove reading')
+  click(root, 'Remove reading')
   await settle()
-  assert.deepEqual(messages, ['Entry removed.'])
+  assert.deepEqual(messages, ['Reading removed.'])
   assert.deepEqual(current().sessions[1].observations, [latest.observations[0]])
   assert.deepEqual(current().draft.observations, [latest.observations[0]])
   assert.equal(current().draft.notes, 'Fictional draft note')
