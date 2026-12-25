@@ -2,6 +2,14 @@
 
 Both views work offline with the unlocked journal. Opening them makes no AI request. In the sample, try the January, April and July check-ins.
 
+## Find a visit in Journal
+
+Open a thumbnail to browse one check-in. Use the arrows, swipe sideways or press the left and right arrow keys. Close the viewer to return to the same record. A local preview offers a separate action to retrieve the full photo from Drive.
+
+Use **Search & filter** for a date, angle, event or visible note. A date such as April 1 matches the first day only. When a day has several visits, paste the full title including the check-in number to select one. Turning off **Show notes** also hides event notes from search.
+
+Use **More** to pin or unpin a baseline. When the pin differs from the previous check-in, **More** also offers **Compare with previous**. The previous visit can be earlier on the same day.
+
 ## Compare
 
 The first view shows the photos side by side. Each photo shows its date. A shared hair condition appears beside the angle. When conditions differ, check the label for each date. The baseline stays on the left even when it is the later photo. If you temporarily clear all angles or leave fewer than two dates selected, your view mode returns when you select a pair again.

@@ -2,6 +2,8 @@
 
 Open **Capture** to start a check-in or resume the current draft. The heading shows the active angle. Thumbnails mark the angles with photos. Selecting or editing a template saves your preferences without starting a new draft. One photo is enough. Check the date beside **Save check-in** and select it to edit the date, especially for older photos. Use separate check-ins for different dates.
 
+After **Save check-in**, Journal places the confirmation beside the saved date. A backdated entry opens on its own if a newer entry exists. Choose **Clear filters** to see all dates. The confirmation applies to this browser. Check sync separately before changing devices.
+
 ## Camera
 
 1. Select an angle and choose **Use camera**. The viewfinder fills the app window. Hair Stills requests video only and prefers the rear camera on first use. If permission is denied, allow camera access in your browser settings or choose photos from your library.

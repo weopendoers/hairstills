@@ -22,6 +22,27 @@ Started from 0.3.0 at `3178f49`. Existing HAIRST1 backups, checkpoints and clien
 - Opt-in renewal follows unlock and enabled sync. Independent review caught repeated failures resetting the retry budget, a late JPEG response clearing a newer connection and a paused account being superseded. Corrected and rechecked. A first full run exposed three JPEG status regressions and an incomplete storage fixture. Restricted the refresh and added real readback semantics to the fixture.
 - In the in-app browser at 375 and 1600 CSS pixels, fictional Google and Drive services exercised a 0.3.0 journal with an altered photo and unsynced draft. Repair restored the photo, the draft note survived, a local unlock reconnected after reload, and disconnect stopped automatic access. The phone-specific storage fault and live Google grant remain unverified. Keep rollout evidence separately in the private release record.
 
+## Prelaunch journal review on 0.4.0
+
+Local integration began at `3f9d3c1`. The reviewed application revision is `857b7a8`. No changes to sign-in, Drive grants, storage formats or hosted environments were part of this review. The separate entry flow work remains outside this build.
+
+| Scope | Integrated commits | Result and remaining check |
+| --- | --- | --- |
+| Journal and Overview | `d82edaa`, `c268c40`, `e8a352a`, `7bedcea`, `857b7a8` | Replaced the single-image prompt and inconsistent date ordering. Verified keyboard navigation, event privacy, retained filters and same-day numbering. Physical swipe gestures remain a device check. |
+| Capture | `9302424`, `c268c40`, `7bedcea` | Verified sample capture, retake, navigation, notes, draft recovery and saving an older visit. Simulated interrupted video, canceled decoding, denied permission and storage failure. Repeat with a physical camera. |
+| Compare | `3e0546c`, `857b7a8` | Checked split view, missing angles, pan reset and text-only export defaults. Two visits on one day remained distinct. Broken images and stale downloads have automated coverage. |
+| Trends | `e3a29b3` | Added a missing reading, edited it, canceled removal and verified the corrected value on Overview. Tests distinguish model sources, measurement units and conflicting drafts. |
+| AI and Chat | `18544af`, `c268c40` | Checked offline single-photo review and two explicitly selected chat images. Leaving preserved the question and removed attachments. Provider retries, timeouts and duplicate taps were simulated. No paid requests. |
+| Local backup | `c1d6af7`, `e8a352a` | Encrypted import and export links passed automated checks. A browser fixture simulated a failed write followed by successful retry. Seven source photos were readable in order on expansion. Keep a real device restore rehearsal open. |
+
+The first integration test exposed a change to backup ordering on identical timestamps. File operations retain their original ordering. Independent review found additional ties, a selection race during provider setup, an alternate-angle return from Capture and ambiguous calendar searches. Corrections were independently rechecked. Older journal readers, HAIRST1, existing photo history, earlier reports and update compatibility remain covered.
+
+Node 24.13.0 and npm 11.6.2 passed 695 tests with no skips using `npm run verify`. The unconfigured shell is `300b636093b2`. Its SHA256SUMS digest is `86322758f64943c7e7d25bf1c70afff973071e1fc058ca6be8a6a05c13cec004`. In-app browser checks used fictional data at 320, 390 and 1600 CSS pixels. Intermediate checks also covered the Overview layout boundaries at 360, 520, 600, 850 and 1120 pixels. No live account, installed phone upgrade, publication or deployment was verified.
+
+A separate temporary build paired this work with the new entry screen from `749e5d9`. Both shared source files combined cleanly. All 698 tests passed and the build verified shell `20ac1da7f4c1`. In the in-app browser, opening the sample, moving from Crown to Back, comparing against the baseline and leaving the sample worked without console errors. At 320 CSS pixels, Journal, the gallery, Compare and the entry screen had no horizontal overflow. Neither branch was merged.
+
+The entry branch then advanced to 0.5.0 at `fa0da19`. A fresh temporary combination including the updated service worker passed all 698 tests without skips. Shell `99e6064e302f` passed checksum verification. The in-app browser showed the new version and release notes, opened the sample Journal and displayed the correct January and July dates in the baseline comparison without console errors.
+
 ## Installed update to 0.3.0
 
 The [0.3.0 release](https://github.com/weopendoers/hairstills/actions/runs/51746346950) at `44c39fe` passed production checks. A cached 0.2.0 browser reported other windows even after all exposed tabs had closed. The [update](updates.md) now accepts the reviewed same-format 0.2.0 → 0.3.0 transition when the other clients stay hidden and unfocused through reload. Other version pairs, format changes and rollback retain the single-window requirement. Verify the offered build in the original browser without clearing its storage. Keep production results in the private release record.
