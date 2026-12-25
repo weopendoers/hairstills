@@ -1921,7 +1921,8 @@ export function mountCapture(root, ctx) {
   fileInput.addEventListener("change", () => {
     const files = Array.from(fileInput.files ?? [])
     fileInput.value = ""
-    const view = filePicker?.view
+    // Assistive tools can set files without opening the picker first.
+    const view = filePicker?.view ?? selected
     filePicker = undefined
     if (ctx.demo || !working() || processing || saving || !files.length || view !== selected) return
     if (files.length === 1) {
