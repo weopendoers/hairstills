@@ -163,7 +163,8 @@ function storageDetails(root, ctx, show, signal) {
     block('Drive sync limit', summary, gauge, advice,
       hint('Each version includes all saved check-ins, earlier photos and reviews. Drafts stay local.'),
       button('Backups & export', () => show('backups'))),
-    block('This browser', counts, photos, backup, capacity, persistence, keep),
+    block('This browser', counts, capacity, persistence, keep,
+      disclosure('Photo and backup sizes', photos, backup)),
   )
   async function estimate() {
     try {
@@ -216,7 +217,7 @@ function backupDetails(root, ctx, signal, summaries) {
   const file = node('input')
   file.type = 'file'
   file.accept = '.enc,application/octet-stream'
-  const picker = node('label', 'Verify a downloaded backup', 'hs-setting-picker')
+  const picker = node('label', 'Backup file', 'hs-setting-picker')
   picker.append(file)
   file.onchange = () => {
     const selected = file.files[0]
@@ -301,7 +302,9 @@ function backupDetails(root, ctx, signal, summaries) {
   root.append(block('Encrypted backup', node('p', describe(counts)),
     hint('Includes earlier photos, drafts, notes and saved reviews at the quality available here. Keep the original password separately.'),
     ...(counts.previews ? [node('p', 'Some photos have only previews here. Get HD in Drive sync before backing up if you need the full saved photos.', 'problem')] : []),
-    encrypted, progress, picker, hint('Choose a file from this journal. Verification checks its contents locally without replacing anything.'), verified,
+    encrypted, progress,
+    disclosure('Verify a downloaded backup', hint('Choose a file from this journal. Verification checks its contents locally without replacing anything.'), picker),
+    verified,
     disclosure('Restore on another device', node('p', 'Use a fresh browser profile or device. Choose Restore a backup and enter the original password. Check your photos and notes before removing the old copy.'))),
   block('Readable copies', node('p', 'Anyone with these files can read them. Choose a private destination.'),
     disclosure('Export readable data', hint('JSON and CSV include all saved dates, observations, events, review findings and photo references. They omit images, drafts and settings. They cannot restore your journal.'),
@@ -426,10 +429,10 @@ function updateDetails(root, ctx) {
   check.disabled = !!(snapshot.checking || snapshot.applying)
   root.append(node('strong', 'Hair Stills ' + APP_VERSION), offline,
     row(check, now, button('What’s new', () => ctx.whatsNew(), 'quiet', 'settings-whats-new')),
-    row(button('Verify offline files', () => {}, '', 'verify-offline'),
+    disclosure('Offline files and versions', row(button('Verify offline files', () => {}, '', 'verify-offline'),
       button('Skip this build', () => {}, '', 'skip-build'),
       button('Use previous build', () => {}, '', 'rollback')),
-    node('small', '', 'hint', 'build-choices'), status('update-settings-status'),
+    node('small', '', 'hint', 'build-choices')), status('update-settings-status'),
     hint('Finish active work and close other Hair Stills tabs before updating. Keep a recent backup.'),
     block('Install Hair Stills',
       node('p', 'On your phone, open Share or the browser menu and choose Add to Home Screen. On a computer, look for Install in the address bar or browser menu.'),
@@ -488,16 +491,18 @@ export function mountSettings(root, ctx) {
     rows.set(id, { action, name, summary, category })
     list.append(action)
   }
-  const lock = button(sample ? 'Exit sample' : 'Lock journal', () => ctx.lock(), '', 'settings-lock')
+  const lock = button(sample ? 'Exit sample' : 'Lock journal', () => ctx.lock(), 'quiet', 'settings-lock')
+  const heading = group('hm-heading', node('h1', 'Settings'))
+  if (!sample) heading.append(lock)
   root.className = 'stack hs-settings'
-  root.append(group('hm-heading', node('h1', 'Settings'), lock), group('hs-setting-layout', index, panel))
+  root.append(heading, group('hs-setting-layout', index, panel))
 
   function summaries() {
     const updates = ctx.getUpdates()
     const verification = sample ? null : receipts.get(ctx.vault)?.get('verification')
     const labels = {
       storage: sample ? 'Sample in memory' : storageMode(ctx),
-      backups: sample ? 'Fictional photos' : !verification ? 'Backup, verify or download' :
+      backups: sample ? 'Fictional photos' : !verification ? 'Download, verify or restore' :
         verification.ok ? 'File checked this session' : 'Verification failed',
       access: sample ? 'Exit to open your journal' : 'Unlocked here',
       privacy: sample ? 'Sample only' : 'Data use & deletion',
@@ -541,6 +546,7 @@ export function mountSettings(root, ctx) {
     } else if (sample) {
       content.append(node('p', 'This sample uses fictional check-ins in memory. Changes disappear when you exit. Personal storage, Google Drive and AI are unavailable.'))
       if (id === 'backups') content.append(button('Export sample photos', () => ctx.go('drive')))
+      if (id === 'access') content.append(lock)
     } else if (id === 'storage') {
       storageDetails(content, ctx, show, detail)
     } else if (id === 'backups') {
@@ -554,7 +560,11 @@ export function mountSettings(root, ctx) {
     } else if (id === 'ai') {
       cleanup = ctx.openAISettings(content)
     }
-    if (focus) title.focus()
+    if (focus) {
+      title.focus({ preventScroll: true })
+      if (phone.matches) back.scrollIntoView?.({ block: 'nearest' })
+      else title.scrollIntoView?.({ block: 'nearest' })
+    }
   }
 
   const terms = {

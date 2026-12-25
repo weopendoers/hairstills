@@ -83,27 +83,28 @@
 /* Trends */
 .tr-toolbar,.tr-dates,.tr-period,.tr-controls,.tr-events,.tr-order-row{display:flex;align-items:center}
 .tr-toolbar{gap:12px 20px;flex-wrap:wrap}
-.tr-toolbar .tr-custom{min-height:36px;padding:5px 10px;border:0;background:var(--mint);font-size:.88rem}
-.tr-period,.tr-dates{background:white;border:1px solid var(--line);padding:4px;border-radius:15px;gap:2px}
+.tr-toolbar .tr-custom{padding:5px 8px;border:0;background:transparent;font-size:.94rem}
+.tr-period,.tr-dates{gap:2px;min-width:0}
+.tr-period{padding:3px;border-radius:14px;background:#edf1ec}
+.tr-period button[aria-pressed=true]{background:white;box-shadow:0 1px 4px #16382920}
 .tr-period{margin-left:auto;flex-wrap:wrap}
-.tr-period button,.tr-dates button{flex:auto;min-height:40px;padding:5px 11px;white-space:nowrap;font-size:.89rem}
+.tr-period button,.tr-dates button{flex:auto;min-height:44px;padding:5px 11px;white-space:normal;font-size:.89rem}
 .tr-dates button:first-child,.tr-dates button:last-child{font-size:1.3rem}
 .tr-period button:not([aria-pressed=true]){font-weight:450;color:var(--ink)}
 .tr-card{display:grid;grid-template-columns:minmax(0,1fr);gap:13px}
 .tr-card .hm-insights-heading{gap:8px}
-.tr-card .hm-insights-heading select{width:min(100%,160px)}
-.tr-card h2{min-width:0}
-.tr-card .tr-name{font:inherit;letter-spacing:inherit;color:var(--ink);padding:0;border:0;min-height:40px;text-align:left;scroll-margin-top:36px}
-.tr-name::before{content:"";display:inline-block;width:18px;height:17px;flex:none;
-  background:linear-gradient(var(--green) 0 0) 0 100%/3px 62%,linear-gradient(var(--green) 0 0) center bottom/3px 100%,linear-gradient(var(--green) 0 0) right bottom/3px 78%;
-  background-repeat:no-repeat;margin-right:3px}
-.tr-card select,.tr-order select{padding:8px 10px;min-height:42px;font-size:.95rem;border-color:var(--line);width:min(100%,290px);text-overflow:ellipsis}
+.tr-card .hm-insights-heading select{width:6.7rem;border-color:transparent;color:var(--green);font-weight:550;padding-inline:4px}
+.tr-card h2{min-width:0;flex:1 1 9rem}
+.tr-card .tr-name{font:inherit;letter-spacing:inherit;color:var(--ink);padding:0;border:0;min-height:44px;text-align:left;scroll-margin-top:36px}
+.tr-controls:empty{display:none}
+.tr-controls small{overflow-wrap:anywhere}
+.tr-card select,.tr-order select{padding:8px 10px;min-height:44px;font-size:.95rem;border-color:var(--line);width:min(100%,290px);text-overflow:ellipsis}
 .tr-controls{gap:8px 12px;flex-wrap:wrap}
 .tr-controls select{max-width:100%;width:auto}
 .tr-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));max-width:750px;gap:10px;margin:5px 0}
 .tr-stats strong,.tr-stats small{display:block}
 .tr-stats strong{font-size:clamp(1.16rem,2.1vw,1.85rem);line-height:1.3;letter-spacing:-.035em;overflow-wrap:anywhere;margin-top:3px}
-.tr-caption{font-size:.89rem;font-weight:600;color:var(--ink)}
+.tr-caption{font-size:.89rem;font-weight:500;color:var(--muted)}
 .tr-plot{display:flex;position:relative;min-width:0;--height-chart:clamp(135px,22vw,210px);--label-area:38px;gap:8px}
 .tr-axis{height:var(--height-chart);display:flex;flex-direction:column;justify-content:space-between;line-height:0;text-align:end;margin-top:var(--label-area)}
 .tr-axis small,.tr-tick{font-size:.81rem}
@@ -158,14 +159,14 @@
 .tr-grid button:hover:not([aria-pressed=true]){background:#0002}
 @media(max-width:800px){
   .tr-card select,.tr-order select,.hm-insights-field :is(select,input,textarea){font-size:16px}
-  .tr-toolbar{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+  .tr-toolbar{display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
+  .tr-toolbar>.row{justify-content:space-between}
   .tr-period{margin-left:0}
   .tr-period button,.tr-dates button{padding-inline:6px}
   .tr-controls select{flex:1 1 auto}
 }
 @media(max-width:550px){
-  .tr-card{gap:10px}
-  .tr-card .hm-insights-heading select{width:100%}
+  .tr-card{gap:8px;padding:12px 14px 16px}
   .tr-stats{gap:6px}
   .tr-stats strong{font-size:1.14rem}
   .tr-order-row button{width:40px;padding-inline:5px}

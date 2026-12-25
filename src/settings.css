@@ -2,21 +2,28 @@
 .hs-setting-layout{display:grid;grid-template-columns:minmax(15rem,30%) minmax(0,1fr);gap:clamp(20px,4vw,44px);align-items:start}
 .hs-setting-layout :is(button,summary){min-height:44px}
 .hs-setting-index,.hs-setting-group,.hs-setting-label,.hs-setting-list{min-width:0}
-.hs-setting-index{gap:16px}
-.hs-setting-group h2{margin:0 0 8px 12px}
-.hs-setting-list{display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
+.hs-setting-index{gap:22px;align-content:start}
+.hs-setting-group h2{margin:0 0 4px 12px}
+.hs-setting-list{display:grid;grid-template-columns:minmax(0,1fr);gap:0}
 .hs-setting-link{justify-content:space-between;text-align:left;width:100%;padding:12px 14px;border:1px solid transparent;background:transparent;color:var(--ink)}
-.hs-setting-link[aria-current]{background:var(--mint);border-color:#c5d9c5;color:var(--green)}
-.hs-setting-label{display:grid;gap:4px;font-size:1rem}
-.hs-setting-label small{font-weight:400}
+.hs-setting-link[aria-current]{background:var(--mint);color:var(--green)}
+.hs-setting-label{display:grid;gap:2px;font-size:1rem}
+.hs-setting-label small{font-weight:400;font-size:.88rem}
 .hs-setting-chevron{font-size:1.5rem;font-weight:400;color:var(--green);line-height:1}
-.hs-setting-panel{gap:18px}
+.hs-setting-panel{gap:20px}
+.hs-setting-panel .panel{padding:14px 0 4px;border:0;border-radius:0;background:transparent;border-top:1px solid var(--line)}
+.hs-setting-panel h2{font-size:1.4rem;letter-spacing:-.025em}
+.hs-setting-panel .panel h2{font-size:1.1rem}
+.hs-setting-panel p{max-width:70ch}
+.hs-setting-panel .stack>div:empty,.hs-setting-panel small:empty{display:none}
+.hs-setting-panel .stack>button{justify-self:start}
+.hs-setting-panel details>summary{font-weight:550}
 #hs-setting-title{outline-offset:5px;scroll-margin-top:6rem}
 .hs-setting-panel button:not(.primary){justify-self:start}
 .hs-setting-panel .hs-setting-back{padding:0}
 .hs-setting-block,.hs-setting-panel details>.stack{gap:12px}
 .hs-setting-block+.hs-setting-block,.hs-setting-panel details{border-top:1px solid var(--line);padding-top:16px}
-.hs-setting-panel summary{font-weight:600;color:var(--green);padding-block:10px}
+.hs-setting-panel summary{color:var(--green);padding-block:10px}
 .hs-setting-panel details{padding-top:6px}
 .hs-setting-panel details[open]>summary{margin-bottom:8px}
 .hs-setting-panel details+details{margin-top:-10px}
@@ -29,7 +36,7 @@
 .hs-setting-panel .ai-policy{margin-block:10px}
 .hs-setting-meter{display:block;width:100%;min-width:0;height:1rem;accent-color:var(--green)}
 .hs-setting-status:empty{display:none}
-.hs-setting-status:not(:empty){background:var(--bg);padding:12px;border-radius:10px;color:var(--ink)}
+.hs-setting-status:not(:empty){border-left:3px solid var(--green);padding:4px 12px;color:var(--ink)}
 .hs-setting-choice{display:flex;gap:10px;align-items:flex-start;cursor:pointer}
 .hs-setting-choice input{flex:none;width:1.15rem;height:1.15rem;margin:3px 0}
 .hs-setting-picker{display:grid;gap:8px;grid-template-columns:minmax(0,1fr);font-weight:600;margin-top:8px}
@@ -41,17 +48,17 @@
  .hs-setting-list{gap:0}
  .hs-setting-panel{padding:0;background:transparent;border:0}
  .hs-settings:has(.hs-setting-index[hidden])>.hm-heading{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
- .hs-settings:has(.hs-setting-index[hidden]) #settings-lock{display:none}
+ .hs-settings:has(.hs-setting-index[hidden])>.hm-heading #settings-lock{display:none}
  .hs-setting-panel{gap:14px}
  .hs-setting-group h2{margin-left:4px}
 }
 .hs-setting-search{width:100%;min-height:46px}
-.hs-setting-index .hs-setting-group h2{font-size:.8rem;letter-spacing:.06em}
+.hs-setting-index .hs-setting-group h2{font-size:.76rem;letter-spacing:.1em;color:var(--muted)}
 .hs-setting-panel :is(label,button,summary){overflow-wrap:anywhere}
 .hs-setting-panel .stack label:has(input[type=password]){display:grid;gap:5px}
 .hs-setting-panel input[type=password]{width:100%}
 @media(min-width:801px){
- .hs-setting-layout{gap:24px;grid-template-columns:minmax(230px,28%) minmax(0,1fr)}
+ .hs-setting-layout{gap:clamp(24px,4vw,58px);grid-template-columns:minmax(230px,28%) minmax(0,1fr)}
  .hs-setting-group button{padding:10px 12px}
 }
 .backup-sources{padding-inline-start:1.2rem;overflow-wrap:anywhere}

@@ -21,9 +21,6 @@
   justify-self: start;
 }
 
-.compare-page,
-.compare-viewer,
-.compare-angle,
 .compare-shortcuts {
   gap: .65rem;
 }
@@ -32,6 +29,9 @@
   display: flex;
   flex-wrap: wrap;
   gap: .35rem;
+  background: #eff3ee;
+  border-radius: 14px;
+  padding: 3px;
 }
 
 .compare-filters button {
@@ -44,7 +44,8 @@
 }
 
 .compare-filters button[aria-expanded="true"] {
-  background: var(--mint);
+  background: white;
+  box-shadow: 0 1px 4px #16382920;
 }
 
 .compare-panel {
@@ -77,14 +78,16 @@
 
 .compare-alignment {
   min-width: 0;
-  padding-inline: .5rem;
+  padding-inline: .25rem;
   color: var(--green);
 }
 
 .compare-alignment summary {
   min-height: 44px;
   padding-block: .65rem;
-  font-weight: 570;
+  font-weight: 500;
+  font-size: .91rem;
+  width: fit-content;
   overflow-wrap: anywhere;
 }
 
@@ -124,6 +127,9 @@
   display: flex;
   flex-wrap: wrap;
   gap: .35rem;
+  background: #eff3ee;
+  border-radius: 14px;
+  padding: 3px;
 }
 
 .compare-page .compare-choice {
@@ -415,10 +421,18 @@
   margin-top: .35rem;
 }
 .compare-heading select { min-height:44px; font-weight:550; }
-.compare-filters { border-block:1px solid var(--line); }
+.compare-page { gap: 1rem; }
+.compare-viewer { gap: 1rem; }
+.compare-caption strong { font-weight: 550; color: var(--muted); }
+@media(min-width:850px) {
+  .compare-page:has(> .compare-heading + .compare-filters) { grid-template-columns:minmax(0,1fr) auto; align-items:center; }
+  .compare-page > :not(.compare-heading,.compare-filters) { grid-column:1 / -1; }
+  .compare-filters { justify-self:start; }
+  .compare-filters button { padding-inline:clamp(10px,1.45vw,20px); }
+}
 .compare-angle-title { justify-content:space-between; }
 .compare-angle { gap:.3rem; }
-.compare-angle + .compare-angle { border-top:1px solid var(--line); padding-top:1rem; }
+.compare-angle + .compare-angle { border-top:1px solid var(--line); padding-top:1.3rem; }
 @media(max-width:600px){
   .compare-filters { gap:0; }
   .compare-filters button { padding-inline:2px; font-size:clamp(.84rem,3.5vw,.94rem); }

@@ -488,7 +488,7 @@ export function mountAI(root, ctx) {
     const saved = ctx.get()
     const sessions = newestFirst(saved)
     heading('AI analysis', ctx.demo
-      ? 'Explore a fictional example using the same photo selection and review.'
+      ? 'Choose photos for a sample review.'
       : 'Describe one check-in or compare the same angles over time. You choose which photos OpenAI receives.', focus)
 
     if (session.analysisNotice) page.append(element('p', session.analysisNotice, 'ai-status'))
@@ -499,11 +499,11 @@ export function mountAI(root, ctx) {
       return
     }
 
-    const datesPanel = panel('Check-ins', 'Choose one for a baseline or two or more to compare.')
+    const datesPanel = panel('Check-ins', 'One for a baseline, two or more to compare.')
     const dateChoices = element('div', '', 'ai-choices ai-sessions')
-    const anglesPanel = panel('Angles', 'Comparisons use the same angle from each selected date.')
+    const anglesPanel = panel('Angles', 'Compare matching angles across dates.')
     const angleChoices = element('div', '', 'ai-choices')
-    const metricPanel = panel('Observations', 'Choose a few to focus the review, or select all that match your angles.')
+    const metricPanel = panel('Observations', 'Pick topics or select all that match your angles.')
     const metricChoices = element('div', '', 'ai-groups')
     const scope = element('p', '', 'hint')
     scope.setAttribute('role', 'status')
@@ -1056,7 +1056,7 @@ export function mountAI(root, ctx) {
       navigation.push(earlier)
       actions.append(earlier)
     }
-    page.append(evidence, results, status, actions, coverage)
+    page.append(results, evidence, status, actions, coverage)
   }
 
   function cleanup() {

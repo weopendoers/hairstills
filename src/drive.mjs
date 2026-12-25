@@ -339,8 +339,8 @@ export function mountDrive(root, ctx, { client = GOOGLE_CLIENT_ID } = {}) {
         byDate.get(entry.date).push(entry);
       }
       for (const [date, photos] of [...byDate].sort(([a], [b]) => b.localeCompare(a))) {
-        const section = node('section', '', 'drive-date-preview panel');
-        section.append(node('h2', date));
+        const section = node('section', '', 'drive-date-preview');
+        if (selected.size > 1) section.append(node('h2', date));
         const grid = node('div', '', 'drive-photo-grid');
         for (const photo of photos) {
           const tile = node('figure');

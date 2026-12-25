@@ -94,18 +94,18 @@ export function mountOverview(root, ctx, icon) {
         <h2>${title}</h2>
         <label><span>Angle</span><select id="angle">${views.map((v,i)=>'<option value="'+i+'">'+esc(names[v])+'</option>').join('')}</select></label>
         <p id="pair-note" class="hint"></p>
-        <div class="row"><button class="primary" id="pair-open">${icon('compare')}${reference?'Compare':'View photo'}</button><button id="review">AI review</button></div>
+        <div class="row"><button class="primary" id="pair-open">${icon('compare')}${reference?'Compare':'View photo'}</button><button class="quiet" id="review">AI review</button></div>
       </div>
       <div class="overview-photos" id="photos"></div>
     </section>
     <div class="overview-columns">
       <section class="stack">
-        <div class="hm-heading"><h2>${icon('journal')} Recent check-ins</h2><button class="quiet" id="all-dates">View journal ›</button></div>
+        <div class="hm-heading"><h2>Recent check-ins</h2><button class="quiet" id="all-dates">View journal ›</button></div>
         <div class="recent-list"></div>
         <button class="quiet" id="schedule">${esc(due || 'Set a reminder')}</button>
       </section>
       <section class="stack">
-        <div class="hm-heading"><h2>${icon('insights')} Tracked trends</h2><button class="quiet" id="custom">Customize</button></div>
+        <div class="hm-heading"><h2>Tracked trends</h2><button class="quiet" id="custom">Customize</button></div>
         <div class="reading-list">${trends.length?'':'<p>Record a measurement or rating in Trends to see it here.</p>'}</div>
         <button class="quiet" id="all-trends">View Trends ›</button>
       </section>

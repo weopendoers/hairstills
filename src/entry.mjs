@@ -11,19 +11,18 @@ const google = `<div class="stack" id="google-login">
   <button class="primary" id="google">Continue with Google</button></div>`
 
 function welcome(configured, switcher) {
-  return `<div class="hm-eyebrow">Personal photo journal</div>
-    <h1>See your hair change over time.</h1>
-    <p>Take photos from the same angle and compare them side by side.</p>
+  return `<h1>Your hair, over time.</h1>
+    <p>A private journal for comparing photos from the same angle.</p>
     ${configured ? `<label>Storage<select id="storage">
       <option value="drive">Google Drive</option>
       <option value="local">This browser only</option>
     </select></label>
     <div class="stack" id="drive-start">
-      <p class="hint">Open a journal from Drive or sync an encrypted copy across devices.</p>
+      <p class="hint">Open your journal or sync an encrypted copy across devices.</p>
       ${google}
     </div>` : '<p class="hint">Google Drive is unavailable in this version.</p>'}
     <div class="stack" id="local-start" ${configured ? 'hidden' : ''}>
-      <p class="hint">Keep your journal here without an account. Download backups to keep a copy.</p>
+      <p class="hint">No account needed. Keep a backup in case you lose browser data.</p>
       <button class="primary" id="start">Start a journal</button>
     </div>
     <div class="row hm-start-links">${sample}<button class="quiet" id="restore">Restore a backup</button></div>
@@ -95,7 +94,7 @@ function illustration() {
     <figcaption><strong>${view === 'front' ? 'Front' : 'Crown'}</strong><span>${index ? 'Jul 8' : 'Jan 8'}</span></figcaption>
   </figure>`).join('')
   return `<div class="hm-study">
-    <div class="hm-heading"><strong>Same angle, two dates</strong><small>Illustration</small></div>
+    <div class="hm-heading"><strong>Six months apart</strong><small>Illustration</small></div>
     <div class="hm-pair">${pair('front')}${pair('crown')}</div>
   </div>`
 }
@@ -113,7 +112,7 @@ export function entryView(mode, options) {
       break
     case 'create':
       content = `<h1>Create your journal</h1>
-        <p>Your journal stays encrypted in this browser. Clearing site data can erase it. Download a backup after saving photos.</p>
+        <p>Your journal stays encrypted in this browser. Clearing browser data can erase it. Keep a backup.</p>
         <div id="setup-password"></div>${back}`
       break
     case 'restore':

@@ -1,4 +1,4 @@
-.chat-page { max-width: 780px; margin-inline: auto; }
+.chat-page { max-width: 708px; margin-inline: auto; }
 .chat-page textarea { width: 100%; resize: vertical; font-size: max(16px, 1rem); font-weight: 400; }
 .chat-page .ai-details > h3 { margin-block: 12px 4px; }
 .chat-list { display: grid; gap: 8px; max-height: 265px; overflow: auto; padding: 5px; margin-top: 6px; }
@@ -10,15 +10,21 @@
 .chat-thread .chat-text { max-width: 64ch; }
 .chat-page .ai-status { overflow-wrap: anywhere; }
 .chat-page .ai-heading { text-align:center; margin-top:clamp(8px,7vh,70px); margin-bottom:10px; }
-.chat-page .ai-heading p { font-size:.92rem; }
+.chat-page .ai-heading p { font-size:.94rem; max-width:54ch; margin-inline:auto; }
+.chat-page:has(.chat-exchange) .ai-heading p { margin-inline:0; }
+.chat-page .hm-heading { gap: 6px; }
+.chat-page .hm-heading p { flex:1 1 25rem; font-size:.86rem; }
+.chat-page .hm-heading .quiet { margin-left:auto; }
+.chat-page .ai-details:has(.chat-list) { border-top:1px solid var(--line); }
+.chat-page .ai-details:has(.chat-list) summary { font-size:.92rem; font-weight:540; }
 .chat-page:has(.chat-exchange) .ai-heading { text-align:left; margin-top:0; }
 .chat-page .chat-suggestions { gap:8px; }
-.chat-suggestions button { border-radius:24px; font-weight:480; font-size:.86rem; }
+.chat-suggestions button { border:0; border-radius:24px; background:var(--bg); font-weight:500; font-size:.88rem; }
 .chat-page .ai-actions { justify-content: flex-end; }
 .chat-page .ai-actions button.primary { order:1; }
-.chat-page .ai-panel:has(.chat-suggestions) { border-radius:24px; box-shadow:0 3px 12px #22382907; }
+.chat-page .ai-panel:has(.chat-suggestions) { border-radius:24px; box-shadow:0 8px 34px #22382909; }
 .chat-page .ai-panel:has(.chat-suggestions) textarea { padding:5px 0; border:0; }
-.chat-page .ai-panel:has(.chat-suggestions) .ai-field span { font-size:.88rem; color:var(--muted); }
+.chat-page .ai-panel:has(.chat-suggestions) textarea:focus-visible { outline-offset:5px; }
 @media(max-width:600px){
  .chat-page .ai-heading { margin-top:14px; }
  .chat-suggestions button { padding-inline:10px; }

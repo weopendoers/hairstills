@@ -331,7 +331,7 @@ export function trendCard({ id, ids, data, range, choices, actions }) {
   const open = () => actions.detail(id, angle, group)
   const name = button(metric.name, open, 'tr-name', 'chart-' + id)
   title.append(name)
-  const change = selectField('Metric', metricOptions(ids), '', 'Change metric')
+  const change = selectField('Metric', metricOptions(ids), '', 'Change')
   change.select.disabled = ids.length === METRICS.length
   change.select.setAttribute('aria-label', 'Metric for ' + metric.name)
   change.select.dataset.insightsFocus = 'pick-' + id
@@ -373,7 +373,9 @@ export function trendCard({ id, ids, data, range, choices, actions }) {
     if (group.usable) {
       card.append(graph(group, range, actions))
       const hints = node('details', undefined, 'tr-help')
-      hints.append(node('summary', 'How to read this chart'), node('p', explain(group), 'hint'))
+      hints.append(node('summary', 'How to read this chart'),
+        node('p', 'Swipe or drag long charts. Select a reading for details. A dash marks a gap.', 'hint'),
+        node('p', explain(group), 'hint'))
       if (group.kind === 'ordinal') {
         hints.append(node('p', metric.labels.map((label, i) => (i + 1) + ' · ' + label).join(' / '), 'hint'))
       }

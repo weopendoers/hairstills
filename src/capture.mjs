@@ -421,7 +421,8 @@ export function mountCapture(root, ctx) {
   const title = element("h1", original ? "Edit check-in" : "New check-in")
   const form = element("form", "", "capture-layout")
   form.noValidate = true
-  const anglePanel = element("section", "", "panel capture-angles")
+  const anglePanel = element("details", "", "capture-angles")
+  const settingsBody = element("div", "", "stack")
   const shotPanel = element("section", "", "panel capture-shot")
   const detailsPanel = element("section", "", "panel capture-details")
   const footer = element("div", "", "capture-footer")
@@ -440,13 +441,16 @@ export function mountCapture(root, ctx) {
   }, "quiet")
   retry.hidden = true
   root.append(title)
-  if (ctx.demo) root.append(element("p", "Try a check-in with sample photos.", "hint capture-demo"))
   root.append(form)
   const panels = element("div", "", "capture-panels")
   panels.append(shotPanel, anglePanel, detailsPanel)
   form.append(panels, footer)
 
-  const angleHeading = element("h2", "Capture settings")
+  const angleHeading = element("summary")
+  const settingsValue = element("small")
+  angleHeading.append(element("strong", "Capture settings"), settingsValue)
+  anglePanel.append(angleHeading, settingsBody)
+  anglePanel.open = focusedCapture
   const template = selectOptions([
     ...Object.entries(TEMPLATES).map(([key, views]) => [key, key + " · " + views.length + " angles"]),
     ["Custom", "Custom"]
@@ -501,7 +505,7 @@ export function mountCapture(root, ctx) {
   })
   guidedFields.append(goalList, suggestions, useSuggestions)
   guided.append(element("summary", "AI Guided Capture"), guidedFields)
-  anglePanel.append(angleHeading, templateField, templateEditor, guided, otherAngles)
+  settingsBody.append(templateField, templateEditor, guided, otherAngles)
 
   const shotHeading = element("h2")
   shotHeading.tabIndex = -1
@@ -554,7 +558,7 @@ export function mountCapture(root, ctx) {
   const qualityFields = element("div", "", "capture-quality-fields")
   qualityFields.append(field("Size for new photos", quality), qualityHint)
   qualityOptions.append(element("summary", "Photo quality"), qualityFields)
-  anglePanel.append(qualityOptions)
+  settingsBody.append(qualityOptions)
   let filePicker
   let cancelImport
   const importDialog = element("dialog", "", "capture-import")
@@ -691,7 +695,7 @@ export function mountCapture(root, ctx) {
   })
   const recovery = element("div", "", "capture-actions")
   recovery.append(review, retake, remove, undo)
-  const secondary = element("div", "", "capture-actions")
+  const secondary = element("div", "", "capture-actions capture-next")
   secondary.append(next)
   const shotFeedback = element("div", "", "capture-shot-feedback")
   const firstShotHint = element("p", "One photo is enough to save a check-in.", "hint")
@@ -1068,12 +1072,18 @@ export function mountCapture(root, ctx) {
     useSuggestions.disabled = processing || saving || !views.length || full
   }
 
+  function updateSettingsValue() {
+    settingsValue.textContent = (focusedCapture ? "Single angle" : template.value) +
+      " · " + PHOTO_QUALITY[preferences.quality].label
+  }
+
   function renderTemplateEditor() {
     const matching = Object.entries(TEMPLATES).find(([, views]) =>
       views.length === preferences.views.length &&
       views.every((view, index) => view === preferences.views[index]))
     template.value = customMode ? "Custom" : matching?.[0] ?? "Custom"
 
+    updateSettingsValue()
     const list = element("ol", "", "capture-template-list")
     preferences.views.forEach((view, index) => {
       const line = element("li")
@@ -1292,7 +1302,10 @@ export function mountCapture(root, ctx) {
     next.disabled = busy
     next.textContent = !nextUnfilledAngle() ? "Check-in details" :
       draft.photos[selected] ? "Next angle" : "Skip angle"
-    shotHeading.textContent = name(selected)
+    // Keep the active name outside long, scrollable or custom angle lists.
+    const angles = allAngles()
+    shotHeading.textContent = angles.length > 4 || angles.some(view => !Object.hasOwn(VIEWS, view))
+      ? name(selected) : "Photo angles"
     if (cameraAngle) {
       cameraAngle.textContent = (draft.photos[selected] ? "Retake " : "") + name(selected)
       cameraCount.textContent = Object.keys(draft.photos).length + " / " + allAngles().length
@@ -1965,6 +1978,7 @@ export function mountCapture(root, ctx) {
     if (processing || saving || !working() || !Object.hasOwn(PHOTO_QUALITY, quality.value)) return
     if (quality.value === preferences.quality) return
     preferences.quality = quality.value
+    updateSettingsValue()
     qualityRevision = ++revision
     void persistDraft()
   }, listenerOptions)

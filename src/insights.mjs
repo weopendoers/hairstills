@@ -1065,8 +1065,7 @@ export function mountInsights(root, ctx) {
       },
     }
     const toolbar = dateToolbar({ start, end, max, months, shift, customize, popup, close: () => dialog.close(), setDates })
-    const instruction = node('p', 'Swipe or drag long charts. Select a reading for details. A dash marks a gap.', 'hint')
-    return [toolbar, instruction, ...ids.map(id => trendCard({ id, ids, data, range, choices, actions }))]
+    return [toolbar, ...ids.map(id => trendCard({ id, ids, data, range, choices, actions }))]
   }
 
   function topicBrowser() {

@@ -126,9 +126,12 @@ test('sample avoids personal services, storage and account actions even on deep 
     demo: true, section: 'backups', get: unexpected, sync: { read: unexpected, subscribe: unexpected },
   })
   assert.equal(byId('download'), undefined)
+  assert.equal(byId('settings-lock'), undefined)
   button('Export sample photos').click()
   for (const name of ['Storage & sync', 'AI settings', 'Privacy center', 'Journal access']) link(name).click()
   assert.equal(button('Switch account'), undefined)
+  assert.equal(byId('settings-lock').textContent, 'Exit sample')
+  assert.equal(byId('settings-lock').hidden, false)
   byId('settings-lock').click()
   assert.deepEqual(calls, ['drive', 'lock'])
 })

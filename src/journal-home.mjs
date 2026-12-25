@@ -73,7 +73,7 @@ export function syncBadge({ enabled, result, photoBusy, photoStatus, syncing, pa
   const labels = {
     loading: 'Checking', error: 'Check sync', conflict: 'Review changes', offline: 'Offline',
     reconnect: 'Reconnect', draft: 'Local draft', busy: 'Syncing', waiting: 'Pending',
-    synced: 'Synced', off: 'This browser only',
+    synced: 'Synced', off: 'Local only',
   }
   if (!enabled && !['error','loading'].includes(result.kind)) return [labels.off, 'Set up encrypted Drive sync']
   if (result.kind === 'synced' && syncing) return ['Checking', 'Checking for Drive changes']

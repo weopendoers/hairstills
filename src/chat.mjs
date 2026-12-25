@@ -87,8 +87,8 @@ export function mountChat(root, ctx) {
     }
     const header = element('header', '', 'ai-heading')
     header.append(element('h1', chat.turns.length ? 'Chat' : 'What’s on your mind?'), element('p', ctx.demo
-      ? 'Try a fictional reply offline. Nothing leaves this device.'
-      : 'Ask about photo quality, matching angles or preparing for a visit. Replies use a set of photo tips and cannot diagnose or recommend treatment.'))
+      ? 'Try an offline reply. Nothing leaves this device.'
+      : 'Ask about photos, angles or preparing for a visit. Photo tips cannot diagnose or recommend treatment.'))
     const conversation = element('div', '', 'stack chat-thread')
     for (const turn of chat.turns) conversation.append(exchange(turn))
     conversation.hidden = !chat.turns.length
@@ -96,9 +96,10 @@ export function mountChat(root, ctx) {
     const composer = element('section', '', 'panel ai-panel')
     const label = element('label', '', 'ai-field')
     const input = element('textarea')
-    Object.assign(input, { rows: 3, value: chat.draft, maxLength: MAX_QUESTION, autocomplete: 'off', spellcheck: false,
+    Object.assign(input, { rows: 2, value: chat.draft, maxLength: MAX_QUESTION, autocomplete: 'off', spellcheck: false,
       placeholder: 'How can I repeat a crown photo?' })
-    label.append(element('span', 'Your question'), input)
+    input.setAttribute('aria-label', 'Your question')
+    label.append(input)
     const choices = element('details', '', 'ai-details')
     const summary = element('summary')
     const chosen = element('ul', '', 'ai-list hint')
@@ -151,7 +152,7 @@ export function mountChat(root, ctx) {
       suggestions.hidden = !!(chat.turns.length || input.value || blocked)
       summary.textContent = selected.size || previous.size
         ? 'Context · ' + count(selected.size, 'photo') + ' · ' + count(previous.size, 'exchange')
-        : 'Add context · No photos or earlier messages'
+        : 'Add context · Nothing attached'
       reset.textContent = blocked ? 'Choose new context' : 'Remove context'
       reset.hidden = !blocked && !selected.size && !previous.size
       next.disabled = !!blocked || !input.value.trim()
@@ -207,8 +208,9 @@ export function mountChat(root, ctx) {
     }, 'quiet')
     clear.addEventListener('blur', () => { clear.textContent = 'Clear chat' })
     const footer = element('div', '', 'hm-heading')
-    footer.append(element('p', ctx.demo ? 'This sample stays in memory until you exit.' :
-      'Chat is temporary by default. Only selected context goes with your question. Manage saved text in Privacy center.', 'hint'), clear)
+    if (!ctx.demo) footer.append(element('p',
+      'Chat is temporary by default. Only selected context goes with your question. Manage saved text in Privacy center.', 'hint'))
+    footer.append(clear)
     composer.append(label)
     function showSelection() {
       chosen.replaceChildren(...[...selected].map(item => element('li', item.title + ' · ' + item.viewName)),
@@ -219,7 +221,7 @@ export function mountChat(root, ctx) {
       showSelection()
     }
     choices.hidden = !!blocked
-    composer.append(choices, status, actions, suggestions)
+    composer.append(suggestions, choices, status, actions)
     page.replaceChildren(header, conversation, composer, footer)
     update()
     if (focus === 'answer') {

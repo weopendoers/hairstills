@@ -61,7 +61,7 @@ The suggested views are the minimum useful context to try, subject to adequate q
 
 ## Trends in 0.2.0
 
-Open **Trends** to see chart cards in the order saved under **Customize**. Overview shows the first six charts with usable readings. Switch a chart with **Change metric**, or use **Customize** to add, remove or reorder charts. The first view uses the latest year. Select a preset, open the date range, or step by a day. Dates are inclusive local check-in dates. **All** includes the full record. Monthly review below the charts has its own calendar month.
+Open **Trends** to see chart cards in the order saved under **Customize**. Overview shows the first six charts with usable readings. Switch a chart with **Change** beside its title, or use **Customize** to add, remove or reorder charts. The first view uses the latest year. Select a preset, open the date range, or step by a day. Dates are inclusive local check-in dates. **All** includes the full record. Monthly review below the charts has its own calendar month.
 
 **Record value** adds or updates a reading on an eligible check-in. For photo readings the picker favors the chart’s hair condition and shows the condition beside each date. Use **+ Add** in a manual chart to fill a gap on that exact check-in. A grid or ratio gap requires the corresponding measurement. Missing photos, different conditions and gaps in AI estimates stay separate. Use **Show all dates** to find eligible check-ins outside the selected period. Events added from Trends use the selected period. Events added from Monthly review use its calendar month.
 

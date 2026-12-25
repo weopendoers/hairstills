@@ -10,7 +10,7 @@ test('a saved draft, pending edit and active check never display a verified sync
   assert.equal(status('synced',{syncing:true}),'Checking')
   assert.equal(status('synced',{photoBusy:true}),'Transferring')
   assert.equal(status('synced'),'Synced')
-  assert.equal(status('off',{enabled:false}),'This browser only')
+  assert.equal(status('off',{enabled:false}),'Local only')
 })
 test('display choices are limited to flags, and sample changes never access preference storage',()=>{
   assert.deepEqual(displayChoices({getItem:()=>'{'}),{notes:true,compact:false})

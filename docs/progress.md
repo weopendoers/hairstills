@@ -2,6 +2,14 @@
 
 The owner requested a standalone application with familiar Menumoir workflows. The baseline is 9dc6f32. Keep app versions in the 0.x series until the owner declares the formal launch. Existing data identifiers, including internal format revisions, are compatibility contracts.
 
+## Interface review on 0.6.0
+
+Based on \`bf6cb97\`. The local UI revision prioritizes photos and readings, groups optional controls and keeps consent, transfer limits, drafts and recovery actions visible when relevant. It consolidates two identical first-check-in buttons, removes redundant single-date export titles and moves chart instructions into chart help. No storage, backup, sync, camera processing, provider or release format changes.
+
+- Independent review caught the capture action placement in personal journals, long angle names, stale setup wording and scroll reset timing. Regression checks cover the live template and quality summary, the sample exit action and the local storage badge.
+- In-app browser checks used fictional data and isolated local origins. Tested phone widths of 320 and 390 CSS pixels and desktop layouts at 1200 and 1280 pixels, with additional width checks through 1440. Verified sample camera to saved check-in, empty and filtered journals, four comparison modes, trends, sample analysis and chat, photo export previews and all six settings sections. Also checked local password retry, keyboard navigation, offline verification and reopening the privacy dialog after scrolling to the end.
+- Development previews included a synthetic Google client ID for disconnected states. The default build omits it. No physical phones, live Drive transfers, passkeys or paid AI requests were used. Local work only.
+
 ## 0.6.0 release candidate
 
 Both rounds below build on 0.5.0. The [update rules](updates.md) cover forward upgrades from 0.2.0 through 0.5.0 with the same journal and backup formats. The offline tests exercise idle, visible and focused windows, changed formats, rollback and an unreviewed future release.

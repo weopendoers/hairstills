@@ -128,22 +128,24 @@ function notify(text){
 function message(title,html,action,fn){
   if(dialog.open)dialog.close()
   byId('msg-title').textContent=title
-  byId('msg-body').innerHTML=html
+  const body=byId('msg-body')
+  body.innerHTML=html
   const accept=byId('accept')
   accept.hidden=!action
   accept.textContent=action||''
   accept.onclick=()=>{dialog.close(); fn?.()}
   dialog.showModal()
+  body.scrollTop=0
 }
 byId('dismiss').onclick=()=>dialog.close()
 dialog.onclose=()=>{if(!dialog.open){byId('msg-body').replaceChildren();byId('accept').onclick=null}}
 byId('privacy').onclick=()=>message('Your photos and data',
-  '<p>Hair Stills stores an encrypted journal in this browser. You can use it without an account. The hosting service receives web requests when you load or update the app.</p>'+
+  '<p><strong>On this device</strong><br>Hair Stills stores an encrypted journal in this browser. You can use it without an account. The hosting service receives web requests when you load or update the app.</p>'+
   '<p>Keep your password. Google and OpenDoers cannot reset it. Clearing site data, changing the web address or losing this device can make the journal unavailable. Keep an encrypted backup elsewhere.</p>'+
-  '<p>Optional journal sync stores encrypted journal versions in your Google Drive. They can include saved photos, notes and reviews. Drafts stay in this browser until saved or discarded. Your journal password unlocks them. Deletions sync to other devices, and older Drive versions can still contain deleted data.</p>'+
+  '<p><strong>Google Drive</strong><br>Optional journal sync stores encrypted journal versions in your Google Drive. They can include saved photos, notes and reviews. Drafts stay in this browser until saved or discarded. Your journal password unlocks them. Deletions sync to other devices, and older Drive versions can still contain deleted data.</p>'+
   '<p>On a trusted device, you can save encrypted Drive access separately for this journal. Anyone who unlocks it here can sync. Disconnect or log out to forget that access.</p>'+
-  '<p>Photo exports make readable JPEG copies in the destination you choose. Deleting a check-in leaves separately exported files and downloaded backups in place.</p>'+
-  '<p>Optional AI sends only the reviewed selection to OpenAI using your own key. Charges and provider retention can apply. Use your key once, until lock or encrypted in this browser. Manage it in AI settings. Chat shares your question and chosen context. Optional saved text and activity stay encrypted in this browser, outside backups and sync. Manage them in Privacy center.</p>'+
+  '<p><strong>Exports</strong><br>Photo exports make readable JPEG copies in the destination you choose. Deleting a check-in leaves separately exported files and downloaded backups in place.</p>'+
+  '<p><strong>AI and Chat</strong><br>Optional AI sends only the reviewed selection to OpenAI using your own key. Charges and provider retention can apply. Use your key once, until lock or encrypted in this browser. Manage it in AI settings. Chat shares your question and chosen context. Optional saved text and activity stay encrypted in this browser, outside backups and sync. Manage them in Privacy center.</p>'+
   '<p>For personal observation. For sudden hair loss, painful or inflamed skin, seek professional care.</p>')
 function header(page){
   queueMicrotask(updates.refreshBlock)
@@ -156,11 +158,11 @@ function header(page){
   bar.innerHTML='<div class="bar-inner">'+brand+(account?
     '<nav class="hm-nav" aria-label="Main">'+nav+'</nav><div class="hm-tools">'+status+
     '<button data-page="chat" aria-label="Chat" title="Chat"'+(page==='chat'?' aria-current="page"':'')+'>'+icon('chat')+'<span>Chat</span></button>'+
-    '<button data-page="settings" aria-label="Settings"'+
+    '<button data-page="settings" aria-label="Settings" title="Settings"'+
     (['settings','drive','sync'].includes(page)?' aria-current="page"':'')+'>'+icon('settings')+'<span>Settings</span></button>'+
     '<button id="lock" aria-label="'+(demo?'Exit sample':'Lock journal')+'">'+(demo?'Exit sample':icon('lock')+'<span>Lock</span>')+'</button></div>':
     '<span class="hm-tag">'+icon('lock')+' Encrypted journal</span>')+'</div>'+
-    (demo?'<div class="hm-banner">Sample · Fictional photos. Changes disappear on exit.</div>':'')
+    (demo?'<div class="hm-banner">Fictional sample · Changes disappear on exit.</div>':'')
   bar.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>{
     if(loginBusy||activeView?.gate==='google')return
     if(!account){restoreSelection();return gate()}
@@ -856,9 +858,9 @@ function mountJournal(root,ctx){
     }
   }
   root.className='stack hm-history'
-  root.innerHTML='<div class="hm-heading"><div><h1>Photo journal</h1><p class="hint">'+(sessions.length?
-    sessions.length+' check-in'+(sessions.length===1?'':'s')+' · '+(ctx.demo?'Sample data':'Saved in this browser'):'Start with one photo or a full set.')+'</p></div>'+
-    '<button id="new" class="primary">'+icon('plus')+(resume?'Resume draft':'New check-in')+'</button></div>'+
+  root.innerHTML='<div class="hm-heading"><div><h1>'+(sessions.length?'Photo journal':'Your first check-in')+'</h1><p class="hint">'+(sessions.length?
+    sessions.length+' check-in'+(sessions.length===1?'':'s')+(ctx.demo?'':' · Saved in this browser'):'Start with one photo or a full set.')+'</p></div>'+
+    '<button id="new" class="primary">'+icon('plus')+(resume?'Resume draft':sessions.length?'New check-in':'Take or import a photo')+'</button></div>'+
     (resume?'<div class="hm-overview"><strong>Draft · '+dateLabel(j.draft.date)+'</strong><button id="discard">Discard draft</button></div>':'')+
     '<div class="journal-toolbar">'+
     (sessions.length?`<details class="hm-journal-tools journal-search">
@@ -875,9 +877,9 @@ function mountJournal(root,ctx){
     '</div>'+
     (sessions.length?'<p class="hm-note" id="reminder-summary" hidden></p>'+
       '<div class="journal-results"><p class="hint" role="status" id="match-count"></p><button class="quiet" id="reset-search" hidden>Clear filters</button></div>':'')+
-    (!sessions.length?'<div class="hm-empty stack"><h2>Your first check-in</h2><p>Use the same light and part each time. Try these four views or choose your own. You can skip any angle.</p><div class="hm-pair">'+
+    (!sessions.length?'<div class="hm-empty stack"><p>Try these angles or choose your own. Keep the lighting and part consistent.</p><div class="hm-pair">'+
       Object.keys(names).slice(0,4).map(v=>'<figure><canvas data-study="'+v+'"></canvas><figcaption>'+names[v]+'</figcaption></figure>').join('')+
-      '</div><button class="primary" id="begin">'+(resume?'Continue':'Take or import a photo')+'</button></div>':'')+
+      '</div></div>':'')+
     '<div id="records" class="stack"></div><button id="more" hidden>Show more dates</button>'
   root.querySelectorAll('canvas').forEach(c=>study(c,c.dataset.study))
   byId('new').onclick=()=>ctx.go('capture')
@@ -885,7 +887,6 @@ function mountJournal(root,ctx){
     customizeJournal(root,ctx)
     journalReminder(root,ctx,sessions[0].date,today)
   }
-  if(byId('begin'))byId('begin').onclick=byId('new').onclick
   if(!ctx.demo){
     mountStorageStatus(ctx,byId('storage-mode'),byId('sync-status'),byId('cloud'))
     if(byId('copies'))byId('copies').onclick=()=>ctx.go('drive')
@@ -906,7 +907,7 @@ function mountJournal(root,ctx){
     el.innerHTML='<div class="hm-heading"><div class="row"><h2>'+title+'</h2>'+receipt+(pinned?'<span class="hm-tag">Baseline</span>':'')+'</div>'+
       '<small>'+esc(s.condition==='unknown'?'':s.condition[0].toUpperCase()+s.condition.slice(1)+' hair')+'</small></div><div class="hm-strip"></div>'+
       events+(s.notes?'<p class="hm-text">'+esc(s.notes)+'</p>':'')+
-      '<div class="hm-bottom"><button class="primary" data-action="compare">'+icon('compare')+compareLabel+'</button>'+
+      '<div class="hm-bottom"><button class="quiet" data-action="compare">'+icon('compare')+compareLabel+'</button>'+
       '<details class="hm-record-tools"><summary>More</summary><div class="row">'+
       (showPrior?'<button data-action="prior">Compare with previous</button>':'')+
       '<button data-action="ai">AI review</button>'+

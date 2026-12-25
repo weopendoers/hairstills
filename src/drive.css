@@ -1,17 +1,28 @@
 .drive-export {
-  max-width: 800px;
+  max-width: 880px;
   margin-inline: auto;
 }
 
+.drive-export .panel .panel,.hm-sync .panel .panel {
+  padding: 14px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+}
+.drive-export .panel { gap: 12px; }
 .drive-export summary {
   color: var(--green);
   font-weight: 620;
   overflow-wrap: anywhere;
 }
 
-.drive-dates {
-  padding-block: 12px;
+.drive-export .drive-dates {
+  padding: 4px 16px;
+  border-radius: 14px;
 }
+.drive-dates[open] .drive-date-list { margin-bottom: 12px; }
+.drive-date-preview { padding-block: 6px; }
 
 .drive-dates summary,
 .drive-destinations summary {
@@ -48,7 +59,7 @@
 
 .drive-photo-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 132px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 158px), 1fr));
   gap: 12px;
 }
 
@@ -97,14 +108,16 @@
 }
 
 .hm-sync {overflow-wrap:anywhere}
-.hm-sync summary{font-weight:650}
+.hm-sync summary{font-weight:560}
+.hm-sync details.panel{padding-block:8px}
+.hm-sync details.panel[open]{padding-bottom:18px}
 .hm-sync summary + p{margin-top:12px}
 .hm-sync [role=status]:empty{display:none}
 .hm-sync .hm-transfer-status:not(:empty){position:sticky;top:6px}
 .hm-sync .hm-export-receipt:empty{display:none}
 .hm-sync .hm-export-receipt{border-inline-start:3px solid var(--green);padding-inline:12px}
 .hm-sync select,.hm-sync input{min-width:0;max-width:100%}
-.hm-sync [role=status]:not(:empty){background:var(--mint);border:1px solid var(--line);padding:12px 15px;border-radius:12px;z-index:1}
+.hm-sync [role=status]:not(:empty){background:var(--mint);padding:12px 15px;border-radius:12px;z-index:1}
 .hm-sync-list{max-height:53vh;overflow:auto;padding:4px;margin-top:10px}
 .hm-sync-list .hm-heading{border-top:1px solid var(--line);padding-top:10px}
 .hm-sync-grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(min(138px,100%),1fr));max-height:50vh;overflow:auto;padding:5px}

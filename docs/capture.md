@@ -1,6 +1,6 @@
 # Take or import photos
 
-Open **Capture** to start a check-in or resume the current draft. The heading shows the active angle. Thumbnails mark the angles with photos. Selecting or editing a template saves your preferences without starting a new draft. One photo is enough. Check the date beside **Save check-in** and select it to edit the date, especially for older photos. Use separate check-ins for different dates.
+Open **Capture** to start a check-in or resume the current draft. The selected angle is highlighted. Long or custom lists also show its name above the thumbnails. Open **Capture settings** to change the template, customize angles, use guided capture or adjust photo quality. Selecting or editing a template saves your preferences without starting a new draft. One photo is enough. Check the date beside **Save check-in** and select it to edit the date, especially for older photos. Use separate check-ins for different dates.
 
 After **Save check-in**, Journal places the confirmation beside the saved date. A backdated entry opens on its own if a newer entry exists. Choose **Clear filters** to see all dates. The confirmation applies to this browser. Check sync separately before changing devices.
 

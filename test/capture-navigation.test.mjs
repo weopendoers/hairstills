@@ -155,9 +155,15 @@ test("both editions persist the photo quality alone and read the saved selection
       journal.sessions.push(original)
       const app = fixture(child, journal, demo)
       const control = app.root.querySelectorAll("select").find(node => node.getAttribute("aria-describedby") === "capture-quality-hint")
+      const options = app.root.querySelector("form").firstElementChild.children[1]
+      assert.equal(options.tag, "details")
+      const summary = options.firstElementChild
+      assert.equal(summary.firstElementChild.textContent, "Capture settings")
+      assert.equal(summary.children[1].textContent, "Standard · Balanced")
       assert.equal(control.value, "balanced")
       control.value = "detail"
       control.dispatchEvent(new Event("change"))
+      assert.equal(summary.children[1].textContent, "Standard · Detail")
       const leaving = app.leave()
       app.updates[0].commit()
       assert.equal(await leaving, true)
