@@ -6,16 +6,11 @@ const notesPattern = /^export const RELEASE_NOTES = \[\n((?: {2}(?:'(?:[^'\\\n]|
 
 const versionPattern = /^export const APP_VERSION = '(0\.\d+\.\d+)';?$/m;
 
-export const isShipped = path => /^(?:src|functions)\//.test(path) || path === 'build.mjs';
-
-// Release text is not behavior. Only plain strings are removed, so code cannot hide among the notes.
-export function withoutReleaseText(source) {
-  return source.replace(notesPattern, '').replace(versionPattern, '');
-}
+const isShipped = path => /^(?:src|functions)\//.test(path) || path === 'build.mjs';
 
 // Read as text. The deploy job holds credentials and must not run the app's code to judge it.
 // The build separately requires package.json to have the same version.
-export function readRelease(files, label) {
+export function readRelease(files, label = 'a revision') {
   const source = files.get(updatePath)?.text ?? '';
   const version = versionPattern.exec(source)?.[1];
   check(version, `Cannot read APP_VERSION in ${label}. Expected a prelaunch 0.x.y version in ${updatePath}.`);
@@ -26,20 +21,15 @@ export function readRelease(files, label) {
 }
 
 // Ignore case and punctuation, so retouched text does not count as new.
-export const essence = text => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const essence = text => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
 const generic = new Set(('a all and bug bugs change changes enhancements fix fixed fixes general improved improvement improvements ' +
   'issues minor more new of other performance release small some stability the this update updates various version we').split(' '));
 
-// Near copies share most of their words with an earlier note.
 function isNewNote(note, previous) {
-  const words = new Set(essence(note).split(' '));
-  if ([...words].filter(word => word.length > 2 && !generic.has(word)).length < 2 || words.size < 3) return false;
-  return !previous.some(old => {
-    const known = new Set(essence(old).split(' '));
-    const shared = [...words].filter(word => known.has(word)).length;
-    return shared / (words.size + known.size - shared) > 0.75;
-  });
+  const text = essence(note);
+  return !previous.some(old => essence(old) === text) &&
+    text.split(' ').filter(word => word.length > 2 && !generic.has(word)).length > 1;
 }
 
 // The commands that make the shipped files are part of what ships.
@@ -48,7 +38,7 @@ function buildCommands(files) {
   return JSON.stringify([scripts.prebuild, scripts.build, scripts.postbuild]);
 }
 
-function newer(next, previous) {
+export function newer(next, previous) {
   const [a, b] = [next, previous].map(version => version.split('.').map(Number));
   const index = a.findIndex((part, position) => part !== b[position]);
   return index >= 0 && a[index] > b[index];

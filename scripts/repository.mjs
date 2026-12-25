@@ -57,10 +57,14 @@ export function readWorkingTree(root) {
   return files;
 }
 
-export function requireBase(root, base) {
-  check(/^[0-9a-f]{40}$/.test(base ?? ''), 'Cannot determine the base revision. Provide a full commit SHA.');
+function requireHistory(root) {
   check(line(root, 'rev-parse', '--is-shallow-repository') === 'false',
     'Cannot verify the base revision in a shallow checkout. Fetch the full history.');
+}
+
+export function requireBase(root, base) {
+  check(/^[0-9a-f]{40}$/.test(base ?? ''), 'Cannot determine the base revision. Provide a full commit SHA.');
+  requireHistory(root);
   check(!/^0+$/.test(base), 'There is no base revision, as in a first push. Compare with a known commit by hand.');
   try { git(root, ['cat-file', '-e', base + '^{commit}']); }
   catch { throw new Error(`Base revision ${base} is not in this checkout. It may have been replaced by a force-push.`); }
@@ -72,14 +76,13 @@ export function requireBase(root, base) {
 // Resolve what this CI run must be compared with. A dispatch has no base here. Its deploy
 // job compares with the live commit, which only the production credentials can read.
 export function eventBase(root, env) {
+  requireHistory(root);
   const [head, ...parents] = line(root, 'rev-list', '--parents', '-n', '1', 'HEAD').split(' ');
   check(head === env.GITHUB_SHA, 'This checkout does not match the revision under test.');
   switch (env.GITHUB_EVENT_NAME) {
     case 'push':
       return requireBase(root, env.PUSH_BEFORE);
     case 'pull_request': {
-      check(line(root, 'rev-parse', '--is-shallow-repository') === 'false',
-        'Cannot verify the base revision in a shallow checkout. Fetch the full history.');
       check(parents.length === 2, 'Expected the merge commit that GitHub tests for a pull request.');
       // The event can name an older main tip. The merge commit always has the one being merged into.
       const base = requireBase(root, parents[0]);

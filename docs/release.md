@@ -27,36 +27,38 @@ This private repository uses an owner identity check because native environment 
 
 ## Privacy disclosure and release note checks
 
-CI stops a change when its disclosure or release note is out of date. The `verify` job compares a pull request with the `main` tip it merges into and a push with the previous tip. A dispatch has no such base, so its `verify` job checks only the record and version text, and the production job compares with the live commit. Pull requests and pushes fail with a reason in a shallow checkout, on a first push and when the base is missing, replaced or unrelated. Unknown events fail too. After a failed push, a later push that changes nothing relevant can pass, because it compares only with the previous tip. The production job still catches the earlier change.
+CI stops a change when its disclosure or release note is out of date. The `verify` job compares a pull request with the `main` tip it merges into and a push with the previous tip. A dispatch has no such base, so its `verify` job checks the record alone and says so. The production job then compares with the live commit. A shallow checkout, a first push, a missing or unrelated base and an unknown event fail with a reason. A push that follows a failed one can pass, because it compares only with the previous tip. The production job still catches the earlier change.
 
-**Release note.** Any change to `src/`, `functions/`, `build.mjs` or the build command needs a higher version than the base and at least one new line in `RELEASE_NOTES`. A generic line or a near copy of a note in the base does not count. The privacy page must name the same version. `main` counts as published, so merge a change together with its version and note. Keep one quoted note per line. The build still checks that `package.json` and `APP_VERSION` match.
+**Release note.** Any change to `src/`, `functions/`, `build.mjs` or the build command needs a higher version than the base and at least one new, specific line in `RELEASE_NOTES`. Keep one quoted note per line. The privacy page must name the same version. `main` counts as published, so merge a change together with its version and note. The build still checks that `package.json` and `APP_VERSION` match.
 
-**Privacy disclosure.** [`scripts/data-flows.json`](../scripts/data-flows.json) records where data can go and quotes the sentence in [`src/privacy.html`](../src/privacy.html) that covers it.
+**Privacy disclosure.** [`scripts/data-flows.json`](../scripts/data-flows.json) lists where data can go and quotes the sentence in [`src/privacy.html`](../src/privacy.html) that covers each entry:
 
-| Part | Contents | When it is new or changed |
-| --- | --- | --- |
-| `signals` | Hosts in code, styles, pages and the content security policy, Google scopes, and browser features that send, store or capture data | Quote a sentence that is new to the privacy page. A new comma or capital letter does not count. A host that the app only links to can carry a `link` reason instead. |
-| `files` | A fingerprint of `build.mjs`, the Functions, modules that send or store data, modules that import the main senders, everything these import directly, and a short list in [`scripts/data-flows.mjs`](../scripts/data-flows.mjs) | Quote a new sentence. If the disclosure still holds, say why in `unchanged`. Each file needs its own reason. |
+- network hosts, and the `connect-src` and `form-action` sources in `build.mjs`
+- Google permission scopes
+- browser features that send, store or capture data
+- names of browser storage keys, databases and separately encrypted private data, where the code states them
 
-CI prints lines starting with **Please review** for every new quote, link reason, `unchanged` reason and release note, and for each sentence removed from the privacy page. Read them before approving a release. The production job prints them again for everything since the live commit.
+A new entry needs a new or changed sentence on the privacy page. A host that the app only links to can have `{"link": "reason"}` instead. Remove an entry when its code is gone. The error names the exact entry to add or remove.
 
-After changing one of these modules:
+A few modules build what is sent or stored. [`scripts/data-flows.mjs`](../scripts/data-flows.mjs) lists them as `senders`, and the Functions count too. When one changes and the privacy page does not, add one note for the whole release and give it the new version. CI prints it for the reviewer.
 
-1. Update the privacy page if the data flow changed.
-2. Run `npm run flows:update`. It refreshes fingerprints and leaves blanks to complete.
-3. Fill in the blanks and run the check with the commit you started from.
+```json
+"review": { "version": "0.11.0", "note": "Requests are built in smaller steps. Their contents are the same." }
+```
+
+Edits anywhere else need no record change. Run the check before opening a pull request. `npm run verify` does not include it.
 
 ```sh
 npm run check:release -- "$(git merge-base origin/main HEAD)"
 ```
 
-These checks compare text. They catch forgotten disclosures and cannot judge whether a sentence or note is true, relevant or complete. They do not detect:
+The check is a reminder for someone who forgets the disclosure. It compares text and cannot judge whether a sentence or note is true or complete. It does not detect:
 
-- A new kind of information passed by a page that is not tracked to a module whose own code did not change. A Trends page that saves an extra value is an example.
-- A note copied from an older release that is no longer in the base.
-- Names or addresses assembled from pieces to avoid plain text, or data hidden in images.
-- Changes made outside the repository, such as Cloudflare settings and the Google consent screen, or in the release tools under `.github/`.
-- Someone weakening the checks themselves. Review changes to `scripts/` and `.github/` as changes to the approval boundary.
+- New information passed through a module that is not a listed sender, such as a new journal field or a page that hands more to an existing request.
+- Storage names that arrive as a function argument, and new contents under an existing name.
+- Hosts, features or names that the code assembles from pieces, or a second use of a feature that is already listed.
+- A sender that was moved. The move itself asks for a note. Update the list in the same change.
+- Changes outside the shipped code, such as Cloudflare settings, the Google consent screen and the release tools. Review changes to `scripts/` and `.github/` as changes to the approval boundary.
 
 ## Approve and verify a release
 

@@ -1,56 +1,44 @@
 {
   "signals": {
-    "api caches": {
-      "disclosure": "This browser keeps display and update choices, last camera direction, lock time, your optional reminder interval and opaque journal selectors."
-    },
-    "api camera or microphone": {
-      "disclosure": "This browser keeps display and update choices, last camera direction, lock time, your optional reminder interval and opaque journal selectors."
-    },
-    "api fetch": {
-      "disclosure": "the browser sends prepared copies (full frame unless edited), dates, angle codes, recorded hair conditions, observation choices, any selected follow-up answers and your API credential directly to OpenAI."
-    },
-    "api file picker": {
-      "disclosure": "Downloaded JSON, CSV, Chat text and photo exports are readable by anyone with access to those files."
-    },
-    "api form submission": {
-      "disclosure": "Cloudflare serves the app and receives normal web requests including IP addresses."
-    },
-    "api indexedDB": {
-      "disclosure": "Your password encrypts your journal in this browser, including photos and earlier versions, drafts, dates, notes, measurements, events, preferences and saved reports."
-    },
-    "api localStorage": {
-      "disclosure": "This browser keeps display and update choices, last camera direction, lock time, your optional reminder interval and opaque journal selectors."
-    },
-    "api navigation": {
-      "disclosure": "When you enable Google sign-in, Google provides the account chooser."
-    },
-    "api passkeys": {
-      "disclosure": "Optional device unlock stores a protected key here and uses your passkey with device verification."
-    },
-    "api sessionStorage": {
-      "disclosure": "The browser temporarily keeps the sign-in verification details in this tab."
-    },
-    "host accounts.google.com": {
-      "disclosure": "When you enable Google sign-in, Google provides the account chooser."
-    },
-    "host api.openai.com": {
-      "disclosure": "the browser sends prepared copies (full frame unless edited), dates, angle codes, recorded hair conditions, observation choices, any selected follow-up answers and your API credential directly to OpenAI."
-    },
+    "browser key hair-stills-camera-facing": "This browser keeps display and update choices, last camera direction, lock time, your optional reminder interval and opaque journal selectors.",
+    "browser key hair-stills-display": "This browser keeps display and update choices, last camera direction, lock time, your optional reminder interval and opaque journal selectors.",
+    "browser key hair-stills-drive-journal-": "This browser remembers which journal to offer next time.",
+    "browser key hair-stills-last-profile": "This browser keeps display and update choices, last camera direction, lock time, your optional reminder interval and opaque journal selectors.",
+    "browser key hair-stills-local-edge-": "The local size preference stays in this browser.",
+    "browser key hair-stills-lock-minutes": "This browser keeps display and update choices, last camera direction, lock time, your optional reminder interval and opaque journal selectors.",
+    "browser key hair-stills-profiles": "This browser keeps display and update choices, last camera direction, lock time, your optional reminder interval and opaque journal selectors.",
+    "browser key hair-stills-reminder-": "This browser keeps display and update choices, last camera direction, lock time, your optional reminder interval and opaque journal selectors.",
+    "browser key hair-stills-review-v1-openai-": "Each choice stays in this browser for this journal, outside backups, sync and exports.",
+    "browser key hair-stills-update:": "This browser keeps display and update choices, last camera direction, lock time, your optional reminder interval and opaque journal selectors.",
+    "browser key hair-stills:oauth:v2": "The browser temporarily keeps the sign-in verification details in this tab.",
+    "connect-src https://api.openai.com": "the browser sends prepared copies (full frame unless edited), dates, angle codes, recorded hair conditions, observation choices, any selected follow-up answers and your API credential directly to OpenAI.",
+    "connect-src https://www.googleapis.com": "When enabled, Hair Stills saves encrypted versions of the journal in My Drive/OpenDoers/HairStills/Journals and checks for changes while connected.",
+    "database checkpoint": "This browser stores a Drive account identifier, sync status, version references and any pending encrypted transfer so you can resume.",
+    "database hair-stills-drive-access-v1": "Your browser encrypts that ticket again with your journal key and saves it separately here.",
+    "database hair-stills-private-v1-": "Both histories are encrypted separately on this browser, excluded from sync and journal backups.",
+    "database local": "Both histories are encrypted separately on this browser, excluded from sync and journal backups.",
+    "database photos": "Your password encrypts your journal in this browser, including photos and earlier versions, drafts, dates, notes, measurements, events, preferences and saved reports.",
+    "database tickets": "Your browser encrypts that ticket again with your journal key and saves it separately here.",
+    "database vault": "Your password encrypts your journal in this browser, including photos and earlier versions, drafts, dates, notes, measurements, events, preferences and saved reports.",
+    "feature caches": "This browser keeps display and update choices, last camera direction, lock time, your optional reminder interval and opaque journal selectors.",
+    "feature camera or microphone": "This browser keeps display and update choices, last camera direction, lock time, your optional reminder interval and opaque journal selectors.",
+    "feature fetch": "the browser sends prepared copies (full frame unless edited), dates, angle codes, recorded hair conditions, observation choices, any selected follow-up answers and your API credential directly to OpenAI.",
+    "feature file picker": "Downloaded JSON, CSV, Chat text and photo exports are readable by anyone with access to those files.",
+    "feature indexedDB": "Your password encrypts your journal in this browser, including photos and earlier versions, drafts, dates, notes, measurements, events, preferences and saved reports.",
+    "feature localStorage": "This browser keeps display and update choices, last camera direction, lock time, your optional reminder interval and opaque journal selectors.",
+    "feature passkeys": "Optional device unlock stores a protected key here and uses your passkey with device verification.",
+    "feature sessionStorage": "The browser temporarily keeps the sign-in verification details in this tab.",
+    "host accounts.google.com": "When you enable Google sign-in, Google provides the account chooser.",
+    "host api.openai.com": "the browser sends prepared copies (full frame unless edited), dates, angle codes, recorded hair conditions, observation choices, any selected follow-up answers and your API credential directly to OpenAI.",
     "host developers.google.com": {
       "link": "The policy links to Google’s user data terms."
     },
-    "host drive.google.com": {
-      "disclosure": "If Hair Stills cannot see your private OpenDoers folder, you can select it in a new Google tab."
-    },
-    "host hairstills.weopendoers.org": {
-      "disclosure": "The OpenDoers sign-in service on Cloudflare Pages relays a one-time code to this tab, exchanges it with Google and checks your Drive account."
-    },
+    "host drive.google.com": "If Hair Stills cannot see your private OpenDoers folder, you can select it in a new Google tab.",
+    "host hairstills.weopendoers.org": "The OpenDoers sign-in service on Cloudflare Pages relays a one-time code to this tab, exchanges it with Google and checks your Drive account.",
     "host myaccount.google.com": {
       "link": "The policy links to the page for revoking access."
     },
-    "host oauth2.googleapis.com": {
-      "disclosure": "The OpenDoers sign-in service on Cloudflare Pages relays a one-time code to this tab, exchanges it with Google and checks your Drive account."
-    },
+    "host oauth2.googleapis.com": "The OpenDoers sign-in service on Cloudflare Pages relays a one-time code to this tab, exchanges it with Google and checks your Drive account.",
     "host openai.com": {
       "link": "Settings links to OpenAI’s price list."
     },
@@ -60,274 +48,12 @@
     "host weopendoers.org": {
       "link": "The byline links to the publisher’s website."
     },
-    "host www.googleapis.com": {
-      "disclosure": "When enabled, Hair Stills saves encrypted versions of the journal in My Drive/OpenDoers/HairStills/Journals and checks for changes while connected."
-    },
+    "host www.googleapis.com": "When enabled, Hair Stills saves encrypted versions of the journal in My Drive/OpenDoers/HairStills/Journals and checks for changes while connected.",
     "host www.w3.org": {
       "link": "Names the SVG format. Browsers never contact it."
     },
-    "scope drive.file": {
-      "disclosure": "Hair Stills uses Drive’s file-specific permission to work with files it creates or that you open with it."
-    }
-  },
-  "files": {
-    "build.mjs": {
-      "digest": "4040c1082416b1ba",
-      "disclosure": "Cloudflare serves the app and receives normal web requests including IP addresses.",
-      "unchanged": ""
-    },
-    "functions/oauth-return.js": {
-      "digest": "a604ce7b9905ee52",
-      "disclosure": "The OpenDoers sign-in service on Cloudflare Pages relays a one-time code to this tab, exchanges it with Google and checks your Drive account.",
-      "unchanged": ""
-    },
-    "functions/oauth/session.js": {
-      "digest": "8be854922f694fa8",
-      "disclosure": "The OpenDoers sign-in service on Cloudflare Pages relays a one-time code to this tab, exchanges it with Google and checks your Drive account.",
-      "unchanged": ""
-    },
-    "src/access.mjs": {
-      "digest": "81476ed17c3d840c",
-      "disclosure": "An unlocked device can display the journal."
-    },
-    "src/accounts.mjs": {
-      "digest": "8cba12d66e7eb3d9",
-      "disclosure": "This browser stores a Drive account identifier, sync status, version references and any pending encrypted transfer so you can resume."
-    },
-    "src/ai-clarifications.mjs": {
-      "digest": "6bb01d4affe3ea40",
-      "disclosure": "the browser sends prepared copies (full frame unless edited), dates, angle codes, recorded hair conditions, observation choices, any selected follow-up answers and your API credential directly to OpenAI.",
-      "unchanged": ""
-    },
-    "src/ai-observations.mjs": {
-      "digest": "83c9f2c3249d99ae",
-      "disclosure": "the browser sends prepared copies (full frame unless edited), dates, angle codes, recorded hair conditions, observation choices, any selected follow-up answers and your API credential directly to OpenAI.",
-      "unchanged": ""
-    },
-    "src/ai-photos.mjs": {
-      "digest": "338fd410a6298875",
-      "disclosure": "the browser sends prepared copies (full frame unless edited), dates, angle codes, recorded hair conditions, observation choices, any selected follow-up answers and your API credential directly to OpenAI."
-    },
-    "src/ai-provider.mjs": {
-      "digest": "6b89ed339925bc18",
-      "disclosure": "the browser sends prepared copies (full frame unless edited), dates, angle codes, recorded hair conditions, observation choices, any selected follow-up answers and your API credential directly to OpenAI.",
-      "unchanged": ""
-    },
-    "src/ai-review.mjs": {
-      "digest": "971763b356a71977",
-      "disclosure": "Each choice stays in this browser for this journal, outside backups, sync and exports.",
-      "unchanged": ""
-    },
-    "src/ai-selection.mjs": {
-      "digest": "d11ba5a13fc7a764",
-      "disclosure": "the browser sends prepared copies (full frame unless edited), dates, angle codes, recorded hair conditions, observation choices, any selected follow-up answers and your API credential directly to OpenAI.",
-      "unchanged": ""
-    },
-    "src/ai-settings.mjs": {
-      "digest": "2dd212d62b8f4d6a",
-      "disclosure": "Hair Stills saves your model and reasoning choices here.",
-      "unchanged": ""
-    },
-    "src/ai-ui.mjs": {
-      "digest": "7bedf63df7291f42",
-      "disclosure": "the browser sends prepared copies (full frame unless edited), dates, angle codes, recorded hair conditions, observation choices, any selected follow-up answers and your API credential directly to OpenAI."
-    },
-    "src/ai.mjs": {
-      "digest": "5eb6d41d2ae82f57",
-      "disclosure": "the browser sends prepared copies (full frame unless edited), dates, angle codes, recorded hair conditions, observation choices, any selected follow-up answers and your API credential directly to OpenAI.",
-      "unchanged": ""
-    },
-    "src/app.mjs": {
-      "digest": "29c98b2e81e3e048",
-      "disclosure": "Your password encrypts your journal in this browser, including photos and earlier versions, drafts, dates, notes, measurements, events, preferences and saved reports."
-    },
-    "src/backup-cleanup.mjs": {
-      "digest": "c26d33e6e4e4ab3d",
-      "disclosure": "Only after confirmation can Hair Stills write matching encrypted indexes and move verified full copies to Drive Trash.",
-      "unchanged": ""
-    },
-    "src/backup-import-plan.mjs": {
-      "digest": "9f0555020a3f0f0e",
-      "disclosure": "Keep an independent backup if you plan to continue using the journal."
-    },
-    "src/capture-lens.mjs": {
-      "digest": "e10f1978a90fb2aa",
-      "disclosure": "This browser keeps display and update choices, last camera direction, lock time, your optional reminder interval and opaque journal selectors.",
-      "unchanged": ""
-    },
-    "src/capture.mjs": {
-      "digest": "f1c7283a2ef13324",
-      "disclosure": "Your password encrypts your journal in this browser, including photos and earlier versions, drafts, dates, notes, measurements, events, preferences and saved reports."
-    },
-    "src/chat-request.mjs": {
-      "digest": "1559c65dfaffdb68",
-      "disclosure": "Chat sends your question, any selected earlier text and selected cropped copies with dates and angle codes.",
-      "unchanged": ""
-    },
-    "src/chat.mjs": {
-      "digest": "fa0f6056c02e6e80",
-      "disclosure": "Chat sends your question, any selected earlier text and selected cropped copies with dates and angle codes.",
-      "unchanged": ""
-    },
-    "src/choose-parent.mjs": {
-      "digest": "2fc349b47b488116",
-      "disclosure": "If Hair Stills cannot see your private OpenDoers folder, you can select it in a new Google tab.",
-      "unchanged": ""
-    },
-    "src/cloud.mjs": {
-      "digest": "8dee0140c7440d9e",
-      "disclosure": "When enabled, Hair Stills saves encrypted versions of the journal in My Drive/OpenDoers/HairStills/Journals and checks for changes while connected.",
-      "unchanged": ""
-    },
-    "src/combine-journals.mjs": {
-      "digest": "60591d60440cec34",
-      "disclosure": "A merge preview downloads the selected encrypted Drive journal and checks both journals in this browser."
-    },
-    "src/config.mjs": {
-      "digest": "1b927a678333c249",
-      "disclosure": "The OpenDoers sign-in service on Cloudflare Pages relays a one-time code to this tab, exchanges it with Google and checks your Drive account."
-    },
-    "src/drive-access.mjs": {
-      "digest": "f44caee84384555f",
-      "disclosure": "Your browser encrypts that ticket again with your journal key and saves it separately here.",
-      "unchanged": ""
-    },
-    "src/drive-choice.mjs": {
-      "digest": "e3357d19e56cc01b",
-      "disclosure": "When you enable Google sign-in, Google provides the account chooser."
-    },
-    "src/drive-merge.mjs": {
-      "digest": "6a97ce566239ac7a",
-      "disclosure": "A merge preview downloads the selected encrypted Drive journal and checks both journals in this browser.",
-      "unchanged": ""
-    },
-    "src/drive.mjs": {
-      "digest": "a966dccdf6b05aa0",
-      "disclosure": "Separately, you can upload selected JPEGs to My Drive/OpenDoers/HairStills/Photos with dates, times, sizes, dimensions, angle codes and record identifiers."
-    },
-    "src/google.mjs": {
-      "digest": "b118298f5d4e8a9f",
-      "disclosure": "The OpenDoers sign-in service on Cloudflare Pages relays a one-time code to this tab, exchanges it with Google and checks your Drive account.",
-      "unchanged": ""
-    },
-    "src/install.mjs": {
-      "digest": "6fb7de6c17c25294",
-      "disclosure": "This browser keeps display and update choices, last camera direction, lock time, your optional reminder interval and opaque journal selectors.",
-      "unchanged": ""
-    },
-    "src/journal-home.mjs": {
-      "digest": "fbc2d5e3b5e8bf58",
-      "disclosure": "This browser keeps display and update choices, last camera direction, lock time, your optional reminder interval and opaque journal selectors.",
-      "unchanged": ""
-    },
-    "src/journal-sync-engine.mjs": {
-      "digest": "8e57875dfd9bea37",
-      "disclosure": "When enabled, Hair Stills saves encrypted versions of the journal in My Drive/OpenDoers/HairStills/Journals and checks for changes while connected.",
-      "unchanged": ""
-    },
-    "src/journal-sync-merge.mjs": {
-      "digest": "bf0d42c7d685f049",
-      "disclosure": "When enabled, Hair Stills saves encrypted versions of the journal in My Drive/OpenDoers/HairStills/Journals and checks for changes while connected.",
-      "unchanged": ""
-    },
-    "src/journal-sync-state.mjs": {
-      "digest": "15b98b72f37630ad",
-      "disclosure": "This browser stores a Drive account identifier, sync status, version references and any pending encrypted transfer so you can resume.",
-      "unchanged": ""
-    },
-    "src/journal-sync.mjs": {
-      "digest": "0f22ec9ea43c9154",
-      "disclosure": "When enabled, Hair Stills saves encrypted versions of the journal in My Drive/OpenDoers/HairStills/Journals and checks for changes while connected.",
-      "unchanged": ""
-    },
-    "src/linked-photos.mjs": {
-      "digest": "6cd36fed75872e18",
-      "disclosure": "The local size preference stays in this browser.",
-      "unchanged": ""
-    },
-    "src/manifest.webmanifest": {
-      "digest": "3582b099cfbec909",
-      "disclosure": "Cloudflare serves the app and receives normal web requests including IP addresses."
-    },
-    "src/metrics.mjs": {
-      "digest": "adb7794770b3a40f",
-      "disclosure": "the browser sends prepared copies (full frame unless edited), dates, angle codes, recorded hair conditions, observation choices, any selected follow-up answers and your API credential directly to OpenAI."
-    },
-    "src/passkey.mjs": {
-      "digest": "1f571a0d05f1f636",
-      "disclosure": "Optional device unlock stores a protected key here and uses your passkey with device verification."
-    },
-    "src/password-change.mjs": {
-      "digest": "56df73d34532842c",
-      "disclosure": "This browser re-encrypts the journal, removes the shortcut and keeps previous keys encrypted here to read older private records and reconcile edits.",
-      "unchanged": ""
-    },
-    "src/photo-repair.mjs": {
-      "digest": "7e054ece529f63b6",
-      "disclosure": "If a saved photo fails verification, you can download a matching encrypted Drive version or choose a backup file.",
-      "unchanged": ""
-    },
-    "src/photo-sync.mjs": {
-      "digest": "627acd8c9ad845ff",
-      "disclosure": "If you turn this on, the app automatically saves readable JPEGs of saved check-ins and earlier retakes under Photos.",
-      "unchanged": ""
-    },
-    "src/portability.mjs": {
-      "digest": "564955a3432e4c78",
-      "disclosure": "Downloaded JSON, CSV, Chat text and photo exports are readable by anyone with access to those files.",
-      "unchanged": ""
-    },
-    "src/privacy-center.mjs": {
-      "digest": "054e6fc5f766d49b",
-      "disclosure": "Manage them in Settings under Privacy center."
-    },
-    "src/private-data-store.mjs": {
-      "digest": "ff79f19d9ed23966",
-      "disclosure": "Both histories are encrypted separately on this browser, excluded from sync and journal backups.",
-      "unchanged": ""
-    },
-    "src/private-data.mjs": {
-      "digest": "6c8296f7862e1193",
-      "disclosure": "Both histories are encrypted separately on this browser, excluded from sync and journal backups.",
-      "unchanged": ""
-    },
-    "src/profiles.mjs": {
-      "digest": "d12872a5e2cee6d7",
-      "disclosure": "This browser keeps display and update choices, last camera direction, lock time, your optional reminder interval and opaque journal selectors.",
-      "unchanged": ""
-    },
-    "src/settings.mjs": {
-      "digest": "d86fb6f592f256da",
-      "disclosure": "This browser keeps display and update choices, last camera direction, lock time, your optional reminder interval and opaque journal selectors."
-    },
-    "src/shared.mjs": {
-      "digest": "271bac34e92e51b6",
-      "disclosure": "Your password encrypts your journal in this browser, including photos and earlier versions, drafts, dates, notes, measurements, events, preferences and saved reports."
-    },
-    "src/storage-estimate.mjs": {
-      "digest": "e26c90d3a42b6fa9",
-      "disclosure": "Google receives file metadata including sizes, timestamps and identifiers linking journal versions.",
-      "unchanged": ""
-    },
-    "src/sw.js": {
-      "digest": "fc44819dbfe40772",
-      "disclosure": "Cloudflare serves the app and receives normal web requests including IP addresses.",
-      "unchanged": ""
-    },
-    "src/sync.mjs": {
-      "digest": "4ec5a5e0490b15cb",
-      "disclosure": "When enabled, Hair Stills saves encrypted versions of the journal in My Drive/OpenDoers/HairStills/Journals and checks for changes while connected.",
-      "unchanged": ""
-    },
-    "src/update.mjs": {
-      "digest": "4fff3a8d4858207b",
-      "disclosure": "This browser keeps display and update choices, last camera direction, lock time, your optional reminder interval and opaque journal selectors.",
-      "unchanged": ""
-    },
-    "src/vault.mjs": {
-      "digest": "fafff10ef9865cf9",
-      "disclosure": "Your password encrypts your journal in this browser, including photos and earlier versions, drafts, dates, notes, measurements, events, preferences and saved reports.",
-      "unchanged": ""
-    }
+    "private data drive-access/": "Your browser encrypts that ticket again with your journal key and saves it separately here.",
+    "private data drive-selection": "The browser temporarily keeps the sign-in verification details in this tab.",
+    "scope drive.file": "Hair Stills uses Drive’s file-specific permission to work with files it creates or that you open with it."
   }
 }

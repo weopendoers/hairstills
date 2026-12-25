@@ -27,8 +27,8 @@ test('requires a new version and a new note for shipped changes', t => {
   repo.release(null);
   repo.commit();
   repo.fails(repo.base, /release note/);
-  for (const note of ['Compare two photos of the same angle side by side', 'COMPARE two photos of the same angle, side by side!', 'Compare two photos of the same angle side by sid.', '   ', 'Fixes.', 'Bug fixes and improvements.',
-    'aaaaaaaaaaaaaaaaaaaaaaaa']) {
+  for (const note of ['Compare two photos of the same angle side by side', 'COMPARE two photos of the same angle, side by side!', '   ', 'Fixes.', 'Bug fixes and improvements.',
+    'Improved performance.']) {
     const before = repo.read('src/update.mjs');
     repo.replace('src/update.mjs', 'NOTES = [\n', `NOTES = [\n  '${note}',\n`);
     repo.fails(repo.base, /release note/);

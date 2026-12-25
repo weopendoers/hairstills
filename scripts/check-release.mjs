@@ -1,9 +1,7 @@
 // Stop a release whose privacy disclosure or release note is out of date. See docs/release.md.
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { checkDataFlows, updateRecord } from './data-flows.mjs';
+import { checkDataFlows } from './data-flows.mjs';
 import { checkReleaseNotes } from './release-notes.mjs';
-import { check, eventBase, readCommit, readWorkingTree, recordPath, requireBase } from './repository.mjs';
+import { check, eventBase, readCommit, readWorkingTree, requireBase } from './repository.mjs';
 
 function compare(head, base) {
   const results = [checkDataFlows(head, base), checkReleaseNotes(head, base)];
@@ -19,14 +17,8 @@ export function checkRelease(root, base, revision) {
 }
 
 export function run(root, [command, base, ...extra], env) {
-  check(!extra.length && (command === 'check' || (['ci', 'update'].includes(command) && base === undefined)),
-    'Usage: node scripts/check-release.mjs ci | update | check BASE_SHA');
-  if (command === 'update') {
-    const record = updateRecord(readWorkingTree(root));
-    mkdirSync(dirname(join(root, recordPath)), { recursive: true });
-    writeFileSync(join(root, recordPath), record);
-    return [`Updated ${recordPath}. Complete its blank entries.`];
-  }
+  check(!extra.length && (command === 'check' || (command === 'ci' && base === undefined)),
+    'Usage: node scripts/check-release.mjs ci | check BASE_SHA');
   if (command === 'check') {
     requireBase(root, base);
     return [...compare(readWorkingTree(root), readCommit(root, base)), `Release checks passed against ${base}.`];

@@ -15,7 +15,7 @@ const project = {
   'build.mjs': `export const csp = ["default-src 'self'", "connect-src 'self' https://api.photos.example", "form-action 'self'"]\nexport const permissions = 'geolocation=()'\n`,
   'functions/session.js': 'export const onRequest = () => new Response(null)\n',
   'src/update.mjs': "export const APP_VERSION = '0.1.0'\n\nexport const RELEASE_NOTES = [\n  'Compare two photos of the same angle side by side.',\n]\n",
-  'src/provider.mjs': fetchLine,
+  'src/ai-provider.mjs': fetchLine,
   'src/page.mjs': "export const title = 'Journal'\n",
   'src/help.html': '<!doctype html><a href="https://help.example/guide">Help</a>\n',
   'src/privacy.html': '<!doctype html><html><head><title>Privacy</title></head><body>\n'
@@ -71,10 +71,6 @@ function tools(root) {
     change(flows);
     write(record, JSON.stringify(flows, null, 2) + '\n');
   };
-  const update = () => {
-    const { ok, output } = run(['update']);
-    assert.ok(ok, output);
-  };
   // A complete, honest release of whatever else changed.
   const release = (note = 'Open the journal faster on older phones.', version = '0.2.0') => {
     const old = JSON.parse(read('package.json')).version;
@@ -83,24 +79,18 @@ function tools(root) {
     replace('src/privacy.html', old, version);
     if (note) replace('src/update.mjs', 'NOTES = [\n', `NOTES = [\n  '${note}',\n`);
   };
-  return { root, git, write, read, replace, commit, run, passes, fails, edit, update, release };
+  return { root, git, write, read, replace, commit, run, passes, fails, edit, release };
 }
 
 function create() {
   const root = mkdtempSync(join(tmpdir(), 'hair-stills-checks-'));
-  const { git, write, edit, update, commit } = tools(root);
+  const { git, write, commit } = tools(root);
   git('init', '-q', '-b', 'main');
   for (const [path, text] of Object.entries(project)) write(path, text);
-  update();
-  edit(flows => {
-    const photos = 'Photos you select go to Photos Example for analysis.';
-    const hosting = 'Cloudflare serves the app and receives normal web requests.';
-    flows.signals = {
-      'api fetch': { disclosure: photos },
-      'host api.photos.example': { disclosure: photos },
-      'host help.example': { link: 'Opens the help page when tapped.' },
-    };
-    for (const [path, entry] of Object.entries(flows.files)) entry.disclosure = path.startsWith('src/') ? photos : hosting;
-  });
+  const photos = 'Photos you select go to Photos Example for analysis.';
+  write(record, JSON.stringify({ signals: {
+    'feature fetch': photos, 'host api.photos.example': photos, 'connect-src https://api.photos.example': photos,
+    'host help.example': { link: 'Opens the help page when tapped.' },
+  } }, null, 2));
   return { root, base: commit('base') };
 }
