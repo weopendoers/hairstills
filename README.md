@@ -2,6 +2,8 @@
 
 An OpenDoers photo journal for revisiting the same angles over time. **0.1.0 is a development version of this local-first PWA.** Keep this repository private. The static client is delivered to visitors, who each create their own journal.
 
+See the [development and verification tracker](docs/progress.md) for planned work, independent review and remaining checks.
+
 ## Try Hair Stills
 
 Choose **Try a sample** to compare three fictional check-ins. Add April to the comparison and check the missing crown and damp hair warning. Select a single angle or multiple angles and try the split slider. The sample uses the same application, components, styles, navigation and offline release as a personal journal. Only the fixture, persistence and access to external services differ. It stays in memory and makes no AI or Drive requests. Never fork or deploy the sample separately.
