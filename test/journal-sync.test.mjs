@@ -4,7 +4,7 @@ import test from 'node:test';
 import { createCloud } from '../src/cloud.mjs';
 import { createJournalSync } from '../src/sync.mjs';
 import { checkpoint, initialCheckpoint } from '../src/journal-sync-state.mjs';
-import { describeGraph, mergeJournals, reconcileJournal } from '../src/journal-sync-engine.mjs';
+import { describeGraph, journalGraph, mergeJournals, reconcileJournal } from '../src/journal-sync-engine.mjs';
 import { create, restore, unlock } from '../src/vault.mjs';
 import { archiveRetakes, emptyJournal, removeSession, writer } from '../src/shared.mjs';
 
@@ -90,7 +90,8 @@ function simulatedDrive() {
   const puts = [];
   const requests = [];
   const uploads = new Map();
-  let reserved = 0, unavailable = '', loseNext = false, failAuth = false;
+  const unavailable = new Set();
+  let reserved = 0, loseNext = false, failAuth = false;
   let changeOnFolderRead, denyFolder = false;
   const folderType = 'application/vnd.google-apps.folder';
   const rootId = 'fixture-my-drive';
@@ -129,7 +130,7 @@ function simulatedDrive() {
       }
       const journalId = query.match(/key='journalId' and value='([^']+)'/)?.[1];
       return Response.json({ files: [...files.values()].filter(file =>
-        !file.trashed && file.id !== unavailable && (!journalId || file.appProperties.journalId === journalId),
+        !file.trashed && !unavailable.has(file.id) && (!journalId || file.appProperties.journalId === journalId),
       ).map(metadata) });
     }
     if (method === 'GET') {
@@ -141,7 +142,7 @@ function simulatedDrive() {
         }
         return Response.json(folder);
       }
-      if (!files.has(id) || id === unavailable) return new Response('', { status: 404 });
+      if (!files.has(id) || unavailable.has(id)) return new Response('', { status: 404 });
       const file = files.get(id);
       if (searchParams.get('alt') === 'media') {
         return new Response(file.bytes, { headers: { 'Content-Type': binary } });
@@ -189,7 +190,7 @@ function simulatedDrive() {
     const entry = save(file, buffer.subarray(mediaStart, mediaEnd));
     if (loseNext) {
       loseNext = false;
-      unavailable = entry.id;
+      unavailable.add(entry.id);
       throw new Error('Fictional upload acknowledgment lost');
     }
     return Response.json(metadata(entry));
@@ -200,7 +201,7 @@ function simulatedDrive() {
     changeOnFolderRead: change => { changeOnFolderRead = change; },
     api: (token = owner.token, pending = signal()) => createCloud(token, pending, request),
     interrupt: () => { loseNext = true; },
-    recover: () => { unavailable = ''; },
+    recover: id => id ? unavailable.delete(id) : unavailable.clear(),
     expire: () => { failAuth = true; },
   };
 }
@@ -1216,6 +1217,152 @@ test('an early conflict choice preserves the deletion even when the old photo ap
     reopened.vault.close();
   }
   assert.equal(cloud.puts.length, 5);
+});
+
+async function interruptEdits(cloud, local, count) {
+  const ids = [];
+  for (let index = 0; index < count; index++) {
+    await local.store.update(next => {
+      if (!index) next.sessions.push(session('02', 'Fictional check-in'));
+      next.sessions[0].notes = 'Offline update ' + index;
+    });
+    cloud.interrupt();
+    await assert.rejects(local.sync(), { code: 'REQUEST_FAILED' });
+    ids.push((await local.persistence.read()).pending.record.id);
+  }
+  return ids;
+}
+
+for (const visible of [[1], [0], [1, 0]]) {
+  test('first correction protects a second device and a new restore when interrupted writes appear in order ' +
+      visible.join(', '), async () => {
+    const cloud = simulatedDrive();
+    const db = globalThis.indexedDB = memoryDatabase();
+    const sender = await device(await create(password, emptyJournal()), db, cloud, null);
+    await sender.sync();
+    const [base] = await cloud.api().listJournals();
+    const db2 = globalThis.indexedDB = memoryDatabase();
+    const receiver = await device(await restore(await cloud.api().downloadJournal(base), password), db2, cloud, base.id);
+    const ids = await interruptEdits(cloud, sender, 2);
+    await sender.store.update(next => { next.sessions = []; });
+    assert.equal((await sender.sync()).kind, 'again');
+    const correction = await sender.persistence.read();
+    sender.vault.close();
+
+    for (const index of visible) {
+      cloud.recover(ids[index]);
+      assert.equal((await receiver.sync()).kind, 'synced');
+      assert.deepEqual(receiver.store.get().sessions, []);
+      assert.equal((await receiver.persistence.read()).head, correction.head);
+    }
+    const api = cloud.api();
+    const { heads } = await journalGraph(api, base.journalId);
+    assert.deepEqual(heads.map(head => head.id), [correction.head]);
+    assert.deepEqual([heads[0].supersedes, ...heads[0].supersededIds], ids);
+    assert.deepEqual(correction.superseded, []);
+    assert.equal(correction.pending, null);
+    receiver.vault.close();
+
+    const db3 = globalThis.indexedDB = memoryDatabase();
+    const restored = await device(await restore(await api.downloadJournal(heads[0]), password), db3, cloud, heads[0].id);
+    assert.deepEqual(restored.store.get().sessions, []);
+    cloud.recover();
+    assert.equal((await restored.sync()).kind, 'synced');
+    assert.deepEqual(restored.store.get().sessions, []);
+    assert.equal(cloud.puts.length, 4);
+    restored.vault.close();
+  });
+}
+
+for (const dispatched of [false, true]) {
+  test('a legacy partial correction is rebuilt before retry when dispatched is ' + dispatched, async () => {
+    const cloud = simulatedDrive();
+    const db = globalThis.indexedDB = memoryDatabase();
+    const sender = await device(await create(password, emptyJournal()), db, cloud, null);
+    await sender.sync();
+    const ids = await interruptEdits(cloud, sender, 2);
+    await sender.store.update(next => { next.sessions = []; });
+    await assert.rejects(sender.sync(undefined, { api: failBeforeSend(cloud) }), { code: 'REQUEST_FAILED' });
+    const saved = await sender.persistence.read();
+    const record = { ...saved.pending.record };
+    delete record.supersededIds;
+    await sender.persistence.write(saved, { ...saved, pending: { ...saved.pending, record, dispatched } });
+
+    assert.equal((await sender.sync()).kind, 'again');
+    assert.equal(cloud.files.has(record.id), false);
+    cloud.recover();
+    const { heads } = await journalGraph(cloud.api(), sender.vault.journalId);
+    assert.equal(heads.length, 1);
+    assert.deepEqual([heads[0].supersedes, ...heads[0].supersededIds], dispatched ? [...ids, record.id] : ids);
+    assert.equal((await sender.sync()).kind, 'synced');
+    assert.deepEqual(sender.store.get().sessions, []);
+    sender.vault.close();
+  });
+}
+
+test('an incomplete acknowledgment retains every uncertain ID until the exact correction is confirmed', async () => {
+  const cloud = simulatedDrive();
+  const db = globalThis.indexedDB = memoryDatabase();
+  const sender = await device(await create(password, emptyJournal()), db, cloud, null);
+  await sender.sync();
+  const ids = await interruptEdits(cloud, sender, 2);
+  await sender.store.update(next => { next.sessions = []; });
+  const api = cloud.api();
+  await assert.rejects(sender.sync(undefined, { api: { ...api, async publishJournal(...args) {
+    const saved = await api.publishJournal(...args);
+    return { ...saved, supersededIds: undefined };
+  } } }), { code: 'JOURNAL_REMOTE' });
+  const held = await sender.persistence.read();
+  assert.deepEqual(held.superseded.map(item => item.id), ids);
+  assert.deepEqual(held.pending.record.supersededIds, ids.slice(1));
+  cloud.recover();
+  assert.equal((await sender.sync()).kind, 'synced');
+  assert.deepEqual((await sender.persistence.read()).superseded, []);
+  assert.deepEqual(sender.store.get().sessions, []);
+  assert.equal(cloud.puts.length, 4);
+  sender.vault.close();
+});
+
+test('supersession references must be canonical, distinct, bounded and free of cycles', () => {
+  const base = { id: 'base', parents: [] };
+  const node = { id: 'current', parents: ['base'], supersedes: 'a' };
+  const graph = overrides => describeGraph(new Map([['base', base], ['current', { ...node, ...overrides }]]));
+  for (const supersededIds of [[], null, 'ab', ['a'], ['b', 'b'], [''], ['bad/id'], [2], ['base'], ['current'],
+    Array.from({ length: 12 }, (_, i) => 'id-' + i)]) {
+    assert.throws(() => graph({ supersededIds }), { code: 'MISSING_VERSION' });
+  }
+  assert.throws(() => graph({ supersedes: undefined, supersededIds: ['b'] }), { code: 'MISSING_VERSION' });
+  const linked = { ...node, supersededIds: ['b'] };
+  assert.throws(() => describeGraph(new Map([['base', base], ['current', linked],
+    ['b', { id: 'b', parents: ['current'] }]])), { code: 'MISSING_VERSION' });
+});
+
+test('the thirteenth uncertain write pauses without dropping any ID and can recover a confirmed reply', async () => {
+  const cloud = simulatedDrive();
+  const db = globalThis.indexedDB = memoryDatabase();
+  const sender = await device(await create(password, emptyJournal()), db, cloud, null);
+  await sender.sync();
+  const ids = await interruptEdits(cloud, sender, 13);
+  await sender.store.update(next => { next.sessions = []; });
+  const before = await sender.persistence.read();
+  assert.deepEqual(before.superseded.map(item => item.id), ids.slice(0, 12));
+  assert.deepEqual([before.pending.record.supersedes, ...before.pending.record.supersededIds], ids.slice(0, 12));
+  assert.equal(before.pending.record.id, ids[12]);
+  await assert.rejects(sender.sync(), { code: 'SUPERSESSION_LIMIT' });
+  assert.equal(cloud.puts.length, 14);
+  assert.equal((await sender.persistence.read()).stamp, before.stamp);
+  sender.vault.close();
+  const reopened = await device(await unlock(password), db, cloud);
+  await assert.rejects(reopened.sync(), { code: 'SUPERSESSION_LIMIT' });
+  assert.deepEqual(reopened.store.get().sessions, []);
+  cloud.recover(ids[12]);
+  assert.equal((await reopened.sync()).kind, 'synced');
+  assert.deepEqual((await reopened.persistence.read()).superseded, []);
+  cloud.recover();
+  assert.equal((await reopened.sync()).kind, 'synced');
+  assert.deepEqual(reopened.store.get().sessions, []);
+  assert.equal(cloud.puts.length, 15);
+  reopened.vault.close();
 });
 
 test('supersession hides only the late version and preserves concurrent descendants', () => {

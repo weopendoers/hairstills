@@ -8,10 +8,26 @@ const missingVersion = () => new JournalSyncError('MISSING_VERSION',
   'A version needed for sync is missing in Drive. Restore the encrypted file from Drive Trash, then retry.');
 const localEdit = () => new JournalSyncError('LOCAL_EDIT', 'New changes were saved here. Checking again…');
 
+const replacementLimit = 12;
+const tooManyWrites = () => new JournalSyncError('SUPERSESSION_LIMIT',
+  'Drive has not confirmed several uploads. Your changes are saved here. Keep a backup and choose Sync now when Drive catches up.');
+
+function replacementIds(record) {
+  const { supersedes, supersededIds } = record;
+  if (supersedes === undefined && supersededIds === undefined) return [];
+  if (supersededIds !== undefined && (!Array.isArray(supersededIds) ||
+      !supersededIds.length || supersededIds.length >= replacementLimit)) throw missingVersion();
+  const ids = [supersedes, ...(supersededIds ?? [])];
+  if (new Set(ids).size !== ids.length || ids.some(id => typeof id !== 'string' ||
+      !/^[A-Za-z0-9_-]+$/.test(id) || id === record.id || record.parents.includes(id))) throw missingVersion();
+  return ids;
+}
+
 function checkVersion(saved, record) {
   if (saved?.id !== record.id || saved.journalId !== record.journalId ||
       saved.revision !== record.revision || saved.size !== record.size ||
-      saved.sha256 !== record.sha256 || saved.supersedes !== record.supersedes || !equivalent(saved.parents, record.parents)) {
+      saved.sha256 !== record.sha256 || !equivalent(saved.parents, record.parents) ||
+      !equivalent(replacementIds(saved), replacementIds(record))) {
     throw new JournalSyncError('JOURNAL_REMOTE', 'The Drive version differs from the expected upload. Check the encrypted files before retrying.');
   }
 }
@@ -36,15 +52,12 @@ export async function journalGraph(api, journalId, pinned = []) {
   return describeGraph(files);
 }
 
-// A replacement also descends from its uncertain write if that file ever
-// appears. Keep the edge on the immutable replacement, including after a
-// later merge. A write that never landed must not become a required parent.
+// An interrupted replacement can itself arrive late. Keep every such
+// branch below the correction regardless of the order in which files appear.
+// A write that never landed must not become a required parent.
 function ancestry(files, record) {
-  if (record.supersedes === undefined) return record.parents;
-  if (typeof record.supersedes !== 'string' || !record.supersedes || record.parents.includes(record.supersedes)) {
-    throw missingVersion();
-  }
-  return files.has(record.supersedes) ? [...record.parents, record.supersedes] : record.parents;
+  const ids = replacementIds(record);
+  return ids.length ? [...record.parents, ...ids.filter(id => files.has(id))] : record.parents;
 }
 
 export function describeGraph(files) {
@@ -139,7 +152,8 @@ export async function reconcileJournal({
     checkVersion(saved, record);
     await verify();
     const revision = state.pending.localRevision ?? record.revision;
-    const superseded = (state.superseded ?? []).filter(item => item.id !== saved.supersedes);
+    const covered = new Set(replacementIds(saved));
+    const superseded = (state.superseded ?? []).filter(item => !covered.has(item.id));
     await save({ head: saved.id, equivalentHead: null, revision, fingerprint, superseded,
       pending: null, mergeParents: null, lastSynced: Date.now() });
   }
@@ -214,6 +228,9 @@ export async function reconcileJournal({
     await acknowledge(saved);
   }
   async function upload(parents, revision) {
+    // Check the limit before reserving a new ID or touching the saved intent.
+    const ids = (state.superseded ?? []).map(item => item.id);
+    if (ids.length > replacementLimit) throw tooManyWrites();
     progress('Preparing encrypted journal…');
     if (vault.revision !== revision) throw localEdit();
     const fingerprint = await journalFingerprint(store.get(), journalId);
@@ -235,7 +252,9 @@ export async function reconcileJournal({
     if (vault.revision !== revision) throw localEdit();
     const id = await api.reserveJournalId();
     const record = { id, journalId, revision: snapshot.revision, parents, size: blob.size, sha256: await sha256(blob) };
-    if (state.superseded?.length) record.supersedes = state.superseded[0].id;
+    if (ids.length) record.supersedes = ids[0];
+    if (ids.length > 1) record.supersededIds = ids.slice(1);
+    replacementIds(record);
     await verify();
     if (vault.revision !== revision) throw localEdit();
     await save({ pending: { record, blob, fingerprint, localRevision: revision, dispatched: false } });
@@ -328,13 +347,20 @@ export async function reconcileJournal({
     const saved = graph.files.get(record.id);
     if (saved) {
       await acknowledge(saved);
-    } else if (!await pendingMatches()) {
+    } else if (!await pendingMatches() ||
+        !equivalent(replacementIds(record), (state.superseded ?? []).map(item => item.id))) {
+      // A legacy pending correction may cover only the first of several
+      // uncertain writes. Never retry a partial correction, even if the
+      // journal content itself is unchanged.
       if (pending.dispatched === false) {
         // No write was started. Retain the original ancestry for the next edit.
         await save({ pending: null });
       } else {
         // A 404 cannot disprove a timed-out commit. Preserve the actual
         // parents and publish a replacement even if we reverted to the base.
+        // Leave the last reservation intact on overflow so a later confirmed
+        // reply can retire its predecessors and let the deletion proceed.
+        if (state.superseded?.length >= replacementLimit) throw tooManyWrites();
         await save({ pending: null, superseded: [...(state.superseded ?? []), record] });
       }
     } else {
