@@ -677,6 +677,33 @@ function vault(db, key, journal, header, refs) {
       }
     },
 
+    // Start the request synchronously from the read event. IndexedDB orders
+    // competing writer transactions after this read, even in another tab.
+    // Never hold a database transaction open waiting for the network.
+    async withCurrentForDispatch(revision, signal, start) {
+      checkOpen()
+      signal.throwIfAborted()
+      const transaction = db.transaction([VAULT_STORE], 'readonly')
+      const request = transaction.objectStore(VAULT_STORE).get(HEADER_KEY)
+      let started = false
+      await new Promise((resolve, reject) => {
+        transaction.onabort = () => reject(failure('STORAGE', 'Cannot check this journal.'))
+        transaction.oncomplete = () => started ? resolve() : reject(failure('STORAGE', 'Cannot check this journal.'))
+        request.onsuccess = () => {
+          try {
+            checkOpen()
+            signal.throwIfAborted()
+            if (request.result?.revision !== revision || header.revision !== revision) {
+              throw failure('CONFLICT', 'The journal changed before sending. Reopen it and try again.')
+            }
+            start()
+            started = true
+            resolve()
+          } catch (error) { reject(error) }
+        }
+      })
+    },
+
     async assertCurrent() {
       checkOpen()
       const expected = header.revision

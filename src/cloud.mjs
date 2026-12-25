@@ -498,6 +498,12 @@ function journalCloud({ call, find, fileURL, signal }) {
     return { id: file.id, parent: file.parents[0] };
   }
 
+  async function dispatch(verify, start, sendsBytes) {
+    if (verify.supportsDispatch) return verify(start, sendsBytes);
+    await verify();
+    return start();
+  }
+
   async function findDestination(verify) {
     if (destination) return destination;
     const roots = await find("'root' in parents and " + folderQuery, BASE_FIELDS, folderError);
@@ -508,12 +514,11 @@ function journalCloud({ call, find, fileURL, signal }) {
     }
     // An existing app folder outside My Drive is not a safe destination.
     if ((await find(folderQuery, BASE_FIELDS, folderError)).length) throw folderError();
-    await verify();
-    const file = await call(FILES + '?' + new URLSearchParams({ fields: BASE_FIELDS }), {
+    const file = await dispatch(verify, () => call(FILES + '?' + new URLSearchParams({ fields: BASE_FIELDS }), {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: JOURNAL_FOLDER_NAME, parents: ['root'], mimeType: FOLDER,
         appProperties: { 'hair-stills': JOURNAL_FOLDER_MARKER } }),
-    });
+    }), false);
     destination = journalFolder(file);
     return destination;
   }
@@ -526,11 +531,12 @@ function journalCloud({ call, find, fileURL, signal }) {
     const created = Date.parse(file?.createdTime);
     if (!privateOwned(file) || file.mimeType !== JOURNAL || props?.['hair-stills'] !== JOURNAL_MARKER ||
         !fileId(file.id) || typeof props.journalId !== 'string' || !JOURNAL_ID.test(props.journalId) || !uuid(props.revision) ||
+        (props.supersedes !== undefined && (!fileId(props.supersedes) || props.supersedes === file.id)) ||
         !parents.every(id => fileId(id) && id !== file.id) || new Set(parents).size !== parents.length ||
         !Number.isSafeInteger(size) || size <= 0 || size > JOURNAL_LIMIT ||
         !validHash(file.sha256Checksum) || file.sha256Checksum !== props.digest || !Number.isFinite(created)) throw journalError();
     return { id: file.id, journalId: props.journalId, revision: props.revision, parents,
-      size, sha256: file.sha256Checksum, created };
+      ...(props.supersedes ? { supersedes: props.supersedes } : {}), size, sha256: file.sha256Checksum, created };
   }
 
   async function listJournals(journalId) {
@@ -571,7 +577,7 @@ function journalCloud({ call, find, fileURL, signal }) {
   }
 
   function sameVersion(a, b) {
-    return a?.id === b.id && a.journalId === b.journalId && a.revision === b.revision &&
+    return a?.id === b.id && a.supersedes === b.supersedes && a.journalId === b.journalId && a.revision === b.revision &&
       a.size === b.size && a.sha256 === b.sha256 && a.parents.length === b.parents.length &&
       a.parents.every((id, index) => id === b.parents[index]);
   }
@@ -586,13 +592,12 @@ function journalCloud({ call, find, fileURL, signal }) {
 
   async function uploadChunks(metadata, blob, verify, progress) {
     const target = UPLOAD + '?' + new URLSearchParams({ uploadType: 'resumable', fields: JOURNAL_FIELDS });
-    await verify();
-    const session = await call(target, {
+    const session = await verify(() => call(target, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Upload-Content-Type': JOURNAL,
         'X-Upload-Content-Length': String(blob.size) },
       body: JSON.stringify(metadata),
-    }, response => response.headers.get('location'));
+    }, response => response.headers.get('location')), false);
     const url = session && new URL(session);
     if (!url || url.origin !== 'https://www.googleapis.com' ||
         url.pathname !== '/upload/drive/v3/files' || !url.searchParams.get('upload_id') ||
@@ -600,13 +605,12 @@ function journalCloud({ call, find, fileURL, signal }) {
     let offset = 0;
     while (offset < blob.size) {
       const end = Math.min(offset + CHUNK, blob.size);
-      await verify();
-      const result = await call(url.href, {
+      const result = await verify(() => call(url.href, {
         method: 'PUT',
         headers: { 'Content-Type': JOURNAL, 'Content-Range': 'bytes ' + offset + '-' + (end - 1) + '/' + blob.size },
         body: blob.slice(offset, end, JOURNAL),
       }, async response => response.status === 308 ?
-        { range: response.headers.get('range') } : { file: await response.json() }, [308]);
+        { range: response.headers.get('range') } : { file: await response.json() }, [308]), true);
       if (result.file) {
         if (end !== blob.size) throw journalError();
         progress(end, blob.size);
@@ -632,23 +636,26 @@ function journalCloud({ call, find, fileURL, signal }) {
         !record.parents.every(id => fileId(id) && id !== record.id) ||
         new Set(record.parents).size !== record.parents.length) throw journalError();
     const appProperties = { 'hair-stills': JOURNAL_MARKER, journalId: record.journalId, revision: record.revision, digest: record.sha256 };
+    if (record.supersedes !== undefined) {
+      if (!fileId(record.supersedes) || record.supersedes === record.id) throw journalError();
+      appProperties.supersedes = record.supersedes;
+    }
     for (const [index, parent] of record.parents.entries()) appProperties['parent' + (index + 1)] = parent;
     const folder = await findDestination(verify);
     const metadata = { id: record.id, name: 'Hair Stills encrypted journal ' + record.revision + '.hair-stills',
       parents: [folder.id], mimeType: JOURNAL, appProperties };
-    async function verifyDestination() {
+    async function verifyDestination(start, sendsBytes) {
       const file = await call(fileURL(folder.id, { fields: BASE_FIELDS }), {},
         response => response.status === 404 ? null : response.json(), [404]);
       if (!file || journalFolder(file, folder.parent).id !== folder.id) throw folderError();
-      await verify();
+      return dispatch(verify, start, sendsBytes);
     }
     let uploaded;
     try {
       if (blob.size > 5 * 1024 * 1024) uploaded = await uploadChunks(metadata, blob, verifyDestination, progress);
       else {
-        await verifyDestination();
-        uploaded = await call(UPLOAD + '?' + new URLSearchParams({ uploadType: 'multipart', fields: JOURNAL_FIELDS }),
-          multipart(metadata, blob));
+        uploaded = await verifyDestination(() => call(UPLOAD + '?' + new URLSearchParams({ uploadType: 'multipart', fields: JOURNAL_FIELDS }),
+          multipart(metadata, blob)), true);
         progress(blob.size, blob.size);
       }
     } catch (error) {

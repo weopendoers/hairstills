@@ -986,3 +986,19 @@ test('closing, aborting and concurrent revocation invalidate pending device oper
   assert.equal(await hasDeviceUnlock(), false)
   await unlock(PASSWORD)
 })
+
+test('dispatch starts only on the current durable revision and an active signal',async()=>{
+  const local=await create(PASSWORD,journal())
+  const other=await unlock(PASSWORD)
+  const active=new AbortController()
+  let starts=0
+  const dispatch=()=>local.withCurrentForDispatch(local.revision,active.signal,()=>{starts++})
+  await dispatch()
+  await other.save(emptyJournal())
+  await assert.rejects(dispatch(),{code:'CONFLICT'})
+  active.abort()
+  await assert.rejects(dispatch(),{name:'AbortError'})
+  assert.equal(starts,1)
+  local.close()
+  other.close()
+})

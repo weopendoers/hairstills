@@ -34,10 +34,12 @@ export function storageMode(ctx) {
   const info = ctx.sync?.read()
   if (info?.result.kind === 'loading') return 'Checking sync…'
   if (info?.result.kind === 'error') return 'Check Drive sync'
+  if (info?.paused && !info.enabled) return 'Drive sync paused'
   if (!info?.enabled) return 'Journal sync off'
   if (!ctx.drive?.connection || info.result.kind === 'reconnect') return 'Reconnect Google Drive'
   if (info.result.kind === 'offline') return 'Drive sync offline'
   if (info.result.kind === 'conflict') return 'Review Drive versions'
+  if (info.result.kind === 'draft' || (info.result.kind === 'synced' && info.result.draft)) return 'Local draft · Check sync details'
   if (info.result.kind === 'synced') return 'Google Drive · Synced'
   return 'Google Drive · Sync pending'
 }

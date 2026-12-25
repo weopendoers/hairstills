@@ -1201,3 +1201,21 @@ test('the optional vault dispatch barrier can reject a stale revision before any
     b.vault.close();
   }
 });
+
+test('Drive guards only actual media as journal dispatch and preserves supersession metadata', async () => {
+  for (const size of [128, 9 * 1024 * 1024]) {
+    const api = simulatedDrive().api();
+    const encrypted = new Uint8Array(size);
+    const blob = new Blob([encrypted], { type: binary });
+    const record = { id: await api.reserveJournalId(), journalId: 'a'.repeat(32),
+      size, sha256: hash(encrypted), revision: crypto.randomUUID(), parents: [], supersedes: 'reserved-old' };
+    const started = [];
+    const verify = (start, media) => { started.push(media); return start(); };
+    verify.supportsDispatch = true;
+    const saved = await api.publishJournal(record, blob, verify);
+    assert.deepEqual(started, size === 128 ? [false, true] : [false, false, true, true]);
+    assert.equal(saved.supersedes, record.supersedes);
+    assert.equal((await api.listJournals(record.journalId))[0].supersedes, record.supersedes);
+    await assert.rejects(api.publishJournal({ ...record, supersedes: 'another-id' }, blob, verify));
+  }
+});
