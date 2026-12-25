@@ -80,10 +80,10 @@ test('a suggested password is saved, confirmed and opens the journal without bei
   await field(page, 'Confirm password').pressSequentially(value.slice(0, -1) + 'x');
   await press(page, 'Show what I typed');
   await page.screenshot({ path: info.outputPath('check.png'), fullPage: true });
-  // Playwright puts the caret at the start when it focuses a field.
-  await field(page, 'Confirm password').press('End');
-  await field(page, 'Confirm password').press('Backspace');
-  await field(page, 'Confirm password').pressSequentially(value.slice(-1));
+  // Focus as Tab would: a click lands mid-word, and End does not move the caret on macOS.
+  await field(page, 'Confirm password').evaluate(input => input.focus());
+  await page.keyboard.press('Backspace');
+  await page.keyboard.type(value.slice(-1));
   await press(page, 'Create journal');
   await expect(page).toHaveTitle('Hair Stills · Overview');
 
