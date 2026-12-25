@@ -720,3 +720,29 @@ test('manual sync refresh uses the live comparison and its old revision, never t
   const evidence = {photoIds:['archived'],sessionIds:['jan']};
   assert.equal(comparisonReturn({page:'compare',options:evidence}),evidence);
 });
+
+test('opening Compare again resumes the last view until a check-in is added or another selection is chosen', t => {
+  const { root, ctx, cleanup, journal } = fixture(t, { sessionIds: ['jan', 'apr'], views: ['crown'] });
+  root.one('select').change('stacked');
+  root.button('+').click();
+  cleanup();
+  const reopen = options => {
+    delete ctx.snapshot;
+    ctx.options = options;
+    return mountCompare(root, ctx);
+  };
+  let release = reopen({});
+  assert.ok(root.button('Dates · 2') && root.button('Angles · 1'));
+  assert.equal(root.one('select').value, 'stacked');
+  assert.equal(root.one('.compare-results').style['--zoom'], '1.5');
+  release();
+  release = reopen({ sessionIds: ids, views: [custom] });
+  assert.ok(root.button('Dates · 3'));
+  assert.equal(root.one('.compare-results').style['--zoom'], '1');
+  release();
+  journal.sessions.push({ ...journal.sessions[2], id: 'aug', date: '2026-08-08', photos: { crown: photo('aug') } });
+  release = reopen({});
+  assert.equal(root.one('select').value, 'pairs');
+  assert.ok(root.querySelectorAll('img').some(img => /Aug 8/.test(img.alt)));
+  release();
+});

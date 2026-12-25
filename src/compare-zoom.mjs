@@ -18,8 +18,9 @@ function element(tag, className, text) {
 // frameOf(target) finds the photo frame under a pointer, or nothing.
 // drag(x) moves a [data-divider] inside the frame. A sideways drag anywhere on an
 // unzoomed frame moves it. A zoomed frame needs the divider itself. swipe(±1) takes a sideways flick when unzoomed.
-export function photoZoom(surface, { frameOf, drag, swipe, wheel = false, onUse = () => {}, signal }) {
-  let scale = 1, x = 0, y = 0;
+// initial restores an earlier state().
+export function photoZoom(surface, { frameOf, drag, swipe, wheel = false, onUse = () => {}, initial, signal }) {
+  let { scale, x, y } = initial ?? { scale: 1, x: 0, y: 0 };
   const pointers = new Map();
   let owner, start, previous, lastTap;
   const listen = (type, handler, options) => surface.addEventListener(type, handler, { signal, ...options });
@@ -210,5 +211,5 @@ export function photoZoom(surface, { frameOf, drag, swipe, wheel = false, onUse 
   }
 
   render();
-  return { bar, key, reset };
+  return { bar, key, reset, state: () => ({ scale, x, y }) };
 }

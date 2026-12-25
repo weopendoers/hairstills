@@ -117,8 +117,18 @@ export function evidenceJournal(journal, { sessionIds, photoIds } = {}) {
   return { ...journal, sessions };
 }
 
+// The last comparison in each open journal. The reader function belongs to one
+// open journal, so closing it forgets the view.
+const lastVisit = new WeakMap();
+const checkIns = journal => journal.sessions.map(({ id }) => id).join();
+
 export function mountCompare(root, ctx) {
-  const options = ctx.options ?? {};
+  let options = ctx.options ?? {};
+  const last = lastVisit.get(ctx.get);
+  // Opening Compare without a selection resumes it. A new check-in or a sync starts fresh.
+  if (!options.sessionIds && !options.photoIds && last?.revision === ctx.revision && last?.checkIns === checkIns(ctx.get())) {
+    options = last.options;
+  }
   const originals = ctx.get();
   const journal = evidenceJournal(originals, options);
   const evidence = !!options.photoIds;
@@ -181,6 +191,9 @@ export function mountCompare(root, ctx) {
   root.append(page);
 
   function cleanup() {
+    if (!evidence && ctx.snapshot) {
+      lastVisit.set(ctx.get, { options: ctx.snapshot(), revision: ctx.revision, checkIns: checkIns(originals) });
+    }
     clearInterval(timer);
     listeners.abort();
     root.replaceChildren();
@@ -205,7 +218,7 @@ export function mountCompare(root, ctx) {
   if (!evidence) ctx.snapshot = () => ({
     sessionIds: selection().sessions.map(session => session.id),
     views: selectedViews === null ? undefined : [...selectedViews],
-    mode: preferredMode, splitSessionId, timelineSessionId,
+    mode: preferredMode, splitSessionId, timelineSessionId, zoom: zoom.state(),
   });
 
   const filters = el('div', 'compare-filters');
@@ -296,6 +309,7 @@ export function mountCompare(root, ctx) {
     },
     drag: position => moveSplit(Math.max(0, Math.min(100, Math.round(position * 1000) / 10))),
     onUse: pause,
+    initial: options.zoom,
     signal,
   });
   viewer.append(againstControl, playback, splitControl, splitHelp, wetness, zoom.bar, photos);
