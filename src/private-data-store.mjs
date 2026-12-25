@@ -30,6 +30,24 @@ function validState(kind, state) {
     state.rows.every(row => validRow(kind, row))
 }
 
+// One entry per provider request plus totals per calendar month. Entries keep
+// the counts OpenAI reported, never a prompt, reply, photo reference or key.
+const usageRows = 50, usageMonths = 240
+const count = value => Number.isSafeInteger(value) && value >= 0
+const spend = item => count(item.input) && count(item.output) && count(item.cost)
+const usageFeatures = Object.freeze(['Chat', 'Analysis'])
+const validEntry = row => uuid(row.id) && validTime(row.at) && usageFeatures.includes(row.feature) &&
+  typeof row.model === 'string' && /^[\w.-]{1,60}$/.test(row.model) &&
+  (Object.keys(row).length === 4 || (Object.keys(row).length === 7 && spend(row)))
+const validMonth = item => /^\d{4}-\d{2}$/.test(item.month) && count(item.requests) && count(item.priced) &&
+  item.priced <= item.requests && spend(item)
+const validUsage = state => Array.isArray(state?.rows) && state.rows.length <= usageRows && state.rows.every(validEntry) &&
+  Array.isArray(state.months) && state.months.length <= usageMonths && state.months.every(validMonth)
+export function usageMonth(at) {
+  const date = new Date(at)
+  return date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0')
+}
+
 function open(name) {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(name, 1)
@@ -57,7 +75,7 @@ export function createPrivateData(vault, signal) {
   try {
     channel = new BroadcastChannel(name)
     channel.onmessage = ({ data }) => {
-      if (data === 'activity' || data === 'chats' || data === 'ai-key') events.dispatchEvent(new Event(data))
+      if (data === 'activity' || data === 'chats' || data === 'ai-key' || data === 'ai-usage') events.dispatchEvent(new Event(data))
     }
   } catch { /* Cross-tab notifications are optional. Transactions guard every write. */ }
   signal.addEventListener('abort', () => {
@@ -119,7 +137,7 @@ export function createPrivateData(vault, signal) {
 
   // AI settings never enter the journal manifest or history export. Separate
   // revisions keep a delayed model change from writing a cleared key back.
-  function privateSetting(kind) {
+  function privateSetting(kind, maxBytes = 4096) {
     return {
       async read() {
         const row = await transact(kind, 'readonly', value => value)
@@ -127,7 +145,7 @@ export function createPrivateData(vault, signal) {
         const revision = row?.revision
         let value
         try {
-          if (!uuid(revision) || !(row.blob instanceof Blob) || row.blob.size > 4096) throw unavailable()
+          if (!uuid(revision) || !(row.blob instanceof Blob) || row.blob.size > maxBytes) throw unavailable()
           value = await vault.openPrivate(kind + '/' + revision, row.blob)
         } catch {
           check()
@@ -141,7 +159,7 @@ export function createPrivateData(vault, signal) {
         const revision = crypto.randomUUID()
         const blob = await vault.sealPrivate(kind + '/' + revision, value)
         await compare(kind, expected, 'readwrite', store => store.put({ revision, blob }, kind))
-        if (kind === 'ai-key') {
+        if (kind !== 'ai-defaults') {
           try { channel?.postMessage(kind) } catch { /* Dispatch checks the revision too. */ }
         }
         return revision
@@ -252,6 +270,82 @@ export function createPrivateData(vault, signal) {
     return tail
   }
 
+  // Usage is a running record, so concurrent tabs merge instead of asking for
+  // a review. A write that fails is reported and never delays the request.
+  const usageRecord = privateSetting('ai-usage', 64 * 1024)
+  const damagedUsage = revision => Object.assign(unavailable(), { code: 'DAMAGED', revision })
+  let usageTail = Promise.resolve(), usageMissed = false
+  async function readUsage() {
+    const { revision, value, damaged } = await usageRecord.read()
+    if (damaged || (value && !validUsage(value))) throw damagedUsage(revision)
+    return { revision, rows: value?.rows ?? [], months: value?.months ?? [] }
+  }
+  async function changeUsage(update) {
+    for (let attempt = 0; attempt < 20; attempt++) {
+      try {
+        const { revision, ...state } = await readUsage()
+        if (update(state) === false) return
+        await usageRecord.save(revision, state)
+        events.dispatchEvent(new Event('ai-usage'))
+        return
+      } catch (error) {
+        if (error.code !== 'CHANGED') throw error
+        // Two tabs in step could keep replacing each other's read.
+        await new Promise(resolve => setTimeout(resolve, Math.random() * 10 * (attempt + 1)))
+      }
+    }
+    throw changed()
+  }
+  function queueUsage(update) {
+    return usageTail = usageTail.then(() => changeUsage(update)).catch(() => {
+      if (signal.aborted || usageMissed) return
+      usageMissed = true
+      events.dispatchEvent(new Event('ai-usage'))
+    })
+  }
+  const usage = {
+    // Record the attempt first. A lock or lost reply then leaves an unknown cost.
+    begin(feature, model) {
+      const row = { id: crypto.randomUUID(), at: minute(), feature, model }
+      if (!validEntry(row)) return void queueUsage(() => { throw unavailable() })
+      const month = usageMonth(row.at)
+      void queueUsage(state => {
+        state.rows = [row, ...state.rows].slice(0, usageRows)
+        let total = state.months.find(item => item.month === month)
+        if (!total) {
+          total = { month, requests: 0, priced: 0, input: 0, output: 0, cost: 0 }
+          state.months = [total, ...state.months].slice(0, usageMonths)
+        }
+        total.requests++
+      })
+      return row.id
+    },
+    // Cost is in millionths of a US dollar.
+    complete(id, { input, output, cost }) {
+      if (!spend({ input, output, cost })) return Promise.resolve()
+      return queueUsage(state => {
+        const row = state.rows.find(item => item.id === id)
+        if (!row || spend(row)) return false
+        Object.assign(row, { input, output, cost })
+        const total = state.months.find(item => item.month === usageMonth(row.at))
+        if (!total) return false
+        total.priced++
+        total.input += input
+        total.output += output
+        total.cost += cost
+      })
+    },
+    settled: () => usageTail,
+    watch: (listener, signal) => events.addEventListener('ai-usage', listener, { signal }),
+    read: async () => ({ ...await readUsage(), missed: usageMissed }),
+    async clear(revision) {
+      check()
+      await usageRecord.save(revision, null)
+      usageMissed = false
+      events.dispatchEvent(new Event('ai-usage'))
+    },
+  }
+
   async function beginChat({ temporary } = {}) {
     if (temporary !== false) return null
     const generation = consent.chats
@@ -283,6 +377,7 @@ export function createPrivateData(vault, signal) {
     signal, events, record, beginChat, exportHistory,
     aiDefaults: privateSetting('ai-defaults'),
     aiKey: privateSetting('ai-key'),
+    usage,
     async dispatchWithKey(revision, start) {
       // Begin synchronously during the final read, before a competing write
       // can commit. Never retry a provider request if the transaction fails.

@@ -1,19 +1,6 @@
-import { METRICS } from "./metrics.mjs"
-import { VIEWS } from "./shared.mjs"
-
 export const MIN_CAPTURE_EDGE = 1600
 
 export { angleNames } from './shared.mjs'
-
-export const CAPTURE_TARGETS = METRICS.filter(metric =>
-  metric.source !== "self" && metric.kind !== "length" && metric.views.length > 0)
-
-export function recommendedAngles(metricIds) {
-  const targets = new Set(metricIds)
-  const views = new Set(CAPTURE_TARGETS.filter(metric => targets.has(metric.id))
-    .flatMap(metric => metric.views))
-  return Object.keys(VIEWS).filter(view => views.has(view))
-}
 
 export function qualityHintForPixels({ data, width, height }) {
   if (width < 24 || height < 24) return ""
@@ -84,5 +71,5 @@ export function captureQualityHint(source, width, height) {
     canvas.width = 0
     canvas.height = 0
   }
-  return longEdge < MIN_CAPTURE_EDGE ? "The original is small and may show less detail." : ""
+  return longEdge < MIN_CAPTURE_EDGE ? "This photo is small, so fine detail may be hard to see. You can still use it." : ""
 }

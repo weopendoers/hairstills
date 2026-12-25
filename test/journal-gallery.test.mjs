@@ -7,11 +7,18 @@ function fixture(t,photos,start){
   t.after(()=>{if(prior)globalThis.document=prior;else delete globalThis.document})
   const entries=new Map(), calls=[], life=new AbortController()
   const find=key=>{
-    if(!entries.has(key))entries.set(key,{replaceChildren(child){this.image=child;child.parentNode=this}})
+    if(!entries.has(key))entries.set(key,node())
     return entries.get(key)
   }
+  const node=()=>Object.assign(new EventTarget(),{
+    dataset:{},style:{setProperty(key,value){this[key]=value}},setAttribute(){},append(){},focus(){},
+    click(){this.dispatchEvent(new Event('click'))},
+    after(bar){this.bar=bar},
+    replaceChildren(child){this.image=child;child.parentNode=this},
+    querySelector(){return this.image},
+  })
   const modal={querySelector:find,setAttribute(){},showModal(){this.open=true},close(){this.open=false;this.onclose()},remove(){this.removed=true}}
-  globalThis.document={createElement:tag=>tag==='dialog'?modal:{}}
+  globalThis.document={createElement:tag=>tag==='dialog'?modal:node()}
   showGallery({append(){}},{signal:life.signal,go:(...args)=>calls.push(args)},'Jul 8 · Check-in 2',photos,start)
   return {modal,find,life,calls}
 }
@@ -40,21 +47,18 @@ test('gallery opens the exact angle, keeps navigation within one check-in and fo
   assert.deepEqual(calls,[['sync',{fileId:'last'}]])
   assert.ok(modal.removed)
 })
-test('vertical, canceled and multi-touch gestures do not advance. A lock closes the gallery',t=>{
+test('a zoomed photo takes the arrow keys, the next photo opens in full and a lock closes the gallery',t=>{
   const {modal,find,life}=fixture(t,photos,1)
-  const stage=find('.gallery-stage'), touch={clientX:100,clientY:100}
-  const end=(clientX,clientY)=>stage.ontouchend({changedTouches:[{clientX,clientY}]})
-  stage.ontouchstart({touches:[touch]})
-  end(0,250)
-  stage.ontouchstart({touches:[touch]})
-  stage.ontouchcancel()
-  end(0,100)
-  stage.ontouchstart({touches:[touch,touch]})
-  end(0,100)
+  const stage=find('.gallery-stage')
+  const key=key=>modal.onkeydown({key,preventDefault(){}})
+  key('+')
+  assert.equal(stage.style['--zoom'],1.5)
+  key('ArrowRight')
   assert.equal(stage.image.src,'blob:crown')
-  stage.ontouchstart({touches:[touch]})
-  end(0,100)
+  assert.equal(stage.style['--zoom-x'],'-15%')
+  find('.gallery-nav button:last-child').onclick()
   assert.equal(stage.image.src,'blob:side')
+  assert.equal(stage.style['--zoom'],1)
   life.abort()
   assert.ok(modal.removed)
   find('.gallery-nav button').onclick()
@@ -66,6 +70,7 @@ test('one image needs no navigation and decode failure leaves close available',t
   const stage=find('.gallery-stage')
   stage.image.onerror()
   assert.match(stage.textContent,/Could not display/)
+  assert.equal(stage.bar.hidden,true)
   find('button').onclick()
   assert.ok(modal.removed)
 })

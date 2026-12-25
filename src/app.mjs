@@ -12,11 +12,11 @@ import {knownSlots,signedOut,signOut,lockMinutes,setLockMinutes,chooseProfile,dr
 import {checkpoint} from './journal-sync-state.mjs'
 import * as vaultStore from './vault.mjs'
 import {customizeJournal,syncBadge,journalReminder,settingsReturn,reviewReturns,comparisonReturn} from './journal-home.mjs'
-import {emptyJournal,writer,removeSession,checkInPair,esc,newestFirst,today,backgroundLock} from './shared.mjs'
+import {emptyJournal,writer,removeSession,checkInPair,esc,newestFirst,today,backgroundLock,idleLock} from './shared.mjs'
 import {create,exists,unlock,restore} from './vault.mjs'
 import {mountCapture} from './capture.mjs'
 import {mountCompare} from './compare.mjs'
-import {createPrivateData,mountPrivateData} from './private-data.mjs'
+import {createPrivateData} from './private-data.mjs'
 import {mountChat} from './chat.mjs'
 import {mountAISettings,clearAISession,prepareAI} from './ai-settings.mjs'
 import {mountSettings,settingsBusy} from './settings.mjs'
@@ -57,6 +57,14 @@ const dateLabel=date=>new Date(date+'T12:00:00').toLocaleDateString('en-US',{mon
 let profile=previousProfile()
 let account,controller,cleanup,existing=false,toastTimer,loginBusy=false
 const checkVisibility=backgroundLock(lock,()=>account&&!account.demo,Date.now,setTimeout,clearTimeout,()=>lockMinutes()*60000)
+const idle=idleLock(()=>{
+  lock()
+  // Whoever comes back later should still see why the journal closed.
+  const info=byId('unlock-info')
+  if(info)info.textContent='Locked after a while without use. '+info.textContent
+},()=>account&&!account.demo,()=>lockMinutes()*60000,()=>pendingJobs>0,Date.now,(check,ms)=>window.setTimeout(check,ms))
+for(const type of ['pointerdown','pointermove','keydown','wheel','touchmove'])
+  window.addEventListener(type,idle.active,{capture:true,passive:true})
 const changes=typeof BroadcastChannel==='function'?new BroadcastChannel('hair-stills-change'):null
 let refreshBadge=()=>{}
 let priorGoogleSelection
@@ -153,7 +161,7 @@ function privacy(){message('Your photos and data',
   '<p><strong>Google Drive</strong><br>Optional journal sync stores encrypted journal versions in your Google Drive. They can include saved photos, notes and reviews. Drafts stay in this browser until saved or discarded. Your journal password unlocks them. Deletions sync to other devices, and older Drive versions can still contain deleted data.</p>'+
   '<p>On a trusted device, you can save encrypted Drive access separately for this journal. Anyone who unlocks it here can sync. Disconnect or log out to forget that access.</p>'+
   '<p><strong>Exports</strong><br>Photo exports make readable JPEG copies in the destination you choose. Deleting a check-in leaves separately exported files and downloaded backups in place.</p>'+
-  '<p><strong>AI and Chat</strong><br>Optional AI sends your selection to OpenAI using your own key. You can skip future reviews by request type and restore them in Settings → Review before sending. Charges and provider retention can apply. Use your key once, until lock or encrypted in this browser. Manage it in Settings → Provider &amp; model. Chat shares your question and chosen context. Optional saved text and activity stay encrypted in this browser, outside backups and sync. Manage them in Privacy center.</p>'+
+  '<p><strong>AI and Chat</strong><br>Optional AI sends your selection to OpenAI using your own key. You can skip future reviews by request type and restore them in Settings → Review before sending. Charges and provider retention can apply. Use your key once, until lock or encrypted in this browser. Manage it in Settings → Provider &amp; model. Chat shares your question and chosen context. Optional saved text and activity stay encrypted in this browser, outside backups and sync. Manage them in Settings under Activity log, Chat history and Usage &amp; cost.</p>'+
   '<p>For personal observation. For sudden hair loss, painful or inflamed skin, seek professional care.</p><a href="./privacy.html" target="_blank" rel="noopener noreferrer">Privacy policy</a>')}
 function header(page){
   queueMicrotask(updates.refreshBlock)
@@ -600,7 +608,8 @@ function enter(vault,journal,connection,resumeSync=false,next=null){
     rememberProfile(profile)
     if(vault.sealPrivate){
       current.privateData=createPrivateData(vault,lifetime.signal)
-      void current.privateData.activity().catch(()=>{})
+      // Read the saved choice first. Nothing is recorded while the log is off.
+      void current.privateData.activity().then(()=>current.privateData.record('unlock')).catch(()=>{})
     }
     current.sync=createJournalSync({
       persistence:checkpoint(vault.storageId??vault.journalId),
@@ -631,6 +640,7 @@ function enter(vault,journal,connection,resumeSync=false,next=null){
     if(!resumeSync)void current.access.start(connection,ticket)
   }
   checkVisibility(document.hidden)
+  idle.start()
   const destination=()=>go('settings',next)
   if(!resumeSync)return next?destination():go('overview')
   clearView()
@@ -659,15 +669,16 @@ function enter(vault,journal,connection,resumeSync=false,next=null){
   })
 }
 function accessPanel(root,ctx){
-  root.innerHTML='<div class="stack"><label>Lock after time in the background<select id="lock-delay">'+
+  root.innerHTML='<div class="stack"><label>Lock when not in use for<select id="lock-delay">'+
     [1,5,15].map(n=>'<option value="'+n+'">'+n+' minute'+(n===1?'':'s')+'</option>').join('')+
-    '</select></label><p class="hint">Applies to all journals in this browser. Closing the page locks immediately.</p>'+
+    '</select></label><p class="hint">This counts whether the page is open on screen or in the background. It applies to all journals in this browser. Closing the page locks immediately.</p>'+
     '<div id="device-panel"></div><p class="hint">Lock keeps your passkey shortcut. Log out also pauses that shortcut until you enter your password. Lock stops Google access until unlock. Log out forgets saved Drive access for this journal here. Saved journals and your Google sign-in outside Hair Stills stay in place.</p></div>'
   const delay=root.querySelector('#lock-delay')
   delay.value=String(lockMinutes())
   delay.onchange=()=>{
     if(!setLockMinutes(Number(delay.value)))ctx.notify('Could not change the lock time on this browser.')
     delay.value=String(lockMinutes())
+    idle.start()
   }
   return mountDeviceSettings(root.querySelector('#device-panel'),{...ctx,
     async changePassword(options){
@@ -700,6 +711,8 @@ function lock(){
   if(!account)return
   closeSession()
   gate()
+  // With a keyboard, typing can start at once. On a phone it would pop up over the page.
+  if(window.matchMedia?.('(pointer: fine)').matches)byId('password')?.focus()
 }
 document.addEventListener('visibilitychange',()=>{
   checkVisibility(document.hidden)
@@ -804,9 +817,9 @@ function showPage(page,options){
     switchAccount:GOOGLE_CLIENT_ID?()=>leave(()=>{lock();googleStart()}):null,
     openAccess:root=>accessPanel(root,ctx),openAISettings:root=>mountAISettings(root,ctx),
     beginTask,sessionNotice:text=>{if(account===current)notify(text)},
-    privateData:current.privateData,openPrivateData:root=>mountPrivateData(root,ctx),
+    privateData:current.privateData,
     openBackupImport:root=>mountBackupImport(root,ctx),
-    privacy,closeSettings:()=>{if(back&&!signal.aborted)go(back.page,back.options)},
+    closeSettings:()=>{if(back&&!signal.aborted)go(back.page,back.options)},
     checkUpdate:()=>updates.check({manual:true}),updateNow:updates.updateNow,whatsNew,
     getUpdates:()=>updateState,refreshUpdates:()=>{
       updates.refreshBlock()
@@ -913,11 +926,11 @@ function mountJournal(root,ctx){
   const urls=[]
   const savedId=ctx.options.savedId
   delete ctx.options.savedId
-  // A backdated import can be many pages down. Show that exact visit with
-  // the normal Clear filters escape, and never fall back to a different one.
+  // A backdated import can be many pages down. Bring that exact visit into view.
   if(savedId){
     ctx.options.focusId=savedId
-    if(sessions[0]?.id!==savedId)ctx.options.sessionId=savedId
+    // Show enough dates to include it, without hiding the others behind a filter.
+    ctx.options.limit=Math.max(8,sessions.findIndex(row=>row.id===savedId)+1)
   }
   let limit=8, matches=sessions, originId
   ctx.snapshot=()=>({...ctx.options,limit,focusId:originId})
@@ -987,10 +1000,12 @@ function mountJournal(root,ctx){
     const receipt=savedId===s.id?'<span class="hm-tag" role="status">'+(ctx.demo?'Sample saved':'Saved in this browser')+'</span>':''
     const events=(s.events??[]).map(event=>'<p class="hm-event"><strong>'+esc(EVENT_NAMES[event.type])+'</strong>'+
       (event.note?'<span class="hm-text">'+esc(event.note)+'</span>':'')+'</p>').join('')
-    const condition=s.condition==='unknown'?'':s.condition[0].toUpperCase()+s.condition.slice(1)+' hair'
+    const length=s.observations?.find(item=>item.metric==='32'&&item.view==='')?.value
+    const facts=[length===undefined?'':length+' cm long',
+      s.condition==='unknown'?'':s.condition[0].toUpperCase()+s.condition.slice(1)+' hair'].filter(Boolean).join(' · ')
     el.innerHTML=`<div class="record-heading">
         <div class="row"><h2>${title}</h2>${receipt}${pinned?'<span class="hm-tag">Baseline</span>':''}
-          ${condition?'<small>'+esc(condition)+'</small>':''}</div>
+          ${facts?'<small>'+esc(facts)+'</small>':''}</div>
         <details class="hm-record-tools" name="check-in-actions">
           <summary aria-label="Check-in options · ${title}" title="Check-in options">${icon('more')}</summary>
           <div class="row">

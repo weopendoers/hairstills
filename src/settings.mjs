@@ -1,9 +1,9 @@
-import { PHOTO_QUALITY } from './capture.mjs'
 import { localSizes, localEdge, setLocalEdge } from './linked-photos.mjs'
 import { GOOGLE_CLIENT_ID } from './config.mjs'
-import { reminderDays, setReminderDays } from './journal-home.mjs'
+import { nextCheckIn, reminderDays, setReminderDays } from './journal-home.mjs'
 import { reviewChoice, reviewGroups } from './ai-review.mjs'
-import { aiSummary, mountAIUsage, sessionFor } from './ai-settings.mjs'
+import { aiSummary, mountAIUsage, sessionFor, usageLabel } from './ai-settings.mjs'
+import { mountPrivateData } from './private-data.mjs'
 import { APP_VERSION } from './update.mjs'
 import { today } from './shared.mjs'
 import { estimateStorage } from './storage-estimate.mjs'
@@ -47,9 +47,9 @@ function status(id) {
 function size(bytes) {
   if (bytes === 1) return '1 byte'
   if (bytes < 1024) return bytes + ' bytes'
-  if (bytes < 1024 ** 2) return Math.round(bytes / 1024) + ' KiB'
-  if (bytes < 1024 ** 3) return (bytes / 1024 ** 2).toFixed(1) + ' MiB'
-  return (bytes / 1024 ** 3).toFixed(1) + ' GiB'
+  if (bytes < 1024 ** 2) return Math.round(bytes / 1024) + ' KB'
+  if (bytes < 1024 ** 3) return (bytes / 1024 ** 2).toFixed(1) + ' MB'
+  return (bytes / 1024 ** 3).toFixed(1) + ' GB'
 }
 
 // Unlocked-session receipts only. Never retain a filename, account, journal
@@ -85,22 +85,22 @@ function journalSize(journal, { counts, photos, backup, gauge, summary, advice }
   }
   const { snapshotBytes, backupBytes, limitBytes, remainingBytes, averageCheckInBytes, nextMayExceed, level } = estimate
   backup.textContent = 'Estimated encrypted backup · ' + size(backupBytes) + (journal.draft ? ' including your draft' : '')
-  const limit = limitBytes / 1024 ** 2 + ' MiB'
+  const limit = limitBytes / 1024 ** 2 + ' MB'
   const balance = remainingBytes === 0 ? 'at the limit' :
     size(Math.abs(remainingBytes)) + (remainingBytes < 0 ? ' over' : ' left')
   // Near the byte boundary both sides can round to the same displayed size.
   summary.textContent = Math.abs(remainingBytes) < 1024 ** 2 / 20 ?
-    'Estimated size · ' + balance + ' (' + limit + ' per version)' :
-    'Estimated ' + size(snapshotBytes) + ' of ' + limit + ' per version · ' + balance
+    'Your journal is close to the ' + limit + ' sync limit · ' + balance :
+    'Your journal is about ' + size(snapshotBytes) + '. Up to ' + limit + ' can sync · ' + balance
   gauge.hidden = false
   gauge.max = limitBytes
   gauge.value = Math.min(snapshotBytes, limitBytes)
   gauge.setAttribute('aria-valuetext', summary.textContent)
   advice.className = level === 'normal' ? 'hint' : 'problem'
   if (level === 'over') {
-    advice.textContent = 'This version is too large to sync. Download and verify an encrypted backup. You can keep working locally while space allows.'
+    advice.textContent = 'Your journal is too large to sync. Download and verify an encrypted backup. You can keep working locally while space allows.'
   } else if (level === 'at') {
-    advice.textContent = 'This version just fits. Adding data can stop sync. Download and verify an encrypted backup now.'
+    advice.textContent = 'Your journal just fits. Adding data can stop sync. Download and verify an encrypted backup now.'
   } else {
     const growth = averageCheckInBytes ? 'Your saved check-ins average ' + size(averageCheckInBytes) + ' each. ' : ''
     const warning = nextMayExceed ? 'Another check-in of that size would exceed the sync limit. ' :
@@ -110,50 +110,42 @@ function journalSize(journal, { counts, photos, backup, gauge, summary, advice }
   advice.hidden = !advice.textContent
 }
 
-function qualityControls(ctx, signal) {
+// Local previews and version limits only matter to a journal that can sync.
+const usesDrive = ctx => !!ctx.sync && (!!GOOGLE_CLIENT_ID || ctx.sync.read().enabled)
+
+// The size of new photos belongs to Capture settings, where it is used.
+function localCopies(ctx, signal) {
   const id = ctx.vault.storageId ?? ctx.vault.journalId
   const message = status()
-  function selector(label, values, current, save) {
-    const field = node('label', label, 'stack')
-    const select = node('select')
-    for (const [value, text] of values) {
-      const option = node('option', text)
-      option.value = String(value)
-      select.append(option)
-    }
-    select.value = String(current)
-    select.onchange = async () => {
-      select.disabled = true
-      message.textContent = 'Saving…'
-      try {
-        await save(select.value)
-        current = select.value
-        message.textContent = 'Photo quality saved.'
-      } catch {
-        select.value = String(current)
-        message.textContent = 'Could not save. Check this browser’s storage and try again.'
-      } finally { if (!signal.aborted) select.disabled = false }
-    }
-    field.append(select)
-    return field
+  const field = node('label', 'Photo size kept on this device', 'stack')
+  const select = node('select')
+  for (const edge of localSizes) {
+    const option = node('option', edge ? 'Smaller copy · ' + edge + ' px' : 'Full size')
+    option.value = String(edge)
+    select.append(option)
   }
-  return block('Photo quality',
-    selector('New photos and Drive JPEGs', Object.entries(PHOTO_QUALITY).map(([key, preset]) =>
-      [key, preset.label + ' · ' + preset.edge + ' px']), ctx.get().prefs.quality ?? 'balanced',
-      value => ctx.update(journal => { journal.prefs.quality = value })),
-    selector('On this device after readable sync', localSizes.map(edge =>
-      [edge, edge ? edge + ' px' : 'Keep full size']), localEdge(id), value => {
-        setLocalEdge(id, Number(value))
-        ctx.sync?.changed()
-      }),
-    hint('Sizes limit the longest side. New captures stay encrypted at full saved size until readable sync verifies the Drive copy. Smaller local copies replace eligible originals, including older photos. Existing previews stay as saved. Use Get HD to keep one at full size.'),
+  select.value = String(localEdge(id))
+  select.onchange = () => {
+    if (signal.aborted) return
+    try {
+      setLocalEdge(id, Number(select.value))
+      message.textContent = 'Photo size saved.'
+      ctx.sync.changed()
+    } catch {
+      message.textContent = 'Could not save. Check this browser’s storage and try again.'
+    }
+    select.value = String(localEdge(id))
+  }
+  field.append(select)
+  return block('Save space here', field,
+    hint('Used only with readable photos in Drive sync. After the full photo is safely in your Drive, this device keeps a smaller copy to save space. This includes older photos. You can download a full photo again from Drive sync.'),
     message)
 }
 
-function storageDetails(root, ctx, show, signal) {
+function storageDetails(root, ctx, signal) {
   const counts = node('p'), photos = hint(''), backup = hint('')
   const gauge = node('meter', '', 'hs-setting-meter')
-  gauge.setAttribute('aria-label', 'Estimated size of one encrypted Drive version')
+  gauge.setAttribute('aria-label', 'Journal size compared with the sync limit')
   const summary = node('p'), advice = node('p')
   advice.setAttribute('role', 'status')
   let snapshot
@@ -168,7 +160,9 @@ function storageDetails(root, ctx, show, signal) {
       journalSize(journal, { counts, photos, backup, gauge, summary, advice })
     }
     mode.textContent = storageMode(ctx)
-    limitBlock.hidden = !!ctx.sync?.read().readable
+    const syncs = usesDrive(ctx)
+    mode.hidden = copies.hidden = !syncs
+    limitBlock.hidden = !syncs || ctx.sync.read().readable
     if (!google) return
     const { enabled, result, stale } = ctx.sync.read()
     cloud.disabled = stale || result.kind === 'loading'
@@ -176,14 +170,14 @@ function storageDetails(root, ctx, show, signal) {
       ctx.drive?.connection ? 'Manage Drive sync' : 'Reconnect Google Drive'
   }
   const limitBlock = block('Drive sync limit', summary, gauge, advice,
-    hint('Each version includes all saved check-ins, earlier photos and reviews. Drafts stay local.'),
-    button('Backups & export', () => show('backups')))
+    hint('Every sync saves a complete copy with all check-ins, earlier photos and reviews. Drafts stay on this device.'))
+  const copies = ctx.sync ? localCopies(ctx, signal) : group('stack')
   root.append(mode)
   if (google) {
     root.append(state, node('p', 'Sync encrypted check-ins across devices. Choose readable photos in Drive sync to save space.'), row(cloud))
     ctx.sync.mountStatus(state, signal)
   } else {
-    root.append(hint('Google Drive is unavailable in this build. You can keep using this browser and transfer an encrypted backup.'))
+    root.append(node('p', 'Your journal is saved in this browser only. For a spare copy, download an encrypted backup under Backups & export.'))
   }
   ctx.sync?.subscribe(refresh, signal)
   refresh()
@@ -191,25 +185,27 @@ function storageDetails(root, ctx, show, signal) {
   const capacity = status(), persistence = status()
   let storage
   try { storage = globalThis.navigator?.storage } catch { /* Storage APIs can be restricted. */ }
-  const keep = button('Request persistent storage', async () => {
+  const keep = button('Ask the browser to keep it', async () => {
     keep.disabled = true
     persistence.textContent = 'Asking this browser…'
     try {
       const granted = await storage.persist()
-      if (!signal.aborted) showPersistence(granted)
+      if (signal.aborted) return
+      showPersistence(granted)
+      if (!granted) persistence.textContent = 'The browser did not agree this time. It may once you install Hair Stills or use it more often. Keep a backup.'
     } catch {
-      if (!signal.aborted) persistence.textContent = 'Could not request persistence. Keep an encrypted backup.'
+      if (!signal.aborted) persistence.textContent = 'The browser could not answer. Keep an encrypted backup.'
     } finally { keep.disabled = false }
   })
   keep.hidden = true
   function showPersistence(granted) {
     keep.hidden = granted || !storage?.persist
-    persistence.textContent = granted ? 'Persistent storage granted. Clearing site data still erases this copy.' :
-      'This browser may reclaim space. Keep a backup even if you request persistent storage.'
+    persistence.textContent = granted ? 'The browser agreed to keep your journal when space runs low. Clearing site data still erases it.' :
+      'If this device runs low on space, the browser may remove your journal. You can ask it not to. Keep a backup either way.'
   }
   root.append(
-    qualityControls(ctx, signal), limitBlock,
-    block('This browser', counts, capacity, persistence, keep,
+    copies, limitBlock,
+    block('This browser', counts, hint('Choose the size of new photos in Capture settings.'), capacity, persistence, keep,
       disclosure('Photo and backup sizes', photos, backup)),
   )
   async function estimate() {
@@ -237,11 +233,11 @@ function storageDetails(root, ctx, show, signal) {
   void checkPersistence()
 }
 
-function download(file, extension, signal) {
+function download(file, extension, signal, name = 'Hair-Stills-' + today()) {
   signal.throwIfAborted()
   const link = node('a')
   link.href = URL.createObjectURL(file)
-  link.download = 'Hair-Stills-' + today() + '.' + extension
+  link.download = name + '.' + extension
   const release = () => {
     clearTimeout(timer)
     URL.revokeObjectURL(link.href)
@@ -250,6 +246,11 @@ function download(file, extension, signal) {
   const timer = setTimeout(release, 60000)
   signal.addEventListener('abort', release, { once: true })
   link.click()
+}
+
+function photoExport(ctx, label) {
+  return group('stack', button(label, () => ctx.go('drive'), '', 'drive'),
+    hint('Choose dates and review JPEGs before saving them separately.'))
 }
 
 function backupDetails(root, ctx, signal, summaries) {
@@ -265,10 +266,12 @@ function backupDetails(root, ctx, signal, summaries) {
   file.accept = '.enc,application/octet-stream'
   const picker = node('label', 'Backup file', 'hs-setting-picker')
   picker.append(file)
+  let chosen = ''
   file.onchange = () => {
     const selected = file.files[0]
     file.value = ''
     if (!selected) return
+    chosen = selected.name.toLowerCase()
     return run(verified, 'Checking the file and every photo…', async () => {
       receipts.get(vault)?.delete('verification')
       summaries()
@@ -305,10 +308,10 @@ function backupDetails(root, ctx, signal, summaries) {
     } catch (error) {
       if (signal.aborted) return
       if (output === verified) {
-        const reason = error?.code === 'DIFFERENT_JOURNAL' ?
-          'Choose a file made from this journal.' :
+        const reason = !chosen.endsWith('.enc') ? 'It is not a Hair Stills backup. Those end in .enc.' :
+          error?.code === 'DIFFERENT_JOURNAL' ? 'Choose a file made from this journal.' :
           'Check that the download is complete and uses this journal’s password.'
-        output.textContent = receipt(vault, 'verification', 'Could not verify this file. ' + reason + ' Nothing was restored.', false)
+        output.textContent = receipt(vault, 'verification', 'Could not verify this file. ' + reason + ' Your journal and other backups are not affected.', false)
         summaries()
       } else {
         output.textContent = ['CONFLICT', 'VIEW_STALE'].includes(error?.code) ?
@@ -341,55 +344,68 @@ function backupDetails(root, ctx, signal, summaries) {
       void ctx.privateData?.record(backup ? 'backup' : 'export')
       const scope = backup ? 'Encrypted backup' : format.toUpperCase() + (includeText ? ' with text' : ' without notes or review text')
       return receipt(vault, backup ? 'backup' : 'readable', scope + ' · ' + size(data.size) +
-        ' · Download requested. Check your saved file.')
+        ' · Download requested. Look in your downloads for the file that starts with Hair-Stills.' +
+        (backup ? ' Then choose it under Verify a downloaded backup to check that the copy is complete.' : ''))
     })
   }
 
+  const added = group('stack')
   root.append(block('Encrypted backup', node('p', describe(counts)),
+    ...(counts.photos ? [] : [node('p', 'There are no photos in your journal yet, so this copy would not contain any.', 'problem')]),
+    hint('Keep this file somewhere else too, such as another device, a USB drive or a cloud folder. With the file and your password you can open your journal again if this device is lost.'),
     hint('Includes earlier photos, drafts, notes and saved reviews at the quality available here. Keep the original password separately.'),
-    ...(counts.previews ? [node('p', ctx.sync?.read().readable ? 'This download includes local previews. Use Download full Drive backup in Drive sync for full photos without drafts.' : 'Some photos have only previews here. Get HD in Drive sync before backing up if you need the full saved photos.', 'problem')] : []),
+    ...(counts.previews ? [node('p', ctx.sync?.read().readable ? 'This download includes smaller photo copies. For full photos without drafts, choose Download full Drive backup in Drive sync.' : 'Some photos here are smaller copies. To back up the full photos, download them from Drive sync first.', 'problem')] : []),
     encrypted, progress,
     disclosure('Verify a downloaded backup', hint('Choose a file from this journal. Verification checks its contents locally without replacing anything.'), picker),
     verified,
-    disclosure('Restore on another device', node('p', 'Use a fresh browser profile or device. Choose Restore a local backup and enter the original password. Check your photos and notes before removing the old copy.'))),
+    disclosure('Restore on another device', node('p', 'Use a fresh browser profile or device. Choose Restore a local backup and enter the original password. Check your photos and notes before removing the old copy.')), added),
   block('Readable copies', node('p', 'Anyone with these files can read them. Choose a private destination.'),
-    disclosure('Export readable data', hint('JSON and CSV include all saved dates, observations, events, review findings and photo references. They omit images, drafts and settings. They cannot restore your journal.'),
+    disclosure('Export readable data', hint('Choose CSV to open the list in a spreadsheet, or JSON for other software. Both include all saved dates, observations, events, review findings and photo references. They omit images, drafts and settings. They cannot restore your journal.'),
       include, row(json, csv), readable),
-    button('Export photos', () => ctx.go('drive'), '', 'drive'),
-    hint('Choose dates and review JPEGs before saving them separately.')))
+    photoExport(ctx, 'Export photos')))
+  return extension(added, ctx.openBackupImport)
 }
 
-function privacyDetails(root, ctx, show, signal, summaries) {
-  const mode = status()
-  const refresh = () => { mode.textContent = storageMode(ctx) }
+function privacyDetails(root, ctx, signal) {
+  const mode = node('p', '', '', 'privacy-drive'), drive = hint('')
+  const google = block('Google Drive', mode, drive, hint('Older Drive versions can still hold entries you deleted.'))
+  const signIn = hint('If you connect Google Drive, our sign-in service handles the connection, not your journal.')
+  function refresh() {
+    const { enabled, paused, readable } = ctx.sync?.read() ?? {}
+    google.hidden = signIn.hidden = !usesDrive(ctx)
+    mode.textContent = !enabled && !paused ? 'Off. No journal copy is syncing.' : storageMode(ctx)
+    drive.textContent = readable ?
+      'You chose readable photos. Anyone with access to those files in your Drive can see current and earlier photos.' :
+      'With sync on, Google stores encrypted copies it cannot open. It can see file sizes, identifiers and upload times. If you choose readable photos, anyone with access to those files can see them.'
+  }
   refresh()
   ctx.sync?.subscribe(refresh, signal)
-  const recent = group('stack')
-  function refreshReceipts() {
-    const log = receipts.get(ctx.vault)
-    recent.replaceChildren(...(log?.size ? [...log.values()].map(entry => hint(entry.message)) : [hint('No Settings activity to show.')]))
-  }
-  refreshReceipts()
   const policy = node('a', 'Privacy policy')
   policy.href = './privacy.html'
   policy.target = '_blank'
-  policy.rel = 'noopener'
-  const management = group('stack')
-  root.append(node('p', 'Anyone using this unlocked browser can see your journal. Lock it when you finish.'),
-    row(button('Journal access', () => show('access')), button('Backups & export', () => show('backups'))),
-    disclosure('Where your data goes',
-      block('This browser', hint('Your encrypted journal includes photos, earlier versions, saved reviews and any draft. Clearing site data can erase it. The host receives web requests when you load or update the app.')),
-      block('Google Drive', mode, hint('Journal sync encrypts saved data. With readable sync, anyone with access to the linked JPEGs can see current and earlier photos. Google can see file sizes, identifiers and upload times. Older versions can retain deleted entries. Drafts stay here until saved or discarded.'),
-        button('Storage & sync', () => show('storage'))),
-      block('Exports', hint('Exported JPEGs, JSON and CSV are readable outside the journal. Anyone with access to the destination can open them.')),
-      block('Optional AI', hint('OpenAI receives what you choose to send. Charges and retention policies may apply. Manual use needs no AI account. Clear a saved key separately in Provider & model.'),
-        row(button('Provider & model', () => show('ai')), button('Review before sending', () => show('review')))), policy),
-    disclosure('Recent Settings activity', hint('Latest download requests, verification and deletion in this unlocked session only.'), recent),
-    block('Manage your data', hint('Delete individual check-ins in Journal. Review earlier photo versions in Trends.'), management,
-      disclosure('Remove copies when leaving Hair Stills',
-        node('p', 'Keep and verify a backup first if you need one. Pause sync on each device. Lock the journal and clear site data for this address in every browser profile.'),
-        node('p', 'Remove Drive files and empty their Trash separately. Check readable exports, downloaded backups and any shared copies. Revoke access in your Google Account connections. Deleting here cannot recall data already sent to a provider.'))))
+  policy.rel = 'noopener noreferrer'
+  root.append(node('p', 'Only you, unless you share a copy. These are all the places your photos and notes can be.'),
+    block('This device', node('p', 'Anyone who can unlock this journal, or who picks up the device while it is open.'),
+      hint('Photos, earlier versions, notes and drafts are encrypted here with your password.')),
+    google,
+    block('Files you save', node('p', 'Anyone who has the file.'),
+      hint('Exported photos, JSON and CSV open without a password. An encrypted backup needs yours.')),
+    block('OpenAI', node('p', 'Only what you send from Chat or photo analysis.'),
+      hint('Nothing goes there unless you add a key and send. OpenAI may keep requests under its own policies.')),
+    block('OpenDoers', node('p', 'We never receive your photos, notes or password.'),
+      hint('The hosting service receives normal web requests when you load or update the app.'), signIn),
+    policy)
+}
+
+function deleteDetails(root, ctx, signal, summaries) {
+  const management = group('stack'), drive = usesDrive(ctx)
+  root.append(node('p', 'To remove one check-in, use the menu beside its date in Journal.'), management,
+    disclosure('Remove every copy when leaving Hair Stills',
+      node('p', 'Keep and verify a backup first if you need one. ' + (drive ? 'Pause sync on each device. ' : '') + 'Lock the journal and clear site data for this address in every browser profile.'),
+      node('p', (drive ? 'Remove Drive files and empty their Trash separately. Revoke access in your Google Account connections. ' : '') +
+        'Check exported files, downloaded backups and any shared copies. Deleting here cannot recall data already sent to a provider.')))
   const result = status()
+  result.textContent = receipts.get(ctx.vault)?.get('deletion')?.message ?? ''
   function choices() {
     const snapshot = ctx.get()
     const counts = inventory(snapshot)
@@ -415,10 +431,9 @@ function privacyDetails(root, ctx, show, signal, summaries) {
         try {
           await deleteReviewed({ ...ctx, signal }, snapshot, scope)
           const text = receipt(ctx.vault, 'deletion', (all ? 'Entries' : 'Saved reviews') +
-            ' deleted here. Check sync status for other devices.')
+            ' deleted here.' + (drive ? ' Check sync status for other devices.' : ''))
           if (signal.aborted) return
           result.textContent = text
-          refreshReceipts()
           summaries()
         } catch (error) {
           if (signal.aborted) return
@@ -433,7 +448,8 @@ function privacyDetails(root, ctx, show, signal, summaries) {
       confirmation.replaceChildren(node('strong', all ? 'Delete every entry in this journal?' : 'Delete every saved review?'),
         node('p', all ? 'This removes check-ins, all photo versions, notes, events, observations, reviews and any draft. Your settings, custom angles and journal access remain.' :
           'Your photos, check-ins, observations and draft will stay.'),
-        node('p', 'You cannot undo this. Deletions can sync to other devices. Older Drive versions, backups, exports and provider copies remain.'),
+        node('p', 'You cannot undo this. ' + (drive ? 'Deletions can sync to other devices. Older Drive versions remain. ' : '') +
+          'Backups, exported files and anything sent to OpenAI remain.'),
         row(cancel, accept))
       confirmation.onkeydown = event => {
         if (event.key === 'Escape' && !cancel.disabled) {
@@ -460,26 +476,41 @@ function extension(root, mount) {
 function accessDetails(root, ctx) {
   const actions = row(button('Lock journal', () => ctx.lock()), button('Log out', () => ctx.logOut()))
   if (ctx.switchAccount) actions.append(button('Switch account', () => ctx.switchAccount()))
-  root.append(hint('Lock your journal before sharing this device.'))
+  const result = status('lock-status')
   const panel = group('stack')
-  root.append(panel, actions)
+  root.append(node('p', 'Your journal locks by itself after a while without use. Use Lock journal to close it right away before you step away or share this device.'),
+    result, panel, actions)
+  // The shell's own handler runs between these two. It puts the old value back
+  // when the browser could not save the choice.
+  let chosen
+  panel.addEventListener('change', ({ target }) => { chosen = target.value }, true)
+  panel.addEventListener('change', ({ target }) => {
+    if (target.id !== 'lock-delay') return
+    result.textContent = target.value !== chosen ? '' :
+      'Saved. Locks after ' + chosen + (chosen === '1' ? ' minute' : ' minutes') + ' without use.'
+  })
   return ctx.openAccess(panel)
 }
 
-function updateDetails(root, ctx) {
+function appDetails(root, ctx) {
   const snapshot = ctx.getUpdates()
   const offline = node('p', '', '', 'offline')
   const check = button('Check for updates', () => ctx.checkUpdate(), '', 'update-check')
   const now = button('Update now', () => ctx.updateNow(), 'primary', 'settings-update-now')
   now.hidden = !snapshot.ready
   check.disabled = !!(snapshot.checking || snapshot.applying)
-  root.append(node('strong', 'Hair Stills ' + APP_VERSION), offline,
+  const credit = node('a', 'by OpenDoers', 'hm-byline')
+  credit.href = 'https://weopendoers.org/'
+  credit.target = '_blank'
+  credit.rel = 'noopener noreferrer'
+  root.append(row(node('strong', 'Hair Stills ' + APP_VERSION), credit), offline,
     row(check, now, button('What’s new', () => ctx.whatsNew(), 'quiet', 'settings-whats-new')),
+    status('update-settings-status'),
+    hint('Finish active work and close other Hair Stills tabs before updating. Keep a recent backup.'),
     disclosure('Offline files and versions', row(button('Verify offline files', () => {}, '', 'verify-offline'),
       button('Skip this build', () => {}, '', 'skip-build'),
       button('Use previous build', () => {}, '', 'rollback')),
-    node('small', '', 'hint', 'build-choices')), status('update-settings-status'),
-    hint('Finish active work and close other Hair Stills tabs before updating. Keep a recent backup.'),
+    node('small', '', 'hint', 'build-choices')),
     block('Install Hair Stills',
       node('p', 'On your phone, open Share or the browser menu and choose Add to Home Screen. On a computer, look for Install in the address bar or browser menu.'),
       hint('Install options depend on your browser. An installed app may have separate storage. Check your journal and offline readiness there before clearing anything.')))
@@ -490,38 +521,110 @@ const intervals = new Map([
   [0, 'Off'], [7, 'Weekly'], [14, 'Every 2 weeks'], [30, 'Every 30 days'], [90, 'Every 90 days'],
 ])
 
-function reminderDetails(root, ctx, summaries) {
-  const field = node('label', 'Check-in reminder', 'hs-setting-picker')
+const repeats = { 7: 'WEEKLY', 14: 'WEEKLY;INTERVAL=2', 30: 'DAILY;INTERVAL=30', 90: 'DAILY;INTERVAL=90' }
+
+// Calendars can sync and show events on a lock screen. Name neither hair nor
+// this app. A time without a zone means 9 in the morning wherever the user is.
+export function reminderFile(date, days, now = new Date()) {
+  const stamp = now.toISOString().replace(/[-:]|\.\d+/g, '')
+  return new Blob([[
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//OpenDoers//Check-in//EN', 'BEGIN:VEVENT',
+    'UID:' + crypto.randomUUID(), 'DTSTAMP:' + stamp, 'DTSTART:' + date.replaceAll('-', '') + 'T090000', 'DURATION:PT15M',
+    'RRULE:FREQ=' + repeats[days], 'SUMMARY:Photo check-in', 'BEGIN:VALARM', 'ACTION:DISPLAY',
+    'DESCRIPTION:Photo check-in', 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR', '',
+  ].join('\r\n')], { type: 'text/calendar' })
+}
+
+function reminderDetails(root, ctx, signal, summaries) {
+  const field = node('label', 'How often', 'hs-setting-picker')
   const select = node('select', '', '', 'reminder-days')
   for (const [days, label] of intervals) {
     const option = node('option', label)
     option.value = String(days)
     select.append(option)
   }
-  select.value = String(reminderDays(ctx))
+  const next = node('strong', '', '', 'reminder-next')
   const result = status()
+  const show = date => new Date(date + 'T12:00:00').toLocaleDateString('en-US', { dateStyle: 'long' })
+  let first = ''
+  const add = button('Add to calendar', () => {
+    if (signal.aborted || !first) return
+    download(reminderFile(first, reminderDays(ctx)), 'ics', signal, 'photo-check-in')
+    result.textContent = 'Calendar file requested. Look in your downloads and open photo-check-in.ics to add the reminder.'
+  }, 'primary', 'reminder-calendar')
+  const calendar = block('Get an alert', hint('Hair Stills cannot alert you while it is closed. Your calendar can. This saves a repeating event called “Photo check-in” at 9:00 in the morning. To stop or change it later, edit the event in your calendar.'), add)
+  function refresh() {
+    const days = reminderDays(ctx)
+    select.value = String(days)
+    next.hidden = calendar.hidden = !days
+    const latest = ctx.get().sessions.map(session => session.date).sort().at(-1)
+    const due = nextCheckIn(latest ?? today(), days)
+    const overdue = !!due && due <= today()
+    first = overdue ? nextCheckIn(today(), days) : due
+    next.textContent = !due ? '' : overdue ? 'Your next check-in is due now.' : 'Next check-in: ' + show(due)
+  }
   select.onchange = () => {
-    if (ctx.signal.aborted) return
+    if (signal.aborted) return
     const saved = setReminderDays(ctx, Number(select.value))
-    select.value = String(reminderDays(ctx))
+    refresh()
     result.textContent = saved ? 'Saved in this browser.' : 'Could not save this reminder. Check browser storage.'
     summaries()
   }
+  refresh()
   field.append(select)
-  root.append(field, hint('Journal shows the next date based on your latest check-in. This browser won’t send notifications or emails.'), result)
+  root.append(node('p', 'Choose how often to take photos. The next date appears each time you open Hair Stills, counted from your latest check-in. You can also add an alert to your calendar.'),
+    field, next, result, calendar)
 }
 
-function aboutDetails(root, ctx) {
-  const credit = node('a', 'by OpenDoers', 'hm-byline')
-  credit.href = 'https://weopendoers.org/'
-  const policy = node('a', 'Privacy policy')
-  policy.href = './privacy.html'
-  for (const link of [credit, policy]) {
-    link.target = '_blank'
-    link.rel = 'noopener noreferrer'
+const reviewContents = {
+  text: 'Your question and any earlier text you select.',
+  photos: 'Your question, any earlier text you select and the photos you choose.',
+  analysis: 'The photos you choose, their dates and what to look for.',
+}
+
+// The choice in a review dialog writes the same record. A change here only
+// stores the preference. Every request still starts with a tap on Send.
+function reviewDetails(root, ctx, signal, summaries) {
+  const message = status('review-status')
+  const list = group('hs-setting-list')
+  function render() {
+    list.replaceChildren(...Object.keys(reviewGroups).map(id => {
+      const choice = reviewChoice(ctx, id)
+      const name = choice.label
+      const input = node('input', '', 'hs-switch', 'review-' + id)
+      input.type = 'checkbox'
+      input.setAttribute('role', 'switch')
+      input.checked = !choice.skip
+      input.disabled = !choice.available
+      const state = hint('')
+      const describeState = () => { state.textContent = input.checked ? 'Ask every time' : 'Send without review' }
+      describeState()
+      input.onchange = () => {
+        if (signal.aborted) return
+        const ask = input.checked
+        let saved = ask ? choice.restore() : true
+        if (!ask) try { choice.remember() } catch { saved = false }
+        if (!saved) input.checked = !ask
+        describeState()
+        message.textContent = !saved ? 'Could not change review for ' + name.toLowerCase() + '. Check browser storage and try again.' :
+          ask ? name + ': you’ll check each request before it is sent.' :
+            name + ': tapping Send now goes straight to OpenAI without a review and may cost money. Nothing has been sent.'
+        summaries()
+      }
+      const field = node('label', '', 'hs-review-row')
+      field.append(group('', node('strong', name), hint('Sends: ' + reviewContents[id]), state), input)
+      return field
+    }))
   }
-  root.append(row(node('strong', 'Hair Stills ' + APP_VERSION), credit),
-    row(button('What’s new', () => ctx.whatsNew()), button('Privacy & data', () => ctx.privacy())), policy)
+  render()
+  globalThis.addEventListener?.('storage', event => {
+    if (event.key && !event.key.startsWith('hair-stills-review-')) return
+    render()
+    summaries()
+  }, { signal })
+  root.append(node('p', 'When this is on, you see exactly what will go to OpenAI and what it may cost before you send. Turn it off to send with one tap.'),
+    list, message,
+    hint('“Don’t ask again” in a review changes the same setting. Sending without review needs a key saved here or kept until lock. With a one-time key you still see the review. You can always preview a request.'))
 }
 
 const paths = {
@@ -532,9 +635,11 @@ const paths = {
   reminders: 'M4 17h16c-2-2-2-4-2-7a6 6 0 0 0-12 0c0 3 0 5-2 7M10 20q2 3 4 0M12 2v2',
   ai: 'M10 4c1 7 2 8 9 9-7 1-8 2-9 9-1-7-2-8-9-9 7-1 8-2 9-9ZM19 2v6m-3-3h6',
   usage: 'M3 3v18h18M8 16v-5m5 5V6m5 10V9',
+  delete: 'M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6m4-6v6',
+  activity: 'M4 6h.1M4 12h.1M4 18h.1M9 6h11M9 12h11M9 18h11',
+  chats: 'M4 4h16v12H10l-5 4v-4H4ZM8 8h8M8 12h5',
   review: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM8 12l3 3 5-6',
-  updates: 'M3 11a9 9 0 0 1 16-5l2 2m0-5v5h-5M21 13a9 9 0 0 1-16 5l-2-2m0 5v-5h5',
-  about: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM12 11v5m0-9v.4',
+  updates: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM12 11v5m0-9v.4',
   next: 'm9 6 6 6-6 6',
   back: 'm15 6-6 6 6 6',
   close: 'M6 6l12 12M6 18 18 6',
@@ -548,16 +653,24 @@ function symbol(name) {
 }
 
 const sections = [
-  ['Journal', 'storage', 'Storage & sync'],
-  ['Journal', 'access', 'Journal access'],
-  ['Journal', 'privacy', 'Privacy center'],
-  ['Journal', 'backups', 'Backups & export'],
-  ['Journal', 'reminders', 'Check-in reminders'],
+  ['Data & backup', 'storage', 'Storage & sync'],
+  ['Data & backup', 'backups', 'Backups & export'],
+  ['Data & backup', 'delete', 'Delete data'],
+  ['Access & privacy', 'access', 'Journal access'],
+  ['Access & privacy', 'privacy', 'Who can see your data'],
+  ['Access & privacy', 'activity', 'Activity log'],
   ['AI', 'ai', 'Provider & model'],
-  ['AI', 'usage', 'Usage & cost'],
   ['AI', 'review', 'Review before sending'],
-  ['App', 'updates', 'Install & updates'],
-  ['App', 'about', 'About Hair Stills'],
+  ['AI', 'usage', 'Usage & cost'],
+  ['AI', 'chats', 'Chat history'],
+  ['App', 'reminders', 'Check-in reminders'],
+  ['App', 'updates', 'About & updates'],
+]
+
+// The sample lives in memory. List only what a visitor can change or use there.
+const sampleSections = [
+  ['Data & backup', 'backups', 'Export photos'],
+  ['App', 'updates', 'About & updates'],
 ]
 
 export function mountSettings(root, ctx) {
@@ -583,8 +696,12 @@ export function mountSettings(root, ctx) {
   panel.append(content)
   let selected = '', controller, cleanup, groupName, list, scroll = 0
   const sample = ctx.demo || !ctx.vault
+  const available = sample ? sampleSections : sections
+  let usage = ''
 
-  for (const [category, id, name] of sections) {
+  if (sample) index.append(group('hs-setting-sample', node('p', 'You’re in the example, so only a few settings apply. Your own journal has more, including backups, reminders and a password.'),
+    button('Exit sample', () => ctx.lock(), '', 'settings-lock')))
+  for (const [category, id, name] of available) {
     if (groupName !== category) {
       groupName = category
       list = group('hs-setting-list')
@@ -606,18 +723,29 @@ export function mountSettings(root, ctx) {
     const ai = sample ? null : aiSummary(ctx)
     if (ai) rows.get('ai').action.title = ai.model + ' · ' + ai.status
     const labels = {
-      storage: sample ? 'Sample' : storageMode(ctx, true),
-      backups: !verification ? '' : verification.ok ? 'Verified' : 'Check failed',
+      storage: sample ? '' : storageMode(ctx, true),
+      // A failed check describes one chosen file, not the backups as a whole.
+      backups: verification?.ok ? 'Verified' : '',
       reminders: sample ? '' : intervals.get(reminderDays(ctx)),
-      ai: sample ? 'Sample' : ai.status === 'Check key' ? ai.status : 'OpenAI',
-      usage: sample ? '' : ai.usage,
-      review: sample ? 'Sample' : Object.keys(reviewGroups).some(id => reviewChoice(ctx, id).skip) ? 'Custom' : 'Ask first',
+      ai: sample ? '' : ai.status,
+      usage,
+      review: sample ? '' : ['Ask first', 'Custom', 'Custom', 'Off'][Object.keys(reviewGroups).filter(id => reviewChoice(ctx, id).skip).length],
       updates: updates.ready ? 'Update available' : APP_VERSION,
     }
     for (const [id, { summary }] of rows) summary.textContent = labels[id] ?? ''
   }
 
-  if (!sample) sessionFor(ctx).events.addEventListener('change', summaries, { signal })
+  if (!sample) {
+    sessionFor(ctx).events.addEventListener('change', summaries, { signal })
+    const log = ctx.privateData?.usage
+    const refreshUsage = () => log.read().then(usageLabel, () => '').then(label => {
+      if (signal.aborted) return
+      usage = label
+      summaries()
+    })
+    log?.watch(refreshUsage, signal)
+    if (log) void refreshUsage()
+  }
   function disposePanel() {
     controller?.abort()
     cleanup?.()
@@ -660,70 +788,29 @@ export function mountSettings(root, ctx) {
     controller = new AbortController()
     const detail = controller.signal
     if (id === 'updates') {
-      updateDetails(content, ctx)
-    } else if (id === 'about') {
-      aboutDetails(content, ctx)
-    } else if (id === 'review') {
-      content.append(node('p', 'Choose “Don’t ask again” when you send to skip that review for this journal in this browser.'))
-      if (sample) content.append(hint('Sample replies run on this device. Nothing is sent.'))
-      else {
-        const message = status('review-status')
-        const list = group('hs-setting-list')
-        function render() {
-          list.replaceChildren()
-          for (const id of Object.keys(reviewGroups)) {
-            const choice = reviewChoice(ctx, id)
-            const name = node('strong', choice.label)
-            const info = hint(choice.skip ? 'Send directly' : 'Ask every time')
-            const row = group('hs-review-row', group('', name, info))
-            if (choice.skip) {
-              const reset = button('Ask again', () => {
-                if (detail.aborted) return
-                if (!choice.restore()) {
-                  message.textContent = 'Could not restore review. Check browser storage and try again.'
-                  return
-                }
-                reset.remove()
-                info.textContent = 'Ask every time'
-                message.textContent = 'Review restored for ' + choice.label + '.'
-                name.tabIndex = -1
-                name.focus()
-                summaries()
-              })
-              reset.setAttribute('aria-label', 'Ask again for ' + choice.label)
-              row.append(reset)
-            }
-            list.append(row)
-          }
-        }
-        render()
-        globalThis.addEventListener?.('storage', event => {
-          if (event.key && !event.key.startsWith('hair-stills-review-')) return
-          render()
-          summaries()
-        }, { signal: detail })
-        content.append(list, message, hint('Direct sending needs a session or saved key. You can still preview each request. OpenAI may charge for requests and retain data.'))
-      }
+      appDetails(content, ctx)
     } else if (sample) {
-      content.append(node('p', 'This sample uses fictional check-ins in memory. Changes disappear when you exit. Personal storage, Google Drive and AI are unavailable.'))
-      if (id === 'backups') content.append(button('Export sample photos', () => ctx.go('drive')))
-      if (id === 'access') content.append(button('Exit sample', () => ctx.lock(), 'quiet', 'settings-lock'))
+      content.append(photoExport(ctx, 'Export sample photos'))
     } else if (id === 'storage') {
-      storageDetails(content, ctx, show, detail)
+      storageDetails(content, ctx, detail)
     } else if (id === 'backups') {
-      backupDetails(content, ctx, detail, summaries)
-      cleanup = extension(content, ctx.openBackupImport)
+      cleanup = backupDetails(content, ctx, detail, summaries)
+    } else if (id === 'delete') {
+      deleteDetails(content, ctx, detail, summaries)
     } else if (id === 'privacy') {
-      privacyDetails(content, ctx, show, detail, summaries)
-      cleanup = extension(content, ctx.openPrivateData)
+      privacyDetails(content, ctx, detail)
+    } else if (id === 'activity' || id === 'chats') {
+      cleanup = mountPrivateData(content, ctx, id)
     } else if (id === 'access') {
       cleanup = accessDetails(content, ctx)
     } else if (id === 'reminders') {
-      reminderDetails(content, ctx, summaries)
+      reminderDetails(content, ctx, detail, summaries)
     } else if (id === 'ai') {
       cleanup = ctx.openAISettings(content)
+    } else if (id === 'review') {
+      reviewDetails(content, ctx, detail, summaries)
     } else if (id === 'usage') {
-      mountAIUsage(content, ctx)
+      cleanup = mountAIUsage(content, ctx)
     }
     if (focus) focusPanel()
   }
@@ -746,7 +833,7 @@ export function mountSettings(root, ctx) {
     else ctx.closeSettings()
   }, { signal })
   phone.addEventListener('change', () => {
-    if (!phone.matches && !selected) return show('storage', false)
+    if (!phone.matches && !selected) return show(available[0][1], false)
     if (!index.hidden) scroll = index.scrollTop
     const focusDetail = selected && (phone.matches ? index.contains(document.activeElement) : document.activeElement === back)
     layout()
@@ -754,8 +841,8 @@ export function mountSettings(root, ctx) {
     if (!index.hidden) index.scrollTop = scroll
   }, { signal })
   if (!sample) ctx.sync?.subscribe(summaries, signal)
-  const section = ctx.options?.section
-  show(rows.has(section) ? section : phone.matches ? '' : 'storage', false)
+  const section = ctx.options?.section === 'about' ? 'updates' : ctx.options?.section
+  show(rows.has(section) ? section : phone.matches ? '' : available[0][1], false)
   // Extensions capture entry actions during mount. Revisiting a section or
   // refreshing the view with these options must not repeat the action.
   delete ctx.options?.recoverPassword

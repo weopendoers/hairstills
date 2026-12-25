@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import { readFile } from "node:fs/promises"
 import { captureReferences, commitCapture, encodeCaptureJpeg, makePreview, photoEdge, saveCaptureDraft } from "../src/capture.mjs"
-import { qualityHintForPixels, recommendedAngles } from "../src/capture-guidance.mjs"
+import { qualityHintForPixels } from "../src/capture-guidance.mjs"
 import { insightsData } from "../src/insights-data.mjs"
 import { VIEWS, emptyJournal, removeSession, uid } from "../src/shared.mjs"
 import { validate } from "../src/vault.mjs"
@@ -295,11 +295,6 @@ test("undoing an interrupted retake clears its provisional history without delet
   assert.deepEqual(journal.draft.history, original.history)
   commitCapture(journal, journal.draft, original)
   assert.deepEqual(journal.sessions[0].history, original.history)
-})
-
-test("capture recommendations are deterministic, deduplicate views and skip manual-only observations", () => {
-  assert.deepEqual(recommendedAngles(["08", "04", "12", "32", "02", "33", "02", "__proto__"]),
-    ["top", "crown", "left-temple", "right-temple", "part", "scalp"])
 })
 
 test("each built-in angle has distinct original phone placement and target artwork", async () => {

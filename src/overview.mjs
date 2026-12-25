@@ -192,9 +192,12 @@ export function mountOverview(root, ctx, icon) {
     find('#pair-open').disabled = missing
     find('#pair-open').onclick = reference ? open : () => enlarge(current)
     const review = find('#review')
-    review.setAttribute('aria-label','AI review · '+names[view]+' · '+labels.get(current.id))
-    review.disabled = !current.photos[view]
-    find('#review').onclick = () => openSelection(ctx,source,'ai',[current],[view])
+    // Review exactly the photos shown beside the button.
+    const shown = rows.filter(row => row.photos[view])
+    review.setAttribute('aria-label','AI review · '+names[view]+' · '+shown.map(row => labels.get(row.id)).join(' and '))
+    review.disabled = missing
+    review.onclick = () => openSelection(ctx,source,'ai',shown,[view],
+      shown.length > 1 ? {baselineId:reference.id} : {})
     const note = missing ? 'No photos for this angle. Choose another angle or date.' :
       !reference ? 'Repeat this angle at your next check-in.' :
       rows.some(row=>!row.photos[view]) ? 'Only one date has this angle.' :

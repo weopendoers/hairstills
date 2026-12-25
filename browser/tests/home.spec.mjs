@@ -51,3 +51,39 @@ test('the sample hides the reminder shortcut and search is ready for typing', as
   await page.keyboard.type('zzzz');
   await expect(page.getByText('No matching check-ins.')).toBeVisible();
 });
+
+test('AI review from Overview covers both photos shown beside it', async ({ page }) => {
+  await openSample(page);
+  const review = page.locator('#review');
+  const dates = await page.locator('.overview-photos button > span').allTextContents();
+  expect(dates).toHaveLength(2);
+  for (const date of dates) await expect(review).toHaveAccessibleName(new RegExp(date));
+  await review.click();
+  await expect(page).toHaveTitle('Hair Stills · AI review');
+  await expect(page.locator('main')).toContainText('2 photos');
+});
+
+test('an earlier check-in appears among the others after saving', async ({ page }) => {
+  await createJournal(page);
+  for (const [date, hue] of [['2026-03-01', 30], ['2026-01-01', 200]]) {
+    await visit(page, 'Capture');
+    await importPhotos(page, [await syntheticPhoto(page, { hue })]);
+    await page.locator('details', { has: page.getByLabel('Date', { exact: true }) }).locator('summary').first().click();
+    await page.getByLabel('Date', { exact: true }).fill(date);
+    await page.getByRole('button', { name: 'Save check-in' }).click();
+    await expect(page).toHaveTitle('Hair Stills · Journal');
+  }
+  await expect(page.locator('#records .hm-record')).toHaveCount(2);
+  await expect(page.getByText('Saved in this browser')).toBeInViewport();
+});
+
+test('a saved hair length shows with its check-in', async ({ page }) => {
+  await createJournal(page);
+  await visit(page, 'Capture');
+  await importPhotos(page, [await syntheticPhoto(page)]);
+  const length = page.getByLabel(/Hair length/);
+  if (!await length.isVisible()) await page.locator('details', { has: length }).last().locator('summary').first().click();
+  await length.fill('18.5');
+  await page.getByRole('button', { name: 'Save check-in' }).click();
+  await expect(page.locator('#records')).toContainText('18.5 cm long');
+});

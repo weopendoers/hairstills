@@ -160,15 +160,14 @@ test("both editions persist the photo quality alone and read the saved selection
       const control = app.root.querySelectorAll("select").find(node => node.getAttribute("aria-describedby") === "capture-quality-hint")
       const options = app.root.querySelector("form").firstElementChild.children[1]
       assert.equal(options.tag, "details")
-      assert.equal(options.firstElementChild.getAttribute("aria-label"), "Capture settings")
+      assert.equal(options.firstElementChild.querySelector("span").textContent, "Choose angles")
       assert.equal(options.open, false)
-      const summary = options.children[1].firstElementChild
-      assert.equal(summary.firstElementChild.textContent, "Capture settings")
-      assert.equal(summary.children[1].textContent, "Standard · Balanced")
+      const summary = options.querySelectorAll("summary").find(node => node.textContent.startsWith("Photo quality"))
+      assert.equal(summary.textContent, "Photo quality · Balanced")
       assert.equal(control.value, "balanced")
       control.value = "detail"
       control.dispatchEvent(new Event("change"))
-      assert.equal(summary.children[1].textContent, "Standard · Detail")
+      assert.equal(summary.textContent, "Photo quality · Detail")
       const leaving = app.leave()
       app.updates[0].commit()
       assert.equal(await leaving, true)
@@ -214,7 +213,7 @@ test("demo applies the saved quality to a fictional photo and waits until it is 
   assert.equal(await leaving, true)
   assert.notEqual(app.journal().draft.photos.front.id, journal.sessions[0].photos.front.id)
   assert.deepEqual(encodes, [[720, 540, 0.92]])
-  assert.ok(app.root.querySelectorAll("p").some(node => node.textContent.includes("original is small")))
+  assert.ok(app.root.querySelectorAll("p").some(node => node.textContent.includes("photo is small")))
 })
 
 test("navigation waits for a library photo to finish decoding and saving", async context => {
@@ -260,7 +259,7 @@ test("successful save and discard let the guard leave without resurrecting a dra
       if (action === "save") {
         app.root.querySelector("form").dispatchEvent(new Event("submit", { cancelable: true }))
       } else {
-        app.button("Discard draft").click()
+        app.button("Yes, discard draft").click()
       }
       assert.equal(app.updates.length, 1)
       const leaving = action === "discard" ? app.leave() : null
@@ -340,21 +339,126 @@ test("a failed import stays on its angle and shows the saved preview on retry", 
   assert.ok(app.journal().draft.photos.front)
 })
 
-test("guided capture applies the angles for the selected local metrics", async context => {
+function angleChoice(app, name) {
+  return app.root.querySelectorAll("label").find(label => label.className === "capture-choice" &&
+    label.querySelectorAll("span")[1].textContent === name).querySelector("input")
+}
+
+function chooseAngle(app, name, checked = true) {
+  const input = angleChoice(app, name)
+  input.checked = checked
+  input.dispatchEvent(new Event("change"))
+  return input
+}
+
+test("ticking areas sets the angles directly, in a steady order, without a draft", async context => {
   const app = fixture(context)
-  const goals = app.root.querySelectorAll("input").filter(input => input.type === "checkbox")
-  for (const id of ["04", "08"]) {
-    const goal = goals.find(input => input.value === id)
-    goal.checked = true
-    goal.dispatchEvent(new Event("change"))
-  }
-  app.button("Use angles as a template").click()
-  assert.equal(app.activeAngle(), "left-temple")
-  assert.equal(app.document.focused, app.button("Left temple"))
-  app.updates[0].commit()
+  assert.ok(!app.root.querySelectorAll("summary").some(node => /\bAI\b/.test(node.textContent)))
+  assert.deepEqual(["Front", "Top", "Crown", "Back", "Center part"].map(name => angleChoice(app, name).checked),
+    [true, true, true, true, false])
+  chooseAngle(app, "Top", false)
+  chooseAngle(app, "Back", false)
+  chooseAngle(app, "Front", false)
+  assert.equal(app.activeAngle(), "crown")
+  chooseAngle(app, "Left temple")
+  chooseAngle(app, "Front")
+  const last = app.updates.at(-1)
+  last.commit()
   assert.equal(await app.leave(), true)
-  assert.deepEqual(app.journal().prefs.views, ["left-temple", "right-temple", "part"])
+  assert.deepEqual(app.journal().prefs.views, ["front", "crown", "left-temple"])
   assert.equal(app.journal().draft, null)
+  app.button("Continue to photos").click()
+  assert.equal(app.document.focused, app.button("Crown"))
+})
+
+test("the last angle stays chosen, and a photographed angle stays in the check-in when unticked", async context => {
+  const journal = emptyJournal()
+  journal.prefs.views = ["front"]
+  journal.draft = checkIn()
+  const app = fixture(context, journal)
+  const front = chooseAngle(app, "Front", false)
+  assert.equal(front.checked, true)
+  assert.equal(app.updates.length, 0)
+  assert.ok(app.root.querySelectorAll("p").some(node => node.textContent === "Keep at least one angle."))
+  chooseAngle(app, "Crown")
+  chooseAngle(app, "Front", false)
+  assert.ok(app.button("Front"))
+  assert.ok(app.root.querySelectorAll("p").some(node => node.textContent.startsWith("Front stays in this check-in")))
+  app.updates.at(-1).commit()
+  assert.equal(await app.leave(), true)
+  assert.deepEqual(app.journal().prefs.views, ["crown"])
+  assert.deepEqual(Object.keys(app.journal().draft.photos), ["front", "top"])
+})
+
+test("saved custom angles and their order load, and an unticked custom angle can return", async context => {
+  const journal = emptyJournal()
+  const custom = { id: "custom-" + uid(), label: "Scar" }
+  journal.prefs.custom = [custom]
+  journal.prefs.views = ["back", custom.id, "front"]
+  validate(journal)
+  const app = fixture(context, journal)
+  const tabs = () => app.root.querySelectorAll("button").filter(node => node.dataset.view).map(node => node.textContent)
+  assert.deepEqual(tabs(), ["Back", "Scar", "Front"])
+  chooseAngle(app, "Scar", false)
+  assert.deepEqual(tabs(), ["Back", "Front"])
+  chooseAngle(app, "Scar")
+  app.updates.at(-1).commit()
+  assert.equal(await app.leave(), true)
+  assert.deepEqual(app.journal().prefs.views, ["back", custom.id, "front"])
+  assert.deepEqual(app.journal().prefs.custom, [custom])
+})
+
+test("Undo never removes a new photo from an angle out of view, and names a change elsewhere", async context => {
+  const journal = emptyJournal()
+  journal.sessions.push(checkIn())
+  const app = fixture(context, journal, true)
+  mockLibraryCodec(context, app, async () => ({ width: 720, height: 540, close() {} }))
+  app.button("Add sample photo").click()
+  await tick()
+  app.updates[0].commit()
+  await tick()
+  app.button("Top").click()
+  assert.equal(app.button("Undo change to Front").hidden, true)
+  app.button("Front").click()
+  app.button("Delete photo").click()
+  app.updates[1].commit()
+  await tick()
+  assert.equal(app.button("Undo").hidden, false)
+  app.button("Top").click()
+  app.button("Undo change to Front").click()
+  app.updates[2].commit()
+  await tick()
+  assert.equal(app.activeAngle(), "front")
+  assert.ok(app.journal().draft.photos.front)
+})
+
+test("length or notes without a photo explain what is missing beside a disabled save", async context => {
+  const app = fixture(context)
+  const save = app.button("Save check-in")
+  const explains = () => app.root.querySelectorAll("p").some(node =>
+    !node.hidden && node.textContent.startsWith("Add a photo to save this check-in."))
+  assert.equal(save.hidden, true)
+  assert.equal(explains(), false)
+  const length = app.details.querySelectorAll("label").find(label =>
+    label.firstElementChild.textContent === "Hair length in cm (optional)").querySelector("input")
+  length.value = "12"
+  length.dispatchEvent(new Event("input"))
+  assert.equal(save.hidden, false)
+  assert.equal(save.disabled, true)
+  assert.equal(explains(), true)
+  const asks = () => app.root.querySelectorAll("p").some(node => node.textContent.includes("Check the hair length. 8,000 cm"))
+  assert.equal(asks(), false)
+  length.value = "8000"
+  length.dispatchEvent(new Event("input"))
+  assert.equal(asks(), true)
+  length.value = "12"
+  length.dispatchEvent(new Event("input"))
+  assert.equal(asks(), false)
+  const leaving = app.leave()
+  app.updates[0].commit()
+  assert.equal(await leaving, true)
+  assert.deepEqual(app.journal().draft.observations, [{ metric: "32", view: "", value: 12 }])
+  assert.equal(app.journal().sessions.length, 0)
 })
 
 test("optional observations and events use the journal format and survive an interrupted capture", async context => {
@@ -486,7 +590,8 @@ test("one shot reveals the primary save action without opening optional settings
   const app = fixture(context, journal, true)
   mockLibraryCodec(context, app, async () => ({ width: 720, height: 540, close() {} }))
   const form = app.root.querySelector("form")
-  const [header, shot, details, hint, footer] = form.children
+  const [header, shot, details, discard, hint, footer] = form.children
+  assert.equal(discard.hidden, true)
   assert.equal(header.querySelector("details").open, false)
   assert.ok(shot.querySelectorAll("button").includes(app.button("Try camera")))
   assert.ok(shot.querySelectorAll("button").includes(app.button("Add sample photo")))
@@ -497,7 +602,7 @@ test("one shot reveals the primary save action without opening optional settings
   assert.match(app.button("Try camera").className, /primary/)
   assert.equal(details, app.details)
   assert.equal(Boolean(details.open), false)
-  assert.equal(app.detailsLabel(), "Today · Add details")
+  assert.equal(app.detailsLabel(), "Today · Add length or notes")
   assert.ok(details.contains(app.button("Save & review with AI")))
   const save = app.button("Save check-in")
   assert.ok(footer.querySelectorAll("button").includes(save))
@@ -515,6 +620,7 @@ test("one shot reveals the primary save action without opening optional settings
   assert.equal(app.activeAngle(), "front")
   assert.equal(app.button("Front").getAttribute("aria-label"), "Front, photo added")
   assert.equal(hint.hidden, true)
+  assert.equal(Boolean(discard.hidden), false)
   assert.equal(Boolean(details.open), false)
   form.dispatchEvent(new Event("submit", { cancelable: true }))
   app.updates[1].commit()
@@ -569,7 +675,7 @@ test("a timed shutter takes exactly one photo, then offers a live retake with ma
   app.updates[1].commit()
   await tick()
   assert.notEqual(app.journal().draft.photos.front.id, first)
-  app.button("Undo").click()
+  app.button("Undo change to Front").click()
   app.updates[2].commit()
   await tick()
   assert.equal(app.journal().draft.photos.front.id, first)
@@ -627,8 +733,8 @@ test("delete after automatic advance cancels the timer, keeps shooting available
   assert.equal(finder.open, true)
   assert.equal(app.activeAngle(), "top")
   assert.equal(app.button("Done").disabled, true)
-  assert.equal(app.document.focused, app.button("Undo"))
-  app.button("Undo").click()
+  assert.equal(app.document.focused, app.button("Undo change to Front"))
+  app.button("Undo change to Front").click()
   app.updates[2].commit()
   await tick()
   assert.equal(app.journal().draft.photos.front.id, id)
@@ -651,7 +757,7 @@ test("undo at the photo limit returns to a visible angle when the temporary empt
   app.updates[0].commit()
   await tick()
   assert.equal(app.activeAngle(), "front")
-  app.button("Undo").click()
+  app.button("Undo change to Angle 0").click()
   app.updates[1].commit()
   await tick()
   assert.equal(app.activeAngle(), custom[0].id)
@@ -1247,6 +1353,8 @@ test("cancel leaves the saved check-in untouched and undo preserves a later manu
   journal.sessions.push(existing)
   const app = fixture(context, journal, false, { editId: existing.id })
   mockLibraryCodec(context, app, async () => ({ width: 2000, height: 1500, close() {} }))
+  assert.equal(app.activeAngle(), "front")
+  app.button("Crown").click()
   for (const cancel of [true, false]) {
     const dialog = chooseFiles(app, [file(), file()])
     await tick()
@@ -1295,11 +1403,11 @@ test("Save and review opens only the committed draft without sending a request",
   assert.deepEqual(app.navigation, [{page:"ai",options:{sessionIds:[id],views:["front","top"]}}])
 })
 
-test("switching templates saves only angles and cannot block a later edit", async context => {
+test("changing angles saves only angles and cannot block a later edit", async context => {
   const journal = emptyJournal()
   journal.sessions.push(checkIn())
   const app = fixture(context, journal)
-  selectField(app, "Template", "Quick")
+  chooseAngle(app, "Back", false)
   app.updates[0].commit()
   assert.equal(await app.leave(), true)
   assert.equal(app.journal().draft, null)
@@ -1308,10 +1416,10 @@ test("switching templates saves only angles and cannot block a later edit", asyn
   assert.ok(edit.button("Save changes"))
 })
 
-test("changing a template during an unsaved note keeps draft and preferences together", async context => {
+test("changing angles during an unsaved note keeps draft and preferences together", async context => {
   const app = fixture(context)
   app.enterNotes("Fictional note")
-  selectField(app, "Template", "Quick")
+  chooseAngle(app, "Back", false)
   app.updates[0].commit()
   assert.equal(await app.leave(), true)
   assert.equal(app.journal().draft.notes, "Fictional note")
@@ -1742,7 +1850,7 @@ test("a targeted retake saved at a different angle leaves Capture for the saved 
     view: "top", returnToAI: { sessionIds: [], views: ["top"], metrics: ["01"] }
   })
   mockLibraryCodec(context, app, async () => ({ width: 720, height: 540, close() {} }))
-  app.button("Show template angles").click()
+  app.button("Show all my angles").click()
   app.button("Front").click()
   app.button("Add sample photo").click()
   await tick()
@@ -1826,7 +1934,7 @@ test("invalid details entered while notes save keep Capture open until corrected
         assert.equal(await corrected, true)
         assert.equal(app.journal().draft.observations[0].value, 0)
       } else {
-        app.button("Discard draft").click()
+        app.button("Yes, discard draft").click()
         app.updates[1].commit()
         await tick()
         assert.deepEqual(app.destinations, ["journal"])
@@ -1849,7 +1957,7 @@ test("a saved photo deletion stays visible and recoverable after leaving the edi
     edit.button("Delete photo").click()
     edit.updates[0].commit()
     await tick()
-    assert.equal(edit.button("Undo").hidden, false)
+    assert.equal(edit.button("Undo change to Top").hidden, false)
     assert.ok(!edit.button("Restore saved Top"))
     edit.enterNotes("Keep my other edits.")
     const leaving = edit.leave()
