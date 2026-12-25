@@ -168,7 +168,9 @@ test('ratings with different hair conditions all stay on the chart until they ca
   await page.getByRole('combobox', { name: /^Check-in/ }).selectOption({ index: 2 });
   await page.getByLabel('Description').selectOption({ index: 3 });
   await page.getByRole('button', { name: 'Save reading' }).click();
-  await expect(volume.getByRole('button', { name: /Full silhouette · Hair condition not recorded, not compared/ })).toBeVisible();
+  // The latest rating leads. The older one stays beside it, marked as separate.
+  await expect(volume.locator('.tr-headline strong')).toHaveText('Full silhouette');
+  await expect(volume.getByRole('button', { name: /Dry hair, not compared/ })).toBeVisible();
   await volume.getByRole('button', { name: 'Add hair condition' }).click();
   await page.getByRole('dialog').getByRole('combobox').selectOption('Dry');
   await page.getByRole('button', { name: 'Save hair condition' }).click();
