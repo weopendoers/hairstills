@@ -500,6 +500,13 @@ export function mountAI(root, ctx) {
       return
     }
 
+    // Say this before anyone spends time choosing photos.
+    if (!ctx.demo && !session.key && !session.device) {
+      const needs = panel('Before you start', 'This is optional. It needs your own OpenAI key, a paid access code from an OpenAI account. OpenAI charges that account for each request, and you see an estimate before you send. Compare and Trends work without it.')
+      needs.append(button('Set up a key', () => ctx.go('settings', { section: 'ai' })))
+      page.append(needs)
+    }
+
     const datesPanel = panel('Check-ins', 'One for a baseline, two or more to compare.')
     const dateChoices = element('div', '', 'ai-choices ai-sessions')
     const anglesPanel = panel('Angles', 'Compare matching angles across dates.')
