@@ -473,9 +473,19 @@ function extension(root, mount) {
 function accessDetails(root, ctx) {
   const actions = row(button('Lock journal', () => ctx.lock()), button('Log out', () => ctx.logOut()))
   if (ctx.switchAccount) actions.append(button('Switch account', () => ctx.switchAccount()))
-  root.append(hint('Lock your journal before sharing this device.'))
+  const result = status('lock-status')
   const panel = group('stack')
-  root.append(panel, actions)
+  root.append(node('p', 'Your journal locks by itself once this page has been out of sight for a while, such as behind another tab, in a minimized window or on a locked phone. While the page is still visible, it stays open. Use Lock journal before you step away or share this device.'),
+    result, panel, actions)
+  // The shell's own handler runs between these two. It puts the old value back
+  // when the browser could not save the choice.
+  let chosen
+  panel.addEventListener('change', ({ target }) => { chosen = target.value }, true)
+  panel.addEventListener('change', ({ target }) => {
+    if (target.id !== 'lock-delay') return
+    result.textContent = target.value !== chosen ? '' :
+      'Saved. Locks ' + chosen + (chosen === '1' ? ' minute' : ' minutes') + ' after this page goes out of sight.'
+  })
   return ctx.openAccess(panel)
 }
 
@@ -537,7 +547,7 @@ function reminderDetails(root, ctx, signal, summaries) {
   const add = button('Add to calendar', () => {
     if (signal.aborted || !first) return
     download(reminderFile(first, reminderDays(ctx)), 'ics', signal, 'photo-check-in')
-    result.textContent = 'Calendar file requested. Open it to add the reminder.'
+    result.textContent = 'Calendar file requested. Look in your downloads and open photo-check-in.ics to add the reminder.'
   }, 'primary', 'reminder-calendar')
   const calendar = block('Get an alert', hint('Hair Stills cannot alert you while it is closed. Your calendar can. This saves a repeating event called “Photo check-in” at 9:00 in the morning. To stop or change it later, edit the event in your calendar.'), add)
   function refresh() {

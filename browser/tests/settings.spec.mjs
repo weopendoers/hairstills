@@ -188,7 +188,9 @@ test('keeps the reminder and activity choices, and the lock delay', async ({ pag
   await panel(page).getByRole('button', { name: 'Keep an activity log' }).click();
   await expect(panel(page).getByText('Recording is on.')).toBeVisible();
   await open(page, 'Journal access');
+  await expect(panel(page).getByText(/While the page is still visible, it stays open/)).toBeVisible();
   await panel(page).getByLabel(/Lock after time/).selectOption('1');
+  await expect(panel(page).getByText('Saved. Locks 1 minute after this page goes out of sight.')).toBeVisible();
   await relock(page);
   await visit(page, 'Settings');
   await open(page, 'Check-in reminders');

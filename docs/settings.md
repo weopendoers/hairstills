@@ -67,6 +67,8 @@ For a length change, filter observations to metric `32` and the same view. Join 
 
 ## Privacy and deletion
 
+**Journal access** states that the lock timer starts when the page leaves the screen. An open, visible journal stays unlocked. Changing the timer confirms the saved time.
+
 **Who can see your data** lists every place photos and notes can be: this device, Google Drive in its current state, files you save, OpenAI and OpenDoers. The optional [Activity log](private-data.md) is the only activity record. Backups and Delete data also show the result of their latest action until you lock. Those results omit filenames, accounts and record content. A new verification replaces the previous result, including when the new file fails verification. Counts describe the checked file. They can differ from your open journal.
 
 Delete individual check-ins in Journal. To remove all saved reviews or all entries, open **Delete data**, review the scope and confirm or cancel. Deleting all entries also clears the draft, earlier photos, events, observations and pinned baseline. Access, custom angles and other preferences remain. A newer journal revision requires another review. Deletions can sync. Earlier Drive versions, exported files, backups and provider-held copies require separate attention. Follow the guidance in **Remove every copy when leaving Hair Stills**.
