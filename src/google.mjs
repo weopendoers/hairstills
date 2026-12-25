@@ -1,4 +1,5 @@
-import { accountSlot, recoverySlot } from './accounts.mjs'
+import { accountSlot, recoverySlot, matchesJournalSlot } from './accounts.mjs'
+import * as vaultStore from './vault.mjs'
 
 const origin = 'https://hairstills.weopendoers.org'
 const callback = origin + '/oauth-return'
@@ -50,7 +51,7 @@ export async function beginGoogle(client, signal, resume = null, win = window, s
   }
 }
 
-export async function returnGoogle(client, win = window, send = fetch) {
+export async function returnGoogle(client, win = window, send = fetch, originalId = vaultStore.originalId) {
   if (win.location?.origin !== origin) return {}
   const fragment = win.location.hash
   if (!fragment?.startsWith('#hsreturn=')) {
@@ -87,7 +88,8 @@ export async function returnGoogle(client, win = window, send = fetch) {
         !Number.isSafeInteger(expires)||expires<=Date.now()||expires>Date.now()+86400000 ||
         typeof email!=='string'|| !/^[!-~]{1,320}$/.test(email) ||
         typeof accountId!=='string'|| !/^[\w-]{1,128}$/.test(accountId)) throw Error()
-    if (valid(flow.resume) && await accountSlot(accountId)!==flow.resume && await recoverySlot(accountId)!==flow.resume)
+    if (valid(flow.resume) && await accountSlot(accountId)!==flow.resume && await recoverySlot(accountId)!==flow.resume &&
+        !await matchesJournalSlot(accountId, flow.resume, originalId))
       return {error:'Choose the Google account linked to this journal.'}
     ctrl.signal.throwIfAborted()
     return {connection:{token,expires,email,accountId},resume:flow.resume,selection:flow.selection}

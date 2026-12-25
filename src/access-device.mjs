@@ -1,9 +1,11 @@
 import { mountPassword } from './access.mjs'
 import { deviceAvailable } from './passkey.mjs'
+import { mountPasswordSettings } from './password-settings.mjs'
 
-// Mount only in Settings for the active personal vault. No credential prompt
-// until the user explicitly submits the form with their current password.
-export function mountDeviceSettings(container, { signal, vault, beginTask, assertCurrent, privateData }) {
+// Mount only in Settings for the active personal vault. Opening this panel
+// checks availability without starting a credential prompt.
+export function mountDeviceSettings(container, ctx) {
+  const { signal, vault, beginTask, assertCurrent, privateData } = ctx
   if (signal?.aborted) return () => {}
   const controller = new AbortController()
   const operation = controller.signal
@@ -14,8 +16,8 @@ export function mountDeviceSettings(container, { signal, vault, beginTask, asser
   }
   const panel = element('section')
   panel.className = 'panel stack'
-  const title = element('h2', 'Device unlock')
-  const status = element('p', 'Checking device unlock…')
+  const title = element('h2', 'Face ID or passkey')
+  const status = element('p', 'Checking this browser…')
   status.setAttribute('role', 'status')
   const details = element('p')
   const action = element('button')
@@ -23,11 +25,14 @@ export function mountDeviceSettings(container, { signal, vault, beginTask, asser
   const form = element('form')
   form.className = 'stack'
   form.autocomplete = 'off'
-  const label = element('label', 'Password')
+  const label = element('label', 'Journal password')
   const input = element('input')
   input.type = 'password'
   input.required = true
   input.autocomplete = 'current-password'
+  input.autocapitalize = 'off'
+  input.spellcheck = false
+  input.minLength = 6
   input.maxLength = 256
   label.append(input)
   const submit = element('button')
@@ -36,11 +41,26 @@ export function mountDeviceSettings(container, { signal, vault, beginTask, asser
   cancel.type = 'button'
   form.append(label, submit, cancel)
   panel.append(title, status)
+  container.className = 'stack'
   container.replaceChildren(panel)
+
+  let copy, passwordPanel, setDevice
+  if (ctx.changePassword) {
+    passwordPanel = element('section')
+    passwordPanel.className = 'panel stack'
+    container.append(passwordPanel)
+    setDevice = mountPasswordSettings(passwordPanel, ctx, {
+      signal: operation, refreshDevice: () => refresh(),
+      setBusy(busy) {
+        panel.inert = busy
+        if (copy) copy.inert = busy
+        if (busy) input.value = ''
+      },
+    })
+  }
 
   // Offer an offline copy with a new password without rewriting the
   // live journal or its backups, advancing Drive, or changing any passkey.
-  let copy
   if (vault.passwordCopy) {
     copy = element('details')
     const summary = element('summary', 'Save a copy with a new password')
@@ -103,15 +123,16 @@ export function mountDeviceSettings(container, { signal, vault, beginTask, asser
       const enabled = await vault.hasDeviceUnlock()
       const available = enabled || await deviceAvailable()
       if (operation.aborted) return
+      setDevice?.(enabled)
       if (!available) {
-        status.textContent = 'Device unlock is unavailable here. Use your password.'
+        status.textContent = 'Face ID or passkey unlock is unavailable here. Use your journal password.'
         return
       }
       status.textContent = enabled ? 'On in this browser.' : 'Off in this browser.'
       details.textContent = enabled
-        ? 'Turning this off removes the unlock shortcut here. Your passkey may remain in your password manager. Other devices and open sessions stay unchanged.'
-        : 'Only use a private device. Anyone who can use this passkey and verify with your screen lock may open this journal. Keep your password for backups and other devices.'
-      action.textContent = enabled ? 'Turn off device unlock' : 'Set up device unlock'
+        ? 'Hair Stills prompts automatically when you open this journal. You can cancel and enter your password. Turning this off removes the shortcut here. The passkey may stay in your password manager.'
+        : 'Set up a passkey for an automatic prompt when you open this journal. Anyone who can use this passkey with your screen lock can open the journal and change its password. Keep your password for manual unlock and backups.'
+      action.textContent = enabled ? 'Turn off Face ID or passkey' : 'Set up Face ID or passkey'
       submit.textContent = enabled ? 'Confirm and turn off' : 'Create and verify a passkey'
       action.onclick = () => {
         panel.replaceChildren(title, details, form, status)
@@ -123,8 +144,9 @@ export function mountDeviceSettings(container, { signal, vault, beginTask, asser
       }
       form.onsubmit = async event => {
         event.preventDefault()
-        if (operation.aborted || submit.disabled) return
+        if (operation.aborted || submit.disabled || panel.inert) return
         const finish = beginTask?.()
+        if (passwordPanel) passwordPanel.inert = true
         submit.disabled = input.disabled = cancel.disabled = true
         status.textContent = enabled ? 'Removing device unlock…' : 'Verifying device unlock…'
         try {
@@ -141,6 +163,7 @@ export function mountDeviceSettings(container, { signal, vault, beginTask, asser
               : 'Couldn’t change device unlock. You can still use your password.'
         } finally {
           finish?.()
+          if (passwordPanel) passwordPanel.inert = false
           input.value = ''
           submit.disabled = input.disabled = cancel.disabled = false
           if (!operation.aborted && form.isConnected) input.focus()

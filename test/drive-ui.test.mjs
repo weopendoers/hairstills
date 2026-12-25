@@ -794,3 +794,83 @@ test('an independent local recovery downloads the chosen Drive snapshot without 
   assert.equal(downloads,1)
   assert.deepEqual(opened,[identity,null])
 })
+
+test('Drive picker authenticates the chosen saved journal without resetting its sync checkpoint',async t=>{
+  const {root}=rootAndHead()
+  mockGlobal(t,'document',{createElement:tag=>new Element(tag)})
+  const account=fictionalAccount()
+  const first={...await backupIdentity(initialBackup),id:'first',parents:[],created:1}
+  const second={...first,id:'second',parents:['first'],created:2}
+  const vault={journal:emptyJournal()}
+  let opened
+  const clean=mountGoogleStart(root,{
+    client:'fixture',signal:new AbortController().signal,returned:account,autoStart:true,browseOnly:true,
+    connect:()=>({listJournals:async()=>[first,second],downloadJournal:async()=>initialBackup}),
+    async selectJournal(active,file,blob,password){
+      assert.equal(active,account)
+      assert.equal(file,second)
+      assert.equal(blob,initialBackup)
+      assert.equal(password,'fictional drive')
+      return vault
+    },
+    restoreVault:()=>assert.fail(),getCheckpoint:()=>assert.fail(),
+    onOpen:(...args)=>{opened=args},
+  })
+  t.after(clean)
+  await t.waitFor(()=>assert.ok(button(root,'Open Drive journal')))
+  assert.equal(button(root,'Start a separate journal'),undefined)
+  walk(root).find(n=>n.type==='password').value='fictional drive'
+  await submit(root)
+  assert.deepEqual(opened,[vault,account])
+})
+
+test('Drive sync requires a destination choice and rechecks the listing before enabling separate sync',async t=>{
+  const {root}=rootAndHead()
+  mockGlobal(t,'document',{createElement:tag=>new Element(tag)})
+  const connection=fictionalAccount()
+  const first={...await backupIdentity(initialBackup),id:'first',parents:[],created:1}
+  const files=[first]
+  let enabled=false
+  const sync={
+    read:()=>({enabled,result:{kind:'off'},statusText:''}),
+    subscribe(fn){fn();return ()=>{}},
+    async configure(value){enabled=value},
+  }
+  const controller=new AbortController()
+  const clean=mountSync(root,{
+    drive:{connection},signal:controller.signal,sync,async assertCurrent(){},
+    get:()=>emptyJournal(),vault:{journalId:'other'},openMerged:()=>assert.fail(),
+  },{client:'fictional',connect:()=>({list:async()=>[],listJournals:async()=>files})})
+  t.after(()=>{controller.abort();clean()})
+  await t.waitFor(()=>assert.ok(button(root,'Merge with Drive journal')))
+  assert.equal(button(root,'Turn on journal sync'),undefined)
+  await activate(button(root,'Merge with Drive journal'))
+  assert.ok(button(root,'Preview merge'))
+  await activate(button(root,'Cancel'))
+  await t.waitFor(()=>assert.ok(button(root,'Keep separate')))
+  const turnOn=async()=>{
+    await activate(button(root,'Keep separate'))
+    const box=walk(root).find(n=>n.type==='checkbox'&&visible(n))
+    box.checked=true
+    box.onchange()
+    await activate(button(root,'Turn on journal sync'))
+  }
+  files.push({...first,id:'second',parents:['first'],created:2})
+  await turnOn()
+  assert.equal(enabled,false)
+  await t.waitFor(()=>assert.ok(button(root,'Keep separate')))
+  await turnOn()
+  assert.equal(enabled,true)
+})
+
+test('one incomplete or competing journal cannot hide a healthy merge destination',async()=>{
+  const {mergeCandidates}=await import('../src/drive-merge.mjs')
+  const file={id:'head',journalId:'healthy',parents:[],created:1}
+  const files=[file,{...file,id:'a',journalId:'broken',parents:['missing']},
+    {...file,id:'b',journalId:'fork'},{...file,id:'c',journalId:'fork'}]
+  const api={discoverJournals:async()=>({files,incomplete:new Set(['damaged'])}),
+    journalFile:async()=>{throw Object.assign(Error(),{status:403,filePermission:true})}}
+  assert.deepEqual(await mergeCandidates(api,'source'),{choices:[file],unavailable:3})
+  api.journalFile=async()=>{throw Object.assign(Error(),{status:403})}
+  await assert.rejects(mergeCandidates(api,'source'),{status:403})
+})

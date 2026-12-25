@@ -1,3 +1,4 @@
+import { discoverVersions, mergeCandidates, previewMerge } from './drive-merge.mjs'
 import { mountPassword } from './access.mjs'
 import { GOOGLE_CLIENT_ID } from './config.mjs'
 import { beginGoogle, sealSelection, ExportError } from './google.mjs'
@@ -6,7 +7,7 @@ import { inventory, verifyInventory, PREVIEW_MIN_EDGE, prepareUploads, rememberU
 import { emptyJournal, angleNames } from './shared.mjs'
 import { create, restore } from './vault.mjs'
 import { driveError } from './journal-sync.mjs'
-import { journalFingerprint, journalGraph } from './journal-sync-engine.mjs'
+import { journalFingerprint } from './journal-sync-engine.mjs'
 import { checkpoint, initialCheckpoint } from './journal-sync-state.mjs'
 
 export { createJournalSync } from './journal-sync.mjs'
@@ -494,7 +495,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
     if(ended&&!drive.connection)transferStatus.textContent='Transfer stopped. Reconnect the same Google account to check confirmed copies and continue.'
     if(ended&&drive.connection&&!operation)void run('Checking dates and angles…',refresh)
   },signal)
-  const unmountJournal=sync && mountJournalControls(journal,sync,drive,signal,run)
+  const unmountJournal=sync && mountJournalControls(journal,ctx,run,cloud)
   if(drive.connection){
     waitForExpiry()
     void run('Checking dates and angles…',refresh)
@@ -506,7 +507,182 @@ function versionDate(file) {
   return new Date(file.created).toLocaleString()
 }
 
-function mountJournalControls(root,sync,drive,signal,run){
+// Keep discovery separate from JPEG transfers. A paused or unlinked journal
+// must have a deliberate destination before the first encrypted upload.
+function mergeControls(root,ctx,cloud,refreshChoice){
+  const {drive,sync,signal}=ctx
+  let connection,controller,plan,mode='idle',choices=[],unavailable=0,busy=false
+  const message=hint('')
+  message.setAttribute('role','status')
+  const body=el('div','','stack')
+  const warning=hint('')
+  root.append(warning,message,body)
+  function reset(){
+    controller?.abort()
+    plan?.close()
+    plan=null
+    choices=[]
+    unavailable=0
+    warning.hidden=true
+    connection=null
+    busy=false
+    mode='idle'
+    body.replaceChildren()
+    message.textContent=''
+  }
+  signal.addEventListener('abort',reset,{once:true})
+  function show(text,problem=false){
+    message.textContent=text
+    message.className=problem?'problem':'hint'
+  }
+  function start(){
+    reset()
+    connection=drive.connection
+    controller=new AbortController()
+    const pending=AbortSignal.any([signal,controller.signal])
+    mode='checking'
+    show('Looking for other journals in Drive…')
+    refreshChoice()
+    void (async()=>{
+      try{
+        const result=await mergeCandidates(cloud(pending),ctx.vault.journalId,pending)
+        pending.throwIfAborted()
+        choices=result.choices
+        unavailable=result.unavailable
+        warning.hidden=!unavailable
+        warning.textContent=unavailable?'Some journals have missing or competing versions. Open them separately to resolve sync before merging.':''
+        if(choices.length)offer()
+        else if(unavailable){
+          mode='separate'
+          show('You can still sync this journal separately with its current password.')
+          body.replaceChildren(button('Check Drive again',start))
+        }
+        else {mode='empty';show('This journal keeps its current password when you sync.')}
+      }catch(error){
+        if(pending.aborted)return
+        mode='error'
+        show(driveError(error,'Could not check Drive journals. Reconnect or try again.'),true)
+        body.replaceChildren(button('Check Drive again',start))
+      }
+      refreshChoice()
+    })()
+  }
+  function offer(){
+    mode='choose'
+    show('Drive has another journal. Merge to use its password, or keep this journal separate with its current password.')
+    body.replaceChildren(button('Merge with Drive journal',form,'primary'),button('Keep separate',()=>{
+      mode='separate'
+      show('This journal will sync separately with its current password. Other Drive journals stay unchanged.')
+      body.replaceChildren(button('Review merge options',()=>{offer();refreshChoice()},'quiet'))
+      refreshChoice()
+    }))
+    refreshChoice()
+  }
+  function form(){
+    mode='review'
+    show('Use the password you set for the Drive journal. Google sign-in is complete.')
+    const fields=el('form','','stack')
+    const label=el('label','Drive journal','stack')
+    const versions=el('select')
+    for(const version of choices){
+      const option=el('option',versionDate(version)+' · '+readableSize(version.size)+' · '+version.revision.slice(0,8))
+      option.value=version.id
+      versions.append(option)
+    }
+    versions.value=choices[0].id
+    label.append(versions)
+    const passwordLabel=el('label','Drive journal password','stack')
+    const password=el('input')
+    password.type='password'
+    password.autocomplete='current-password'
+    password.minLength=6
+    password.maxLength=256
+    password.required=true
+    passwordLabel.append(password)
+    const submit=el('button','Preview merge','primary')
+    submit.type='submit'
+    const cancel=button('Cancel',start)
+    fields.append(label,passwordLabel,hint('Preview checks both journals on this device. Nothing uploads until you confirm.'),submit)
+    body.replaceChildren(fields,cancel)
+    password.focus?.()
+    fields.onsubmit=async event=>{
+      event.preventDefault()
+      if(busy||mode!=='review')return
+      const file=choices.find(item=>item.id===versions.value)
+      if(!file)return
+      const pending=controller.signal
+      busy=fields.inert=true
+      show('Checking both journals and photos…')
+      try{
+        const checked=await previewMerge(ctx,cloud(pending),file,password.value,pending)
+        if(pending.aborted){checked.close();return}
+        plan=checked
+        preview(file,pending)
+      }catch(error){
+        if(!pending.aborted)show(error.code==='AUTH'?'That password didn’t open the Drive journal. Check the version and try again.':
+          driveError(error,'Could not check both journals. Keep both copies and retry.'),true)
+      }finally{
+        password.value=''
+        if(!pending.aborted)busy=fields.inert=false
+      }
+    }
+  }
+  function preview(file,pending){
+    mode='confirm'
+    show('Review before syncing to '+connection.email)
+    const {addedSessions,addedReports,duplicates,driveCount,total,bytes}=plan
+    const confirm=button('Merge and sync',async()=>{
+      if(busy||pending.aborted||!plan)return
+      busy=body.inert=true
+      show('Saving and verifying the merged journal here…')
+      const finish=ctx.beginTask()
+      try{
+        const result=await plan.commit()
+        if(pending.aborted){result.vault.close();return}
+        await ctx.openMerged(result,connection)
+      }catch(error){
+        if(pending.aborted)return
+        body.replaceChildren(button('Check both journals again',start))
+        show(driveError(error,'Merge interrupted. Keep your browser data. Check storage and retry with the same journals.'),true)
+      }finally{
+        finish()
+        body.inert=false
+        if(!pending.aborted)busy=false
+      }
+    },'primary')
+    const count=(n,label)=>n+' '+label+(n===1?'':'s')
+    body.replaceChildren(el('strong',count(total,'saved check-in')+' after merge'),
+      hint('Drive · '+count(driveCount,'check-in')+' · '+versionDate(file)),
+      hint('From here · '+count(addedSessions,'new check-in')+' and '+count(addedReports,'review')+'.'+
+        (duplicates?' Skipping '+count(duplicates,'identical record')+'.':'')),
+      hint('Saved photos, notes, reviews, custom angles and favorites will sync in an encrypted copy ('+readableSize(bytes)+'). This can bring back items deleted from Drive. Earlier versions stay available.'),
+      hint('The combined journal uses the Drive baseline and capture settings.'),
+      hint('Use the Drive journal password next time. The original here keeps its password, drafts, chats and device settings. It stays separate with sync off.'),
+      confirm,button('Cancel',start))
+    confirm.focus?.()
+  }
+  return {
+    update(available){
+      root.hidden=!available
+      if(!available){if(connection)reset();return}
+      if(connection!==drive.connection)start()
+    },
+    ready:()=>mode==='empty'||mode==='separate',
+    async verify(pending){
+      if(connection!==drive.connection||!this.ready())throw new ExportError('Check the Drive journals again.')
+      const {choices:found,unavailable:missing}=await mergeCandidates(cloud(pending),ctx.vault.journalId,pending)
+      pending.throwIfAborted()
+      if(connection!==drive.connection||!this.ready()||missing!==unavailable||found.length!==choices.length||
+        found.some(file=>!choices.some(old=>old.id===file.id&&old.journalId===file.journalId))){
+        start()
+        throw new ExportError('Drive changed. Check your sync choice again.')
+      }
+    },
+  }
+}
+
+function mountJournalControls(root,ctx,run,cloud){
+  const {sync,drive,signal}=ctx
   const status=hint('')
   status.setAttribute('role','status')
   const actions=el('div','','row')
@@ -515,7 +691,11 @@ function mountJournalControls(root,sync,drive,signal,run){
   const review=el('div','','stack hm-journal-sync-review')
   const choice=el('input')
   choice.type='checkbox'
-  const enable=button('Turn on journal sync',()=>run('Saving your sync choice…',pending=>sync.configure(true,pending)),'primary')
+  const enable=button('Turn on journal sync',()=>run('Saving your sync choice…',async pending=>{
+    await merge?.verify(pending)
+    if(!choice.checked||enable.hidden)throw new ExportError('Review the sync choice again.')
+    await sync.configure(true,pending)
+  }),'primary')
   const check=el('label','','hm-journal-sync-choice')
   const consent=el('span')
   check.append(choice,consent)
@@ -536,11 +716,20 @@ function mountJournalControls(root,sync,drive,signal,run){
   const retry=button('Sync now',()=>sync.run(),'primary')
   let lastConflict
   const connected=el('strong')
+  const mergeHelp=hint('To merge with another Drive journal, pause sync first.')
+  const mergeBox=el('div','','stack')
+  const merge=ctx.openMerged&&mergeControls(mergeBox,ctx,cloud,refreshChoice)
+  function refreshChoice(){
+    const {enabled,result}=sync.read()
+    const hide=enabled||!drive.connection||result.kind==='loading'||(merge&&!merge.ready())
+    check.hidden=enable.hidden=!!hide
+    if(hide){choice.checked=false;enable.disabled=true}
+  }
   root.append(el('h2','Encrypted journal sync'),connected,
     hint('Sync saved check-ins, photos, preferences and reports. Drafts stay here. Changes to a draft’s source wait until you finish or discard it. Keep your password to unlock the files.'),
     hint('My Drive/OpenDoers/HairStills/Journals holds a full encrypted copy per version, including saved photos. All versions count toward your Drive storage. Earlier copies can include photos you later delete.'),
     hint(folderHint),
-    status,storage,check,actions,review)
+    status,storage,mergeBox,check,actions,mergeHelp,review)
   actions.append(enable,retry,pause)
 
   async function download(file,pending){
@@ -573,10 +762,12 @@ function mountJournalControls(root,sync,drive,signal,run){
       enable.disabled=true
     }
     if(status.textContent!==summary)status.textContent=summary
-    check.hidden=enable.hidden=enabled||!drive.connection||result.kind==='loading'
+    merge?.update(!enabled&&!!drive.connection&&result.kind!=='loading')
+    refreshChoice()
     retry.hidden=!enabled||!drive.connection
     retry.disabled=syncing
     pause.hidden=!enabled
+    mergeHelp.hidden=!enabled||!drive.connection
     if(result.kind==='conflict'&&result!==lastConflict){
       lastConflict=result
       review.replaceChildren(el('h3','Review competing versions'),
@@ -603,7 +794,7 @@ function mountJournalControls(root,sync,drive,signal,run){
 export function mountGoogleStart(root,{
   signal,onOpen,onBack,client=GOOGLE_CLIENT_ID,authorize=beginGoogle,connect=createCloud,returned,
   createVault,restoreVault,getCheckpoint=checkpoint,
-  autoStart=false,copyOnly=false,onAccount=async()=>false,
+  autoStart=false,copyOnly=false,browseOnly=false,browserJournal,selectJournal,selectRecovery,onAccount=async()=>false,
 }){
   root.className='stack hm-settings hm-sync'
   const status=hint('')
@@ -664,38 +855,7 @@ export function mountGoogleStart(root,{
   async function findVersions(){
     status.textContent='Looking for encrypted journals…'
     const api=connect(account.token,pending)
-    const {files,incomplete}=api.discoverJournals ? await api.discoverJournals() :
-      {files:await api.listJournals(),incomplete:new Set()}
-    const groups=new Map()
-    for(const file of files){
-      if(!groups.has(file.journalId))groups.set(file.journalId,[])
-      groups.get(file.journalId).push(file)
-    }
-    const current=[], snapshots=[]
-    let hasObjectHistory=false
-    // Keep the sync engine's strict parent checks for each journal.
-    for(const [id,group] of groups){
-      pending.throwIfAborted()
-      if(!incomplete.has(id)){
-        try{
-          const graph=await journalGraph({
-            listJournals:async()=>group,journalFile:key=>api.journalFile?.(key),
-          },id)
-          // A snapshot head can descend from an incremental version that
-          // the legacy writer cannot see. Permit only disconnected recovery.
-          if([...graph.files.values()].some(file=>file.objectVersion!==undefined)){
-            hasObjectHistory=true
-            snapshots.push(...graph.heads)
-          }else current.push(...graph.heads)
-          continue
-        }catch(error){
-          const deniedParent=error.status===403 && error.filePermission===true
-          if(!deniedParent && !['MISSING_VERSION','JOURNAL_REMOTE','JOURNAL_FOLDER'].includes(error.code))throw error
-          incomplete.add(id)
-        }
-      }
-      snapshots.push(...group)
-    }
+    const {files,incomplete,current,snapshots,hasObjectHistory}=await discoverVersions(api,pending)
     pending.throwIfAborted()
     const latest=(a,b)=>b.created-a.created||a.id.localeCompare(b.id)
     status.textContent=''
@@ -715,10 +875,16 @@ export function mountGoogleStart(root,{
       }
       return
     }
-    if(!files.length&&!incomplete.size)showForm([])
+    const openBrowser=await browserJournal?.(account)
+    pending.throwIfAborted()
+    if(openBrowser)content.append(button(current.length?'Unlock browser journal to review a merge':'Use existing browser journal',openBrowser))
+    if(!files.length&&!incomplete.size){
+      if(browseOnly)content.append(hint('No other Drive journals found. Go back to open the saved journal.'))
+      else showForm([])
+    }
     if(current.length){
       showForm(current.sort(latest))
-      if(!incomplete.size&&!hasObjectHistory){
+      if(!browseOnly&&!incomplete.size&&!hasObjectHistory){
         content.append(button('Start a separate journal',()=>{
           content.replaceChildren(el('strong',account.email),
             hint('A new journal uses a separate password. Existing Drive journals stay in place and need their original password.'))
@@ -745,7 +911,7 @@ export function mountGoogleStart(root,{
       }))
     }
     if(incomplete.size)content.append(button('Check again',()=>open('Checking journals…',findVersions)))
-    content.append(change)
+    if(!browseOnly)content.append(change)
   }
   function input(form,labelText,autocomplete){
     const label=el('label','','stack')
@@ -762,8 +928,8 @@ export function mountGoogleStart(root,{
   const disclosure='This turns on encrypted sync for saved check-ins, photos and reports. Each version is a full copy in My Drive/OpenDoers/HairStills/Journals, and every copy uses Drive storage.'
   function showForm(versions,localOnly=false){
     const fresh=!versions.length
-    const title=localOnly?'Recover on this device':fresh?'Start an encrypted journal':'Restore your encrypted journal'
-    const action=localOnly?'Verify and save locally':fresh?'Create and sync journal':'Restore and sync journal'
+    const title=localOnly?'Recover on this device':fresh?'Start an encrypted journal':browseOnly?'Open a Drive journal':'Restore your encrypted journal'
+    const action=localOnly?'Verify and save locally':fresh?'Create and sync journal':browseOnly?'Open Drive journal':'Restore and sync journal'
     content.append(el('h2',title))
     if(fresh){
       const setup=el('div')
@@ -799,12 +965,12 @@ export function mountGoogleStart(root,{
     if(versions.length>1){
       form.append(hint('Choose the version you want to open. Drive keeps the other versions available.'))
     }else form.append(hint('Saved '+versionDate(versions[0])))
-    const password=input(form,'Password','current-password')
+    const password=input(form,'Drive journal password','current-password')
     const submit=el('button',action,'primary')
     submit.type='submit'
     form.append(hint(localOnly?
       'This snapshot may be older than your last edits. Hair Stills checks the complete journal and photos before saving here. Sync stays off. Nothing is written to Drive.':
-      disclosure),submit)
+      browseOnly?'Saved copies keep their sync settings and local changes. A new copy turns on encrypted sync with this Drive journal.':disclosure),submit)
     content.append(form)
     form.onsubmit=event=>{
       event.preventDefault()
@@ -830,6 +996,8 @@ export function mountGoogleStart(root,{
       vault=createVault?await createVault(password,emptyJournal(),account):await create(password,emptyJournal())
     }else{
       // Never silently resume an old checkpoint when recovering a disconnected copy.
+      if(localOnly)await selectRecovery?.(account)
+      pending.throwIfAborted()
       if(localOnly&&await getCheckpoint(selected.journalId).read()){
         throw new ExportError('This browser already has sync settings for that journal. Use a separate browser profile to recover a local copy.')
       }
@@ -840,6 +1008,15 @@ export function mountGoogleStart(root,{
       pending.throwIfAborted()
       status.textContent='Unlocking and saving journal…'
       back.disabled=true
+      if(!localOnly&&selectJournal){
+        const saved=await selectJournal(account,selected,blob,password)
+        if(saved){
+          if(pending.aborted)saved.close()
+          else onOpen(saved,account)
+          return
+        }
+        pending.throwIfAborted()
+      }
       vault=restoreVault?await restoreVault(blob,password,account):await restore(blob,password)
     }
     if(pending.aborted){vault.close();return}

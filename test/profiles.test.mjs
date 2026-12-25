@@ -1,6 +1,128 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {chooseProfile,previousProfile,rememberProfile} from '../src/profiles.mjs'
+import {chooseProfile,driveTarget,preferDriveTarget,previousProfile,rememberProfile} from '../src/profiles.mjs'
+import {accountSlot,journalSlot,recoverySlot,vaultDatabase} from '../src/accounts.mjs'
+
+const journal = '1a'.repeat(16)
+const different = '2b'.repeat(16)
+const owner = {accountId:'fixture-owner'}
+function journals() {
+  const headers = new Map()
+  const links = new Map()
+  return {headers, links,
+    exists:async ({slot}) => headers.has(slot),
+    originalId:async ({slot}={}) => headers.get(slot) ?? null,
+    checkpoint:id => ({read:async () => links.get(id)}),
+  }
+}
+
+test('Drive selection reuses the matching journal and never replaces an unrelated journal',async()=>{
+  const deps = journals()
+  const primary = {slot:await accountSlot(owner.accountId)}
+  const dedicated = {slot:await journalSlot(owner.accountId,journal)}
+  const select = () => driveTarget(owner.accountId,journal,deps)
+  assert.deepEqual(await select(),primary)
+  deps.headers.set(primary.slot,different)
+  assert.deepEqual(await select(),dedicated)
+  assert.notEqual(dedicated.slot,await recoverySlot(owner.accountId))
+  assert.notEqual(dedicated.slot,await journalSlot('another',journal))
+  assert.notEqual(dedicated.slot,await journalSlot(owner.accountId,different))
+  deps.headers.set(dedicated.slot,different)
+  await assert.rejects(select(),{code:'DRIVE_TARGET'})
+  deps.headers.set(dedicated.slot,journal)
+  deps.headers.delete(primary.slot)
+  assert.deepEqual(await select(),dedicated)
+  deps.headers.set(primary.slot,journal)
+  assert.deepEqual(await select(),primary)
+  await assert.rejects(driveTarget(owner.accountId,null,deps),{code:'DRIVE_TARGET'})
+  await assert.rejects(driveTarget(owner.accountId,journal,{...deps,originalId:async()=>{throw Error('Busy')}}),/Busy/)
+})
+
+test('a linked recovery copy prevents another Drive writer, even when sync is paused',async()=>{
+  const deps = journals()
+  const select = () => driveTarget(owner.accountId,journal,deps)
+  const recovery = {slot:await recoverySlot(owner.accountId)}
+  const primary = {slot:await accountSlot(owner.accountId)}
+  const link = vaultDatabase(recovery) + ':' + journal
+  deps.headers.set(recovery.slot,journal)
+  assert.deepEqual(await select(),primary)
+  for (const enabled of [true,false]) {
+    deps.links.set(link,{...owner,enabled})
+    await assert.rejects(select(),{code:'DRIVE_TARGET',message:/Open recovered copy/})
+  }
+  deps.headers.set(primary.slot,journal)
+  await assert.rejects(select(),{code:'DRIVE_TARGET',message:/Open recovered copy/})
+  deps.links.set(link,{accountId:'another'})
+  await assert.rejects(select(),{code:'DRIVE_TARGET',message:/Google account/})
+  deps.headers.set(recovery.slot,different)
+  assert.deepEqual(await select(),primary)
+})
+
+test('a linked dedicated journal takes precedence over an unlinked primary copy',async()=>{
+  const deps = journals()
+  const primary = {slot:await accountSlot(owner.accountId)}
+  const dedicated = {slot:await journalSlot(owner.accountId,journal)}
+  const link = vaultDatabase(dedicated) + ':' + journal
+  const select = () => driveTarget(owner.accountId,journal,deps)
+  deps.headers.set(dedicated.slot,journal)
+  deps.links.set(link,{...owner,enabled:false})
+  assert.deepEqual(await select(),dedicated)
+  deps.headers.set(primary.slot,journal)
+  assert.deepEqual(await select(),dedicated)
+  deps.links.set(link,{accountId:'another'})
+  await assert.rejects(select(),{code:'DRIVE_TARGET',message:/Google account/})
+  deps.links.set(vaultDatabase(primary) + ':' + journal,owner)
+  assert.deepEqual(await select(),primary)
+})
+
+test('a browser journal with the same ID requires a matching account link before reuse',async()=>{
+  const deps = journals()
+  deps.headers.set(undefined,journal)
+  const select = () => driveTarget(owner.accountId,journal,deps)
+  await assert.rejects(select(),{code:'DRIVE_TARGET'})
+  deps.links.set(journal,{accountId:'another'})
+  await assert.rejects(select(),{code:'DRIVE_TARGET'})
+  deps.links.set(journal,{...owner,enabled:false})
+  assert.deepEqual(await select(),{})
+  deps.headers.set(await accountSlot(owner.accountId),different)
+  assert.deepEqual(await select(),{})
+})
+
+test('Google sign-in verifies opaque preferences against the account and saved journal',async t=>{
+  const storage=Object.getOwnPropertyDescriptor(globalThis,'localStorage')
+  t.after(()=>{if(storage)Object.defineProperty(globalThis,'localStorage',storage);else delete globalThis.localStorage})
+  const data=new Map()
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
+    getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)
+  }})
+  const deps = journals()
+  const primary = {slot:await accountSlot(owner.accountId)}
+  const dedicated = {slot:await journalSlot(owner.accountId,journal)}
+  deps.headers.set(primary.slot,different)
+  deps.headers.set(dedicated.slot,journal)
+  const pick = async () => (await chooseProfile(owner,deps)).options
+  assert.ok(await preferDriveTarget(owner.accountId,journal,dedicated))
+  assert.deepEqual(await pick(),dedicated)
+  assert.doesNotMatch(JSON.stringify([...data]),new RegExp(owner.accountId+'|'+journal))
+  assert.equal((await chooseProfile({accountId:'another'},deps)).saved,false)
+  deps.headers.set(dedicated.slot,different)
+  assert.deepEqual(await pick(),primary)
+  deps.headers.delete(dedicated.slot)
+  assert.deepEqual(await pick(),primary)
+  const wrong = {slot:await journalSlot('another',journal)}
+  assert.equal(await preferDriveTarget(owner.accountId,journal,wrong),false)
+  data.set([...data.keys()][0],wrong.slot)
+  deps.headers.set(wrong.slot,journal)
+  assert.deepEqual(await pick(),primary)
+  deps.headers.set(undefined,journal)
+  assert.ok(await preferDriveTarget(owner.accountId,journal,{}))
+  assert.deepEqual(await pick(),primary)
+  deps.links.set(journal,owner)
+  assert.deepEqual(await pick(),{})
+  assert.ok(await preferDriveTarget(owner.accountId,different,primary))
+  assert.deepEqual(await pick(),primary)
+  assert.equal(data.size,0)
+})
 
 test('select a verified account without claiming another account or unrelated original', async () => {
   const deps={exists:async()=>false,originalId:async()=>'original',

@@ -1,0 +1,180 @@
+const safeErrors = new Set(['PASSWORD_CHANGE', 'AUTH', 'PASSWORD', 'DEVICE', 'DEVICE_CANCELED', 'CONFLICT'])
+
+// The host checks the active vault and Drive version. Only submit invokes
+// verification, so choosing a method never triggers a passkey prompt.
+export function mountPasswordSettings(root, ctx, { signal, refreshDevice, setBusy }) {
+  function element(tag, text = '', style = '') {
+    const node = root.ownerDocument.createElement(tag)
+    node.textContent = text
+    node.className = style
+    return node
+  }
+  function button(text, action) {
+    const node = element('button', text)
+    node.type = 'button'
+    node.onclick = action
+    return node
+  }
+  function field(text, autocomplete) {
+    const label = element('label', text)
+    const input = element('input')
+    input.type = 'password'
+    input.required = true
+    input.minLength = 6
+    input.maxLength = 256
+    input.autocomplete = autocomplete
+    input.autocapitalize = 'off'
+    input.spellcheck = false
+    label.append(input)
+    return { label, input }
+  }
+
+  const title = element('h2', 'Journal password')
+  const hint = element('p', '', 'hint')
+  const status = element('p', '', 'hs-setting-status')
+  status.setAttribute('role', 'status')
+  const change = button('Change password', () => edit(false))
+  const latest = button('Use latest Drive password', () => edit(true))
+  const reconnect = button('Open Drive sync', () => ctx.go('sync'))
+  const form = element('form', '', 'stack')
+  const proof = button('', toggleProof)
+  const current = field('Current journal password', 'current-password')
+  const next = field('New journal password', 'new-password')
+  const repeat = field('Confirm new password', 'new-password')
+  const drive = field('Latest Drive journal password', 'current-password')
+  const rules = element('p', 'Use 6 to 256 characters. Keep your new password somewhere safe.', 'hint')
+  const notice = element('p', '', 'hint')
+  const submit = element('button', '', 'primary')
+  submit.type = 'submit'
+  const cancel = button('Cancel', () => {
+    const opener = adoptDrive ? latest : change
+    reset()
+    status.textContent = ''
+    opener.focus()
+  })
+  form.append(proof, current.label, next.label, repeat.label, rules, drive.label, notice, submit, cancel)
+  root.append(title, hint, change, latest, reconnect, form, status)
+  let enrolled = false, useDevice = false, adoptDrive = false, busy = false, scope, connection
+
+  function clear() {
+    current.input.value = next.input.value = repeat.input.value = drive.input.value = ''
+  }
+  function reset() {
+    clear()
+    form.hidden = true
+    for (const field of [current, next, repeat, drive]) field.input.disabled = true
+    change.hidden = scope === 'blocked'
+    latest.hidden = scope !== 'drive'
+    reconnect.hidden = scope !== 'blocked' || !ctx.go
+  }
+  function update() {
+    if (busy || signal.aborted) return
+    const { enabled, paused, stale, result } = ctx.sync.read()
+    const account = ctx.drive.connection
+    const blocked = paused || stale || result?.kind === 'loading' || (!enabled && result?.kind === 'error') ||
+      (enabled && (!account || account.expires <= Date.now() || result?.kind === 'reconnect'))
+    const mode = blocked ? 'blocked' : enabled ? 'drive' : 'local'
+    if (scope === mode && connection === account) return
+    scope = mode
+    connection = account
+    reset()
+    hint.textContent = blocked ? 'Reconnect the linked account and turn on journal sync before updating this password.' :
+      enabled ? 'Sync all devices before changing your password. Already changed it elsewhere? Use the latest password from your Drive journal.' :
+        'This changes the journal in this browser only.'
+  }
+  function renderProof() {
+    proof.hidden = !enrolled
+    proof.textContent = useDevice ? 'Use current password instead' : 'Use Face ID or passkey instead'
+    current.label.hidden = useDevice
+    current.input.disabled = useDevice || form.hidden
+    submit.textContent = useDevice ? 'Verify with Face ID or passkey' : adoptDrive ? 'Update this device' : 'Save new password'
+    notice.textContent = (adoptDrive ? 'This device will use the latest Drive journal password.' :
+      scope === 'drive' ? 'The new password will apply here and to your synced journal.' : 'Only this browser will change.') +
+      ' Keep the old password for earlier backups' + (scope === 'drive' ? ' and Drive versions.' : '.') +
+      (enrolled ? ' Set up Face ID or your passkey again after this change.' : '')
+  }
+  function toggleProof() {
+    if (!enrolled || busy) return
+    useDevice = !useDevice
+    current.input.value = ''
+    renderProof()
+    if (useDevice) (adoptDrive ? drive : next).input.focus()
+    else current.input.focus()
+  }
+  function edit(adopt) {
+    if (busy || signal.aborted || scope === 'blocked' || (adopt && scope !== 'drive')) return
+    clear()
+    adoptDrive = adopt
+    useDevice = false
+    change.hidden = latest.hidden = true
+    form.hidden = false
+    drive.label.hidden = drive.input.disabled = !adopt
+    for (const field of [next, repeat]) field.label.hidden = field.input.disabled = adopt
+    rules.hidden = adopt
+    status.textContent = ''
+    renderProof()
+    current.input.focus()
+  }
+  function problem(message, field) {
+    status.className = 'problem'
+    status.textContent = message
+    field?.focus()
+  }
+  form.onsubmit = async event => {
+    event.preventDefault()
+    if (busy || root.inert || signal.aborted || form.hidden) return
+    update()
+    if (form.hidden) return
+    const password = adoptDrive ? drive.input : next.input
+    if (!useDevice && !current.input.value) return problem('Enter your current journal password.', current.input)
+    if (password.value.length < 6 || password.value.length > 256 || !password.value.trim()) {
+      return problem('Enter 6 to 256 characters, including a non-space character.', password)
+    }
+    if (!adoptDrive && password.value !== repeat.input.value) {
+      repeat.input.value = ''
+      return problem('Passwords do not match. Confirm the new password again.', repeat.input)
+    }
+    const finish = ctx.beginTask?.()
+    busy = form.inert = submit.disabled = true
+    setBusy(true)
+    status.className = 'hs-setting-status'
+    status.textContent = 'Verifying and updating your journal…'
+    try {
+      const work = ctx.changePassword({
+        currentPassword: useDevice ? '' : current.input.value, useDevice, newPassword: password.value, adoptDrive, signal,
+      })
+      clear()
+      const result = await work
+      if (signal.aborted) return
+      reset()
+      status.textContent = (result.pending ? 'Password changed here. Retry Drive sync before switching devices.' :
+        result.synced ? 'Password updated here and in Drive.' : 'Password updated in this browser.') +
+        ' Download a new encrypted backup.' + (result.deviceRemoved ? ' Set up Face ID or your passkey again.' : '')
+      if (result.deviceRemoved) refreshDevice()
+      change.focus()
+    } catch (error) {
+      if (signal.aborted) return
+      problem(safeErrors.has(error?.code) ? error.message : 'Couldn’t verify the change. Keep both passwords and check your journal before retrying.')
+    } finally {
+      clear()
+      finish?.()
+      if (!signal.aborted) {
+        busy = form.inert = submit.disabled = false
+        setBusy(false)
+        update()
+      }
+    }
+  }
+  signal.addEventListener('abort', () => {
+    clear()
+    form.onsubmit = null
+    root.remove()
+  }, { once: true })
+  update()
+  ctx.sync.subscribe?.(update, signal)
+  return enabled => {
+    enrolled = enabled
+    if (!enabled) useDevice = false
+    renderProof()
+  }
+}

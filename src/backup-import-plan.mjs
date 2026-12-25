@@ -58,7 +58,7 @@ function photoKeys(sessions) {
   return { keys, repeated }
 }
 
-async function compare(current, backup, signal) {
+export async function compareSavedRecords(current, backup, signal) {
   const saved = new Map(current.sessions.map(item => [item.id, item]))
   const reviews = new Map(current.reports.map(item => [item.id, item]))
   const local = photoKeys(current.draft ? [...current.sessions, current.draft] : current.sessions)
@@ -138,7 +138,7 @@ export async function previewBackup(ctx, file, signal) {
   const backup = await vault.readBackup(file)
   check()
   validate(backup)
-  const plan = await compare(current, backup, signal)
+  const plan = await compareSavedRecords(current, backup, signal)
   check()
   await ctx.assertCurrent()
   check()

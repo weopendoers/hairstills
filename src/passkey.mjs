@@ -83,7 +83,7 @@ export async function protectDevice(scope, bytes, signal) {
   return { ...record, wrapped }
 }
 
-export async function openDevice(scope, record, signal) {
+export async function openDevice(scope, record, signal, forRotation = false) {
   if (record?.version !== 1 || typeof record.revision !== 'string' || record.revision.length !== 36 ||
       !validId(record.id) || !(record.input instanceof Uint8Array) || record.input.length !== 32 ||
       !(record.iv instanceof Uint8Array) || record.iv.length !== 12 ||
@@ -93,7 +93,7 @@ export async function openDevice(scope, record, signal) {
   const key = await wrappingKey(record, signal)
   try {
     return await crypto.subtle.unwrapKey('raw', record.wrapped, key, parameters(scope, record),
-      'AES-GCM', false, ['encrypt', 'decrypt'])
+      'AES-GCM', forRotation, ['encrypt', 'decrypt', 'unwrapKey'])
   } catch {
     throw unavailable()
   }

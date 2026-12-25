@@ -104,12 +104,13 @@ test('device settings require explicit confirmation, clear inputs and ignore a l
   await Promise.resolve()
   const [panel] = root.children
   const action = panel.children.at(-1)
-  assert.match(action.textContent, /Turn off/)
+  assert.equal(action.textContent, 'Turn off Face ID or passkey')
+  assert.match(panel.children[2].textContent, /automatically.*cancel and enter your password/)
   assert.equal(calls, 0)
   action.onclick()
   const [, , form, status] = panel.children
   const [label, submit, cancel] = form.children
-  assert.equal(label.textContent, 'Password')
+  assert.equal(label.textContent, 'Journal password')
   const [input] = label.children
   const event = { preventDefault() {} }
   input.value = 'Synthetic entry'
@@ -168,4 +169,162 @@ test('a device-unlocked user can request a separate password copy and cancel bef
   await task
   assert.equal(downloads, 0)
   assert.ok(!a.children[0].value && !b.children[0].value)
+})
+
+async function editor(t, changePassword, { enabled = false, enrolled = false } = {}) {
+  const root = element('div')
+  const controller = new AbortController()
+  const state = { enabled }
+  const drive = { connection: enabled ? { expires: Date.now() + 60000 } : null }
+  let refresh, tasks = 0
+  const vault = { enrolled, async hasDeviceUnlock() { return this.enrolled } }
+  const ctx = {
+    vault, drive, signal: controller.signal, changePassword,
+    sync: { read: () => state, subscribe(update) { refresh = update } },
+    beginTask() { tasks++; return () => tasks-- },
+  }
+  const cleanup = mountDeviceSettings(root, ctx)
+  t.after(cleanup)
+  await Promise.resolve()
+  const [device, panel] = root.children
+  const [, hint, change, latest, , form, status] = panel.children
+  const [proof, current, next, repeat, , driveField, notice, submit, cancel] = form.children
+  const fields = [current, next, repeat, driveField].map(label => label.children[0])
+  const send = form.onsubmit.bind(form, { preventDefault() {} })
+  return { root, controller, device, vault, state, drive, refresh, hint, change, latest, form, status, proof, notice,
+    submit, cancel, send, fields, tasks: () => tasks, empty: () => fields.every(input => !input.value) }
+}
+
+test('change password checks new values exactly and permits only one active request', async t => {
+  const waiting = Promise.withResolvers()
+  const calls = []
+  const ui = await editor(t, options => { calls.push(options); return waiting.promise })
+  assert.ok(ui.latest.hidden && ui.form.hidden)
+  ui.change.onclick()
+  assert.ok(ui.proof.hidden)
+  assert.match(ui.notice.textContent, /earlier backups/)
+  const [current, next, repeat] = ui.fields
+  current.value = 'Fictional current'
+  assert.equal(current.autocomplete, 'current-password')
+  assert.equal(next.autocomplete, 'new-password')
+  for (const password of ['short', '      ', 'x'.repeat(257)]) {
+    next.value = repeat.value = password
+    await ui.send()
+    assert.match(ui.status.textContent, /6 to 256/)
+  }
+  next.value = ' Example Ω '
+  repeat.value = next.value.trim()
+  await ui.send()
+  assert.equal(calls.length, 0)
+  assert.ok(!repeat.value && repeat.focused)
+  repeat.value = next.value
+  const pending = ui.send()
+  await ui.send()
+  assert.equal(ui.tasks(), 1)
+  assert.ok(ui.submit.disabled && ui.device.inert && ui.empty())
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].currentPassword, 'Fictional current')
+  assert.equal(calls[0].newPassword, ' Example Ω ')
+  assert.equal(calls[0].useDevice, false)
+  assert.equal(calls[0].adoptDrive, false)
+  waiting.resolve({ synced: false, pending: false, deviceRemoved: false })
+  await pending
+  assert.equal(ui.tasks(), 0)
+  assert.ok(ui.form.hidden && !ui.device.inert)
+  assert.match(ui.status.textContent, /in this browser.*new encrypted backup/)
+})
+
+test('passkey proof is explicit, allows password fallback and clears enrollment after changing a synced journal', async t => {
+  const calls = []
+  const ui = await editor(t, async options => {
+    calls.push(options)
+    if (calls.length === 1) throw Object.assign(Error('Verification canceled.'), { code: 'DEVICE_CANCELED' })
+    ui.vault.enrolled = false
+    return { synced: true, deviceRemoved: true }
+  }, { enabled: true, enrolled: true })
+  assert.match(ui.hint.textContent, /Sync all devices/)
+  ui.change.onclick()
+  assert.match(ui.notice.textContent, /Drive versions/)
+  const [current, next, repeat] = ui.fields
+  current.value = 'Example'
+  ui.proof.onclick()
+  assert.ok(current.disabled && !current.value)
+  assert.equal(ui.submit.textContent, 'Verify with Face ID or passkey')
+  assert.equal(calls.length, 0)
+  next.value = repeat.value = 'Example new'
+  await ui.send()
+  assert.equal(calls[0].currentPassword, '')
+  assert.equal(calls[0].useDevice, true)
+  assert.equal(ui.status.textContent, 'Verification canceled.')
+  assert.ok(ui.empty())
+  ui.proof.onclick()
+  assert.ok(!current.disabled)
+  current.value = 'Example old'
+  next.value = repeat.value = 'Example new'
+  await ui.send()
+  assert.equal(calls[1].useDevice, false)
+  assert.match(ui.status.textContent, /in Drive.*Set up Face ID/)
+  await t.waitFor(() => assert.ok(ui.proof.hidden))
+})
+
+test('adopting a Drive password needs a connection and a fresh local proof, including after reconnect', async t => {
+  const calls = []
+  const ui = await editor(t, async options => { calls.push(options); return { pending: true } }, { enabled: true })
+  const [current, next, repeat, latest] = ui.fields
+  ui.latest.onclick()
+  assert.ok(next.disabled && repeat.disabled && !latest.disabled)
+  latest.value = 'Remote example'
+  await ui.send()
+  assert.equal(calls.length, 0)
+  current.value = 'Local example'
+  ui.drive.connection = null
+  ui.refresh()
+  await ui.send()
+  assert.ok(ui.empty() && ui.latest.hidden && ui.change.hidden)
+  assert.equal(calls.length, 0)
+  ui.drive.connection = { expires: Date.now() + 60000 }
+  ui.state.paused = true
+  ui.refresh()
+  assert.ok(ui.latest.hidden && ui.change.hidden)
+  ui.state.paused = false
+  ui.refresh()
+  ui.latest.onclick()
+  current.value = 'Local example'
+  latest.value = 'Remote example'
+  await ui.send()
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].adoptDrive, true)
+  assert.equal(calls[0].newPassword, 'Remote example')
+  assert.equal(calls[0].currentPassword, 'Local example')
+  assert.match(ui.status.textContent, /changed here.*Retry Drive sync/)
+})
+
+test('cancel, unexpected errors and leaving during verification clear fields and suppress late results', async t => {
+  const waiting = Promise.withResolvers()
+  let attempts = 0, signal
+  const ui = await editor(t, options => {
+    if (!attempts++) throw Error('Never display provider data')
+    signal = options.signal
+    return waiting.promise
+  })
+  const fill = () => { for (const field of ui.fields) field.value = 'Fictional value' }
+  ui.change.onclick()
+  fill()
+  ui.cancel.onclick()
+  assert.ok(ui.empty() && ui.form.hidden)
+  ui.change.onclick()
+  fill()
+  await ui.send()
+  assert.ok(ui.empty() && !ui.submit.disabled)
+  assert.doesNotMatch(ui.status.textContent, /provider data/)
+  fill()
+  const work = ui.send()
+  ui.controller.abort()
+  assert.ok(ui.empty() && signal.aborted && !ui.root.children.length)
+  waiting.resolve({ synced: true, deviceRemoved: true })
+  await work
+  await ui.send()
+  assert.equal(attempts, 2)
+  assert.equal(ui.tasks(), 0)
+  assert.doesNotMatch(ui.status.textContent, /updated/)
 })

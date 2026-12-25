@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { beginGoogle, returnGoogle } from '../src/google.mjs'
-import { accountSlot, recoverySlot } from '../src/accounts.mjs'
+import { accountSlot, journalSlot, recoverySlot } from '../src/accounts.mjs'
 import { onRequest } from '../functions/oauth-return.js'
 import { session } from '../functions/oauth/session.js'
 
@@ -94,6 +94,33 @@ test('reconnection checks the journal owner and never treats a server error as u
   local.win.location.origin='https://example.invalid'
   await assert.rejects(beginGoogle(client,signal,null,local.win),/official site/)
   assert.equal(local.values.size,0)
+})
+
+test('a dedicated journal reconnect requires the actual vault ID and verified Google owner',async()=>{
+  const id = '1a'.repeat(16)
+  const target = await journalSlot(accountId,id)
+  const send = async()=>Response.json({token:'test',accountId,email:'test@example.invalid',expires:Date.now()+60000})
+  const reconnect = async (slot,read) => {
+    const {win}=await start(slot)
+    return returnGoogle(client,win,send,read)
+  }
+  const actual = await reconnect(target,async options=>{
+    assert.deepEqual(options,{slot:target})
+    return id
+  })
+  assert.equal(actual.resume,target)
+  assert.equal(actual.connection.accountId,accountId)
+  for (const [selector,read] of [
+    [target,async()=>null],
+    [target,async()=>'2b'.repeat(16)],
+    [target,async()=>{throw Error('unavailable')}],
+    [await journalSlot('another',id),async()=>id],
+    ['a'.repeat(64),async()=>id],
+  ]) {
+    const denied = await reconnect(selector,read)
+    assert.equal(denied.connection,undefined)
+    assert.match(denied.error,/linked/)
+  }
 })
 
 test('a reconnect carries only sealed selection data and restores the same export or HD request',async()=>{

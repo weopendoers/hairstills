@@ -6,6 +6,30 @@ The owner requested a standalone application with familiar Menumoir workflows. T
 
 Update a row with the reviewed revision, observed result and next action at each handoff. A change needs a separate reviewer, corrections and a recheck, then an integrated check. Track local review, provider tests, publication and live verification separately. No rollout or conversion of existing data is implied. Use fictional records. The build, tests, offline app, OAuth configuration, storage and releases belong to Hair Stills alone. Read the [development background](development.md) for design history.
 
+## Device unlock and journal password changes
+
+Local work from `d0c5355` on December 24, 2026. See [password recovery](access.md#change-or-reset-the-journal-password).
+
+| Work | Acceptance criteria | Verification |
+| --- | --- | --- |
+| Device unlock | Prompt once for enrolled journals on launch or Google return, retain manual access and respect lock and logout. | In-app browser checks with simulated WebAuthn covered enrollment, reopen, lock, cancellation and password fallback in a 375 px frame and on desktop. Tests rejected late results and incorrect accounts. |
+| Password change | Require fresh proof, keep identity and photos, retire the shortcut and preserve old backups. | A simulated passkey reset rejected the old password and accepted the new one. Tests verified photo bytes, drafts, local private records, repeated changes, aborts, storage failures and stale tabs. |
+| Drive recovery | Append a verified encrypted version and stop stale uploads. | Independent review and recheck covered late receipts, interrupted changes, concurrent edits, paused sync and exact old backup recognition before checking a newer password. Node 24.13.0 passed 582 tests and 90 checksums for `daf3cde4ac92` without Google configuration. |
+
+Before release, check platform PRF availability, automatic prompts, screen lock fallback and fresh verification on a physical device. Repeat interrupted sync on two devices with the QA account. No real biometric, personal journal, live Google, publication or deployment was involved.
+
+## Google sign-in and journal merging
+
+Local work from `dc5c05a` on December 24, 2026. See [journal access](access.md#merge-with-a-drive-journal) for password selection, consent and recovery.
+
+| Work | Acceptance criteria | Verification |
+| --- | --- | --- |
+| Sign-in | Offer the Drive picker after local unlock failure. Keep unlinked originals, recovery copies, offline selection and the existing writer’s checkpoint. | Independent review and recheck covered account isolation, stale selections and recovery routing. The original saved-journal-only prompt and duplicate version discovery were replaced. |
+| Merge | Preserve both originals, photo bytes, retakes, notes, custom angles and review links. Block conflicting IDs, stale versions and draft collisions. | Two plus two records produced four check-ins and two reports. A fresh HAIRST1 restore matched the saved content. Repeating the merge added nothing. Pausing the destination before verification fixed a reproduced interrupted-activation failure. Quota and retry tests passed. |
+| Integration | Verify the picker, cancel, retry, sync and reopen. | Node 24.13.0 passed 553 tests and 87 build checksums for `a3bd310c817b` without Google configuration. The in-app browser with fictional Google and Drive services exercised a 375 px frame and desktop, including the original password mismatch, return to the source, merge, lock and reopening the combined journal. |
+
+No live Google access, personal data, physical phone, publication or deployment in this round. Before release, verify the real account chooser, folder binding, device restart and cross-device sync with fictional data.
+
 ## Camera retakes and single-photo deletion
 
 Local follow-up to `a284769`. The [camera guide](capture.md) covers opt-in overlays and deleting one angle from the viewfinder or review. Removed the automatic 35% reference and duplicate Undo action for a new single shot when Delete does the same thing. Existing draft and saved check-in formats are unchanged.

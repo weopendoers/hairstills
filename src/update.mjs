@@ -1,15 +1,10 @@
-export const APP_VERSION = '0.2.0'
+export const APP_VERSION = '0.3.0'
 
 export const RELEASE_NOTES = [
-  'Compare your latest photos and readings in Overview. Search Journal by date, angle or note.',
-  'Choose your own password when creating a journal. Unlock offline or set up an optional passkey.',
-  'Use a timer, import several angles or save one photo. Compare dates and preview a report before downloading.',
-  'Verify an encrypted backup or add missing check-ins in Settings. Check sync status separately.',
-  'Ask a question in Chat with only the context you select. Review photos and possible charges before sending.',
-  'Verify offline files and choose when to switch to a new build in Settings.',
-  'Follow measurements in Trends. Tap a point to see the source. Update all devices before saving grids or ratios.',
-  'Keep earlier photos when you retake an angle and revisit the photos behind saved reviews.',
-  'Connect Google Drive to sync an encrypted journal across devices.',
+  'Choose a Drive journal after Google sign-in, even if the copy in this browser uses another password.',
+  'Preview a merge in Drive sync. The original journal stays on this device and earlier versions stay in Drive.',
+  'Set up Face ID or a passkey in Settings → Journal access to unlock automatically and reset a forgotten journal password.',
+  'Update all your devices before changing your password. Keep the old password for earlier backups.',
 ]
 
 const CHECK_INTERVAL = 60 * 60 * 1000
