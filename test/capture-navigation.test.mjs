@@ -878,3 +878,42 @@ test("new notes during a photo retry keep focus and retire only the saved photo 
   assert.equal(await leaving, true)
   assert.equal(app.journal().draft.notes, notes.value)
 })
+
+test("restored duplicate angle labels stay distinct from each other and Skip without changing IDs", async context => {
+  const journal = emptyJournal()
+  const custom = ["Crown", "  crown ", "Skip", "", "Crown · Custom 1"].map(label => ({ id: "custom-" + uid(), label }))
+  journal.prefs.custom = custom
+  journal.prefs.views = ["crown", ...custom.map(item => item.id)]
+  validate(journal)
+  const app = fixture(context, journal)
+  mockLibraryCodec(context, app, async () => ({ width: 2000, height: 1500, close() {} }))
+  const dialog = chooseFiles(app, [file(), file()])
+  await tick()
+  const choices = dialog.querySelector("select").children
+  const normalized = choices.map(option => option.textContent.trim().toLowerCase())
+  assert.equal(new Set(normalized).size, choices.length)
+  assert.ok(!normalized.includes(""))
+  assert.equal(choices[1].textContent, "Crown")
+  assert.equal(choices[2].textContent, "Crown · Custom 1")
+  for (const option of choices.slice(1)) assert.equal(app.button(option.textContent).dataset.view, option.value)
+  selectField(app, "Angle for photo 1", "crown")
+  selectField(app, "Angle for photo 2", custom[0].id)
+  app.button("Add to draft").click()
+  await tick()
+  app.updates[0].commit()
+  await tick()
+  assert.deepEqual(Object.keys(app.journal().draft.photos), ["crown", custom[0].id])
+  assert.deepEqual(app.journal().prefs.custom, custom)
+  const rename = app.root.querySelectorAll("button").find(node =>
+    node.getAttribute("aria-label") === "Rename Crown · Custom 1")
+  rename.click()
+  const editor = app.document.focused
+  assert.equal(editor.value, "Crown")
+  editor.value = "Whorl detail"
+  app.button("Save name").click()
+  assert.equal(app.document.focused.getAttribute("aria-label"), "Rename Whorl detail")
+  assert.equal(app.button("Whorl detail").dataset.view, custom[0].id)
+  app.updates[1].commit()
+  await tick()
+  assert.equal(app.journal().prefs.custom[0].label, "Whorl detail")
+})

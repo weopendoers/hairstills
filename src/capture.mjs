@@ -1,6 +1,6 @@
 import { VIEWS, TEMPLATES, archiveRetakes, labels, sorted, today, uid } from "./shared.mjs"
 import { METRICS, METRIC_BY_ID, validObservationValue } from "./metrics.mjs"
-import { CAPTURE_TARGETS, MIN_CAPTURE_EDGE, captureQualityHint, recommendedAngles } from "./capture-guidance.mjs"
+import { CAPTURE_TARGETS, MIN_CAPTURE_EDGE, angleNames, captureQualityHint, recommendedAngles } from "./capture-guidance.mjs"
 import { reviewImports } from "./capture-import.mjs"
 
 const MAX_VIEWS = 16
@@ -375,7 +375,8 @@ export function mountCapture(root, ctx) {
   let lastPhotoChange
   let pendingShot
 
-  const name = view => labels({ prefs: preferences })[view] ?? view
+  let displayNames = angleNames({ prefs: preferences })
+  const name = view => displayNames[view] ?? view
   function allAngles() {
     const photographed = Object.keys(draft.photos)
     const planned = focusedCapture ? [target] : preferences.views
@@ -947,7 +948,7 @@ export function mountCapture(root, ctx) {
       controls.append(up, down)
       if (view.startsWith("custom-")) {
         const rename = button("Rename", () => {
-          nameInput.value = name(view)
+          nameInput.value = labels({ prefs: preferences })[view]
           nameInput.dataset.rename = view
           nameInputLabel.textContent = "Angle name"
           addCustom.textContent = "Save name"
@@ -1005,11 +1006,13 @@ export function mountCapture(root, ctx) {
       }
       if (existing) {
         preferences.custom = preferences.custom.map(view => view.id === existing ? { ...view, label } : view)
-        setViews(preferences.views, "Rename " + label)
+        displayNames = angleNames({ prefs: preferences })
+        setViews(preferences.views, "Rename " + name(existing))
       } else if (allAngles().length < MAX_VIEWS) {
         const view = { id: "custom-" + uid(), label }
         preferences.custom.push(view)
-        setViews([...preferences.views, view.id], "Rename " + label)
+        displayNames = angleNames({ prefs: preferences })
+        setViews([...preferences.views, view.id], "Rename " + name(view.id))
       } else {
         problem.textContent = "Remove an angle from this check-in before adding another."
       }
