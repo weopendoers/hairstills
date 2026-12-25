@@ -1,5 +1,5 @@
 import { METRIC_BY_ID } from "./metrics.mjs"
-import { newestFirst, uid } from "./shared.mjs"
+import { chronologicalSessions, uid } from "./shared.mjs"
 
 const MAX_VIEWS = 16
 const MAX_NOTES = 2000
@@ -15,7 +15,8 @@ function joinEvents(saved = [], added = []) {
 // Two saved check-ins for one day stay apart until one of them changes date.
 export function dayCheckIn(journal, draft, original, selected) {
   if (original?.date === draft.date) return
-  const others = newestFirst(journal).filter(item => item.id !== draft.id && item.date === draft.date)
+  const saved = chronologicalSessions(journal).filter(item => item.date === draft.date)
+  const others = saved.filter(item => item.id !== draft.id).reverse()
   if (!others.length) return
   const photographed = Object.keys(draft.photos)
   const views = photographed.length ? photographed : [selected]
@@ -25,7 +26,8 @@ export function dayCheckIn(journal, draft, original, selected) {
   const session = !linked && others.find(item => !taken(item).length &&
     Object.keys(item.photos).length + views.length <= MAX_VIEWS &&
     joinNotes(item.notes, draft.notes).length <= MAX_NOTES)
-  return session ? { session, taken: [] } : { taken: taken(others[0]) }
+  // Journal numbers the check-ins of a day that has several.
+  return session ? { session, taken: [], ordinal: saved.length > 1 ? saved.indexOf(session) + 1 : 0 } : { taken: taken(others[0]) }
 }
 
 // Lists details recorded differently, so neither value is dropped unseen.

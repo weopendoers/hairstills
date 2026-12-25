@@ -296,6 +296,7 @@
   gap: 10px;
 }
 .capture-date .capture-field input { width: auto; }
+.capture-date .hint { font-size: .86rem; line-height: 1.25; }
 .capture-add-to-day {
   display: flex;
   align-items: center;
@@ -491,9 +492,9 @@
 .capture-shot:has(.capture-preview:not([hidden])) > .capture-actions button::before { display:none; }
 .capture-shot-feedback .capture-status { color:var(--muted);font-size:.9rem; }
 .capture-shot-feedback .capture-actions { justify-content:center; }
+.capture-shot-feedback .capture-actions { gap: 4px; }
 .capture-move {
-  width: auto;
-  max-width: 11rem;
+  width: 7.6rem;
   color: var(--green);
   background: transparent;
   border-color: transparent;

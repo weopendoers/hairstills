@@ -2022,6 +2022,7 @@ test("deleting a retake warns about losing the saved photo even without reports 
 test("restoring a saved angle respects the photo limit and replaces stale readings on older drafts", async context => {
   const journal = emptyJournal()
   const original = checkIn()
+  original.photos.top.blob = new Blob(["a different fictional photo"], { type: "image/jpeg" })
   original.observations = [{ metric: "01", view: "top", value: 2 }]
   journal.sessions.push(original)
   const custom = journal.prefs.custom = Array.from({ length: 15 }, (_, index) =>
@@ -2077,4 +2078,31 @@ test("an outdated tab retains pending notes without retrying a rejected draft on
   assert.ok(app.root.querySelectorAll("p").some(node => node.textContent.includes("Copy your unsaved notes")))
   assert.equal(app.button("Retry draft save").hidden, true)
   assert.equal(await app.leave({ stale: true, locking: true }), true)
+})
+
+test("moving a saved photo drops its readings and moving it back restores both", async context => {
+  const journal = emptyJournal()
+  const original = checkIn()
+  original.photos.top.blob = new Blob(["a different fictional photo"], { type: "image/jpeg" })
+  original.observations = [{ metric: "01", view: "top", value: 2 }]
+  journal.sessions.push(original)
+  const app = fixture(context, journal, false, { editId: original.id })
+  const move = app.root.querySelectorAll("select").find(node => node.className === "capture-move")
+  const to = async view => {
+    move.value = view
+    move.dispatchEvent(new Event("change"))
+    app.updates.at(-1).commit()
+    await tick()
+    validate(app.journal())
+    return app.journal().draft
+  }
+  app.root.querySelectorAll("button").find(node => node.dataset.view === "top").click()
+  const moved = await to("back")
+  assert.equal(moved.photos.top, undefined)
+  assert.equal(moved.photos.back.blob.size, original.photos.top.blob.size)
+  assert.equal(moved.observations, undefined)
+  assert.equal(app.button("Restore saved Top"), undefined)
+  const returned = await to("top")
+  assert.deepEqual(returned.photos, original.photos)
+  assert.deepEqual(returned.observations, original.observations)
 })

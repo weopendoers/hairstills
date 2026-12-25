@@ -267,7 +267,7 @@ test('adds a forgotten angle to the same day and keeps later choices separate', 
   await expect(records).toHaveCount(1);
 
   await visit(page, 'Capture');
-  await expect(page.getByText('Front is saved for this day. Choose another angle to add.')).toBeVisible();
+  await expect(page.getByText('Front is saved for this day. Another one saves separately.')).toBeVisible();
   await angle('Top').click();
   await expect(page.getByRole('checkbox', { name: 'Add to this day’s check-in (Front)' })).toBeChecked();
   await add(90);
@@ -310,8 +310,8 @@ test('adds a forgotten angle to the same day and keeps later choices separate', 
   await visit(page, 'Capture');
   await angle('Crown').click();
   await add(210);
-  await expect(join).toBeChecked();
-  await join.uncheck();
+  await expect(page.getByRole('checkbox', { name: 'Add to Check-in 2 (Front)' })).toBeChecked();
+  await page.getByRole('checkbox', { name: 'Add to Check-in 2 (Front)' }).uncheck();
   await page.getByRole('button', { name: 'Save check-in' }).click();
   await visit(page, 'Overview');
   await visit(page, 'Journal');
@@ -353,6 +353,27 @@ test('moves a photo added under the wrong angle', async ({ page }) => {
   await expect(page.getByText('Moved from Front to Crown.')).toBeVisible();
   await expect(page.locator('.capture-angle-list').getByRole('button', { name: 'Front', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Save check-in' }).click();
-  await expect(page.locator('#records')).toContainText('Crown');
-  await expect(page.locator('#records')).not.toContainText('Front');
+  const records = page.locator('#records');
+  await expect(records).toContainText('Crown');
+  await expect(records).not.toContainText('Front');
+
+  // A saved photo moves without being deleted, there and back.
+  const edit = async () => {
+    await records.locator('summary').first().click();
+    await records.getByRole('button', { name: /^Edit/ }).click();
+  };
+  const move = page.getByLabel('Move photo to another angle');
+  await edit();
+  await move.selectOption('Back');
+  await expect(page.getByAltText('Back photo')).toBeVisible();
+  await expect(page.getByText(/Saving will delete/)).toBeHidden();
+  await expect(page.getByRole('button', { name: /^Restore saved/ })).toBeHidden();
+  await move.selectOption('Crown');
+  await expect(page.getByAltText('Crown photo')).toBeVisible();
+  await move.selectOption('Top');
+  await expect(page.getByAltText('Top photo')).toBeVisible();
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(records.locator('img')).toHaveCount(1);
+  await expect(records).toContainText('Top');
+  await expect(records).not.toContainText('Crown');
 });

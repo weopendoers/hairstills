@@ -665,8 +665,15 @@ export function mountCapture(root, ctx) {
   const undo = button("Undo", () => undoChange(lastPhotoChange), "quiet")
   const restoreActions = element("div", "", "capture-actions")
 
+  // A moved photo has a new ID but the same bytes, also after the draft is reopened.
+  function isMoved(view) {
+    const saved = original?.photos[view]
+    return Boolean(saved) && Object.values(draft.photos).some(photo => photo.blob.size === saved.blob.size &&
+      !Object.values(original.photos).some(other => other.id === photo.id))
+  }
+
   function removedViews() {
-    return original ? Object.keys(original.photos).filter(view => !draft.photos[view]) : []
+    return original ? Object.keys(original.photos).filter(view => !draft.photos[view] && !isMoved(view)) : []
   }
 
   function refreshRestores() {
@@ -708,7 +715,6 @@ export function mountCapture(root, ctx) {
     cameraCapture.focus()
   })
   const recovery = element("div", "", "capture-actions")
-  // Only for a photo added in this draft. A saved photo can belong to reports and versions.
   const move = selectOptions([])
   move.className = "capture-move"
   move.setAttribute("aria-label", "Move photo to another angle")
@@ -717,9 +723,16 @@ export function mountCapture(root, ctx) {
     const photo = draft.photos[selected]
     if (processing || saving || !photo || !name(view) || draft.photos[view]) return
     const from = name(selected)
+    // Readings describe the angle, so they cannot follow the photo.
+    takePhotoObservations(selected)
+    const back = isMoved(view) && original.photos[view].blob.size === photo.blob.size
     delete draft.photos[selected]
-    // A saved photo ID always means one angle.
-    draft.photos[view] = { ...photo, id: uid() }
+    // A saved photo ID always means one angle. Moving back restores it with its readings.
+    draft.photos[view] = back ? original.photos[view] : { ...photo, id: uid() }
+    if (back) {
+      const readings = photoObservations(original, view)
+      if (readings.length) draft.observations = [...(draft.observations ?? []), ...readings]
+    }
     lastPhotoChange = pendingShot = undefined
     selected = view
     refresh()
@@ -887,7 +900,8 @@ export function mountCapture(root, ctx) {
       return views.length > 2 ? text + " + " + (views.length - 2) : text
     }
     addToDayField.hidden = !found?.session
-    if (found?.session) addToDayText.textContent = "Add to this day’s check-in (" + names(Object.keys(found.session.photos)) + ")"
+    if (found?.session) addToDayText.textContent = "Add to " +
+      (found.ordinal ? "Check-in " + found.ordinal : "this day’s check-in") + " (" + names(Object.keys(found.session.photos)) + ")"
     addToDayInput.checked = addToDay
     day = addToDay ? found?.session : undefined
     const conflicts = day ? detailConflicts(day, draft) : []
@@ -902,7 +916,7 @@ export function mountCapture(root, ctx) {
     dateHint.hidden = Boolean(found?.session) || (!found && (Boolean(original) || date.value !== today()))
     dateHint.textContent = !found ? "Today. Change it for older photos." : found.taken.length ?
       names(found.taken) + (found.taken.length > 1 ? " are" : " is") + " saved for this day. " + (Object.keys(draft.photos).length ?
-        "This saves separately." : "Choose another angle to add.") :
+        "This saves separately." : "Another one saves separately.") :
       "This saves separately from the day’s other check-in."
     save.textContent = !day || returnToAI ? saveLabel : "Add to " + (draft.date === today() ? "today’s" :
       new Date(draft.date + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" })) + " check-in"
@@ -1387,11 +1401,11 @@ export function mountCapture(root, ctx) {
     remove.hidden = !toDelete
     remove.textContent = cameraSource && toDelete ? "Delete " + name(toDelete) : "Delete photo"
     const shot = draft.photos[selected]
-    move.hidden = Boolean(cameraSource) || !shot || Boolean(shot.remote) || photoObservations(draft, selected).length > 0 ||
-      Object.values(original?.photos ?? {}).some(photo => photo.id === shot.id) || Boolean(original?.photos[selected])
+    move.hidden = Boolean(cameraSource) || !shot || Boolean(shot.remote)
     move.disabled = busy
-    if (!move.hidden) {
-      const empty = angleCatalog().filter(view => !draft.photos[view] && !original?.photos[view])
+    if (!move.hidden && active) {
+      const empty = angleCatalog().filter(view => !draft.photos[view] && (!original?.photos[view] ||
+        (isMoved(view) && original.photos[view].blob.size === shot.blob.size)))
       move.replaceChildren(...selectOptions([["", "Move to…"], ...empty.map(view => [view, name(view)])]).children)
       move.value = ""
     }
