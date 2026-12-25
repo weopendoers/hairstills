@@ -169,3 +169,6 @@ button.danger,.problem{color:#982d1c}
 .hm-start #setup-key input[type=checkbox]{width:auto;margin-right:8px}
 .hm-start #setup-key label:has(input[type=checkbox]){display:block}
 .hm-start summary{color:var(--green);font-weight:550;padding:8px 0}
+
+.hm-journal-tools select{min-width:0;max-width:58%;min-height:44px}
+@media(max-width:600px){.hm-empty{padding-block:4px}}

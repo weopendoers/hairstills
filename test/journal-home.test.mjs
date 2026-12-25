@@ -39,3 +39,14 @@ test('the same custom name always identifies the same angle across capture, comp
   assert.notEqual(names.one,names.two)
   for(const read of [capture,compare,reviewNames])assert.deepEqual(read(j),names)
 })
+
+test('in-app reminder uses local calendar days without a push service or a sample write',async()=>{
+  const {nextCheckIn,journalReminder}=await import('../src/journal-home.mjs')
+  assert.equal(nextCheckIn('2024-02-22',7),'2024-02-29')
+  assert.equal(nextCheckIn('2026-12-20',14),'2027-01-03')
+  assert.equal(nextCheckIn('2026-03-06',7),'2026-03-13')
+  assert.equal(nextCheckIn('2026-02-29',7),'')
+  assert.equal(nextCheckIn('2026-02-28',0),'')
+  assert.equal(nextCheckIn('2026-02-28',-1),'')
+  journalReminder(null,{demo:true})
+})

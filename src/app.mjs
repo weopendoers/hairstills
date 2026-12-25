@@ -5,8 +5,8 @@ import {mountDeviceSettings} from './access-device.mjs'
 import {knownSlots,signedOut,signOut,lockMinutes,setLockMinutes,chooseProfile,previousProfile,rememberProfile} from './profiles.mjs'
 import {checkpoint} from './journal-sync-state.mjs'
 import * as vaultStore from './vault.mjs'
-import {customizeJournal,syncBadge} from './journal-home.mjs'
-import {emptyJournal,writer,removeSession,comparison,esc,sorted,angleNames,backgroundLock} from './shared.mjs'
+import {customizeJournal,syncBadge,journalReminder} from './journal-home.mjs'
+import {emptyJournal,writer,removeSession,comparison,esc,sorted,angleNames,today,backgroundLock} from './shared.mjs'
 import {create,exists,unlock,restore} from './vault.mjs'
 import {mountCapture} from './capture.mjs'
 import {mountCompare} from './compare.mjs'
@@ -607,11 +607,16 @@ function mountJournal(root,ctx){
     (!sessions.length?'<div class="hm-empty stack"><h2>Your first check-in</h2><p>Use the same light and part each time. Try these four views or choose your own. You can skip any angle.</p><div class="hm-pair">'+
       Object.keys(names).slice(0,4).map(v=>'<figure><canvas data-study="'+v+'"></canvas><figcaption>'+names[v]+'</figcaption></figure>').join('')+
       '</div><button class="primary" id="begin">'+(resume?'Continue':'Take or import a photo')+'</button></div>':'')+
-    (sessions.length?'<details class="hm-journal-tools"><summary>Layout</summary><div class="row"><label><input type="checkbox" id="home-compact"> Compact photos</label><label><input type="checkbox" id="home-notes"> Show notes</label><small>'+(ctx.demo?'For this view':'On this browser')+'</small></div></details>':'')+
+    (sessions.length?'<details class="hm-journal-tools"><summary>'+(ctx.demo?'Layout':'Layout &amp; reminders')+'</summary><div class="row"><label><input type="checkbox" id="home-compact"> Compact photos</label><label><input type="checkbox" id="home-notes"> Show notes</label><small>'+(ctx.demo?'For this view':'On this browser')+'</small></div>'+
+      (ctx.demo?'':'<label>Check-in reminder<select id="reminder-days"><option value="0">Off</option><option value="7">Weekly</option><option value="14">Every 2 weeks</option><option value="30">Every 30 days</option><option value="90">Every 90 days</option></select></label><p class="hint">Shown here after your last saved check-in. No notifications or emails.</p>')+
+      '</details><p class="hm-note" id="reminder-summary" hidden></p>':'')+
     '<div id="records" class="stack"></div><button id="more" hidden>Show more dates</button>'
   root.querySelectorAll('canvas').forEach(c=>study(c,c.dataset.study))
   byId('new').onclick=()=>ctx.go('capture')
-  if(sessions.length)customizeJournal(root,ctx)
+  if(sessions.length){
+    customizeJournal(root,ctx)
+    journalReminder(root,ctx,sessions[0].date,today)
+  }
   if(byId('begin'))byId('begin').onclick=byId('new').onclick
   if(!ctx.demo){
     mountStorageStatus(ctx,byId('storage-mode'),byId('sync-status'),byId('cloud'))

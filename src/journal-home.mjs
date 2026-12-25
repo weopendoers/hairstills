@@ -50,3 +50,40 @@ export function syncBadge({ enabled, result, photoBusy, photoStatus, syncing, pa
   const label = labels[result.kind] || 'Check sync'
   return [label, result.text || label]
 }
+
+// Work in calendar days so a daylight saving change never moves the reminder.
+// Persist only the chosen interval. The date comes from the open journal.
+const intervals = [7,14,30,90]
+export function nextCheckIn(latest,days){
+  if(!intervals.includes(days)||!/^\d{4}-\d{2}-\d{2}$/.test(latest))return ''
+  const date=new Date(latest+'T00:00:00Z')
+  if(!Number.isFinite(date.valueOf())||date.toISOString().slice(0,10)!==latest)return ''
+  date.setUTCDate(date.getUTCDate()+days)
+  return date.getUTCFullYear()>9999?'':date.toISOString().slice(0,10)
+}
+
+export function journalReminder(root,ctx,latest,today){
+  if(ctx.demo||!ctx.vault?.storageId)return
+  const control=root.querySelector('#reminder-days'),summary=root.querySelector('#reminder-summary')
+  const key='hair-stills-reminder-'+ctx.vault.storageId
+  try{
+    const days=Number(localStorage.getItem(key))
+    if(intervals.includes(days))control.value=String(days)
+  }catch{}
+  const render=()=>{
+    const next=nextCheckIn(latest,Number(control.value))
+    summary.hidden=!next
+    summary.textContent=!next?'':next<=today()?
+      (ctx.get().draft?'Your check-in is due. Resume your draft when ready.':'Ready for your next check-in?'):
+      'Next check-in · '+new Date(next+'T12:00:00').toLocaleDateString('en-US',{dateStyle:'medium'})
+  }
+  render()
+  control.onchange=()=>{
+    render()
+    try{
+      if(control.value==='0')localStorage.removeItem(key)
+      else localStorage.setItem(key,control.value)
+    }catch{ctx.notify('Reminder changed for this view. Browser storage is unavailable.')}
+  }
+  document.addEventListener('visibilitychange',render,{signal:ctx.signal})
+}
