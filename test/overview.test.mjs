@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { emptyJournal, angleNames } from '../src/shared.mjs'
-import { overviewPair, filterCheckIns } from '../src/overview.mjs'
+import { overviewPair, filterCheckIns, overviewTrends } from '../src/overview.mjs'
 import { selectionSource, openSelection } from '../src/compare-selection.mjs'
 
 function example() {
@@ -56,4 +56,18 @@ test('search matches displayed dates, event labels, angle and notes with inclusi
   assert.deepEqual(find('crown','2026-04-10','2026-04-10'),['2'])
   assert.deepEqual(find('','2026-04-10','2026-02-10'),[])
   assert.deepEqual(find(''),['0','1','2'])
+})
+
+test('Overview skips empty favorites before limiting readings and retains same-day values', () => {
+  const journal = example()
+  assert.deepEqual(overviewTrends(journal), [])
+  journal.prefs.favorites = ['01','02','03','04','05','06','32']
+  for (const session of journal.sessions.slice(1)) {
+    session.observations = [{metric:'32', view:'', value:12}]
+  }
+  const result = overviewTrends(journal)
+  assert.deepEqual(result.map(item => item.id), ['32'])
+  assert.equal(result[0].latest, '12 cm')
+  assert.deepEqual(result[0].points, [])
+  assert.equal(result[0].change, '—')
 })

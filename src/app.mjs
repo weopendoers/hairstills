@@ -53,7 +53,7 @@ function beginTask(){
   let finished=false
   return ()=>{if(!finished){finished=true;pendingJobs--}}
 }
-const navNames={overview:'Overview',journal:'Journal',capture:'Capture',compare:'Compare',insights:'Trends',chat:'Chat'}
+const navNames={overview:'Overview',journal:'Journal',capture:'Capture',compare:'Compare',insights:'Trends'}
 const updates=createAppUpdates({
   workers:navigator.serviceWorker,
   blocked:()=>updateBlock({
@@ -142,7 +142,9 @@ function header(page){
     (page===key||page==='ai'&&key==='insights'?' aria-current="page"':'')+'>'+icon(key)+label+'</button>').join('')
   const status=account&&!demo&&GOOGLE_CLIENT_ID?'<button id="global-sync" class="hm-sync-button">'+icon('cloud')+'<span id="global-sync-label" role="status"></span></button>':''
   bar.innerHTML='<div class="bar-inner">'+brand+(account?
-    '<nav class="hm-nav" aria-label="Main">'+nav+'</nav><div class="hm-tools">'+status+'<button data-page="settings" aria-label="Settings"'+
+    '<nav class="hm-nav" aria-label="Main">'+nav+'</nav><div class="hm-tools">'+status+
+    '<button data-page="chat" aria-label="Chat" title="Chat"'+(page==='chat'?' aria-current="page"':'')+'>'+icon('chat')+'<span>Chat</span></button>'+
+    '<button data-page="settings" aria-label="Settings"'+
     (['settings','drive','sync'].includes(page)?' aria-current="page"':'')+'>'+icon('settings')+'<span>Settings</span></button>'+
     '<button id="lock" aria-label="'+(demo?'Exit sample':'Lock journal')+'">'+(demo?'Exit sample':icon('lock')+'<span>Lock</span>')+'</button></div>':
     '<span class="hm-tag">'+icon('lock')+' Encrypted journal</span>')+'</div>'+
@@ -579,7 +581,7 @@ function showPage(page,options){
       catch(e){if(account===current&&e.code==='CONFLICT')conflict();throw e}
       finally{pendingJobs--}
     }}
-  document.title='Hair Stills · '+(navNames[page]??({settings:'Settings',sync:'Drive sync',drive:'Photo exports',ai:'AI review'})[page])
+  document.title='Hair Stills · '+(navNames[page]??({chat:'Chat',settings:'Settings',sync:'Drive sync',drive:'Photo exports',ai:'AI review'})[page])
   header(page)
   const notice=document.createElement('aside')
   notice.id='journal-change'
@@ -674,19 +676,25 @@ function mountJournal(root,ctx){
   root.innerHTML='<div class="hm-heading"><div><h1>Photo journal</h1><p class="hint">'+(sessions.length?
     sessions.length+' check-in'+(sessions.length===1?'':'s')+' · '+(ctx.demo?'Sample data':'Saved in this browser'):'Start with one photo or a full set.')+'</p></div>'+
     '<button id="new" class="primary">'+icon('plus')+(resume?'Resume draft':'New check-in')+'</button></div>'+
-    (resume?'<div class="panel hm-overview"><strong>Draft · '+dateLabel(j.draft.date)+'</strong><button id="discard">Discard draft</button></div>':'')+
+    (resume?'<div class="hm-overview"><strong>Draft · '+dateLabel(j.draft.date)+'</strong><button id="discard">Discard draft</button></div>':'')+
+    '<div class="journal-toolbar">'+
+    (sessions.length?`<details class="hm-journal-tools journal-search">
+      <summary>Search &amp; filter</summary>
+      <div class="stack">
+        <input type="search" id="journal-query" aria-label="Search journal">
+        <div class="row"><label>From<input type="date" id="from"></label><label>To<input type="date" id="to"></label></div>
+      </div>
+    </details>`:'')+
+    (sessions.length?'<details class="hm-journal-tools"><summary>'+(ctx.demo?'Layout':'Layout &amp; reminders')+'</summary><div class="row"><label><input type="checkbox" id="home-compact"> Compact photos</label><label><input type="checkbox" id="home-notes"> Show notes</label><small>'+(ctx.demo?'For this view':'On this browser')+'</small></div>'+
+      (ctx.demo?'':'<label>Check-in reminder<select id="reminder-days"><option value="0">Off</option><option value="7">Weekly</option><option value="14">Every 2 weeks</option><option value="30">Every 30 days</option><option value="90">Every 90 days</option></select></label><p class="hint">Shown here after your last saved check-in. No notifications or emails.</p>')+
+      '</details>':'')+
     (!ctx.demo?'<details class="hm-journal-tools"><summary>Storage &amp; export</summary><div class="hm-heading"><div><small id="storage-mode"></small><div id="sync-status"></div></div><div class="row">'+(GOOGLE_CLIENT_ID?'<button id="cloud" hidden></button>':'')+(sessions.length?'<button id="copies">Export photos</button>':'')+'<button id="backup">Backups &amp; export</button></div></div></details>':'')+
+    '</div>'+
+    (sessions.length?'<p class="hm-note" id="reminder-summary" hidden></p>'+
+      '<div class="journal-results"><p class="hint" role="status" id="match-count"></p><button class="quiet" id="reset-search" hidden>Clear filters</button></div>':'')+
     (!sessions.length?'<div class="hm-empty stack"><h2>Your first check-in</h2><p>Use the same light and part each time. Try these four views or choose your own. You can skip any angle.</p><div class="hm-pair">'+
       Object.keys(names).slice(0,4).map(v=>'<figure><canvas data-study="'+v+'"></canvas><figcaption>'+names[v]+'</figcaption></figure>').join('')+
       '</div><button class="primary" id="begin">'+(resume?'Continue':'Take or import a photo')+'</button></div>':'')+
-    (sessions.length?'<details class="hm-journal-tools"><summary>'+(ctx.demo?'Layout':'Layout &amp; reminders')+'</summary><div class="row"><label><input type="checkbox" id="home-compact"> Compact photos</label><label><input type="checkbox" id="home-notes"> Show notes</label><small>'+(ctx.demo?'For this view':'On this browser')+'</small></div>'+
-      (ctx.demo?'':'<label>Check-in reminder<select id="reminder-days"><option value="0">Off</option><option value="7">Weekly</option><option value="14">Every 2 weeks</option><option value="30">Every 30 days</option><option value="90">Every 90 days</option></select></label><p class="hint">Shown here after your last saved check-in. No notifications or emails.</p>')+
-      '</details><p class="hm-note" id="reminder-summary" hidden></p>':'')+
-    (sessions.length?`<section class="journal-search stack" aria-label="Search check-ins">
-      <input type="search" id="journal-query" aria-label="Search journal" placeholder="Search angles, events or dates">
-      <div><label>From<input type="date" id="from"></label><label>To<input type="date" id="to"></label><button class="quiet" id="reset-search">Clear filters</button></div>
-      <p class="hint" role="status" id="match-count"></p>
-    </section>`:'')+
     '<div id="records" class="stack"></div><button id="more" hidden>Show more dates</button>'
   root.querySelectorAll('canvas').forEach(c=>study(c,c.dataset.study))
   byId('new').onclick=()=>ctx.go('capture')
@@ -703,7 +711,7 @@ function mountJournal(root,ctx){
   if(resume)byId('discard').onclick=()=>message('Discard draft?','<p>Unsaved changes and draft photos will be lost. Your saved check-ins will stay.</p>','Discard',()=>mutate(ctx,next=>{next.draft=null},'journal'))
   function add(s){
     const el=document.createElement('article')
-    el.className='panel stack hm-record'
+    el.className='stack hm-record'
     const pinned=s.id===j.prefs.baseline
     const pair=comparison(j,s.id)
     const reference=sessions.find(row=>row.id!==s.id&&pair.includes(row.id))
@@ -752,21 +760,33 @@ function mountJournal(root,ctx){
   more.onclick=()=>{matches.slice(limit,limit+8).forEach(add);limit+=8;more.hidden=limit>=matches.length}
   if(sessions.length){
     const search=byId('journal-query'),from=byId('from'),to=byId('to')
-    const count=byId('match-count')
-    let exact=ctx.options.sessionId
+    const count=byId('match-count'), reset=byId('reset-search')
     function filter(){
+      const exact=ctx.options.sessionId
       const includeNotes=byId('home-notes').checked
-      search.placeholder=includeNotes?'Search notes, angles, events or dates':'Search angles, events or dates'
+      search.placeholder=includeNotes?'Notes, angles, events, dates':'Angles, events, dates'
       matches=exact?sessions.filter(row=>row.id===exact):filterCheckIns(sessions,names,{query:search.value,from:from.value,to:to.value,includeNotes})
-      count.textContent=exact&&matches.length?'Selected check-in · Clear filters to see all dates.':
+      reset.hidden=!(exact||search.value.trim()||from.value||to.value)
+      count.textContent=reset.hidden?'':exact&&matches.length?'Selected check-in':
         from.value&&to.value&&from.value>to.value?'Choose an end date on or after the start date.':
         !matches.length?'No matching check-ins. Try another date or clear filters.':
-        matches.length===sessions.length?'':matches.length+' of '+sessions.length+' check-ins'
+        matches.length+' of '+sessions.length+' check-ins'
       display()
     }
     byId('home-notes').addEventListener('change',filter,{signal:ctx.signal})
-    for(const control of [search,from,to])control.oninput=()=>{exact=null;filter()}
-    byId('reset-search').onclick=()=>{search.value=from.value=to.value='';exact=null;filter();search.focus()}
+    function changeFilters(){
+      // A later sync refresh reuses these options. Retire the single-date link too.
+      delete ctx.options.sessionId
+      filter()
+    }
+    for(const control of [search,from,to])control.oninput=changeFilters
+    reset.onclick=()=>{
+      search.value=from.value=to.value=''
+      changeFilters()
+      const tools=search.closest('details')
+      if(tools.open)search.focus()
+      else tools.querySelector('summary').focus()
+    }
     if(ctx.options.layout)byId('home-compact').closest('details').open=true
     filter()
   }else display()

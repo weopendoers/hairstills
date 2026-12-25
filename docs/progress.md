@@ -24,7 +24,14 @@ Base `28764aa` on December 24, 2026. Track implementation, independent review, p
 - **AI settings** on `5ee1f1e6ded2` used an inert marker. After reload and unlock, Chat preview reused the device key and changed defaults. A one-time override required new input. After clearing and reopening, the key was absent and the defaults remained. No paid request or real credential was used.
 - **Final review layout** on `a84e98b25456` showed full photos, thumbnail selection and save controls at 390 × 844 and 320 × 568. The built-in sample saved two angles together. No remote publication, deployment or live verification in this round.
 - **Open device checks** for the release owner include iPhone and Android browsers and installed PWAs. Check physical switching, permission prompts, anatomical left and right, rotation, app backgrounding, file picker recovery and reopening encrypted preferences after terminating the app. Live provider behavior remains unverified.
-- **Later rounds** cover navigation, Overview, Journal, Compare and general visual design.
+
+## Mobile improvements · round 2
+
+Local UI work from `a284769`. The five main destinations keep Capture in the middle. Chat is in the header. Overview shows recent photos from the selected angle and skips empty metrics. Journal keeps active search results and Clear filters visible when the fields close. [Compare](comparison.md#compare) includes a full-width view. Settings summarizes key status, model and recent usage, with pricing details available on demand. The final request preview still shows costs.
+
+- Independent review and recheck covered long custom names, the Settings heading and a cleared single-date filter that could return after a sync refresh. Removed the always-open filter form, six-column navigation, empty reading rows, duplicate condition labels and redundant panel styles. No saved formats changed.
+- At 390 × 844, the first sample Journal photo moved from y=479 to y=274. The first side-by-side Compare frame moved from y=331 to y=276. The in-app browser checked the combined test copy with capture and Drive changes, synthetic configuration and fictional data. Verified sample save, empty search recovery, Chat entry, AI key input errors, pricing disclosure, keyboard return and lock. Phone frames ranged from 320 × 568 to 430 × 932, with landscape, 800, 850 and 1120 px layout boundaries and 1280 px desktop checks.
+- The UI branch passed 544 tests and 86 checksum checks on Node 24.13.0 (build `418f5baace1f`). A temporary copy with the camera and Drive changes passed 570 tests and 88 checksum checks (build `3da724c6173d`). Its browser run used synthetic configuration (`e1e2e801e172`). Physical phones, installed-client updates and live services remain unverified. No publication or deployment.
 
 ## 0.2.0 production candidate
 
