@@ -71,8 +71,7 @@ button.danger,.problem{color:#982d1c}
 #storage-mode{overflow-wrap:anywhere}
 .hm-eyebrow{font-size:.76rem;font-weight:660;letter-spacing:.12em;color:var(--green);text-transform:uppercase}
 .hm-welcome{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,6vw,68px);align-items:center;margin:clamp(10px,6vh,68px) auto}
-.hm-start h1{font-family:var(--serif);font-weight:450;letter-spacing:-.045em}
-.hm-start h1{font-size:clamp(36px,4.65vw,58px);line-height:1.07}
+.hm-start h1{font-weight:450;letter-spacing:-.045em;font-size:clamp(36px,4.65vw,58px);line-height:1.07}
 .hm-start p{font-size:1.07rem;line-height:1.65}
 .hm-access{max-width:460px;margin:clamp(8px,6vh,68px) auto;padding:clamp(18px,4vw,34px);gap:14px}
 .hm-access h1{font-size:clamp(32px,4vw,41px)}
@@ -102,13 +101,13 @@ button.danger,.problem{color:#982d1c}
 .hm-study figure{margin:0}
 .hm-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .hm-pair canvas,.hm-thumb img{display:block;width:100%;aspect-ratio:4/3;object-fit:contain;border-radius:12px}
-.hm-pair figcaption,.hm-thumb figcaption{font-size:13px;margin-top:5px;color:var(--muted)}
-.hm-pair figcaption{display:flex;justify-content:space-between;gap:4px;flex-wrap:wrap}
+.hm-pair figcaption,.hm-thumb figcaption{font-size:13px;color:var(--muted)}
+.hm-pair figcaption{margin-top:5px;display:flex;justify-content:space-between;gap:4px;flex-wrap:wrap}
 .hm-start label{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;font-weight:550}
 .hm-start input{width:100%}
 .hm-start form button{width:100%}
 .hm-start .problem{font-size:.95rem}
-.hm-empty{padding:12px 0;max-width:640px;margin-inline:auto}
+.hm-empty{padding:12px 0}
 .hm-empty .hm-pair{margin-block:8px}
 .hm-tag{display:inline-flex;align-items:center;gap:6px;background:var(--mint);padding:4px 10px;border-radius:25px;font-size:12px;color:var(--green);font-weight:550}
 .hm-overview,.hm-bottom{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
@@ -116,7 +115,7 @@ button.danger,.problem{color:#982d1c}
 .hm-strip{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(165px,100%),1fr))}
 .hm-thumb{display:block;background:transparent;max-width:340px;border:0;text-align:left;padding:0;font-weight:500;min-width:0}
 .hm-thumb img{background:#edf0ea}
-.hm-thumb figcaption{overflow-wrap:anywhere}
+.hm-thumb figcaption{margin-top:6px;overflow-wrap:anywhere}
 .hm-thumb:hover img{filter:brightness(.94)}
 .hm-text{white-space:pre-wrap;overflow-wrap:anywhere}
 .hm-settings{max-width:740px;margin-inline:auto}
@@ -128,7 +127,6 @@ button.danger,.problem{color:#982d1c}
 .hm-record .hm-bottom [data-action=compare]{padding-inline:0}
 .hm-record .hm-bottom{gap:6px 16px}
 .hm-record .hm-text{max-width:70ch;font-size:.94rem}
-.hm-record .hm-thumb figcaption{margin-top:6px}
 .hm-record h2{font-size:1.17rem}
 .hm-record .quiet{padding-inline:9px}
 .hm-auth{max-width:485px;min-width:0}
@@ -147,7 +145,6 @@ label.hm-remember{display:flex;gap:10px;align-items:flex-start;cursor:pointer;fo
 #toast{position:fixed;bottom:calc(22px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:max-content;max-width:90%;border-radius:14px;padding:12px 18px;background:var(--ink);color:white;z-index:1000;pointer-events:none;overflow-wrap:anywhere}
 #toast:empty{display:none}
 @media(max-width:800px){
- .bar-inner{min-height:65px;gap:8px}
  .hm-welcome{grid-template-columns:minmax(0,1fr);max-width:530px;margin:8px auto;gap:24px}
  .hm-start h1{font-size:clamp(34px,8vw,46px)}
  .hm-access{margin:8px auto}
@@ -196,8 +193,7 @@ label.hm-remember{display:flex;gap:10px;align-items:flex-start;cursor:pointer;fo
 @media(max-width:600px){
  .hm-tools{gap:1px}
  .hm-tools .hm-sync-button{font-size:12px;gap:4px;max-width:120px;padding:5px 7px}
- .hm-tools .hm-symbol+span{display:none}
- .hm-tools #global-sync-label{display:inline}
+ .hm-tools [data-page=chat] span{display:none}
  .hm-brand img{width:130px}
  .hm-strip{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 7px}
  .hm-strip:has(>.hm-thumb:nth-child(2):last-child),.hm-strip:has(>.hm-thumb:nth-child(4):last-child){grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -208,7 +204,7 @@ label.hm-remember{display:flex;gap:10px;align-items:flex-start;cursor:pointer;fo
 }
 @media(max-width:385px){
  .hm-tools .hm-sync-button .hm-symbol{display:none}
- .hm-tools .hm-sync-button{padding-inline:2px;font-size:12px}
+ .hm-tools .hm-sync-button{padding-inline:2px}
  .hm-brand img{width:109px}
 }
 
@@ -216,7 +212,6 @@ label.hm-remember{display:flex;gap:10px;align-items:flex-start;cursor:pointer;fo
 .hm-journal-tools select{min-width:0;max-width:58%;min-height:44px}
 @media(max-width:600px){.hm-empty{padding-block:4px}}
 .hm-heading > button.primary { min-height: 48px; padding-inline: 20px; }
-.hm-tools button[data-page=settings] span,.hm-tools #lock svg+span { display:none; }
 .hm-tools button:not(.hm-sync-button) { min-width:44px; padding-inline:10px; }
 .hm-tools { min-width:0; }
 .hm-nav,.bar-inner,.hm-tools { flex-wrap: nowrap; }

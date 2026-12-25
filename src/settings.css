@@ -17,13 +17,12 @@
 .hs-setting-panel p{max-width:70ch}
 .hs-setting-panel .stack>div:empty,.hs-setting-panel small:empty{display:none}
 .hs-setting-panel .stack>button{justify-self:start}
-.hs-setting-panel details>summary{font-weight:550}
 #hs-setting-title{outline-offset:5px;scroll-margin-top:6rem}
 .hs-setting-panel button:not(.primary){justify-self:start}
 .hs-setting-panel .hs-setting-back{padding:0}
 .hs-setting-block,.hs-setting-panel details>.stack{gap:12px}
 .hs-setting-block+.hs-setting-block,.hs-setting-panel details{border-top:1px solid var(--line);padding-top:16px}
-.hs-setting-panel summary{color:var(--green);padding-block:10px}
+.hs-setting-panel details>summary{font-weight:550;color:var(--green);padding-block:10px}
 .hs-setting-panel details{padding-top:6px}
 .hs-setting-panel details[open]>summary{margin-bottom:8px}
 .hs-setting-panel details+details{margin-top:-10px}
@@ -45,11 +44,9 @@
 @media(max-width:800px){
  .hs-setting-layout{grid-template-columns:minmax(0,1fr)}
  .hs-setting-link{border:0;border-bottom:1px solid var(--line);border-radius:0;padding:10px 4px}
- .hs-setting-list{gap:0}
- .hs-setting-panel{padding:0;background:transparent;border:0}
+ .hs-setting-panel{gap:14px;padding:0;background:transparent;border:0}
  .hs-settings:has(.hs-setting-index[hidden])>.hm-heading{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
  .hs-settings:has(.hs-setting-index[hidden])>.hm-heading #settings-lock{display:none}
- .hs-setting-panel{gap:14px}
  .hs-setting-group h2{margin-left:4px}
 }
 .hs-setting-search{width:100%;min-height:46px}

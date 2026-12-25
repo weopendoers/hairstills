@@ -1,9 +1,9 @@
-export const APP_VERSION = '0.6.0'
+export const APP_VERSION = '0.7.0'
 
 export const RELEASE_NOTES = [
-  'Find individual check-ins from the same day and browse photos with swipes or arrow keys.',
-  'Return from Chat to the same comparison dates and angles.',
-  'Restore a removed photo and its readings before saving an edit.',
+  'See more photos at a glance in Journal and compare dates with a smaller toolbar.',
+  'Open Capture settings to change angles or photo quality. Your current choices appear in the summary.',
+  'Find chart tips under How to read this chart and check offline files under Install & updates.',
 ]
 
 const CHECK_INTERVAL = 60 * 60 * 1000

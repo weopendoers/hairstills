@@ -2,6 +2,10 @@
 
 The owner requested a standalone application with familiar Menumoir workflows. The baseline is 9dc6f32. Keep app versions in the 0.x series until the owner declares the formal launch. Existing data identifiers, including internal format revisions, are compatibility contracts.
 
+## 0.7.0 release candidate
+
+The interface review below is the only product change since 0.6.0. Removed permanently hidden header labels while keeping accessible button names. Retired superseded heading, thumbnail and narrow-screen rules. Existing journal and backup formats are unchanged. The offline matrix covers reviewed upgrades from 0.2.0 through 0.6.0, conflicting windows, rollback and an unreviewed future build.
+
 ## Interface review on 0.6.0
 
 Based on \`bf6cb97\`. The local UI revision prioritizes photos and readings, groups optional controls and keeps consent, transfer limits, drafts and recovery actions visible when relevant. It consolidates two identical first-check-in buttons, removes redundant single-date export titles and moves chart instructions into chart help. No storage, backup, sync, camera processing, provider or release format changes.

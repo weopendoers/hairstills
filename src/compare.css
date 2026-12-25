@@ -255,6 +255,8 @@
 }
 
 .compare-caption strong {
+  font-weight: 550;
+  color: var(--muted);
   text-wrap: balance;
   font-size: .95rem;
 }
@@ -423,7 +425,6 @@
 .compare-heading select { min-height:44px; font-weight:550; }
 .compare-page { gap: 1rem; }
 .compare-viewer { gap: 1rem; }
-.compare-caption strong { font-weight: 550; color: var(--muted); }
 @media(min-width:850px) {
   .compare-page:has(> .compare-heading + .compare-filters) { grid-template-columns:minmax(0,1fr) auto; align-items:center; }
   .compare-page > :not(.compare-heading,.compare-filters) { grid-column:1 / -1; }

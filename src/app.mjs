@@ -159,8 +159,8 @@ function header(page){
     '<nav class="hm-nav" aria-label="Main">'+nav+'</nav><div class="hm-tools">'+status+
     '<button data-page="chat" aria-label="Chat" title="Chat"'+(page==='chat'?' aria-current="page"':'')+'>'+icon('chat')+'<span>Chat</span></button>'+
     '<button data-page="settings" aria-label="Settings" title="Settings"'+
-    (['settings','drive','sync'].includes(page)?' aria-current="page"':'')+'>'+icon('settings')+'<span>Settings</span></button>'+
-    '<button id="lock" aria-label="'+(demo?'Exit sample':'Lock journal')+'">'+(demo?'Exit sample':icon('lock')+'<span>Lock</span>')+'</button></div>':
+    (['settings','drive','sync'].includes(page)?' aria-current="page"':'')+'>'+icon('settings')+'</button>'+
+    '<button id="lock" aria-label="'+(demo?'Exit sample':'Lock journal')+'">'+(demo?'Exit sample':icon('lock'))+'</button></div>':
     '<span class="hm-tag">'+icon('lock')+' Encrypted journal</span>')+'</div>'+
     (demo?'<div class="hm-banner">Fictional sample · Changes disappear on exit.</div>':'')
   bar.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>{
