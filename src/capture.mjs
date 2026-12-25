@@ -1,9 +1,10 @@
-import { AREAS, STANDARD_VIEWS, VIEWS, archiveRetakes, labels, newestFirst, today, uid } from "./shared.mjs"
+import { AREAS, STANDARD_VIEWS, VIEWS, archiveRetakes, labels, newestFirst, removeSession, today, uid } from "./shared.mjs"
 import { EVENT_FIRST_DAY, EVENT_NOTE_LIMIT, eventDate, eventFor, eventNote, fitsNote, hasOwnDate, savedEvent } from "./event-date.mjs"
 import { METRICS, METRIC_BY_ID, validObservationValue } from "./metrics.mjs"
 import { MIN_CAPTURE_EDGE, angleNames, captureQualityHint } from "./capture-guidance.mjs"
 import { openLens, rememberLens, lensError, permissionDenied, stopTracks } from "./capture-lens.mjs"
 import { reviewImports } from "./capture-import.mjs"
+import { dayCheckIn, detailConflicts, joinCheckIns } from "./capture-day.mjs"
 
 const MAX_VIEWS = 16
 const MAX_JPEG_BYTES = 4 * 1024 * 1024
@@ -78,6 +79,13 @@ function copySession(session) {
 
 class CaptureError extends Error {}
 
+function sessionChanged(latest, known) {
+  return latest.id !== known.id || latest.created !== known.created ||
+    sessionDetailsChanged(latest, known) ||
+    Object.keys(latest.photos).length !== Object.keys(known.photos).length ||
+    Object.entries(latest.photos).some(([view, photo]) => known.photos[view]?.id !== photo.id)
+}
+
 function assertDraftOwner(journal, session, editSource) {
   if (journal.draft && journal.draft.id !== session.id) {
     throw new CaptureError("Another draft is open. Return to Capture to resume it.")
@@ -85,11 +93,7 @@ function assertDraftOwner(journal, session, editSource) {
   if (!editSource) return -1
   const index = journal.sessions.findIndex(item => item.id === session.id)
   if (index === -1) throw new CaptureError("This check-in was deleted. The edit could not be saved.")
-  const latest = journal.sessions[index]
-  if (latest.id !== editSource.id || latest.created !== editSource.created ||
-      sessionDetailsChanged(latest, editSource) ||
-      Object.keys(latest.photos).length !== Object.keys(editSource.photos).length ||
-      Object.entries(latest.photos).some(([view, photo]) => editSource.photos[view]?.id !== photo.id)) {
+  if (sessionChanged(journal.sessions[index], editSource)) {
     throw new CaptureError("This check-in changed. Reopen it before editing.")
   }
   return index
@@ -176,6 +180,31 @@ export function commitCapture(journal, session, editSource, preferences) {
     journal.sessions[index] = copyWithCurrentPhotos(journal, session, index)
     journal.reports = journal.reports.filter(report => !removed.has(report))
   }
+  journal.draft = null
+  writePreferences(journal, preferences)
+}
+
+// Adds the photos to a check-in already saved for the same date.
+export function commitToDay(journal, session, editSource, preferences, day, keep) {
+  const index = assertDraftOwner(journal, session, editSource)
+  if (!Object.keys(session.photos).length) throw new CaptureError("Add a photo before saving.")
+  const current = dayCheckIn(journal, session, editSource)?.session
+  if (current?.id !== day.id || sessionChanged(current, day)) {
+    throw new CaptureError("The other check-in for this date changed. Look at your choices again, then save.")
+  }
+  if (!keep && detailConflicts(current, session).length) throw new CaptureError("Choose which details to keep.")
+  const joined = joinCheckIns(copySession(current), copyWithCurrentPhotos(journal, session, index), keep)
+  const obsolete = new Set(obsoleteReports(journal, current, joined))
+  if (editSource) {
+    // Every photo and detail now lives in the other check-in.
+    const pinned = journal.prefs.baseline === session.id
+    // That includes events with their own dates, which a deletion would keep elsewhere.
+    journal.sessions[index] = { ...journal.sessions[index], events: [] }
+    removeSession(journal, session.id)
+    if (pinned) journal.prefs.baseline = current.id
+  }
+  journal.sessions = journal.sessions.map(item => item === current ? joined : item)
+  journal.reports = journal.reports.filter(report => !obsolete.has(report))
   journal.draft = null
   writePreferences(journal, preferences)
 }
@@ -406,6 +435,10 @@ export function mountCapture(root, ctx) {
   let focusedCapture = Boolean(target)
   let lastPhotoChange
   let pendingShot
+  // A forgotten angle belongs with the photos already saved for its date.
+  let addToDay = true
+  let day
+  let dayConflicts = []
 
   let displayNames = angleNames({ prefs: preferences })
   const name = view => displayNames[view] ?? view
@@ -430,7 +463,7 @@ export function mountCapture(root, ctx) {
   const detailsPanel = element("details", "", "capture-details")
   const detailsSummary = element("summary")
   const detailsLabel = element("span")
-  detailsSummary.innerHTML = '<svg class="hm-symbol" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4m8-4v4M8 14h1m3 0h1m3 0h1M8 17h1m3 0h1"/></svg>'
+  detailsSummary.innerHTML = '<svg class="hm-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM13 7l4 4"/></svg>'
   detailsSummary.append(detailsLabel)
   const detailsBody = element("div", "", "stack")
   detailsPanel.append(detailsSummary, detailsBody)
@@ -499,6 +532,12 @@ export function mountCapture(root, ctx) {
   const instruction = element("div", "", "capture-instruction")
   const examples = element("div", "", "capture-examples")
   examples.setAttribute("role", "img")
+  // These fictional pictures must never pass for the person's own photos.
+  examples.append(...["long", "short"].map(length => {
+    const example = element("div", "", "capture-example capture-example-" + length)
+    example.append(element("span", "Example"))
+    return example
+  }))
   instruction.append(examples, diagram, directionsText)
   const liveGuide = element("details", "", "capture-live-guide")
   const liveGuideSummary = element("summary")
@@ -629,8 +668,15 @@ export function mountCapture(root, ctx) {
   const undo = button("Undo", () => undoChange(lastPhotoChange), "quiet")
   const restoreActions = element("div", "", "capture-actions")
 
+  // A moved photo has a new ID but the same bytes, also after the draft is reopened.
+  function isMoved(view) {
+    const saved = original?.photos[view]
+    return Boolean(saved) && Object.values(draft.photos).some(photo => photo.blob.size === saved.blob.size &&
+      !Object.values(original.photos).some(other => other.id === photo.id))
+  }
+
   function removedViews() {
-    return original ? Object.keys(original.photos).filter(view => !draft.photos[view]) : []
+    return original ? Object.keys(original.photos).filter(view => !draft.photos[view] && !isMoved(view)) : []
   }
 
   function refreshRestores() {
@@ -672,15 +718,35 @@ export function mountCapture(root, ctx) {
     cameraCapture.focus()
   })
   const recovery = element("div", "", "capture-actions")
-  recovery.append(review, retake, remove, undo)
+  const move = selectOptions([])
+  move.className = "capture-move"
+  move.setAttribute("aria-label", "Move photo to another angle")
+  move.addEventListener("change", () => {
+    const view = move.value
+    const photo = draft.photos[selected]
+    if (processing || saving || !photo || !name(view) || draft.photos[view]) return
+    const from = name(selected)
+    // Readings describe the angle, so they cannot follow the photo.
+    takePhotoObservations(selected)
+    const back = isMoved(view) && original.photos[view].blob.size === photo.blob.size
+    delete draft.photos[selected]
+    // A saved photo ID always means one angle. Moving back restores it with its readings.
+    draft.photos[view] = back ? original.photos[view] : { ...photo, id: uid() }
+    if (back) {
+      const readings = photoObservations(original, view)
+      if (readings.length) draft.observations = [...(draft.observations ?? []), ...readings]
+    }
+    lastPhotoChange = pendingShot = undefined
+    selected = view
+    refresh()
+    focusReview()
+    shotStatus.textContent = "Moved from " + from + " to " + name(view) + "."
+    void persistCorrection()
+  }, { signal: events.signal })
+  recovery.append(review, retake, move, remove, undo)
   const shotFeedback = element("div", "", "capture-shot-feedback")
   actions.append(openCamera, importPhoto)
-  shotPanel.append(angleSlot, instruction, preview, observationNotice,
-    actions, shotFeedback, restoreActions)
-  if (!ctx.demo) {
-    shotPanel.append(fileInput)
-    root.append(importDialog)
-  }
+  if (!ctx.demo) root.append(importDialog)
 
   root.append(viewfinder)
 
@@ -690,6 +756,21 @@ export function mountCapture(root, ctx) {
   date.min = "0001-01-01"
   date.max = "9999-12-31"
   date.value = draft.date
+  const dateHint = element("small", "Today. Change it for older photos.", "hint")
+  dateHint.id = "capture-date-hint"
+  date.setAttribute("aria-describedby", dateHint.id)
+  const dateRow = element("div", "", "capture-date")
+  const addToDayInput = element("input")
+  addToDayInput.type = "checkbox"
+  addToDayInput.checked = true
+  const addToDayText = element("span")
+  const addToDayField = element("label", "", "capture-add-to-day")
+  addToDayField.append(addToDayInput, addToDayText)
+  dateRow.append(field("Date", date), dateHint, addToDayField)
+  // One date covers every photo, so it stays in view above them.
+  shotPanel.append(angleSlot, dateRow, instruction, preview, observationNotice,
+    actions, shotFeedback, restoreActions)
+  if (!ctx.demo) shotPanel.append(fileInput)
   const condition = selectOptions([
     ["unknown", "Not recorded"], ["dry", "Dry"], ["damp", "Damp"], ["wet", "Wet"]
   ])
@@ -716,7 +797,6 @@ export function mountCapture(root, ctx) {
   const notesField = field("Notes (optional)", notes)
   notesField.classList.add("capture-notes")
   detailsBody.append(
-    field("Date", date),
     field("Hair condition", condition),
     lengthField,
     notesField
@@ -828,7 +908,39 @@ export function mountCapture(root, ctx) {
   detailsBody.append(saveReview)
   // Changing your mind must not require opening the length and notes.
   form.append(discard, firstShotHint, footer)
-  footer.append(impact, feedback, retry, save)
+  const keepDetails = selectOptions([])
+  const keepField = field("This date already has different details. Which should stay?", keepDetails)
+  footer.append(keepField, impact, feedback, retry, save)
+  const saveLabel = save.textContent
+
+  function refreshDay() {
+    const found = date.validity.valid ? dayCheckIn(ctx.get(), draft, original, selected) : undefined
+    const names = views => {
+      const text = views.slice(0, 2).map(name).join(", ")
+      return views.length > 2 ? text + " + " + (views.length - 2) : text
+    }
+    addToDayField.hidden = !found?.session
+    if (found?.session) addToDayText.textContent = "Add to " +
+      (found.ordinal ? "Check-in " + found.ordinal : "this day’s check-in") + " (" + names(Object.keys(found.session.photos)) + ")"
+    addToDayInput.checked = addToDay
+    day = addToDay ? found?.session : undefined
+    const conflicts = day ? detailConflicts(day, draft) : []
+    if (JSON.stringify(conflicts) !== JSON.stringify(dayConflicts)) {
+      dayConflicts = conflicts
+      const list = side => conflicts.map(item => item[side]).join(", ")
+      const options = selectOptions([["", "Choose"], ["saved", "Saved earlier: " + list("saved")], ["added", "Entered now: " + list("added")]])
+      keepDetails.replaceChildren(...options.children)
+      keepDetails.value = ""
+    }
+    keepField.hidden = !conflicts.length
+    dateHint.hidden = Boolean(found?.session) || (!found && (Boolean(original) || date.value !== today()))
+    dateHint.textContent = !found ? "Today. Change it for older photos." : found.taken.length ?
+      names(found.taken) + (found.taken.length > 1 ? " are" : " is") + " saved for this day. " + (Object.keys(draft.photos).length ?
+        "This saves separately." : "Another one saves separately.") :
+      "This saves separately from the day’s other check-in."
+    save.textContent = !day || returnToAI ? saveLabel : "Add to " + (draft.date === today() ? "today’s" :
+      new Date(draft.date + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" })) + " check-in"
+  }
 
   function working() {
     return active && !events.signal.aborted && !ctx.signal?.aborted
@@ -997,7 +1109,13 @@ export function mountCapture(root, ctx) {
 
   function refreshFooter() {
     const count = Object.keys(draft.photos).length
-    const affected = original ? obsoleteReports(ctx.get(), original, draft).length : 0
+    refreshDay()
+    const affected = new Set([
+      ...original ? obsoleteReports(ctx.get(), original, draft) : [],
+      ...day ? obsoleteReports(ctx.get(), day, joinCheckIns(day, draft, keepDetails.value)) : [],
+      // Joining another day's check-in retires this one, with every review of it.
+      ...day && original ? ctx.get().reports.filter(report => report.sessionIds.includes(original.id)) : []
+    ]).size
     const source = original ?? journal.draft
     const observations = photoObservations(source).filter(({ view }) =>
       source.photos[view]?.id !== draft.photos[view]?.id).length
@@ -1015,16 +1133,18 @@ export function mountCapture(root, ctx) {
     else if (Number(length.value) > UNLIKELY_LENGTH) {
       warnings.push("Check the hair length. " + Number(length.value).toLocaleString("en-US") + " cm is longer than most people are tall.")
     }
+    if (day && draft.notes && day.notes && draft.notes !== day.notes) {
+      warnings.push("Your notes will follow the ones already saved for this day.")
+    }
     if (affected) warnings.push("Saving these changes removes " + affected +
       (affected === 1 ? " report" : " reports") + " affected by photo removal or a change to the date or hair condition.")
     if (observations) warnings.push("Saving these changes clears " + observations +
       (observations === 1 ? " manual observation for a changed photo." : " manual observations for changed photos."))
     impact.textContent = warnings.join(" ")
     impact.hidden = !impact.textContent
-    const dateText = !date.validity.valid ? "Choose date" : date.value === today() ? "Today" :
-      new Date(date.value + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
-    detailsLabel.textContent = dateText + (hasDetails || original ? " · Edit details" : " · Add length or notes")
-    saveReview.disabled = save.disabled = saving || processing || !count
+    detailsLabel.textContent = hasDetails || original ? "Edit details" : "Add length or notes"
+    saveReview.disabled = save.disabled = saving || processing || !count ||
+      Boolean(dayConflicts.length && !keepDetails.value)
     saveReview.hidden = !count || !!returnToAI
     save.hidden = !count && !needsPhoto
     firstShotHint.hidden = !camera.hidden || count > 0 || needsPhoto
@@ -1036,6 +1156,7 @@ export function mountCapture(root, ctx) {
     for (const panel of [detailsPanel, discard]) {
       for (const control of panel.querySelectorAll("button, input, select, textarea")) control.disabled = saving
     }
+    date.disabled = addToDayInput.disabled = keepDetails.disabled = saving
     const busy = processing || saving
     retry.disabled = busy
     quality.disabled = busy
@@ -1260,7 +1381,10 @@ export function mountCapture(root, ctx) {
     const angles = allAngles()
     const index = angles.indexOf(selected)
     const otherAngles = [...angles.slice(index + 1), ...angles.slice(0, index)]
-    return otherAngles.find(view => !draft.photos[view] && (!ctx.demo || sampleFor(view)))
+    const empty = otherAngles.filter(view => !draft.photos[view] && (!ctx.demo || sampleFor(view)))
+    // Offer the angles this day still lacks before any it already has.
+    const saved = addToDay ? dayCheckIn(ctx.get(), draft, original)?.session : undefined
+    return empty.find(view => !saved?.photos[view]) ?? empty[0]
   }
 
   function previewReady() {
@@ -1296,6 +1420,15 @@ export function mountCapture(root, ctx) {
     remove.disabled = busy
     remove.hidden = !toDelete
     remove.textContent = cameraSource && toDelete ? "Delete " + name(toDelete) : "Delete photo"
+    const shot = draft.photos[selected]
+    move.hidden = Boolean(cameraSource) || !shot || Boolean(shot.remote)
+    move.disabled = busy
+    if (!move.hidden && active) {
+      const empty = angleCatalog().filter(view => !draft.photos[view] && (!original?.photos[view] ||
+        (isMoved(view) && original.photos[view].blob.size === shot.blob.size)))
+      move.replaceChildren(...selectOptions([["", "Move to…"], ...empty.map(view => [view, name(view)])]).children)
+      move.value = ""
+    }
     recovery.hidden = undo.hidden && review.hidden && remove.hidden
     if (cameraCapture) cameraCapture.disabled = busy || (!cancelCountdown && !previewReady())
     openCamera.hidden = !camera.hidden
@@ -1389,6 +1522,7 @@ export function mountCapture(root, ctx) {
     }
     refreshAngles()
     refreshShot()
+    refreshFooter()
     if (focus && cameraCapture) cameraCapture.focus({ preventScroll: true })
     else if (focus) focusReview()
   }
@@ -1760,6 +1894,10 @@ export function mountCapture(root, ctx) {
     return task
   }
 
+  function editingDetails() {
+    return document.activeElement === date || detailsPanel.contains(document.activeElement)
+  }
+
   function finishShot(shot) {
     if (selected === shot.view && draft.photos[shot.view]?.id === shot.id) {
       const following = nextUnfilledAngle()
@@ -1776,7 +1914,7 @@ export function mountCapture(root, ctx) {
       }
       refresh()
       if (cameraCapture) cameraCapture.focus({ preventScroll: true })
-      else if (!detailsPanel.contains(document.activeElement)) focusReview()
+      else if (!editingDetails()) focusReview()
     }
     const notice = shot.imported ?
       "Added to draft · " + shot.imported.map(name).join(", ") + "." :
@@ -1859,8 +1997,8 @@ export function mountCapture(root, ctx) {
             name(shot.view) + " photo is waiting to be saved."
           pendingShot = { ...shot, warning }
           shotStatus.textContent = warning
-          if (!detailsPanel.contains(document.activeElement)) retry.focus()
-        } else if (!detailsPanel.contains(document.activeElement)) (cameraCapture ?? importPhoto).focus()
+          if (!editingDetails()) retry.focus()
+        } else if (!editingDetails()) (cameraCapture ?? importPhoto).focus()
       }
     }
   }
@@ -1873,7 +2011,6 @@ export function mountCapture(root, ctx) {
   }
 
   function validateDate() {
-    if (!date.validity.valid) detailsPanel.open = true
     return date.reportValidity()
   }
 
@@ -1905,28 +2042,33 @@ export function mountCapture(root, ctx) {
     const snapshot = copySession(draft)
     if (snapshot.events) snapshot.events = snapshot.events.map(event => eventFor(event, snapshot))
     const changes = preferenceSnapshot()
+    // Hold the check-in and choice the person saw while the write runs.
+    const joining = day && copySession(day)
+    const keep = keepDetails.value
+    const savedId = joining?.id ?? draft.id
     try {
-      await ctx.update(nextJournal => commitCapture(nextJournal, snapshot, original, changes))
+      await ctx.update(nextJournal => joining ? commitToDay(nextJournal, snapshot, original, changes, joining, keep) :
+        commitCapture(nextJournal, snapshot, original, changes))
       persisted = revision
       finished = true
       if (working()) {
         if (!departureWaitingForFinalization && !returnToAI && !reviewAfterSave) {
-          ctx.go("journal", { savedId: draft.id })
+          ctx.go("journal", { savedId })
           return true
         }
         ctx.notify(ctx.demo ? "Sample check-in saved." : original ? "Changes saved." : "Check-in saved.")
         if (!departureWaitingForFinalization) {
           if (returnToAI) {
-            const sessionIds = [...new Set([...(returnToAI.sessionIds ?? []), draft.id])]
+            const sessionIds = [...new Set([...(returnToAI.sessionIds ?? []), savedId])]
             const saved = ctx.get().sessions
             if (sessionIds.every(id => saved.some(row => row.id === id && row.photos[target]))) {
               ctx.go("ai", { ...returnToAI, sessionIds })
             } else {
               ctx.notify("Check-in saved. Choose matching photos again to start an AI review.")
-              ctx.go("journal", { sessionId: draft.id })
+              ctx.go("journal", { sessionId: savedId })
             }
           } else {
-            ctx.go("ai", { sessionIds: [draft.id], views: Object.keys(draft.photos) })
+            ctx.go("ai", { sessionIds: [savedId], views: Object.keys(draft.photos) })
           }
         }
       }
@@ -2020,6 +2162,11 @@ export function mountCapture(root, ctx) {
     updateDraft({ delayed: event.type === "input" })
   }
   date.addEventListener("input", updateDate, listenerOptions)
+  addToDayInput.addEventListener("change", () => {
+    addToDay = addToDayInput.checked
+    refreshFooter()
+  }, listenerOptions)
+  keepDetails.addEventListener("change", refreshFooter, listenerOptions)
   date.addEventListener("change", updateDate, listenerOptions)
   condition.addEventListener("change", () => {
     draft.condition = condition.value
@@ -2043,7 +2190,7 @@ export function mountCapture(root, ctx) {
       }
     }, 350)
   }, listenerOptions)
-  detailsPanel.addEventListener("keydown", event => {
+  form.addEventListener("keydown", event => {
     // Enter in a field must not save the check-in before its warnings are read.
     if (event.key === "Enter" && event.target.tagName === "INPUT") event.preventDefault()
   }, listenerOptions)

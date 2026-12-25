@@ -68,7 +68,6 @@ test('an earlier check-in appears among the others after saving', async ({ page 
   for (const [date, hue] of [['2026-03-01', 30], ['2026-01-01', 200]]) {
     await visit(page, 'Capture');
     await importPhotos(page, [await syntheticPhoto(page, { hue })]);
-    await page.locator('details', { has: page.getByLabel('Date', { exact: true }) }).locator('summary').first().click();
     await page.getByLabel('Date', { exact: true }).fill(date);
     await page.getByRole('button', { name: 'Save check-in' }).click();
     await expect(page).toHaveTitle('Hair Stills · Journal');

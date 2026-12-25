@@ -207,8 +207,6 @@ test('an event keeps the day it happened on the chart, in the journal and in Cap
   }));
   await visit(page, 'Capture');
   await importPhotos(page, [await syntheticPhoto(page, { hue: 40 })]);
-  const details = page.locator('details', { has: page.getByLabel('Date', { exact: true }) }).locator('summary').first();
-  await details.click();
   await page.getByLabel('Date', { exact: true }).fill(dates[0].iso);
   await page.getByRole('button', { name: 'Save check-in' }).click();
   await expect(page).toHaveTitle('Hair Stills · Journal');
@@ -253,7 +251,7 @@ test('an event keeps the day it happened on the chart, in the journal and in Cap
   // A corrected check-in date leaves the event where it was.
   await page.getByLabel(/^Check-in options/).last().click();
   await page.locator('details[open]').getByRole('button', { name: 'Edit', exact: true }).click();
-  if (!await page.getByLabel('Date', { exact: true }).isVisible()) await details.click();
+  if (!await page.getByLabel('Event date').isVisible()) await page.getByText('Edit details', { exact: true }).click();
   await expect(page.getByLabel('Event date')).toHaveValue(dates[1].iso);
   await expect(page.getByLabel('Event note (optional)')).toHaveValue('New shampoo');
   // Typing a date digit by digit, including a day that starts with 0, keeps every digit.
