@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 200 200" role="img">
+<title>Hair Stills</title>
+<path fill="none" stroke="#176642" stroke-width="11" stroke-linecap="round" d="M22 76 V47 A25 25 0 0 1 47 22 H76 M178 124 V153 A25 25 0 0 1 153 178 H124"/>
+<circle cx="47" cy="47" r="7.75" fill="#D89132"/>
+<path fill="#1B3029" fill-rule="evenodd" d="M24 161 C39 63 127 81 161 19 C141 92 54 78 24 161 Z M41 117 C58 88 89 80 121 64 C94 83 62 91 41 117 Z"/>
+<path fill="#9E5735" fill-rule="nonzero" d="M33 174 C43 138 60 121 84 112 C108 103 106 91 130 82 C154 73 164 62 174 38 C169 71 155 85 134 93 C113 101 113 118 86 125 C61 132 46 147 33 174 Z"/>
+<path fill="#7B8A82" fill-rule="nonzero" d="M43 181 C67 137 95 157 109 129 C123 101 156 119 179 68 C169 116 135 108 121 136 C107 164 75 146 43 181 Z"/>
+</svg>
