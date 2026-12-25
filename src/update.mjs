@@ -1,9 +1,9 @@
-export const APP_VERSION = '0.4.0'
+export const APP_VERSION = '0.5.0'
 
 export const RELEASE_NOTES = [
-  'On a trusted device, select Reconnect Drive after unlock before signing in with Google. Next time, just unlock your synced journal.',
-  'If a saved photo cannot be verified, repair it from a matching Drive version or encrypted backup. Your local edits and drafts stay in place.',
-  'Restored journals now check the photos saved in this browser before opening.',
+  'Unlock a saved journal directly. Open Google Drive & other options to connect or switch journals.',
+  'On a new device, choose Google Drive or This browser only under Storage.',
+  'If a photo needs repair, follow the steps to use a matching Drive copy or backup file.',
 ]
 
 const CHECK_INTERVAL = 60 * 60 * 1000

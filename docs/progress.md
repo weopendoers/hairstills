@@ -2,17 +2,17 @@
 
 The owner requested a standalone application with familiar Menumoir workflows. The baseline is 9dc6f32. Keep app versions in the 0.x series until the owner declares the formal launch. Existing data identifiers, including internal format revisions, are compatibility contracts.
 
-## How to use this record
+## Journal entry simplification in 0.5.0
 
-Update a row with the reviewed revision, observed result and next action at each handoff. A change needs a separate reviewer, corrections and a recheck, then an integrated check. Track local review, provider tests, publication and live verification separately. No rollout or conversion of existing data is implied. Use fictional records. The build, tests, offline app, OAuth configuration, storage and releases belong to Hair Stills alone. Read the [development background](development.md) for design history.
-
-## Journal entry simplification
-
-Based on `3f9d3c1`. The [entry view](../src/entry.mjs) separates first use, setup, file restore and return visits. Saved journals open with one unlock form. Drive options and password help expand on demand. A failed photo check leads to a separate repair step with the same consent choice. The original unlock field remains available on return. No storage format, recovery permission or sync change.
+Based on `3f9d3c1`. Entry revision `749e5d9` retains the journal and backup formats used by the reviewed 0.2.0 through 0.4.0 clients. The [entry view](../src/entry.mjs) separates first use, setup, file restore and return visits. Saved journals open with one unlock form. Drive options and password help expand on demand. A failed photo check leads to a separate repair step with the same consent choice. The original unlock field remains available on return. No storage format, recovery permission or sync change.
 
 - Independent review reproduced loss of the storage choice on Back, stale repair messages and a late device prompt opening the wrong journal. Corrections passed focused tests and independent simulations. Repair progress remains accessible during work.
 - The in-app browser exercised local setup, return, reload, journal switching, keyboard navigation, wrong passwords and a damaged fictional journal with simulated Google and Drive. Repair retained a draft, and unlocking after lock resumed sync. Removed a conflicting input width rule after the repair checkbox crowded out its label. Rechecked the label at 375 CSS pixels. Layout checks also covered 320, 799, 801 and 1600 pixels.
 - Local verification only. Physical phone Chrome, live Google and deployment remain outside this check.
+
+## How to use this record
+
+Update a row with the reviewed revision, observed result and next action at each handoff. A change needs a separate reviewer, corrections and a recheck, then an integrated check. Track local review, provider tests, publication and live verification separately. No rollout or conversion of existing data is implied. Use fictional records. The build, tests, offline app, OAuth configuration, storage and releases belong to Hair Stills alone. Read the [development background](development.md) for design history.
 
 ## Drive reconnection and local photo repair in 0.4.0
 

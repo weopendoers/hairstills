@@ -794,6 +794,8 @@ test('reviewed format-compatible upgrades allow only retained idle clients', asy
   for (const [from, to, legacy, permitted] of [
     ['0.2.0', '0.3.0', false, true], ['0.2.0', '0.3.0', true, false], ['0.1.0', '0.3.0', false, false],
     ['0.2.0', '0.4.0', false, true], ['0.3.0', '0.4.0', false, true], ['0.3.0', '0.4.0', true, false],
+    ['0.2.0', '0.5.0', false, true], ['0.3.0', '0.5.0', false, true], ['0.4.0', '0.5.0', false, true],
+    ['0.4.0', '0.5.0', true, false], ['0.5.0', '0.4.0', false, false], ['0.5.0', '0.6.0', false, false],
     ['0.1.0', '0.4.0', false, false], ['0.4.0', '0.3.0', false, false],
   ]) {
     const { scope, second, offered, current, message, env, nextCode } = await pair(t, legacy, from, to);

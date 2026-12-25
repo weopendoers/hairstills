@@ -207,14 +207,15 @@ async function handleMessage(data, source) {
   catch { return 'damaged'; }
   const windows = await windowsInScope();
   // A browser can retain a hidden client after all exposed tabs close.
-  // The reviewed 0.2.0 through 0.4.0 upgrades retain the journal and backup formats.
+  // The reviewed 0.2.0 through 0.5.0 upgrades retain the journal and backup formats.
   // Keep any other cross-version switch exclusive until separately reviewed.
   // Remember exactly which ones were already in the background.
+  const reviewed = ['0.2.0', '0.3.0', '0.4.0', '0.5.0'];
+  const from = state.current.manifest.appVersion;
+  const to = manifest.appVersion;
   const compatible = !rollback && source.visibilityState === 'visible' && appWindow(source) &&
     state.current.manifest.compatibility === manifest.compatibility &&
-    (state.current.manifest.appVersion === manifest.appVersion ||
-      (state.current.manifest.appVersion === '0.2.0' && manifest.appVersion === '0.3.0') ||
-      (['0.2.0', '0.3.0'].includes(state.current.manifest.appVersion) && manifest.appVersion === '0.4.0'));
+    (from === to || (reviewed.includes(from) && reviewed.indexOf(from) < reviewed.indexOf(to)));
   const idle = new Set(compatible ? windows.filter(c => c.id !== source.id && background(c)).map(c => c.id) : []);
   const active = windows.filter(c => !idle.has(c.id));
   // A waiting worker can omit its messaging client from matchAll. Only
