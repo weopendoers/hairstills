@@ -321,3 +321,91 @@ test('clearing the shared session key invalidates an already open review', async
   assert.equal(calls, 0)
   assert.equal(find(root, 'textarea').value, 'QUESTION_ONE')
 })
+
+test('Compare and Insights handoffs select current versions by exact ID, preserve gaps and disclose each crop', async t => {
+  const initial = fixture()
+  initial.prefs.custom[0].label = 'Crown'
+  const options = { sessionIds: ['PRIVATE_1', 'PRIVATE_2'], views: [custom, 'crown'] }
+  const requests = []
+  const { root } = mount(t, { initial, options, fetchMock: async (_, init) => {
+    requests.push(JSON.parse(init.body))
+    return reply({ p1: 'clear', p2: 'glare', p3: 'partial' })
+  } })
+  assert.deepEqual(all(root, node => node.tag === 'li').map(node => node.textContent), [
+    '2026-03-12 (check-in 1) · Crown · Custom 1 · Current',
+    '2026-03-12 (check-in 1) · Crown · Current',
+    '2026-03-12 (check-in 2) · Crown · Current',
+    'Missing · 2026-03-12 (check-in 2) · Crown · Custom 1',
+  ])
+  assert.equal(all(root, node => node.checked).length, 3)
+  review(root)
+  await tick()
+  assert.deepEqual(all(root, node => node.tag === 'img').map(node => node.src), ['ZOOM', 'NEW', 'OTHER'].map(jpeg))
+  assert.equal(requests.length, 0)
+  action(root, 'Cancel').click()
+  assert.equal(all(root, node => node.checked).length, 3)
+  action(root, 'Review before sending').click()
+  await tick()
+  authorize(root)
+  await tick()
+  assert.equal(requests.length, 1)
+  const [context, ...images] = requests[0].input[0].content
+  assert.deepEqual(JSON.parse(context.text).photos.map(item => item.angle), ['custom-1', 'crown', 'crown'])
+  assert.deepEqual(images.filter(item => item.image_url).map(item => item.image_url), ['ZOOM', 'NEW', 'OTHER'].map(jpeg))
+  assert.equal(all(root, node => node.checked).length, 0)
+  assert.equal(all(mount(t, { initial, options }).root, node => node.checked).length, 0)
+})
+
+test('a nine-photo handoff and invalid selections add nothing and require an explicit reset', async t => {
+  const initial = fixture()
+  initial.sessions = Array.from({ length: 9 }, (_, index) => ({
+    id: 'row' + index, date: '2026-01-01', created: index, photos: { crown: photo(String(index)) },
+  }))
+  const ids = initial.sessions.map(item => item.id)
+  for (const options of [
+    { sessionIds: ids, views: ['crown'] },
+    { sessionIds: ['row0', 'removed'], views: ['crown'] },
+    { sessionIds: ['row0'], views: ['crown', 'removed'] },
+    { sessionIds: ['row0'], views: ['front'] },
+    { sessionIds: ['row0'], views: ['crown'], photoIds: ['archived'] },
+  ]) {
+    const { root } = mount(t, { initial, options })
+    assert.equal(all(root, node => node.checked).length, 0)
+    assert.match(text(root), /No context added/)
+    if (options.sessionIds.length === 9) assert.match(text(root), /9 photos. Choose up to 8/)
+    review(root)
+    assert.equal(action(root, 'Review before sending').disabled, true)
+    action(root, 'Choose new context').click()
+    assert.equal(find(root, 'textarea').value, 'QUESTION_ONE')
+    assert.equal(action(root, 'Review before sending').disabled, false)
+  }
+  const { root } = mount(t, { initial, options: { sessionIds: ids.slice(0, 8), views: ['crown'] } })
+  assert.equal(all(root, node => node.checked).length, 8)
+  review(root)
+  await tick()
+  assert.equal(all(root, node => node.tag === 'img').length, 8)
+})
+
+test('an Insights handoff rejects retakes, changes of date or condition and newly filled angles', async t => {
+  for (const edit of [
+    row => { row.photos.crown = photo('RETAKE') },
+    row => { row.condition = 'wet' },
+    row => { row.date = '2026-02-14' },
+    row => { row.photos[custom] = photo('GAP_FILLED') },
+    row => { delete row.photos.crown },
+  ]) {
+    const initial = fixture()
+    const options = { sessionIds: ['PRIVATE_1', 'PRIVATE_2'], views: ['crown', custom] }
+    let calls = 0
+    const { root } = mount(t, {
+      initial, options, assertCurrent: async () => edit(initial.sessions[1]), fetchMock: () => { calls++ },
+    })
+    review(root)
+    await tick()
+    authorize(root)
+    await tick()
+    assert.equal(calls, 0)
+    assert.equal(find(root, 'textarea').value, 'QUESTION_ONE')
+    assert.match(text(root), /Nothing sent/)
+  }
+})

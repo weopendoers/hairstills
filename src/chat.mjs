@@ -1,3 +1,4 @@
+import { bindSelection } from './ai-selection.mjs'
 import { button, checkbox, element, panel } from './ai-ui.mjs'
 import { photoCaption, photoReview } from './ai-photos.mjs'
 import { OPENAI_ENDPOINT, postOpenAI, usageSummary } from './ai-provider.mjs'
@@ -6,6 +7,8 @@ import {
   MAX_IMAGES, MAX_OUTPUT, MAX_PRIOR, MAX_QUESTION, checkPhotos, photoChoices, prepareChat, readChat,
 } from './chat-request.mjs'
 
+// Refreshing this route must not reattach photos after a send or removal.
+const consumed = new WeakSet()
 const emptyChat = () => ({ draft: '', turns: [], notice: '' })
 const count = (n, noun) => n + ' ' + noun + (n === 1 ? '' : 's')
 
@@ -32,7 +35,27 @@ export function mountChat(root, ctx) {
   let review
   const current = () => active && isCurrent(ctx, session) && session.chat === chat
 
+  let incoming
+  let blocked = ''
+  const options = ctx.options
+  if (options && !consumed.has(options) && ('sessionIds' in options || 'views' in options || 'photoIds' in options)) {
+    try {
+      const journal = ctx.get()
+      const selection = bindSelection(journal, options)
+      if (selection.photoIds.length > MAX_IMAGES)
+        throw Error('This selection has ' + selection.photoIds.length + ' photos. Choose up to ' + MAX_IMAGES + ' for Chat.')
+      const available = new Map(photoChoices(journal).filter(item => item.current).map(item => [item.id, item]))
+      for (const id of selection.photoIds) selected.add(available.get(id))
+      incoming = selection
+    } catch (error) {
+      blocked = error.message + ' No context added.'
+    }
+  }
+
   function resetContext() {
+    if (active && (incoming || blocked)) consumed.add(options)
+    incoming = undefined
+    blocked = ''
     selected.clear()
     previous.clear()
     framing.clear()
@@ -54,6 +77,12 @@ export function mountChat(root, ctx) {
       page.replaceChildren(element('p', 'Your account changed. Reopen Chat.'))
       return
     }
+    if (incoming) {
+      try { incoming.check(ctx.get()) } catch {
+        resetContext()
+        blocked = 'The photo selection changed. Choose your context again. ' + chat.notice
+      }
+    }
     const header = element('header', '', 'ai-heading')
     header.append(element('h1', 'Temporary chat'), element('p', ctx.demo
       ? 'Try a fictional reply offline. Nothing leaves this device.'
@@ -70,10 +99,11 @@ export function mountChat(root, ctx) {
     label.append(element('span', 'Your question'), input)
     const choices = element('details', '', 'ai-details')
     const summary = element('summary')
-    const status = element('p', chat.notice, 'ai-status')
+    const chosen = element('ul', '', 'ai-list hint')
+    const status = element('p', blocked || chat.notice, 'ai-status')
     status.setAttribute('role', 'status')
     const next = button('Review before sending', () => {
-      if (!page.contains(next)) return
+      if (!page.contains(next) || blocked) return
       if (!current()) return compose()
       if (!input.value.trim()) { input.focus(); return }
       if (/sk-[a-zA-Z0-9_-]{20,}/.test(input.value)) {
@@ -82,9 +112,13 @@ export function mountChat(root, ctx) {
       }
       chat.draft = input.value
       const photos = [...selected].map((photo, index) => ({ ...photo, ref: 'p' + (index + 1) }))
-      try { checkPhotos(ctx.get(), photos) } catch {
+      try {
+        const journal = ctx.get()
+        incoming?.check(journal)
+        checkPhotos(journal, photos)
+      } catch {
         resetContext()
-        chat.notice = 'A photo changed. Select your context again.'
+        blocked = 'A photo changed. Select your context again.'
         compose('question')
         return
       }
@@ -98,8 +132,9 @@ export function mountChat(root, ctx) {
       summary.textContent = selected.size || previous.size
         ? 'Context · ' + count(selected.size, 'photo') + ' · ' + count(previous.size, 'exchange')
         : 'Add context · No photos or earlier messages'
-      reset.hidden = !selected.size && !previous.size
-      next.disabled = !input.value.trim()
+      reset.textContent = blocked ? 'Choose new context' : 'Remove context'
+      reset.hidden = !blocked && !selected.size && !previous.size
+      next.disabled = !!blocked || !input.value.trim()
     }
     input.addEventListener('input', () => {
       if (!current() || !page.contains(input)) return
@@ -116,6 +151,10 @@ export function mountChat(root, ctx) {
         }
         if (checked) set.add(item)
         else set.delete(item)
+        if (incoming && set === selected) {
+          consumed.add(options)
+          showSelection()
+        }
         update()
       })
       return field.label
@@ -151,8 +190,19 @@ export function mountChat(root, ctx) {
     }, 'quiet')
     clear.addEventListener('blur', () => { clear.textContent = 'Clear chat' })
     const footer = element('div', '', 'hm-heading')
-    footer.append(element('p', 'Temporary by default. Each question starts with no context. Manage saved text separately in Settings under Privacy.', 'hint'), clear)
-    composer.append(label, choices, status, actions)
+    footer.append(element('p', ctx.demo ? 'This sample stays in memory until you exit.' :
+      'Temporary by default. Each question starts with no context. Manage saved text separately in Settings under Privacy center.', 'hint'), clear)
+    composer.append(label)
+    function showSelection() {
+      chosen.replaceChildren(...[...selected].map(item => element('li', item.title + ' · ' + item.viewName)),
+        ...incoming.gaps.map(gap => element('li', 'Missing · ' + gap)))
+    }
+    if (incoming) {
+      composer.append(element('h3', 'Selected photos'), chosen)
+      showSelection()
+    }
+    choices.hidden = !!blocked
+    composer.append(choices, status, actions)
     page.replaceChildren(header, conversation, composer, footer)
     update()
     if (focus === 'answer') {
@@ -243,6 +293,10 @@ export function mountChat(root, ctx) {
       if (document.hidden) return cancel()
       if (!current() || !controls.current()) return cancel('Your settings or account changed. Reopen Chat.')
       if (ctx.demo) {
+        try {
+          incoming?.check(ctx.get())
+          checkPhotos(ctx.get(), photos)
+        } catch { return cancel('A selected photo changed. Choose the versions again.') }
         finish('Try repeating the same angle in soft light. Center the area and match the camera distance and head tilt.', 'Fictional example · No API request')
         return
       }
@@ -259,7 +313,9 @@ export function mountChat(root, ctx) {
       function verify() {
         signal.throwIfAborted()
         if (!live() || !current() || !controls.current() || stage.prepared !== prepared) throw Error()
-        checkPhotos(ctx.get(), photos)
+        const journal = ctx.get()
+        incoming?.check(journal)
+        checkPhotos(journal, photos)
       }
       try {
         await ctx.assertCurrent()

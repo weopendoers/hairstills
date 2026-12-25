@@ -788,3 +788,40 @@ test('switching accounts or clearing the session during preflight blocks analysi
     assert.equal(calls, 0)
   }
 })
+
+test('Compare and Insights handoffs preserve selected check-ins, exact custom angle, baseline and topic in AI', async t => {
+  const initial = journalFixture()
+  initial.prefs.custom[0].label = 'Crown'
+  initial.prefs.favorites = ['02']
+  const options = { sessionIds: ['JAN', 'JUL'], views: [custom], baselineId: 'JUL', metrics: ['10'] }
+  const { root } = mountFixture(t, { initial, options })
+  await preview(root)
+  const captions = all(root, node => node.tag === 'figcaption').map(node => node.textContent)
+  assert.deepEqual(captions, [
+    'P1 · 2026-01-10 · Crown · Custom 1 · dry', 'P2 · 2026-07-12 · Crown · Custom 1 · dry',
+  ])
+  const protocol = all(root, node => node.tag === 'pre')[0].textContent
+  const context = JSON.parse(protocol.split('Selected context\n')[1].split('\n\n')[0])
+  assert.deepEqual(context.photos.map(({ date, angle }) => [date, angle]), [
+    ['2026-01-10', 'custom'], ['2026-07-12', 'custom'],
+  ])
+  assert.deepEqual(context.checks.map(({ baseline, evidence, metric }) => ({ baseline, evidence, metric })),
+    [{ baseline: 'p2', evidence: ['p1', 'p2'], metric: '10' }])
+})
+
+test('AI refuses a changed handoff before even preparing a replacement or newly filled gap', async t => {
+  for (const edit of [
+    sessions => { sessions.find(row => row.id === 'JAN').photos.crown.id = 'RETAKE' },
+    sessions => { sessions.find(row => row.id === 'APR').photos.crown = { id: 'AVAILABLE' } },
+  ]) {
+    const initial = journalFixture()
+    const options = { ...selection, baselineId: 'JAN' }
+    const { root } = mountFixture(t, { initial, options })
+    edit(initial.sessions)
+    await preview(root)
+    assert.ok(all(root, node => node.textContent.includes('selected photos changed')).length)
+    assert.equal(all(root, node => node.tag === 'img').length, 0)
+    const refreshed = mountFixture(t, { initial, options })
+    assert.ok(withText(refreshed.root, 'h2', 'Check your selection'))
+  }
+})

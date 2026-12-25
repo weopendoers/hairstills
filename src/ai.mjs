@@ -1,10 +1,11 @@
+import { bindSelection, reviewNames } from './ai-selection.mjs'
 import { EFFORTS, MODELS, OPENAI_ENDPOINT, hasKeys, invalidReply, parseUniqueJSON, postOpenAI, usageSummary } from './ai-provider.mjs'
 import { MAX_JPEG_CHARS, PHOTO_URL, photoCaption, photoReview, sessionTitles } from './ai-photos.mjs'
 import { button, checkbox, element, panel, selectField } from './ai-ui.mjs'
 import { isCurrent, reviewControls, sessionFor, trackRequest } from './ai-settings.mjs'
 export { OPENAI_ENDPOINT } from './ai-provider.mjs'
 export { redactionGeometry } from './ai-photos.mjs'
-import { VIEWS, labels, sorted, today, uid } from './shared.mjs'
+import { VIEWS, sorted, today, uid } from './shared.mjs'
 import { clarificationQuestions, comparisonBlocker, followUpPlan, requestAnswers, resolvedPairMoisture } from './ai-clarifications.mjs'
 import { METRIC_BY_ID } from './metrics.mjs'
 import { CHANGE_CODES, PHOTO_METRICS, directionFor, metricApplies, metricCoverage, outcomeCodes, requestObservation } from './ai-observations.mjs'
@@ -40,7 +41,7 @@ export function planAnalysis(journal, { sessionIds, views, metrics, baselineId }
     id: session.id, date: session.date, condition: session.condition, title: titles.get(session.id),
   }))
   if (!allowEmpty && (!views.length || !metrics.length)) throw Error('Choose at least one angle and one observation.')
-  const viewNames = labels(journal)
+  const viewNames = reviewNames(journal)
   const chosenMetrics = PHOTO_METRICS.filter(metric => metrics.includes(metric.id))
   const photos = []
   const checks = []
@@ -364,6 +365,15 @@ export function mountAI(root, ctx) {
   const opening = ctx.get()
   const listed = sorted(opening)
   const options = ctx.options ?? {}
+  let incoming
+  if (options.views && options.sessionIds) {
+    try { incoming = bindSelection(opening, options) } catch (error) {
+      page.append(panel('Check your selection', error.message))
+      const cleanup = () => page.remove()
+      ctx.signal?.addEventListener('abort', cleanup, { once: true })
+      return cleanup
+    }
+  }
   const selectedSessions = new Set(options.sessionIds ?? listed.slice(0, 1).map(session => session.id))
   const defaultViews = [...new Set(listed.filter(session => selectedSessions.has(session.id))
     .flatMap(session => Object.keys(session.photos)))]
@@ -496,7 +506,9 @@ export function mountAI(root, ctx) {
     const next = button('Prepare photo preview', () => {
       let plan
       try {
-        plan = planAnalysis(ctx.get(), selection())
+        const journal = ctx.get()
+        incoming?.check(journal)
+        plan = planAnalysis(journal, selection())
       } catch (error) {
         status.textContent = error.message
         return
@@ -504,7 +516,7 @@ export function mountAI(root, ctx) {
       reviewAnalysis(plan)
     }, 'primary')
 
-    const viewNames = labels(saved)
+    const viewNames = reviewNames(saved)
     const titles = sessionTitles(saved.sessions)
     const baselineSlot = element('div', '', 'ai-settings')
     const metricInputs = new Map()

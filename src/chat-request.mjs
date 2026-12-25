@@ -1,4 +1,5 @@
-import { labels, sorted, VIEWS } from './shared.mjs'
+import { reviewNames } from './ai-selection.mjs'
+import { sorted, VIEWS } from './shared.mjs'
 import { MAX_JPEG_CHARS, PHOTO_URL, sessionTitles } from './ai-photos.mjs'
 import { EFFORTS, MODELS, hasKeys, invalidReply, parseUniqueJSON } from './ai-provider.mjs'
 
@@ -9,7 +10,7 @@ export const MAX_OUTPUT = 2000
 
 // Keep source IDs, local labels and version metadata on this side of the request.
 export function photoChoices(journal) {
-  const names = labels(journal)
+  const names = reviewNames(journal)
   const titles = sessionTitles(journal.sessions)
   return sorted(journal).flatMap(session => {
     const versions = new Map()
