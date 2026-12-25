@@ -770,7 +770,7 @@ export function mountInsights(root, ctx) {
     const type = selectField('Event', Object.entries(EVENT_NAMES), existing?.type ?? preferredType, 'Choose an event')
     type.select.required = true
     const note = node('textarea')
-    Object.assign(note, { maxLength: Math.max(EVENT_NOTE_LIMIT, existing?.note.length ?? 0), rows: 3, value: existing?.note ?? '' })
+    Object.assign(note, { maxLength: 200, rows: 3, value: existing?.note ?? '' })
     const noteField = node('label', undefined, 'hm-insights-field')
     noteField.append(node('span', 'Note (optional)'), note)
     const submit = node('button', 'Save event', 'primary')
@@ -817,7 +817,7 @@ export function mountInsights(root, ctx) {
         return
       }
       if (!fitsNote(value.note, value.date, carrier(value.date))) {
-        error.textContent = 'Shorten the note to ' + EVENT_NOTE_LIMIT + ' characters.'
+        error.textContent = 'Shorten the note to ' + EVENT_NOTE_LIMIT + ' characters to use this date.'
         return
       }
       const fields = [submit, type.select, date, note]

@@ -246,4 +246,15 @@ test('an event keeps the day it happened on the chart, in the journal and in Cap
   await noOverflow(page);
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(page.locator('.hm-event')).toHaveText('Routine change · ' + dates[1].text + 'New shampoo');
+
+  // Deleting that check-in says what happens to its events, and the dated one stays.
+  await page.getByLabel(/^Check-in options/).last().click();
+  await page.locator('details[open]').getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(page.getByText('Routine change (' + dates[1].text + ') stays in your journal.')).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(page.getByLabel(/^Check-in options/)).toHaveCount(1);
+  await expect(page.locator('.hm-event')).toHaveText('Routine change · ' + dates[1].text + 'New shampoo');
+  await page.getByLabel(/^Check-in options/).click();
+  await page.locator('details[open]').getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(page.getByText('This also deletes Routine change (' + dates[1].text + ').')).toBeVisible();
 });

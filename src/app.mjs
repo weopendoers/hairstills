@@ -1047,13 +1047,20 @@ function mountJournal(root,ctx){
       originId=s.id
       ctx.go('compare',{sessionIds:[other.id,s.id]})
     }
+    function eventsAfterDelete(){
+      const name=event=>'<strong>'+esc(EVENT_NAMES[event.type]+' ('+dateText(eventDate(event,s))+')')+'</strong>'
+      const kept=j.sessions.length>1?(s.events??[]).filter(event=>eventDate(event,s)!==s.date):[]
+      const lost=(s.events??[]).filter(event=>!kept.includes(event))
+      return (lost.length?'<p>This also deletes '+lost.map(name).join(', ')+'.</p>':'')+
+        (kept.length?'<p>'+kept.map(name).join(', ')+(kept.length>1?' stay':' stays')+' in your journal.</p>':'')
+    }
     const actions={
       compare:()=>compare(reference),
       prior:()=>compare(prior),
       ai:()=>{originId=s.id;openSelection(ctx,source,'ai',[s],Object.keys(s.photos))},
       edit:()=>resume&&s.id!==j.draft.id?notify('Finish or discard your current draft before editing another date.'):ctx.go('capture',{editId:s.id}),
       pin:()=>change(next=>{next.prefs.baseline=pinned?null:s.id},pinned?'Baseline removed.':'Baseline set.',s.id),
-      remove:()=>message('Delete this check-in?','<p>This removes the photos, earlier versions, notes and linked reviews for <strong>'+title+'</strong>.'+(j.draft?.id===s.id?' This also deletes your unfinished edits to this check-in.':'')+' If journal sync is enabled, the deletion syncs to your other devices.</p><p>Older Drive versions, exported photos and downloaded backups can still contain this check-in. This cannot be undone in the journal.</p>','Delete',()=>change(next=>removeSession(next,s.id),'Check-in deleted.'))
+      remove:()=>message('Delete this check-in?','<p>This removes the photos, earlier versions, notes and linked reviews for <strong>'+title+'</strong>.'+(j.draft?.id===s.id?' This also deletes your unfinished edits to this check-in.':'')+' If journal sync is enabled, the deletion syncs to your other devices.</p>'+eventsAfterDelete()+'<p>Older Drive versions, exported photos and downloaded backups can still contain this check-in. This cannot be undone in the journal.</p>','Delete',()=>change(next=>removeSession(next,s.id),'Check-in deleted.'))
     }
     el.querySelectorAll('[data-action]').forEach(b=>b.onclick=actions[b.dataset.action])
     byId('records').append(el)

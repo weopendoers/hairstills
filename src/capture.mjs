@@ -1,5 +1,5 @@
 import { AREAS, STANDARD_VIEWS, VIEWS, archiveRetakes, labels, newestFirst, today, uid } from "./shared.mjs"
-import { EVENT_NOTE_LIMIT, eventDate, eventNote, fitsNote, savedEvent } from "./event-date.mjs"
+import { EVENT_NOTE_LIMIT, eventDate, eventFor, eventNote, fitsNote, hasOwnDate, savedEvent } from "./event-date.mjs"
 import { METRICS, METRIC_BY_ID, validObservationValue } from "./metrics.mjs"
 import { MIN_CAPTURE_EDGE, angleNames, captureQualityHint } from "./capture-guidance.mjs"
 import { openLens, rememberLens, lensError, permissionDenied, stopTracks } from "./capture-lens.mjs"
@@ -751,8 +751,10 @@ export function mountCapture(root, ctx) {
     renderEvents(index)
   })
   eventEditor.append(element("summary", "Changes and events (optional)"), eventList, field("Add event", addEvent))
+  let eventFields = []
   function renderEvents(focusIndex) {
     eventList.replaceChildren()
+    eventFields = []
     const entries = draft.events ?? []
     entries.forEach((entry, index) => {
       const row = element("div", "", "capture-event")
@@ -761,26 +763,25 @@ export function mountCapture(root, ctx) {
       const note = element("input")
       note.type = "text"
       note.value = eventNote(entry)
-      note.maxLength = Math.max(EVENT_NOTE_LIMIT, note.value.length)
+      note.maxLength = 200
       const day = element("input")
       day.type = "date"
       day.min = "0001-01-01"
       day.max = draft.date > today() ? draft.date : today()
       day.required = true
       day.value = eventDate(entry, draft)
-      const update = (changes, delayed) => {
-        const current = draft.events[index]
-        const next = { type: current.type, note: eventNote(current), date: eventDate(current, draft), ...changes }
-        draft.events = draft.events.map((item, at) => at === index ? savedEvent(next, draft) : item)
+      const update = delayed => {
+        note.setCustomValidity(!day.value || fitsNote(note.value, day.value, draft) ? "" :
+          "Shorten the note to " + EVENT_NOTE_LIMIT + " characters to use this event date.")
+        if (!day.reportValidity() || !note.reportValidity()) return
+        const next = savedEvent({ type: type.value, note: note.value, date: day.value }, draft)
+        draft.events = draft.events.map((item, at) => at === index ? next : item)
         updateDraft({ delayed })
       }
-      day.addEventListener("change", () => {
-        const fits = !day.value || fitsNote(note.value, day.value, draft)
-        day.setCustomValidity(fits ? "" : "Shorten the note to " + EVENT_NOTE_LIMIT + " characters first.")
-        if (day.reportValidity()) update({ date: day.value })
-      })
-      type.addEventListener("change", () => update({ type: type.value }))
-      note.addEventListener("input", () => update({ note: note.value }, true))
+      type.addEventListener("change", () => update())
+      day.addEventListener("change", () => update())
+      note.addEventListener("input", () => update(true))
+      eventFields.push({ day, note })
       const removeEvent = button("Remove event", () => {
         draft.events = draft.events.filter((_item, at) => at !== index)
         if (!draft.events.length) delete draft.events
@@ -1880,6 +1881,12 @@ export function mountCapture(root, ctx) {
       length.reportValidity()
       return false
     }
+    const invalid = eventFields.flatMap(({ day, note }) => [day, note]).find(input => !input.validity.valid)
+    if (invalid) {
+      detailsPanel.open = eventEditor.open = true
+      invalid.reportValidity()
+      return false
+    }
     return true
   }
 
@@ -1893,6 +1900,7 @@ export function mountCapture(root, ctx) {
     blockedControls()
     draftMessage(original ? "Saving changes…" : "Saving check-in…")
     const snapshot = copySession(draft)
+    if (snapshot.events) snapshot.events = snapshot.events.map(event => eventFor(event, snapshot))
     const changes = preferenceSnapshot()
     try {
       await ctx.update(nextJournal => commitCapture(nextJournal, snapshot, original, changes))
@@ -2000,7 +2008,10 @@ export function mountCapture(root, ctx) {
     }
     draft.date = date.value
     // Events without their own date follow the check-in.
-    renderEvents()
+    eventFields.forEach(({ day }, index) => {
+      if (draft.date > day.max) day.max = draft.date
+      if (!hasOwnDate(draft.events[index])) day.value = draft.date
+    })
     if (cameraSource) showReference()
     updateDraft({ delayed: event.type === "input" })
   }

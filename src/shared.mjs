@@ -1,3 +1,5 @@
+import { eventDate, eventFor, nearestCheckIn } from './event-date.mjs'
+
 export const VIEWS = Object.freeze({
   front: 'Front', top: 'Top', crown: 'Crown', back: 'Back',
   'left-temple': 'Left temple', 'right-temple': 'Right temple',
@@ -95,7 +97,14 @@ export function removeSession(j,id){
   if(j.draft?.id===id) j.draft=null
   if(j.prefs.baseline===id) j.prefs.baseline=null
   j.reports=j.reports.filter(r=>!r.sessionIds.includes(id))
+  const removed=j.sessions.find(s=>s.id===id)
   j.sessions=j.sessions.filter(s=>s.id!==id)
+  // An event from another day is not part of this check-in. Keep it with the nearest one.
+  for(const event of removed?.events??[]){
+    const date=eventDate(event,removed),next=nearestCheckIn(j.sessions,date)
+    if(date===removed.date||!next) continue
+    for(const copy of j.draft?.id===next.id?[next,j.draft]:[next]) copy.events=[...(copy.events??[]),eventFor(event,copy)]
+  }
 }
 export function archiveRetakes(original, updated) {
   const history = updated.history ?? original.history ?? []
