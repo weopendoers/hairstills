@@ -13,7 +13,9 @@ After **Save check-in**, Journal places the confirmation beside the saved date. 
 5. A dot marks each photographed angle. The camera advances after each successful draft write. Tap another angle or **Skip** to keep shooting. Choose **Retake Front** to try the front angle again or **Delete Front** to drop just that photo. To delete another photo, tap its marked angle and check the name on the delete button. **Library** switches to import.
 6. Choose **Done** to review the photos or finish all angles to return automatically. Tap a thumbnail to review or replace it, or choose **Delete photo** to remove it from the draft. Empty angles stay available for another photo. Check the date, then choose **Save check-in** or **Save & review with AI**. AI review still requires a separate confirmation before sending anything.
 
-Use **Undo** to restore a deleted photo before changing another photo or leaving Capture. Deleting the last photo leaves an empty draft. You can take another photo or discard the draft. A saved check-in needs at least one photo. When editing a saved check-in, review any warnings about observations and reports before choosing **Save changes**. To delete a whole saved check-in, use **Delete** in Journal.
+Use **Undo** to restore a deleted photo before changing another photo or leaving Capture. Deleting the last photo leaves an empty draft. You can take another photo or discard the draft. A saved check-in needs at least one photo.
+
+When editing a saved check-in, review warnings about photos, observations and reports before choosing **Save changes**. If a saved angle is missing and **Undo** cannot bring back the original, choose its restore button, such as **Restore saved Top**. This also restores that photo’s manual observations and keeps your other edits, even after resuming the draft. Saving the deletion ends this recovery option. To delete a whole saved check-in, use **Delete** in Journal.
 
 ## Library
 

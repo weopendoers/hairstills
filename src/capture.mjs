@@ -623,9 +623,9 @@ export function mountCapture(root, ctx) {
     if (nextAngle) chooseAngle(nextAngle, true)
     else date.focus()
   }, "quiet")
-  const undo = button("Undo", async () => {
-    if (processing || saving || !lastPhotoChange) return
-    const { view, previous, observations, imported, previousDate } = lastPhotoChange
+  function undoChange(change) {
+    if (processing || saving || !change) return
+    const { view, previous, observations, imported, previousDate } = change
     pendingShot = undefined
     lastPhotoChange = undefined
     const undoDeletion = previous && !draft.photos[view]
@@ -642,8 +642,36 @@ export function mountCapture(root, ctx) {
       previous ? name(view) + " photo restored in draft." : "Photo removed from draft."
     if (cameraCapture) cameraCapture.focus()
     else shotHeading.focus()
-    await persistCorrection()
-  }, "quiet")
+    void persistCorrection()
+  }
+  const undo = button("Undo", () => undoChange(lastPhotoChange), "quiet")
+  const restoreActions = element("div", "", "capture-actions")
+
+  function removedViews() {
+    return original ? Object.keys(original.photos).filter(view => !draft.photos[view]) : []
+  }
+
+  function refreshRestores() {
+    restoreActions.replaceChildren()
+    for (const view of removedViews()) {
+      const previous = original.photos[view]
+      // Undo may bring back a retake instead. Offer the saved version only
+      // when that exact photo cannot already be recovered with Undo.
+      if (lastPhotoChange?.previous?.id === previous.id) continue
+      const restore = button("Restore saved " + name(view), () => {
+        if (draft.photos[view] || processing || saving) return
+        if (Object.keys(draft.photos).length >= MAX_VIEWS) {
+          shotStatus.textContent = "Remove a photo to make room for the saved photo."
+          return
+        }
+        // Older drafts can still have a reading for an empty angle.
+        takePhotoObservations(view)
+        undoChange({ view, previous, observations: photoObservations(original, view) })
+      }, "quiet")
+      restoreActions.append(restore)
+    }
+    restoreActions.hidden = !restoreActions.firstElementChild
+  }
   const review = button("Review last photo", () => {
     if (!lastPhotoChange || processing || saving) return
     const { view, hint } = lastPhotoChange
@@ -669,7 +697,7 @@ export function mountCapture(root, ctx) {
   const firstShotHint = element("p", "One photo is enough to save a check-in.", "hint")
   actions.append(openCamera, importPhoto)
   shotPanel.append(shotHeader, angleSlot, preview, observationNotice, actions, firstShotHint,
-    shotFeedback, instruction, secondary)
+    shotFeedback, restoreActions, instruction, secondary)
   if (!ctx.demo) {
     shotPanel.append(fileInput)
     root.append(importDialog)
@@ -965,6 +993,8 @@ export function mountCapture(root, ctx) {
     const observations = photoObservations(source).filter(({ view }) =>
       source.photos[view]?.id !== draft.photos[view]?.id).length
     const warnings = []
+    const removed = removedViews().length
+    if (removed) warnings.push("Saving will delete " + removed + (removed === 1 ? " saved photo." : " saved photos."))
     if (!date.validity.valid) warnings.push("Enter a valid date before leaving.")
     if (!length.validity.valid) warnings.push("Enter a length of 0 cm or more, or clear the field before leaving.")
     if (affected) warnings.push("Saving these changes removes " + affected +
@@ -988,6 +1018,7 @@ export function mountCapture(root, ctx) {
     const busy = processing || saving
     retry.disabled = busy
     quality.disabled = busy
+    for (const control of restoreActions.querySelectorAll("button")) control.disabled = busy
     for (const control of angleList.querySelectorAll("button")) control.disabled = busy
     for (const control of anglePanel.querySelectorAll("button, input, select")) control.disabled = busy
     if (!busy) {
@@ -1304,6 +1335,7 @@ export function mountCapture(root, ctx) {
     refreshGoals()
     refreshAngles()
     refreshShot()
+    refreshRestores()
     refreshFooter()
   }
 

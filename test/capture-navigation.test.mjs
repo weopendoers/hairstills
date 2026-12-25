@@ -1773,3 +1773,101 @@ test("invalid details entered while notes save keep Capture open until corrected
     })
   }
 })
+
+test("a saved photo deletion stays visible and recoverable after leaving the edit", async context => {
+  const journal = emptyJournal()
+  const original = checkIn()
+  original.observations = [{ metric: "01", view: "top", value: 0 }]
+  journal.sessions.push(original)
+  journal.prefs.views = ["front"]
+  let savedDraft
+  await context.test("leave after a deletion and a note edit", async child => {
+    const edit = fixture(child, journal, false, { editId: original.id })
+    edit.button("Top").click()
+    edit.button("Delete photo").click()
+    edit.updates[0].commit()
+    await tick()
+    assert.equal(edit.button("Undo").hidden, false)
+    assert.ok(!edit.button("Restore saved Top"))
+    edit.enterNotes("Keep my other edits.")
+    const leaving = edit.leave()
+    edit.updates[1].commit()
+    assert.equal(await leaving, true)
+    savedDraft = edit.journal()
+    assert.equal(savedDraft.draft.photos.top, undefined)
+    assert.deepEqual(savedDraft.sessions, [original])
+  })
+
+  const resumed = fixture(context, savedDraft)
+  assert.ok(resumed.root.querySelectorAll("p").some(node => node.textContent.includes("delete 1 saved photo")))
+  resumed.button("Restore saved Top").click()
+  assert.equal(resumed.activeAngle(), "top")
+  resumed.updates[0].reject(new DOMException("Full", "QuotaExceededError"))
+  await tick()
+  assert.equal(resumed.document.focused, resumed.button("Retry draft save"))
+  resumed.button("Retry draft save").click()
+  resumed.updates[1].commit()
+  await tick()
+  assert.deepEqual(resumed.journal().draft, { ...original, notes: "Keep my other edits." })
+  assert.ok(!resumed.root.querySelectorAll("p").some(node => node.textContent.includes("delete 1 saved photo")))
+  resumed.root.querySelector("form").dispatchEvent(new Event("submit", { cancelable: true }))
+  resumed.updates[2].commit()
+  await tick()
+  assert.deepEqual(resumed.journal().sessions, [{ ...original, notes: "Keep my other edits." }])
+  assert.equal(resumed.journal().draft, null)
+})
+
+test("deleting a retake warns about losing the saved photo even without reports or readings", async context => {
+  const journal = emptyJournal()
+  const original = checkIn()
+  journal.sessions.push(original)
+  const app = fixture(context, journal, true, { editId: original.id, view: "top" })
+  mockLibraryCodec(context, app, async () => ({ width: 720, height: 540, close() {} }))
+  app.button("Add sample photo").click()
+  await tick()
+  app.updates[0].commit()
+  await tick()
+  const replacement = app.journal().draft.photos.top
+  assert.notEqual(replacement.id, original.photos.top.id)
+  app.button("Delete photo").click()
+  app.updates[1].commit()
+  await tick()
+  assert.ok(app.root.querySelectorAll("p").some(node => node.textContent.includes("delete 1 saved photo")))
+  assert.ok(app.button("Restore saved Top"))
+  app.button("Undo").click()
+  app.updates[2].commit()
+  await tick()
+  assert.deepEqual(app.journal().draft.photos.top, replacement)
+  assert.deepEqual(app.journal().draft.history[0].photo, original.photos.top)
+  assert.ok(!app.button("Restore saved Top"))
+  assert.ok(!app.root.querySelectorAll("p").some(node => node.textContent.includes("delete 1 saved photo")))
+})
+
+test("restoring a saved angle respects the photo limit and replaces stale readings on older drafts", async context => {
+  const journal = emptyJournal()
+  const original = checkIn()
+  original.observations = [{ metric: "01", view: "top", value: 2 }]
+  journal.sessions.push(original)
+  const custom = journal.prefs.custom = Array.from({ length: 15 }, (_, index) =>
+    ({ id: "custom-" + uid(), label: "Angle " + index }))
+  journal.draft = {
+    ...original,
+    photos: { front: original.photos.front, ...Object.fromEntries(custom.map(({ id }) => [id, checkIn().photos.top])) },
+    observations: [{ metric: "01", view: "top", value: 0 }]
+  }
+  validate(journal)
+  const app = fixture(context, journal)
+  app.button("Restore saved Top").click()
+  assert.equal(app.updates.length, 0)
+  assert.ok(app.root.querySelectorAll("p").some(node => node.textContent.includes("make room")))
+  app.button("Angle 0").click()
+  app.button("Delete photo").click()
+  app.updates[0].commit()
+  await tick()
+  app.button("Restore saved Top").click()
+  app.updates[1].commit()
+  await tick()
+  assert.equal(Object.keys(app.journal().draft.photos).length, 16)
+  assert.deepEqual(app.journal().draft.photos.top, original.photos.top)
+  assert.deepEqual(app.journal().draft.observations, original.observations)
+})
