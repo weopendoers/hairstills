@@ -95,3 +95,13 @@ test('Journal search finds plain words for an area', async ({ page }) => {
   await page.locator('#journal-query').fill('hairline');
   await expect(page.locator('#match-count')).toContainText(/^[1-9]\d* of /);
 });
+
+test('AI review says it needs a paid key before any photos are chosen', async ({ page }) => {
+  await createJournal(page);
+  await visit(page, 'Capture');
+  await importPhotos(page, [await syntheticPhoto(page)]);
+  await page.getByRole('button', { name: 'Save check-in' }).click();
+  await visit(page, 'Overview');
+  await page.locator('#review').click();
+  await expect(page.getByText('It needs your own OpenAI key')).toBeInViewport();
+});
