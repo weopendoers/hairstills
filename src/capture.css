@@ -569,3 +569,15 @@
 .capture-import .capture-actions {
   justify-content: space-between;
 }
+.capture-review { padding-inline: 12px; }
+.capture-footer .capture-save-actions { justify-content:flex-end; }
+.capture-save-actions > button.quiet { margin-right:auto; }
+.capture-footer .capture-save-actions .primary { flex:0 1 auto; }
+@media(max-width:600px){
+  .capture-footer { padding:8px 10px; }
+  .capture-save-actions { gap:4px; }
+  .capture-footer button { padding-inline:8px; font-size:.86rem; }
+  .capture-footer .capture-save-actions .primary { flex:1; }
+  .capture-review:not([hidden]) { flex:1.22; }
+  .capture-status { font-size:.82rem; }
+}

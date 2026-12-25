@@ -32,7 +32,7 @@ Prefer dry hair, similar time since washing, the same light, lens, distance, hea
 
 ## Navigation and manual comparison
 
-**Journal** opens the latest session and a dated gallery, with New check-in and Compare in reach. **Capture** resumes unfinished work. **Compare** holds the selection. **Insights** contains saved reports and trends. Keep settings separate. A new user can explore a fictional journal in memory.
+**Overview** pairs the selected angle with a reference and shows tracked readings. **Journal** opens a searchable dated gallery with New check-in and Compare in reach. **Capture** resumes unfinished work. **Compare** holds the selection. **Trends** links quantitative charts to source check-ins, observations and saved reports. **Chat** starts with no selected photos. Keep settings separate. A new user can explore a fictional journal in memory.
 
 | User question | Interaction |
 | --- | --- |

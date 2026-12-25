@@ -1,6 +1,6 @@
 # Settings and data controls
 
-On a phone, choose a section and use **Back to Settings** or Escape to return to the list. On wider screens, the list stays beside the details. Use Tab, arrow keys, Home or End in the list and Enter or Space to open a section. Escape returns focus to the selected row on desktop.
+Search settings by topic to narrow the section list. On a phone, choose a section and use **Back to Settings** or Escape to return to the list. On wider screens, the list stays beside the details. Use Tab, arrow keys, Home or End in the list and Enter or Space to open a section. Escape returns focus to the selected row on desktop.
 
 ## Keep a recoverable copy
 

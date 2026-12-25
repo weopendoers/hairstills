@@ -1,5 +1,6 @@
 import {vaultDatabase} from './accounts.mjs'
-import {mountRecovery} from './access.mjs'
+import {mountPassword} from './access.mjs'
+import {returnGoogle} from './google.mjs'
 import {deviceAvailable} from './passkey.mjs'
 import {mountDeviceSettings} from './access-device.mjs'
 import {knownSlots,signedOut,signOut,lockMinutes,setLockMinutes,chooseProfile,previousProfile,rememberProfile} from './profiles.mjs'
@@ -18,6 +19,7 @@ import {mountBackupImport} from './backup-import.mjs'
 import {mountAI} from './ai.mjs'
 import {mountDrive} from './drive.mjs'
 import {createJournalSync,mountGoogleStart,mountSync} from './sync.mjs'
+import {mountOverview,filterCheckIns} from './overview.mjs'
 import {mountInsights} from './insights.mjs'
 import {sample,study} from './sample.mjs'
 import {GOOGLE_CLIENT_ID} from './config.mjs'
@@ -26,6 +28,7 @@ import {APP_VERSION,RELEASE_NOTES,createAppUpdates,updateBlock} from './update.m
 const byId=id=>document.getElementById(id)
 const bar=byId('bar'), main=byId('main'), dialog=byId('message')
 const icons={
+  overview:'M3 10l9-7 9 7v10H15v-7H9v7H3Z',
   journal:'M5 3h13a1 1 0 0 1 1 1v17H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2M7 3v18m4-13h5m-5 4h4',
   capture:'M3 7h4l2-3h6l2 3h4v13H3ZM16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
   compare:'M3 5h7v14H3ZM14 5h7v14h-7Z',
@@ -50,7 +53,7 @@ function beginTask(){
   let finished=false
   return ()=>{if(!finished){finished=true;pendingJobs--}}
 }
-const navNames={journal:'Journal',capture:'Capture',compare:'Compare',insights:'Insights',chat:'Chat'}
+const navNames={overview:'Overview',journal:'Journal',capture:'Capture',compare:'Compare',insights:'Trends',chat:'Chat'}
 const updates=createAppUpdates({
   workers:navigator.serviceWorker,
   blocked:()=>updateBlock({
@@ -74,7 +77,7 @@ function renderUpdates(){
   bar.inert=main.inert=!!applying
   byId('app-update').hidden=!visible
   byId('update-now').disabled=byId('update-later').disabled=!!applying
-  byId('update-banner-status').textContent=status||''
+  byId('update-banner-status').textContent=status==='An update is ready.'?'':status||''
   const offline=byId('offline'),check=byId('update-check'),settingsUpdate=byId('settings-update-now')
   const builds=byId('build-choices')
   if(builds)builds.textContent=['current','pending','previous'].flatMap((key,i)=>{
@@ -126,14 +129,15 @@ byId('dismiss').onclick=()=>dialog.close()
 dialog.onclose=()=>{if(!dialog.open){byId('msg-body').replaceChildren();byId('accept').onclick=null}}
 byId('privacy').onclick=()=>message('Your photos and data',
   '<p>Hair Stills stores an encrypted journal in this browser. You can use it without an account. The hosting service receives web requests when you load or update the app.</p>'+
-  '<p>Keep your recovery key or original password. Google and OpenDoers cannot reset it. Clearing site data, changing the web address or losing this device can make the journal unavailable. Keep an encrypted backup elsewhere.</p>'+
+  '<p>Keep your password or earlier recovery key. Google and OpenDoers cannot reset it. Clearing site data, changing the web address or losing this device can make the journal unavailable. Keep an encrypted backup elsewhere.</p>'+
   '<p>Optional journal sync stores encrypted journal versions in your Google Drive. They can include saved photos, notes and reviews. Drafts stay in this browser until saved or discarded. Your journal password unlocks them. Deletions sync to other devices, and older Drive versions can still contain deleted data.</p>'+
   '<p>Photo exports make readable JPEG copies in the destination you choose. Deleting a check-in leaves separately exported files and downloaded backups in place.</p>'+
   '<p>Optional AI sends only the reviewed selection to OpenAI using your own key. Charges and provider retention can apply. The key stays in memory for this session. Chat shares your question and chosen context. Optional saved text and activity stay encrypted in this browser, outside backups and sync. Manage them in Privacy center.</p>'+
   '<p>For personal observation. For sudden hair loss, painful or inflamed skin, seek professional care.</p>')
 function header(page){
+  if(!page)document.title='Hair Stills · Photo journal'
   const demo=account?.demo
-  const brand='<div class="hm-lockup"><button class="hm-brand" data-page="journal"><img src="./hair-stills-header.svg" width="157" height="40" alt="Hair Stills"></button><a class="hm-byline" href="https://weopendoers.org/" target="_blank" rel="noopener noreferrer" aria-label="by OpenDoers" title="OpenDoers (opens in a new tab)"></a></div>'
+  const brand='<div class="hm-lockup"><button class="hm-brand" data-page="overview"><img src="./hair-stills-header.svg" width="157" height="40" alt="Hair Stills"></button><a class="hm-byline" href="https://weopendoers.org/" target="_blank" rel="noopener noreferrer" aria-label="by OpenDoers" title="OpenDoers (opens in a new tab)"></a></div>'
   const nav=Object.entries(navNames).map(([key,label])=>'<button data-page="'+key+'"'+
     (page===key||page==='ai'&&key==='insights'?' aria-current="page"':'')+'>'+icon(key)+label+'</button>').join('')
   const status=account&&!demo&&GOOGLE_CLIENT_ID?'<button id="global-sync" class="hm-sync-button">'+icon('cloud')+'<span id="global-sync-label" role="status"></span></button>':''
@@ -188,7 +192,7 @@ function gate(mode=existing?'unlock':'home',connection=null){
     '<div class="hm-eyebrow">Personal photo journal</div><h1>See your hair change over time.</h1>'+
     '<p>Take a photo from the same angle each time. Compare your hairline, part or crown side by side, at your own pace.</p>'+
     '<div class="hm-note">'+icon('lock')+'<p class="hint">'+(GOOGLE_CLIENT_ID?
-      'Use Google to sync across devices. Drive stores an encrypted copy when you enable sync. Only your journal key or password opens it.':
+      'Use Google to sync across devices. Drive stores an encrypted copy when you enable sync. Your password unlocks it.':
       'Google Drive is unavailable in this version. You can keep an encrypted journal in this browser and download backups.')+'</p></div>'+
     '<div class="hm-actions">'+(GOOGLE_CLIENT_ID?'<button class="primary" id="google">Continue with Google</button><button id="start">This browser only</button>':
       '<button class="primary" id="start">Start a journal '+icon('arrow')+'</button>')+'</div>'+
@@ -197,13 +201,13 @@ function gate(mode=existing?'unlock':'home',connection=null){
     (fresh?'<p>Your journal stays encrypted in this browser. Clearing site data can erase it. Download a backup after saving photos.</p><div id="setup-key"></div>':
     (connection?'<p>Connected to '+esc(connection.email)+'. Unlock the saved journal on this device.</p>':
       existing&&GOOGLE_CLIENT_ID?'<button class="primary" id="google">Continue with Google</button>':'')+
-    '<p>'+(importing?'Choose an encrypted backup and use its original recovery key or password.':'This browser has a saved journal. You can unlock it offline.')+'</p>'+
+    '<p>'+(importing?'Choose an encrypted backup and use its original password or recovery key.':'This browser has a saved journal. You can unlock it offline.')+'</p>'+
     (!importing?'<button id="device" hidden>Unlock with passkey</button>':'')+
     '<form id="auth" class="stack">'+
     (importing?'<label>Backup file<input type="file" required id="file"></label>':'')+
-    '<label>Recovery key or password<input type="password" autocomplete="current-password" id="password" required minlength="6" maxlength="256" autocapitalize="off" spellcheck="false"></label>'+
+    '<label>Password<input type="password" autocomplete="current-password" id="password" required minlength="6" maxlength="256" autocapitalize="off" spellcheck="false"></label>'+
     '<p class="problem" role="alert" id="problem" hidden></p><button class="primary">'+(importing?'Restore backup':'Unlock journal')+'</button></form>'+
-    '<details><summary>Need help unlocking?</summary><p class="hint">Use your saved key or original password. Google can locate your files but cannot reset the key. If another device still opens, keep it intact and export your data there.</p></details>')+
+    '<details><summary>Need help unlocking?</summary><p class="hint">If you saved a recovery key earlier, enter it here with the hyphens. Google can find your files but can’t reset your password. If you set up a passkey, try it on that device.</p></details>')+
     (existing?'<button class="quiet" id="sample">Explore the sample journal</button>'+
       (profile.slot&&!connection?'<button class="quiet" id="original">Open browser-only storage</button>':'')+
       (connection?'<button class="quiet" id="back">Disconnect and go back</button>':''):
@@ -256,7 +260,7 @@ function gate(mode=existing?'unlock':'home',connection=null){
   })
   if(fresh){
     const signal=controller.signal
-    cleanup=mountRecovery(byId('setup-key'),{signal,onReady:async secret=>{
+    cleanup=mountPassword(byId('setup-key'),{signal,onReady:async secret=>{
       if(loginBusy)throw Error()
       loginBusy=true
       try{
@@ -314,7 +318,7 @@ function restoreSelection(){
   existing=priorGoogleSelection.existing
   priorGoogleSelection=null
 }
-function googleStart(){
+function googleStart(returned){
   priorGoogleSelection={profile,existing}
   clearView()
   activeView={gate:'google'}
@@ -324,7 +328,7 @@ function googleStart(){
   main.append(outlet)
   let target={}
   cleanup=mountGoogleStart(outlet,{
-    signal,autoStart:true,mountRecovery,
+    signal,autoStart:true,returned,
     async onAccount(connection,pending){
       const selection=await chooseProfile(connection,{exists,originalId:vaultStore.originalId,checkpoint})
       pending.throwIfAborted()
@@ -393,13 +397,13 @@ function enter(vault,journal,connection){
     }
   }
   checkVisibility(document.hidden)
-  go('journal')
+  go('overview')
 }
 function accessPanel(root,ctx){
   root.innerHTML='<div class="stack"><label>Lock after time in the background<select id="lock-delay">'+
     [1,5,15].map(n=>'<option value="'+n+'">'+n+' minute'+(n===1?'':'s')+'</option>').join('')+
     '</select></label><p class="hint">Applies to all journals in this browser. Closing the page locks immediately.</p>'+
-    '<div id="device-panel"></div><p class="hint">Lock keeps your passkey shortcut. Log out also pauses that shortcut until you enter your key or password. Both end this tab’s Google connection. Saved journals and your Google sign-in outside Hair Stills stay in place.</p></div>'
+    '<div id="device-panel"></div><p class="hint">Lock keeps your passkey shortcut. Log out also pauses that shortcut until you enter your password or earlier recovery key. Both end this tab’s Google connection. Saved journals and your Google sign-in outside Hair Stills stay in place.</p></div>'
   const delay=root.querySelector('#lock-delay')
   delay.value=String(lockMinutes())
   delay.onchange=()=>{
@@ -526,7 +530,7 @@ function showPage(page,options){
       pendingJobs++
       try {
         await current.store.update(next=>{
-          if(changedHere()&&['journal','insights','ai','chat','settings','drive'].includes(page))throw outdated()
+          if(changedHere()&&['overview','journal','insights','ai','chat','settings','drive'].includes(page))throw outdated()
           return mutator(next)
         },finishOnNavigation?undefined:signal)
         if(account===current&&!current.demo){
@@ -537,6 +541,7 @@ function showPage(page,options){
       catch(e){if(account===current&&e.code==='CONFLICT')conflict();throw e}
       finally{pendingJobs--}
     }}
+  document.title='Hair Stills · '+(navNames[page]??({settings:'Settings',sync:'Drive sync',drive:'Photo exports',ai:'AI review'})[page])
   header(page)
   const notice=document.createElement('aside')
   notice.id='journal-change'
@@ -551,7 +556,7 @@ function showPage(page,options){
   main.append(notice)
   const outlet=document.createElement('div')
   main.append(outlet)
-  const mount={journal:mountJournal,capture:mountCapture,compare:mountCompare,chat:mountChat,ai:mountAI,drive:mountDrive,sync:mountSync,settings:mountSettings,insights:mountInsights}[page]
+  const mount={overview:current.store.get().sessions.length?(root,context)=>mountOverview(root,context,icon):mountJournal,journal:mountJournal,capture:mountCapture,compare:mountCompare,chat:mountChat,ai:mountAI,drive:mountDrive,sync:mountSync,settings:mountSettings,insights:mountInsights}[page]
   cleanup=mount(outlet,ctx)
   renderJournalNotice()
   renderUpdates()
@@ -560,12 +565,13 @@ function showPage(page,options){
 // A completed pull should not leave an idle journal showing the previous
 // check-in under a Synced badge. Preserve open controls and reading position.
 function refreshIdleJournal(){
-  if(!account||activeView?.page!=='journal'||activeView.revision===account.remoteRevision||
+  if(!account||!['overview','journal'].includes(activeView?.page)||activeView.revision===account.remoteRevision||
       stale||document.hidden||beforeLeave||pendingJobs||dialog.open||updateState.applying||
-      window.scrollY!==0||main.querySelectorAll('details[open]').length||
+      window.scrollY!==0||byId('journal-query')?.value||byId('angle')?.selectedIndex>0||
+      byId('from')?.value||byId('to')?.value||main.querySelectorAll('details[open]').length||
       (document.activeElement!==main&&document.activeElement!==document.body)||
       document.getSelection?.()?.isCollapsed===false)return false
-  showPage('journal',activeView.options)
+  showPage(activeView.page,activeView.options)
   return true
 }
 function renderJournalNotice(){
@@ -616,7 +622,7 @@ function mountStorageStatus(ctx,mode,status,action){
 function mountJournal(root,ctx){
   const j=ctx.get(),sessions=sorted(j),names=angleNames(j)
   const urls=[]
-  let limit=8
+  let limit=8, matches=sessions
   const resume=!!j.draft
   root.className='stack hm-history'
   root.innerHTML='<div class="hm-heading"><div><h1>Photo journal</h1><p class="hint">'+(sessions.length?
@@ -630,6 +636,11 @@ function mountJournal(root,ctx){
     (sessions.length?'<details class="hm-journal-tools"><summary>'+(ctx.demo?'Layout':'Layout &amp; reminders')+'</summary><div class="row"><label><input type="checkbox" id="home-compact"> Compact photos</label><label><input type="checkbox" id="home-notes"> Show notes</label><small>'+(ctx.demo?'For this view':'On this browser')+'</small></div>'+
       (ctx.demo?'':'<label>Check-in reminder<select id="reminder-days"><option value="0">Off</option><option value="7">Weekly</option><option value="14">Every 2 weeks</option><option value="30">Every 30 days</option><option value="90">Every 90 days</option></select></label><p class="hint">Shown here after your last saved check-in. No notifications or emails.</p>')+
       '</details><p class="hm-note" id="reminder-summary" hidden></p>':'')+
+    (sessions.length?`<section class="journal-search stack" aria-label="Search check-ins">
+      <input type="search" id="journal-query" aria-label="Search journal" placeholder="Search angles, events or dates">
+      <div><label>From<input type="date" id="from"></label><label>To<input type="date" id="to"></label><button class="quiet" id="reset-search">Clear filters</button></div>
+      <p class="hint" role="status" id="match-count"></p>
+    </section>`:'')+
     '<div id="records" class="stack"></div><button id="more" hidden>Show more dates</button>'
   root.querySelectorAll('canvas').forEach(c=>study(c,c.dataset.study))
   byId('new').onclick=()=>ctx.go('capture')
@@ -683,21 +694,53 @@ function mountJournal(root,ctx){
     el.querySelectorAll('[data-action]').forEach(b=>b.onclick=actions[b.dataset.action])
     byId('records').append(el)
   }
-  sessions.slice(0,limit).forEach(add)
   const more=byId('more')
-  more.hidden=limit>=sessions.length
-  more.onclick=()=>{sessions.slice(limit,limit+8).forEach(add);limit+=8;more.hidden=limit>=sessions.length}
-  return ()=>urls.forEach(url=>URL.revokeObjectURL(url))
+  const release=()=>urls.splice(0).forEach(url=>URL.revokeObjectURL(url))
+  function display(){
+    release()
+    byId('records').replaceChildren()
+    limit=8
+    matches.slice(0,limit).forEach(add)
+    more.hidden=limit>=matches.length
+  }
+  more.onclick=()=>{matches.slice(limit,limit+8).forEach(add);limit+=8;more.hidden=limit>=matches.length}
+  if(sessions.length){
+    const search=byId('journal-query'),from=byId('from'),to=byId('to')
+    const count=byId('match-count')
+    let exact=ctx.options.sessionId
+    function filter(){
+      const includeNotes=byId('home-notes').checked
+      search.placeholder=includeNotes?'Search notes, angles, events or dates':'Search angles, events or dates'
+      matches=exact?sessions.filter(row=>row.id===exact):filterCheckIns(sessions,names,{query:search.value,from:from.value,to:to.value,includeNotes})
+      count.textContent=exact&&matches.length?'Selected check-in · Clear filters to see all dates.':
+        from.value&&to.value&&from.value>to.value?'Choose an end date on or after the start date.':
+        !matches.length?'No matching check-ins. Try another date or clear filters.':
+        matches.length===sessions.length?'':matches.length+' of '+sessions.length+' check-ins'
+      display()
+    }
+    byId('home-notes').addEventListener('change',filter,{signal:ctx.signal})
+    for(const control of [search,from,to])control.oninput=()=>{exact=null;filter()}
+    byId('reset-search').onclick=()=>{search.value=from.value=to.value='';exact=null;filter();search.focus()}
+    if(ctx.options.layout)byId('home-compact').closest('details').open=true
+    filter()
+  }else display()
+  return release
 }
 void updates.check()
 window.setInterval(()=>{if(!document.hidden)void updates.check()},60*60*1000)
 async function loadProfile(){
-  existing=await exists(profile)
+  const [result,saved]=await Promise.all([returnGoogle(GOOGLE_CLIENT_ID),exists(profile)])
+  existing=saved
   if(!existing&&profile.slot){
     profile={}
     existing=await exists(profile)
   }
+  // Leaving this page while the callback or storage check is in flight
+  // already reset the gate. Never resume that superseded Google attempt.
+  if(activeView)return
+  if(result.connection)return googleStart(result.connection)
   gate()
+  if(result.canceled)notify('Google sign-in was canceled or expired. Try again when ready.')
 }
 loadProfile().catch(()=>{
   main.innerHTML='<h1>Storage is unavailable</h1><p>Allow local site data or use a regular browser window, then reload. Your data has not been replaced.</p><button>Retry</button>'

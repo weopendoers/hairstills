@@ -2,7 +2,7 @@
 
 ## Sync your encrypted journal
 
-Choose **Continue with Google** on a new device. Check the Google account. Enter your recovery key or existing journal password to open a saved journal. For a new journal, follow the setup prompts and keep a separate offline copy of your key or password. **Restore and sync journal** and **Create and sync journal** turn on sync for that account. **This browser only** and restoring a downloaded backup work without a Google account. To link an existing local journal, open **Drive sync**, connect your account and choose **Turn on journal sync**.
+Choose **Continue with Google** on a new device. Check the Google account. Enter your password or an earlier recovery key to open a saved journal. For a new journal, choose and confirm a password. Keep it somewhere safe. **Restore and sync journal** and **Create and sync journal** turn on sync for that account. **This browser only** and restoring a downloaded backup work without a Google account. To link an existing local journal, open **Drive sync**, connect your account and choose **Turn on journal sync**.
 
 Hair Stills saves changes in this browser first. Sync covers committed check-ins, saved photos at their local resolution, previous photo versions, preferences, notes and reports. Drafts and draft-only images stay local. Independent saved changes can sync while you edit. Finish or discard the draft before resolving a change to its source. Local encrypted backups still include drafts. Google sees the size, upload time and opaque journal and version identifiers for each encrypted file. Your recovery key or password opens the data. Recovery keys, passwords, OAuth access tokens and AI provider keys stay out of synced files.
 
@@ -16,15 +16,15 @@ When devices edit separate check-ins offline, sync can combine their changes and
 
 On a new device, **Incomplete Drive history** means Hair Stills could not verify every version needed for sync. Other journals with complete histories remain available. Check Drive Trash, the file owner and sharing, then choose **Check again**. If a private encrypted snapshot remains, choose **Recover a local copy**, check the date and version, enter your recovery key or password and choose **Verify and save locally**. The snapshot may lack later edits or include data you deleted afterward. Hair Stills verifies the selected version and its encrypted contents before saving. This recovery leaves sync off and makes no Drive writes. Use a fresh browser profile if this one already has sync settings for the journal. Download an encrypted backup before making more changes.
 
-Use **Encrypted backup** in Settings for an independent, downloadable copy. New versions are stored in **Hair Stills Journals** in **My Drive**. Hair Stills checks that the folder is private and you own it before uploading. Earlier Hair Stills versions elsewhere in Drive are still discoverable. Each version is a full encrypted file, up to 256 MiB, and counts toward your Drive storage. Drive sync shows the number and total size of the journal versions it finds. They use the same format as a downloaded journal backup. Restore older versions in a separate browser profile or device.
+Use **Encrypted backup** in Settings for an independent, downloadable copy. New versions are stored in `My Drive/OpenDoers/HairStills/Journals/`. Hair Stills checks that you own every folder in the path and that each is private before uploading. Earlier versions in **Hair Stills Journals** or elsewhere in Drive remain discoverable by their original identifiers. No files are moved or deleted. Keep these copies while other versions depend on them. Each version is a full encrypted file, up to 256 MiB, and counts toward your Drive storage. Drive sync shows the number and total size of the journal versions it finds. They use the same format as a downloaded journal backup. Restore older versions in a separate browser profile or device.
 
 ## Export readable JPEGs
 
 **Export photos** lets you choose dates and preview the images before export. **Copy to a folder** uses the directory picker where supported. Choose a locally synced folder to use Drive for desktop. **Prepare ZIP** works offline for up to 128 MB of JPEGs. Extract the ZIP to browse by date.
 
-Choose **Choose JPEGs for Google Drive** to review the selected dates in Drive sync. Check which Google account is connected and confirm **Upload**. Selected new photos upload at the saved resolution, including small JPEGs. Check the total size beside the upload button. Google receives JPEG bytes, dates, times, angle codes, sizes and photo identifiers. These files can be opened as ordinary JPEGs and have no journal encryption.
+Use **Choose JPEGs for Google Drive** to review the selected dates in Drive sync. New exports go to `My Drive/OpenDoers/HairStills/Photos/`. Check which Google account is connected and confirm **Upload**. Selected new photos upload at the saved resolution, including small JPEGs. Check the total size beside the upload button. Google receives JPEG bytes, dates, times, angle codes, sizes and photo identifiers. These files can be opened as ordinary JPEGs and have no journal encryption.
 
-After exporting, choose **Open JPEG folder in Drive** under **Readable JPEG exports**. Hair Stills checks that there is one private export folder named **Hair Stills** directly in **My Drive** and that the connected account owns it. If the link is missing, check the account, folder location and sharing, then choose **Refresh photo list**. If Drive asks for access, switch to the Google account shown in Hair Stills. Keep the folder private and skip the access request.
+After exporting, choose **Open JPEG folder in Drive** under **Readable JPEG exports**. Hair Stills verifies each folder and its owner before linking to **Photos**. Before the first export to this path, the link can still open the previous **Hair Stills** directory. Older exports remain available in the photo list, including when the link opens the new directory. If the link is missing, check the account, folder location and sharing, then choose **Refresh photo list**. If Drive asks for access, switch to the Google account shown in Hair Stills. Keep the folder private and skip the access request.
 
 To check a copy inside Hair Stills, expand **Verify matching JPEGs** and choose **Verify JPEG** beside a photo. Hair Stills downloads that one private JPEG, compares its byte count and SHA-256 checksum with your saved photo, then decodes it to check the saved resolution. The result shows the width and height in pixels. This check does not save, replace or upload anything.
 
@@ -33,13 +33,19 @@ Transfers continue as you move around the unlocked journal. The last export rece
 - **Get JPEG** downloads a smaller photo at its saved dimensions. **Get HD** downloads a saved JPEG with a long edge of at least 1,600 px. If it creates a new check-in, the check-in starts with an unknown hair condition and blank notes.
 - **Replace full photos with previews** is available only for matching Drive photos at least 1,600 px on the long edge. Smaller photos stay at their saved resolution. Review the change for that photo, then confirm it. The app checks that the full copy is private, owned by the connected account and matches the saved file. If the preview saves space, it replaces the full photo in the journal. Linked devices receive the preview when they sync, including devices linked later. New backups and exports use the saved preview. Keep the full JPEG in Drive and use **Get HD** before making a full-resolution backup.
 
-Readable photo exports remain separate from encrypted sync. Removing or editing a check-in leaves its exported copies behind. Manage those copies directly in Drive. Keep export folders private. The **Hair Stills** export tree uses stable session and photo identifiers, for example
+Readable photo exports remain separate from encrypted sync. Removing or editing a check-in leaves its exported copies behind. Manage those copies directly in Drive. Keep export folders private. The app uses stable session and photo identifiers. A new Drive export looks like this
 
 ```text
-Hair Stills/2026/2026-10/2026-10-14/session-8000000000000001/crown-8000000000000002.jpg
+My Drive/OpenDoers/HairStills/Photos/2026-10-14/session-8000000000000001/crown-8000000000000002.jpg
 ```
 
-Date corrections leave exported folder names intact. A Drive photo added to an existing check-in uses that check-in's current date. Files uploaded manually may be outside the app's file-specific permission.
+ZIP downloads and direct local folder copies keep the portable `Hair Stills/YYYY/YYYY-MM/YYYY-MM-DD/session-…/` layout. Date corrections leave exported folder names intact. A Drive photo added to an existing check-in uses that check-in's current date. Files uploaded manually may be outside the app's file-specific permission.
+
+### Reusing folders
+
+Hair Stills reuses a visible private **OpenDoers** and **HairStills** folder you own. It creates its own **Journals** and **Photos** subfolders only when each feature first writes. Leave their names, locations and sharing settings unchanged. If there are conflicting visible folders, check their locations and contents before retrying. Keep a backup and avoid deleting files that earlier check-ins may need.
+
+The app requests access only to files available to it through Google’s `drive.file` permission. An existing folder created by another app can be invisible to Hair Stills. Google Drive may then show more than one **OpenDoers** directory. No additional permission is requested. Starting two new devices simultaneously can also create duplicates, so complete the first sync on one before adding another.
 
 ## Quality
 
@@ -54,7 +60,7 @@ Camera and imported photos are re-encoded. Small images keep their original dime
 
 ## Maintainer setup
 
-Enable the Drive API in the Google Cloud project. Configure the OAuth audience, user support, public home and privacy links for Hair Stills. Authorize `https://hairstills.weopendoers.org` as a JavaScript origin on the web OAuth client and use the [drive.file scope](https://developers.google.com/workspace/drive/api/guides/api-specific-auth). The one-time sign-in window has no opener. Grants and email addresses live in memory. IndexedDB keeps an opaque account identifier and sync checkpoints, including an encrypted file while a journal upload is pending. Revocation and remote file deletion are Google account actions.
+Enable the Drive API in the Google Cloud project. Configure the OAuth audience, user support, public home and privacy links for Hair Stills. Authorize `https://hairstills.weopendoers.org` as a JavaScript origin on the web OAuth client and use the [drive.file scope](https://developers.google.com/workspace/drive/api/guides/api-specific-auth). Configured same-tab sign-in uses a fixed callback. Connections opened from an unlocked journal use a separate window without an opener. Grants and email addresses live in memory. IndexedDB keeps an opaque account identifier and sync checkpoints, including an encrypted file while a journal upload is pending. Revocation and remote file deletion are Google account actions.
 
 Supply the public web client ID as `GOOGLE_CLIENT_ID`. The build can also run without Google configuration for local journals and manual exports. Keep client secrets, tokens and personal test data out of builds. The sample stays in memory and has no Google connection.
 
@@ -65,7 +71,7 @@ Use the synthetic Node tests to exercise cross-device restore, concurrent edits 
 ## Verify a domain change or a new client
 
 1. Compare the built public client ID with the intended web client. Check the exact scheme, host and port under **Authorized JavaScript origins**. A working site and a valid build can still fail with `400 origin_mismatch` before account selection. Check the actual consent screen name and app-specific file scope. Never change an unrelated client.
-2. Use isolated site storage and the designated QA account. Create a fictional journal, keep a secure copy of its key, import a small test image and wait for **Synced**. Note the encrypted version count. Confirm that no readable JPEG was exported by this action.
+2. Use isolated site storage and the designated QA account. Create a fictional journal, keep its password secure, import a small test image and wait for **Synced**. Note the encrypted version count. Confirm that no readable JPEG was exported by this action.
 3. Select one JPEG for export. Check the destination, receipt and **Verify matching JPEGs** result. A successful listing alone does not prove that the media download matches.
-4. Restore in a fresh client from Drive with the same account and key. Confirm the photo and a unique note. Use **Verify matching JPEGs** on the restored client, then edit the note on that client. Check the idle first client without clicking Sync now. Keep the old note while a control is open and show a refresh option. Check that the JPEG is still matched and cannot be inadvertently exported again.
+4. Restore in a fresh client from Drive with the same account and password. Confirm the photo and a unique note. Use **Verify matching JPEGs** on the restored client, then edit the note on that client. Check the idle first client without clicking Sync now. Keep the old note while a control is open and show a refresh option. Check that the JPEG is still matched and cannot be inadvertently exported again.
 5. Lock and reopen. Confirm that the account and receipt disappear on lock. Record the build, client type and observed results separately for each origin. A pair of local origins tests separate storage but cannot cover two physical devices. Keep the key, email, OAuth request URL, file identifier and account screenshots out of evidence and logs.

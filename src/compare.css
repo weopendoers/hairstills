@@ -371,3 +371,13 @@
   object-fit: contain;
   margin-top: .35rem;
 }
+.compare-page .compare-heading { margin-bottom: 5px; }
+.compare-heading select { min-height:44px; border-color:var(--line); font-weight:550; }
+.compare-filters { padding:4px; border:1px solid var(--line); border-radius:15px; background:white; }
+.compare-filters button { border-color:transparent; font-weight:510; }
+.compare-filters button[aria-expanded=true] { border-color:transparent; }
+.compare-angle > h2 { margin-block-start:10px; }
+@media(max-width:600px){
+  .compare-filters { gap:2px; }
+  .compare-filters button { padding-inline:4px; font-size:.84rem; }
+}

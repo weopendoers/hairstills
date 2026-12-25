@@ -157,7 +157,7 @@ export function mountCompare(root, ctx) {
   heading.append(el('h1', '', evidence ? 'Review sources' : 'Compare'));
   page.append(heading);
   if (evidence) {
-    const back = button('Back to Insights');
+    const back = button('Back to Trends');
     back.addEventListener('click', () => ctx.go('insights'), {signal});
     heading.append(back);
     page.append(el('p', 'hint', options.photoNumbers

@@ -1103,3 +1103,17 @@ test("cancel leaves the saved check-in untouched and undo preserves a later manu
   assert.deepEqual(app.journal().draft, { ...existing, date: "2025-02-02" })
   assert.deepEqual(app.journal().sessions, [existing])
 })
+
+test("Save and review opens only the committed draft without sending a request", async context => {
+  const journal = emptyJournal()
+  journal.draft = checkIn()
+  const id = journal.draft.id
+  const app = fixture(context, journal)
+  const event = Object.assign(new Event("submit", {cancelable:true}), {submitter:app.button("Save & review with AI")})
+  app.root.querySelector("form").dispatchEvent(event)
+  assert.deepEqual(app.navigation, [])
+  app.updates[0].commit()
+  await tick()
+  assert.equal(app.journal().draft, null)
+  assert.deepEqual(app.navigation, [{page:"ai",options:{sessionIds:[id]}}])
+})

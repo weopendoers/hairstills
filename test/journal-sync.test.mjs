@@ -102,9 +102,11 @@ function simulatedDrive({ beforeMultipart, afterMultipart } = {}) {
     assert.equal(file.mimeType, binary);
     assert.equal(file.parents.length, 1);
     const folder = folders.get(file.parents[0]);
-    assert.equal(folder.name, 'Hair Stills Journals');
-    assert.equal(folder.shared, false);
-    assert.deepEqual(folder.parents, [rootId]);
+    const app = folders.get(folder.parents[0]);
+    const publisher = folders.get(app.parents[0]);
+    assert.deepEqual([publisher.name, app.name, folder.name], ['OpenDoers', 'HairStills', 'Journals']);
+    assert.ok([publisher, app, folder].every(item => item.shared === false && item.ownedByMe === true));
+    assert.deepEqual(publisher.parents, [rootId]);
     assert.equal(file.appProperties['hair-stills'], 'journal-snapshot-v1');
     assert.equal(file.name, `Hair Stills encrypted journal ${file.appProperties.revision}.hair-stills`);
     assert.ok(!files.has(file.id), 'reserved IDs cannot create a duplicate version');
@@ -124,9 +126,14 @@ function simulatedDrive({ beforeMultipart, afterMultipart } = {}) {
     if (id === 'generateIds') return Response.json({ ids: ['reserved-' + ++reserved] });
     if (searchParams.has('q')) {
       const query = searchParams.get('q');
-      if (query.includes("value='journal-folder-v1'")) {
+      if (query.includes(folderType) || query.includes('-folder-v')) {
+        const name = query.match(/name = '([^']+)'/)?.[1];
+        const parent = query.match(/'([^']+)' in parents/)?.[1];
+        const marker = query.match(/key='hair-stills' and value='([^']+)'/)?.[1];
         return Response.json({ files: [...folders.values()].filter(folder =>
-          !folder.trashed && (!query.includes("'root' in parents") || folder.parents.includes(rootId))) });
+          !folder.trashed && (!name || folder.name === name) &&
+          (!parent || folder.parents.includes(parent === 'root' ? rootId : parent)) &&
+          (!marker || folder.appProperties['hair-stills'] === marker)) });
       }
       const journalId = query.match(/key='journalId' and value='([^']+)'/)?.[1];
       return Response.json({ files: [...files.values()].filter(file =>
@@ -150,12 +157,14 @@ function simulatedDrive({ beforeMultipart, afterMultipart } = {}) {
       return Response.json(metadata(file));
     }
     if (pathname === '/drive/v3/files' && method === 'POST') {
-      if (denyFolder) return new Response('', { status: 403 });
       const folder = JSON.parse(options.body);
-      assert.deepEqual(folder, { mimeType: folderType, name: 'Hair Stills Journals', parents: ['root'],
-        appProperties: { 'hair-stills': 'journal-folder-v1' } });
+      if (denyFolder === true || denyFolder === folder.name) return new Response('', { status: 403 });
+      const marker = { OpenDoers: 'publisher-folder-v1', HairStills: 'app-folder-v1', Journals: 'journal-folder-v2' }[folder.name];
+      assert.ok(marker);
+      assert.deepEqual(folder, { mimeType: folderType, name: folder.name, parents: [folder.parents[0]],
+        appProperties: { 'hair-stills': marker } });
       const id = 'journal-folder-' + (folders.size + 1);
-      const entry = { ...folder, id, parents: [rootId], ownedByMe: true, shared: false, trashed: false };
+      const entry = { ...folder, id, parents: folder.parents[0] === 'root' ? [rootId] : folder.parents, ownedByMe: true, shared: false, trashed: false };
       folders.set(id, entry);
       return Response.json(entry);
     }
@@ -307,7 +316,7 @@ test('a lost write reply persists the encrypted checkpoint and a reopen confirms
   const reopened = await device(await unlock(password), database, cloud);
   assert.equal((await reopened.sync()).kind, 'synced');
   assert.deepEqual(cloud.puts.map(row => row.id), [pending.record.id]);
-  assert.equal(cloud.folders.size, 1);
+  assert.equal(cloud.folders.size, 3);
   const state = await reopened.persistence.read();
   assert.equal(state.pending, null);
   assert.equal(state.head, pending.record.id);
@@ -647,16 +656,50 @@ test('new versions reuse a private journal folder and older root versions remain
   try {
     await local.sync();
     const [first] = await cloud.api().listJournals();
-    const folderId = [...cloud.folders.keys()][0];
+    const folderId = [...cloud.folders.values()].find(item => item.name === 'Journals').id;
     cloud.files.get(first.id).parents = ['fixture-my-drive'];
     const backup = await cloud.api().downloadJournal(first);
     assert.deepEqual(await local.vault.readBackup(backup), emptyJournal());
     await local.store.update(next => { next.prefs.quality = 'compact'; });
     assert.equal((await local.sync()).kind, 'synced');
-    assert.equal(cloud.folders.size, 1);
+    assert.equal(cloud.folders.size, 3);
     const versions = await cloud.api().listJournals(local.vault.journalId);
     assert.equal(versions.length, 2);
     assert.deepEqual(cloud.files.get(versions.find(file => file.id !== first.id).id).parents, [folderId]);
+  } finally {
+    local.vault.close();
+  }
+});
+
+test('a partial directory setup leaves the legacy journal recoverable and retries without duplicating versions', async () => {
+  const cloud = simulatedDrive();
+  const db = globalThis.indexedDB = memoryDatabase();
+  const local = await device(await create(password, pairOfSessions()), db, cloud, null);
+  try {
+    await local.sync();
+    const [first] = await cloud.api().listJournals();
+    const previous = cloud.files.get(first.id);
+    cloud.folders.clear();
+    cloud.folders.set('old', {
+      id: 'old', name: 'Hair Stills Journals', parents: ['fixture-my-drive'],
+      appProperties: { 'hair-stills': 'journal-folder-v1' }, mimeType: 'application/vnd.google-apps.folder',
+      ownedByMe: true, shared: false, trashed: false,
+    });
+    previous.parents = ['old'];
+    const original = structuredClone(previous);
+    await local.store.update(next => { next.sessions.pop(); next.prefs.quality = 'compact'; });
+    cloud.denyFolder('Journals');
+    await assert.rejects(local.sync(), { status: 403 });
+    assert.equal((await local.persistence.read()).pending.dispatched, false);
+    assert.equal((await cloud.api().discoverJournals()).files.length, 1);
+    assert.equal((await local.vault.readBackup(await cloud.api().downloadJournal(first))).sessions.length, 2);
+    cloud.denyFolder(false);
+    for (let i = 0; i < 2; i++) assert.equal((await local.sync()).kind, 'synced');
+    assert.deepEqual([...cloud.folders.values()].map(item => item.name),
+      ['Hair Stills Journals', 'OpenDoers', 'HairStills', 'Journals']);
+    assert.deepEqual(structuredClone(previous), original);
+    assert.deepEqual(await savedCounts(cloud, local.vault), [2, 1]);
+    assert.equal([...cloud.files.values()].at(-1).appProperties.parent1, first.id);
   } finally {
     local.vault.close();
   }
@@ -675,7 +718,7 @@ test('rejects a shared or moved journal folder before writing encrypted bytes', 
       await assert.rejects(local.sync(), { code: 'JOURNAL_FOLDER' });
       await assert.rejects(local.sync(), { code: 'JOURNAL_FOLDER' });
       assert.equal(cloud.puts.length, 1);
-      assert.equal(cloud.folders.size, 1);
+      assert.equal(cloud.folders.size, 3);
       assert.ok((await local.persistence.read()).pending);
     } finally {
       local.vault.close();
@@ -1710,7 +1753,7 @@ test('Drive guards only actual media as journal dispatch and preserves supersess
     const verify = (start, media) => { started.push(media); return start(); };
     verify.supportsDispatch = true;
     const saved = await api.publishJournal(record, blob, verify);
-    assert.deepEqual(started, size === 128 ? [false, true] : [false, false, true, true]);
+    assert.deepEqual(started, size === 128 ? [false, false, false, true] : [false, false, false, false, true, true]);
     assert.equal(saved.supersedes, record.supersedes);
     assert.deepEqual(saved.supersededIds, record.supersededIds);
     assert.equal((await api.listJournals(record.journalId))[0].supersedes, record.supersedes);

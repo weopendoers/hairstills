@@ -376,3 +376,119 @@ test('Insights rejects a renamed custom angle and changed same-ID Blob before ha
   assert.equal(messages.length, 5)
   assert.ok(messages.every(message => message.includes('Refresh')))
 })
+
+test('Trends opens exact chart dates, customizes and preserves order, picks custom dates and cancels changes', async t => {
+  const journal = emptyJournal()
+  journal.prefs.favorites = ['32', '21']
+  journal.sessions = ['2026-01-02', '2026-06-02', '2026-07-02'].map((date, i) => ({
+    id: 'session-' + i, date, created: Date.parse(date), condition: 'dry',
+    photos: { top: { id: 'top-' + i, blob: new Blob(['sample']) } },
+    observations: [{ metric: '32', view: '', value: 11 + i }, { metric: '21', view: '', value: i }],
+  }))
+  const { root, journal: current, navigation } = mountFixture(t, journal)
+  assert.equal(root.querySelector('h1').textContent, 'Trends')
+  const plot = () => root.querySelector('.tr-bars')
+  assert.equal(plot().children.length, 3)
+  plot().children[0].dispatchEvent(new Event('click'))
+  click(root, 'View check-in photos')
+  assert.deepEqual(navigation[0], ['compare', { sessionIds: ['session-0'], views: ['top'] }])
+  click(root, 'Close')
+  click(root, 'Customize')
+  const dialog = root.querySelector('dialog')
+  const labeledButton = name => find(dialog, e => e['aria-label'] === name)[0]
+  labeledButton('Move Hair dryness up').dispatchEvent(new Event('click'))
+  click(root, 'Close')
+  assert.deepEqual(current().prefs.favorites, ['32', '21'])
+  click(root, 'Customize')
+  labeledButton('Move Hair dryness up').dispatchEvent(new Event('click'))
+  const add = labeledButton('Add metric')
+  add.value = '16'
+  add.dispatchEvent(new Event('change'))
+  click(dialog, 'Save charts')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(current().prefs.favorites, ['21', '32', '16'])
+  click(root, 'Custom')
+  const form = dialog.querySelector('form')
+  const [start, end] = form.querySelectorAll('input')
+  start.value = '2026-06-02'
+  end.value = '2026-01-02'
+  form.dispatchEvent(new Event('submit', { cancelable: true }))
+  assert.ok(dialog.open)
+  end.value = '2026-07-02'
+  form.dispatchEvent(new Event('submit', { cancelable: true }))
+  assert.equal(dialog.open, false)
+  assert.equal(plot().children.length, 2)
+  click(root, 'All')
+  assert.equal(plot().children.length, 3)
+  click(root, '1M')
+  assert.equal(plot().children.length, 2)
+  click(root, '‹')
+  assert.equal(plot().children.length, 1)
+})
+
+test('editing a manual grid is reversible and synchronizes only with an unchanged draft', async t => {
+  const journal = emptyJournal()
+  journal.prefs.favorites = ['02']
+  const photo = { id: 'example', blob: new Blob(['fictional'], { type: 'image/jpeg' }) }
+  journal.sessions = [{ id: 'session', date: '2026-06-01', created: 1, condition: 'dry', photos: { top: photo },
+    observations: [{ metric: '02', view: 'top', value: 0, measure: { points: [] } }] }]
+  journal.draft = structuredClone(journal.sessions[0])
+  const { root, journal: current } = mountFixture(t, journal)
+  click(root, 'Record value')
+  const dialog = root.querySelector('dialog')
+  const grid = dialog.querySelector('.tr-grid')
+  assert.equal(grid.children.length, 25)
+  assert.equal(grid.hidden, false)
+  grid.children[1].dispatchEvent(new Event('click'))
+  grid.children[3].dispatchEvent(new Event('click'))
+  assert.ok(labeled(dialog, 'strong', '8% · 2 of 25 points'))
+  dialog.querySelector('form').dispatchEvent(new Event('submit', { cancelable: true }))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(current().sessions[0].observations[0].measure, { points: [1, 3] })
+  assert.deepEqual(current().draft.observations, current().sessions[0].observations)
+  current().draft.observations[0].measure = { points: [7] }
+  click(root, 'Record value')
+  dialog.querySelector('.tr-grid').children[3].dispatchEvent(new Event('click'))
+  dialog.querySelector('form').dispatchEvent(new Event('submit', { cancelable: true }))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(dialog.open, true)
+  assert.match(dialog.querySelector('.problem').textContent, /changes in Capture/)
+  assert.deepEqual(current().sessions[0].observations[0].measure, { points: [1, 3] })
+})
+
+test('Trends respects the selected date window and uses the matching condition, angle and routine topic', t => {
+  const journal = emptyJournal()
+  journal.prefs.favorites = ['29', '33', '06']
+  journal.sessions = ['2026-01-02', '2026-02-02', '2026-03-02', '2026-05-02'].map((date, i) => ({
+    id: 'session-' + i, date, created: Date.parse(date), condition: i === 3 ? 'wet' : 'dry',
+    photos: { front: { id: 'front-' + i, blob: new Blob(['front']) }, top: { id: 'top-' + i, blob: new Blob(['top']) } },
+    observations: [{ metric: '06', view: 'front', value: i }],
+    events: i === 1 ? [{ type: 'routine', note: 'Sample styling change' }] : [],
+  }))
+  const { root } = mountFixture(t, journal)
+  const detail = () => root.querySelector('.hm-insights-detail')
+  const selected = name => find(detail(), el => el.tag === 'label' && el.firstChild.textContent === name)[0].lastChild.value
+  click(root, 'Change in coverage')
+  assert.equal(selected('Angle'), 'front')
+  assert.equal(selected('Evidence topic'), '06')
+  click(root, 'Visible change around a routine')
+  assert.equal(selected('Routine event'), '0')
+  assert.equal(selected('Evidence topic'), '06')
+  assert.equal(selected('Matching angle'), 'front')
+  assert.equal(selected('Earlier check-in'), 'session-0')
+  assert.equal(selected('Later check-in'), 'session-2')
+  click(root, '1M')
+  const volume = () => root.querySelectorAll('.tr-card')[2]
+  assert.ok(labeled(volume(), 'strong', '4/5'))
+  click(root, 'Custom')
+  const form = root.querySelector('form')
+  const [start, end] = form.querySelectorAll('input')
+  start.value = '2026-01-02'
+  end.value = '2026-02-02'
+  form.dispatchEvent(new Event('submit', { cancelable: true }))
+  assert.ok(labeled(volume(), 'strong', '2/5'))
+  click(volume(), 'Record value')
+  const picker = root.querySelector('form').querySelector('select')
+  assert.deepEqual(picker.options.map(opt => opt.value), ['session-1', 'session-0'])
+  assert.equal(picker.value, 'session-1')
+})

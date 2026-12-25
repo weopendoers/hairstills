@@ -24,7 +24,7 @@ export function study(canvas,view,index=0){
     c.beginPath();c.moveTo(x,y);c.quadraticCurveTo(cx,cy,ex,ey);c.stroke()
     c.globalAlpha=1
   }
-  c.fillStyle=['#ece3d2','#e5e8dc','#f5dbc6'][index];c.fillRect(0,0,240,180)
+  c.fillStyle=['#ece3d2','#e5e8dc','#f5dbc6'][index] ?? '#ebdfcc';c.fillRect(0,0,240,180)
   if(view==='front'||view==='back'){
     shape('M80 180 L86 140 L154 140 L160 180Z',skin)
     for(const x of [54,186]){
@@ -103,7 +103,7 @@ export async function sample(){
   const j = emptyJournal()
   for (const [index, date] of dates.entries()) {
     const session = { id: sampleId(index + 1), date, created: Date.parse(date + 'T12:00:00Z'), notes: [
-      'Starting point. Morning light by the window.',
+      'New baseline. Morning light by the window.',
       'Just washed my hair. I skipped the crown this time.',
       'Same window, dry hair. Comparing with January.',
     ][index], condition: index === 1 ? 'damp' : 'dry', photos: {} }
@@ -115,13 +115,36 @@ export async function sample(){
     j.sessions.push(session)
   }
   const [jan, apr, jul] = j.sessions
+  // Earlier visits fill a year and leave intentional gaps between recorded angles.
+  const earlier = []
+  for (const [i, length] of [10.2,10.6,11.2,11.6,11.9,12.1].entries()) {
+    const date = '2025-' + String(i+7).padStart(2,'0') + '-08'
+    const base = 100 + i * 10
+    const photos = { top: await samplePhoto('top', i+3, base+1) }
+    const readings = [
+      {metric:'32', view:'', value:length},
+      {metric:'21', view:'', value:[2,2,1,2,3,2][i]},
+      {metric:'02', view:'top', value:1, measure:{points:[2,7,12,17,22]}},
+    ]
+    if (i % 2 === 0) {
+      photos.part = await samplePhoto('part', i+3, base+2)
+      readings.push({metric:'16', view:'part', value:1})
+    }
+    earlier.push({id:sampleId(base), date, created:Date.parse(date+'T12:00:00Z'), photos,
+      condition:'dry', notes:i === 0?'First check-in in daylight.':'', observations:readings})
+  }
+  j.sessions.unshift(...earlier)
   apr.events = [
     { type: 'cut', note: 'Trimmed the ends.' },
     { type: 'routine', note: 'Started a lighter styling routine.' },
   ]
   jan.history = [{ view: 'crown', photo: await samplePhoto('crown', 2, 50), date: jan.date, condition: jan.condition }]
   j.prefs.baseline = jan.id
-  j.prefs.favorites = ['02', '21', '32', '33']
+  j.prefs.favorites = ['32', '02', '21', '16', '33']
+  // Fictional point counts use the same 25-cell tool as personal observations.
+  for (const session of [jan, jul]) {
+    session.observations.find(item => item.metric === '02').measure = { points: [2, 7, 12, 17, 22] }
+  }
   const finding = (metric, view, value, photos, comparability = 'matched', uncertainty = 'low', issues = []) => ({
     metric, view, value, photoIds: photos.map(photo => photo.id), comparability, uncertainty, issues,
   })

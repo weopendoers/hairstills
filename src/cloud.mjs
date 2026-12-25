@@ -4,7 +4,13 @@ const FILES = 'https://www.googleapis.com/drive/v3/files';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files';
 const PHOTO_MARKER = 'photo-sync-v1';
 const FOLDER_MARKER = 'photo-export-v1';
-const PHOTO_ROOT = 'Hair Stills';
+const LEGACY_PHOTOS = 'Hair Stills';
+const PHOTO_PATH = ['OpenDoers', 'HairStills', 'Photos'];
+const JOURNAL_PATH = ['OpenDoers', 'HairStills', 'Journals'];
+const FOLDER_MARKERS = new Map([
+  ['OpenDoers', 'publisher-folder-v1'], ['HairStills', 'app-folder-v1'],
+  ['Photos', 'photo-folder-v2'], ['Journals', 'journal-folder-v2'],
+]);
 const FOLDER = 'application/vnd.google-apps.folder';
 const JPEG = 'image/jpeg';
 const MAX_SIZE = 4 * 1024 * 1024;
@@ -34,7 +40,7 @@ function privateRequired() {
 }
 
 function invalidResponse() {
-  return new CloudError('INVALID_DRIVE_RESPONSE', 'Google Drive returned incomplete or invalid photo sync metadata. Check the Hair Stills folder and try again.');
+  return new CloudError('INVALID_DRIVE_RESPONSE', 'Google Drive returned incomplete or invalid photo sync metadata. Check My Drive/OpenDoers/HairStills and try again.');
 }
 
 function uuid(value) {
@@ -106,11 +112,11 @@ function samePhoto(a, b) {
 }
 
 function photoPath({ sessionId, viewId, date, photoId }) {
-  // Keep names identical to the manual photo export so the copies can share the dated folders.
+  // Keep session and photo names compatible with the portable ZIP export.
   const fragment = id => id.replaceAll('-', '').toLowerCase().slice(-16);
   const angle = viewId.startsWith('custom-') ? 'custom-' + fragment(viewId.slice(7)) : viewId;
   return {
-    folders: [PHOTO_ROOT, date.slice(0, 4), date.slice(0, 7), date, 'session-' + fragment(sessionId)],
+    folders: [...PHOTO_PATH, date, 'session-' + fragment(sessionId)],
     name: angle + '-' + fragment(photoId) + '.jpg',
   };
 }
@@ -292,21 +298,86 @@ export function createCloud(token, signal, request = fetch) {
 
   const fileURL = (id, params) => FILES + '/' + id + '?' + new URLSearchParams(params);
 
+  // Folder names come only from our constants, validated dates and UUIDs.
+  // Drive resolves 'root' to an actual parent ID. Pin that ID on the first
+  // response and recheck the entire chain immediately before sending data.
+  function directoryResolver({ write, journalError, owner } = {}) {
+    const fields = BASE_FIELDS + (owner ? ',owners(permissionId)' : '');
+    const cache = new Map();
+    function validate(file, name, parent, expectedId) {
+      if (!privateOwned(file)) throw journalError?.() ?? privateRequired();
+      const marker = file.appProperties?.['hair-stills'];
+      const expected = FOLDER_MARKERS.get(name) ?? FOLDER_MARKER;
+      const reusable = (name === 'OpenDoers' || name === 'HairStills') && marker == null;
+      if (!fileId(file.id) || file.id === 'root' || file.id === file.parents?.[0] ||
+          (expectedId && (file.id !== expectedId || file.parents?.[0] !== parent)) ||
+          file.mimeType !== FOLDER || file.name !== name ||
+          (!reusable && marker !== expected) || !belongsTo(file, parent) ||
+          (owner && (!Array.isArray(file.owners) || file.owners.length !== 1 || file.owners[0]?.permissionId !== owner))) {
+        throw journalError?.() ?? conflict();
+      }
+      return { id: file.id, parent: file.parents[0], name };
+    }
+
+    async function check({ id, name, parent }) {
+      const fresh = await call(fileURL(id, { fields }), {},
+        response => response.status === 404 ? null : response.json(), [404]);
+      validate(fresh, name, parent, id);
+    }
+
+    async function resolve(names) {
+      const chain = [];
+      let path = '', created = false;
+      for (const name of names) {
+        const parent = chain.at(-1)?.id ?? 'root';
+        path += '/' + name;
+        if (!cache.has(path)) {
+          const query = `name = '${name}' and '${parent}' in parents and mimeType = '${FOLDER}'`;
+          const matches = created ? [] : await find(query, fields, journalError);
+          if (matches.length > 1) throw journalError?.() ?? conflict();
+          let folder = matches[0];
+          if (!folder) {
+            if (!write) return null;
+            const marker = FOLDER_MARKERS.get(name) ?? FOLDER_MARKER;
+            // A moved journal hierarchy must not leave a second active tree.
+            if (journalError && (await find(`appProperties has { key='hair-stills' and value='${marker}' }`, fields, journalError)).length) {
+              throw journalError();
+            }
+            // A new parent was validated on creation. An existing parent may
+            // have been moved or shared while looking up a child.
+            if (chain.length && (!created || journalError)) await check(chain.at(-1));
+            folder = await write(() => call(FILES + '?' + new URLSearchParams({ fields }), {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ name, parents: [parent], mimeType: FOLDER, appProperties: { 'hair-stills': marker } }),
+            }));
+            created = true;
+          } else created = false;
+          cache.set(path, validate(folder, name, parent));
+        } else created = false;
+        chain.push(cache.get(path));
+      }
+      return { id: chain.at(-1).id, verify: () => Promise.all(chain.map(check)) };
+    }
+
+    // Photo exports and encrypted sync use different locks and may run in
+    // parallel. Serialize folder discovery and creation across those writers.
+    return names => write && globalThis.navigator?.locks ?
+      navigator.locks.request('hair-stills-drive-directories', { signal }, () => resolve(names)) :
+      resolve(names);
+  }
+
   async function photoFolderId(accountId) {
     if (typeof accountId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(accountId)) return null;
-    // Drive resolves the root alias in the query and returns the actual parent
-    // ID. Pin it across a fresh read so a moved folder cannot supply the link.
-    const fields = BASE_FIELDS + ',owners(permissionId)';
-    const matches = await find(`name = '${PHOTO_ROOT}' and 'root' in parents and mimeType = '${FOLDER}' and ` +
-      `appProperties has { key='hair-stills' and value='${FOLDER_MARKER}' }`, fields);
-    const valid = file => privateOwned(file) && fileId(file.id) && file.id !== 'root' &&
-      file.name === PHOTO_ROOT && file.mimeType === FOLDER && file.appProperties?.['hair-stills'] === FOLDER_MARKER &&
-      belongsTo(file, 'root') && file.parents[0] !== file.id && Array.isArray(file.owners) &&
-      file.owners.length === 1 && file.owners[0]?.permissionId === accountId;
-    if (matches.length !== 1 || !valid(matches[0])) return null;
-    const [folder] = matches;
-    const current = await call(fileURL(folder.id, { fields }));
-    return valid(current) && current.id === folder.id && current.parents[0] === folder.parents[0] ? current.id : null;
+    const resolve = directoryResolver({ owner: accountId });
+    try {
+      const folder = await resolve(PHOTO_PATH) ?? await resolve([LEGACY_PHOTOS]);
+      if (!folder) return null;
+      await folder.verify();
+      return folder.id;
+    } catch (error) {
+      if (['PRIVATE_REQUIRED', 'CONFLICT'].includes(error.code)) return null;
+      throw error;
+    }
   }
 
   async function verifyFile(item) {
@@ -366,53 +437,11 @@ export function createCloud(token, signal, request = fetch) {
         const targetSession = checkIns.get(photoPath(item).folders.join('/'));
         if (targetSession && targetSession !== item.sessionId) throw conflict();
       }
-      const folderIds = new Map([['', 'root']]);
       const saved = [];
-
-      function folderId(file, name, parent) {
-        if (!privateOwned(file)) throw privateRequired();
-        if (!fileId(file.id) || file.mimeType !== FOLDER || file.name !== name ||
-            file.appProperties?.['hair-stills'] !== FOLDER_MARKER) throw invalidResponse();
-        if (!belongsTo(file, parent)) throw conflict();
-        return file.id;
-      }
-
-      async function checkFolder(id, name, parent) {
-        const folder = await call(fileURL(id, { fields: BASE_FIELDS }));
-        if (folderId(folder, name, parent) !== id) throw invalidResponse();
-      }
-
-      async function privateFolder(names) {
-        let parent = 'root';
-        let parentName, justCreated = false;
-        let grandparent;
-        let path = '';
-        for (const name of names) {
-          path += '/' + name;
-          if (!folderIds.has(path)) {
-            // A newly allocated folder has no pre-existing children. Continue
-            // checking its ownership and location before every child write.
-            const found = justCreated ? [] : await find(`name = '${name}' and '${parent}' in parents and mimeType = '${FOLDER}' and ` +
-              `appProperties has { key='hair-stills' and value='${FOLDER_MARKER}' }`, BASE_FIELDS);
-            for (const match of found) folderId(match,name,parent);
-            let folder = found.sort((a,b)=>a.id.localeCompare(b.id))[0];
-            justCreated = !folder;
-            if (!folder) {
-              const metadata = { name, parents: [parent], mimeType: FOLDER, appProperties: { 'hair-stills': FOLDER_MARKER } };
-              if (parentName) await checkFolder(parent, parentName, grandparent);
-              await verify();
-              folder = await call(FILES + '?' + new URLSearchParams({ fields: BASE_FIELDS }), {
-                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(metadata),
-              });
-            }
-            folderIds.set(path, folderId(folder, name, parent));
-          } else justCreated = false;
-          grandparent = parent;
-          parent = folderIds.get(path);
-          parentName = name;
-        }
-        return { parent, grandparent };
-      }
+      const privateFolder = directoryResolver({ write: async start => {
+        await verify();
+        return start();
+      } });
 
       for (const { key, blob, folders, name, properties } of selected) {
         signal.throwIfAborted();
@@ -426,7 +455,7 @@ export function createCloud(token, signal, request = fetch) {
           if (!samePhoto(prior, expected)) throw conflict();
           completed = prior;
         } else {
-          const { parent, grandparent } = await privateFolder(folders);
+          const { id: parent, verify: verifyPath } = await privateFolder(folders);
           const matches = await find(`name = '${name}' and '${parent}' in parents`, PHOTO_FIELDS);
           if (matches.length > 1) throw conflict();
           const file = matches[0];
@@ -441,7 +470,7 @@ export function createCloud(token, signal, request = fetch) {
               if (!fileId(file.id) || file.mimeType !== JPEG || file.sha256Checksum !== expected.sha256 ||
                   integerProperty(file.size) !== expected.size || file.appProperties?.['hair-stills'] != null) throw conflict();
               // Register a matching manual export without sending its bytes again.
-              await checkFolder(parent, folders.at(-1), grandparent);
+              await verifyPath();
               await verify(expected);
               result = await call(fileURL(file.id, { fields: PHOTO_FIELDS }), {
                 method: 'PATCH',
@@ -468,7 +497,7 @@ export function createCloud(token, signal, request = fetch) {
               if (!result) {
                 const metadata = { name, parents: [parent], mimeType: JPEG, appProperties };
                 if (id) metadata.id = id;
-                await checkFolder(parent, folders.at(-1), grandparent);
+                await verifyPath();
                 await verify(expected);
                 try {
                   result = await call(UPLOAD + '?' + new URLSearchParams({ uploadType: 'multipart', fields: PHOTO_FIELDS }),
@@ -496,13 +525,11 @@ export function createCloud(token, signal, request = fetch) {
     }
   }
 
-  return { list, upload, download, verifyFile, photoFolderId, ...journalCloud({ call, find, fileURL, signal }) };
+  return { list, upload, download, verifyFile, photoFolderId, ...journalCloud({ call, find, fileURL, signal, directoryResolver }) };
 }
 
 const JOURNAL = 'application/octet-stream';
 const JOURNAL_MARKER = 'journal-snapshot-v1';
-const JOURNAL_FOLDER_MARKER = 'journal-folder-v1';
-const JOURNAL_FOLDER_NAME = 'Hair Stills Journals';
 const JOURNAL_FIELDS = BASE_FIELDS + ',createdTime,size,sha256Checksum';
 export const JOURNAL_LIMIT = 256 * 1024 * 1024;
 const CHUNK = 8 * 1024 * 1024;
@@ -549,18 +576,9 @@ export function sameReplacements(a, b) {
     (a.supersededIds === undefined || a.supersededIds.every((id, i) => id === b.supersededIds[i]));
 }
 
-function journalCloud({ call, find, fileURL, signal }) {
-  const folderQuery = "appProperties has { key='hair-stills' and value='" + JOURNAL_FOLDER_MARKER + "' }";
+function journalCloud({ call, find, fileURL, signal, directoryResolver }) {
   const folderError = () => new CloudError('JOURNAL_FOLDER',
-    'New journal versions need a private Hair Stills Journals folder that you own in My Drive. Check the folder name, location and sharing.');
-  let destination;
-
-  function journalFolder(file, parent = 'root') {
-    if (!privateOwned(file) || !fileId(file.id) || file.mimeType !== FOLDER ||
-        file.name !== JOURNAL_FOLDER_NAME || file.appProperties?.['hair-stills'] !== JOURNAL_FOLDER_MARKER ||
-        !belongsTo(file, parent)) throw folderError();
-    return { id: file.id, parent: file.parents[0] };
-  }
+    'Check My Drive/OpenDoers/HairStills/Journals. Keep each folder private, in place and owned by you.');
 
   async function dispatch(verify, start, sendsBytes) {
     if (verify.supportsDispatch) return verify(start, sendsBytes);
@@ -568,24 +586,6 @@ function journalCloud({ call, find, fileURL, signal }) {
     return start();
   }
 
-  async function findDestination(verify) {
-    if (destination) return destination;
-    const roots = await find("'root' in parents and " + folderQuery, BASE_FIELDS, folderError);
-    const folders = roots.map(file => journalFolder(file)).sort((a, b) => a.id.localeCompare(b.id));
-    if (folders.length) {
-      [destination] = folders;
-      return destination;
-    }
-    // An existing app folder outside My Drive is not a safe destination.
-    if ((await find(folderQuery, BASE_FIELDS, folderError)).length) throw folderError();
-    const file = await dispatch(verify, () => call(FILES + '?' + new URLSearchParams({ fields: BASE_FIELDS }), {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: JOURNAL_FOLDER_NAME, parents: ['root'], mimeType: FOLDER,
-        appProperties: { 'hair-stills': JOURNAL_FOLDER_MARKER } }),
-    }), false);
-    destination = journalFolder(file);
-    return destination;
-  }
   const markerQuery = "appProperties has { key='hair-stills' and value='" + JOURNAL_MARKER + "' }";
 
   function descriptor(file) {
@@ -708,13 +708,12 @@ function journalCloud({ call, find, fileURL, signal }) {
     const appProperties = { 'hair-stills': JOURNAL_MARKER, journalId: record.journalId, revision: record.revision, digest: record.sha256 };
     Object.assign(appProperties, replacementFields(record));
     for (const [index, parent] of record.parents.entries()) appProperties['parent' + (index + 1)] = parent;
-    const folder = await findDestination(verify);
+    const resolve = directoryResolver({ write: start => dispatch(verify, start, false), journalError: folderError });
+    const folder = await resolve(JOURNAL_PATH);
     const metadata = { id: record.id, name: 'Hair Stills encrypted journal ' + record.revision + '.hair-stills',
       parents: [folder.id], mimeType: JOURNAL, appProperties };
     async function verifyDestination(start, sendsBytes) {
-      const file = await call(fileURL(folder.id, { fields: BASE_FIELDS }), {},
-        response => response.status === 404 ? null : response.json(), [404]);
-      if (!file || journalFolder(file, folder.parent).id !== folder.id) throw folderError();
+      await folder.verify();
       return dispatch(verify, start, sendsBytes);
     }
     let uploaded;

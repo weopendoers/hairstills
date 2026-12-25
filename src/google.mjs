@@ -1,3 +1,6 @@
+import * as config from './config.mjs'
+import { createRenewal } from './renewal.mjs'
+
 const SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const GIS_URL = 'https://accounts.google.com/gsi/client';
 const API = 'https://www.googleapis.com/drive/v3';
@@ -93,8 +96,10 @@ function requestGoogleToken(clientId, signal, win) {
           }
           finish(null, { token: response.access_token, expires: Date.now() + seconds * 1000 });
         },
-        error_callback() {
-          finish(new ExportError('Google sign-in closed or was blocked. Allow pop-ups and try again.'));
+        error_callback(error) {
+          if (error?.type === 'popup_closed') {
+            finish(Object.assign(new ExportError('Google sign-in canceled.'), { canceled: true }));
+          } else finish(new ExportError('Your browser blocked the Google window. Continue below to try again.'));
         },
       }).requestAccessToken({ prompt: 'select_account' });
     } catch {
@@ -135,7 +140,7 @@ export function connectWindow(client, signal, host=window) {
       if(error)reject(error)
       else resolve(result)
     }
-    const cancel=()=>finish(new ExportError('Google sign-in canceled.'))
+    const cancel=()=>finish(Object.assign(new ExportError('Google sign-in canceled.'),{canceled:true}))
     const expire=()=>finish(new ExportError('Could not connect. Allow pop-ups for this site and try again.'))
     signal.addEventListener('abort',cancel,{once:true})
     channel.onmessage=({data})=>{
@@ -154,4 +159,40 @@ export function connectWindow(client, signal, host=window) {
     try {host.open('./signin.html#'+nonce,'_blank','noopener,noreferrer,popup,width=490,height=680')}
     catch {expire()}
   })
+}
+
+// Only a configured production build can use the fixed callback. Connecting
+// from inside an unlocked journal still uses the isolated window so drafts,
+// pending writes and photo selections never have to cross a page navigation.
+export async function beginGoogle(clientId, signal, win = window, enabled = config.GOOGLE_SAME_TAB) {
+  signal.throwIfAborted()
+  const auth = createRenewal({ enabled, clientId, win })
+  if (!auth.available) return connectWindow(clientId, signal, win)
+  const stop = () => auth.close()
+  signal.addEventListener('abort', stop, { once: true })
+  try {
+    await auth.begin({ renewable: false })
+    // Navigation owns the result. No local setup until the matching return.
+    return null
+  } catch {
+    throw new ExportError('Could not open Google. Check your connection and browser storage, then try again.')
+  } finally {
+    signal.removeEventListener('abort', stop)
+    auth.close()
+  }
+}
+
+export async function returnGoogle(clientId, win = window, enabled = config.GOOGLE_SAME_TAB, send = fetch) {
+  const auth = createRenewal({ enabled, clientId, win, send })
+  const stop = () => auth.close()
+  win.addEventListener('pagehide', stop, { once: true })
+  try {
+    const connection = await auth.returning()
+    return connection ? { connection } : {}
+  } catch {
+    return { canceled: true }
+  } finally {
+    win.removeEventListener('pagehide', stop)
+    auth.close()
+  }
 }

@@ -418,8 +418,8 @@ export function mountAI(root, ctx) {
     const covered = rows.filter(row => row.status === 'available').length
     const details = element('details', '', 'panel ai-details ai-coverage')
     details.append(element('summary', 'Observation coverage · ' + covered + ' of ' + rows.length + ' with evidence'),
-      element('p', 'Check which observations have evidence in your selection. You can record personal observations and measurements in Insights.', 'hint'),
-      button('Open Insights for missing inputs', () => ctx.go('insights')))
+      element('p', 'Check which observations have evidence in your selection. You can record personal observations and measurements in Trends.', 'hint'),
+      button('Open Trends for missing inputs', () => ctx.go('insights')))
     for (const group of new Set(rows.map(({ metric }) => metric.group))) {
       const list = element('ul', '', 'ai-list')
       for (const { metric, status, detail } of rows.filter(row => row.metric.group === group)) {
@@ -971,7 +971,7 @@ export function mountAI(root, ctx) {
     if (!demo && !local) {
       results.append(element('p', usage || 'OpenAI usage was unavailable. Check your API project for billing.', 'hint ai-usage'))
       const report = result.report ??= makeReport(plan, findings, result.model, result.effort, usage)
-      const go = button('Open Insights', () => ctx.go('insights'))
+      const go = button('Open Trends', () => ctx.go('insights'))
       go.hidden = !result.saved
       const save = button('Save report', async () => {
         if (save.disabled || !active || ctx.signal?.aborted) return
@@ -996,15 +996,15 @@ export function mountAI(root, ctx) {
           coverage.remove()
           page.append(updatedCoverage)
           coverage = updatedCoverage
-          status.textContent = 'Saved to Insights.'
+          status.textContent = 'Saved to Trends.'
           go.hidden = false
           go.focus()
           save.hidden = true
         } catch (error) {
           if (!active) return
           status.textContent = error.code === 'CONFLICT'
-            ? 'The journal changed in another tab. Reopen it and check Insights before trying again.'
-            : 'Could not save this report. Your previous reports remain available in Insights.'
+            ? 'The journal changed in another tab. Reopen it and check Trends before trying again.'
+            : 'Could not save this report. Your previous reports remain available in Trends.'
           save.disabled = false
         } finally {
           if (active) {

@@ -82,7 +82,7 @@ function fixture() {
     await controller.returning();
     return controller;
   }
-  return { win, mock, auth, begin, connect, calls, posts, responses, localStorage, sessionStorage };
+  return { win, mock, send, auth, begin, connect, calls, posts, responses, localStorage, sessionStorage };
 }
 
 test('inactive by default, unavailable off-origin, offline or without client and runtime configuration', async () => {
@@ -442,4 +442,48 @@ test('forget bypasses a blocked exchange, queued tabs cannot adopt a replacement
   assert.equal(f.posts.length, 3);
   assert.deepEqual([...f.localStorage.values.values()], before);
   await replacement.renew();
+});
+
+test('configured journal entrance goes straight to Google, returns once and never requests renewal', async () => {
+  const { beginGoogle, returnGoogle } = await import('../src/google.mjs');
+  const f = fixture();
+  const win = Object.assign(new EventTarget(), f.win);
+  assert.deepEqual(await returnGoogle(client, win, true, f.send), {});
+  assert.equal(win.location.destination, undefined);
+  const pending = new AbortController();
+  assert.equal(await beginGoogle(client, pending.signal, win, true), null);
+  const url = win.location.destination;
+  assert.equal(url.origin, 'https://accounts.google.com');
+  assert.equal(url.searchParams.get('access_type'), 'online');
+  assert.equal(url.searchParams.get('scope'), scope);
+  const state = url.searchParams.get('state');
+  const response = await redirect({ state, code: 'fictional' });
+  const hash = new URL(response.headers.get('location')).hash;
+  win.location.hash = hash;
+  const result = await returnGoogle(client, win, true, f.send);
+  assert.equal(result.connection.accountId, account.permissionId);
+  assert.equal(f.posts[0].body.renewable, false);
+  assert.equal(f.localStorage.values.size + f.sessionStorage.values.size, 0);
+  win.location.hash = hash;
+  assert.deepEqual(await returnGoogle(client, win, true, f.send), { canceled: true });
+  assert.equal(f.posts.length, 1);
+});
+
+test('canceled Google return and interrupted navigation never activate a journal', async () => {
+  const { beginGoogle, returnGoogle } = await import('../src/google.mjs');
+  const f = fixture();
+  const win = Object.assign(new EventTarget(), f.win);
+  const pending = new AbortController();
+  const started = beginGoogle(client, pending.signal, win, true);
+  pending.abort();
+  await assert.rejects(started);
+  assert.equal(win.location.destination, undefined);
+  await beginGoogle(client, new AbortController().signal, win, true);
+  const state = win.location.destination.searchParams.get('state');
+  const response = await redirect({ state, error: 'access_denied' });
+  win.location.hash = new URL(response.headers.get('location')).hash;
+  assert.deepEqual(await returnGoogle(client, win, true, f.send), { canceled: true });
+  assert.equal(win.location.hash, '');
+  assert.equal(f.posts.length, 0);
+  assert.equal(f.localStorage.values.size + f.sessionStorage.values.size, 0);
 });

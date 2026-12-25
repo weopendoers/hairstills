@@ -83,7 +83,9 @@ async function build() {
     if (!/^[0-9]+-[a-z0-9-]+\.apps\.googleusercontent\.com$/i.test(client)) {
       throw new Error('Expected a public Google web client ID.');
     }
-    output.set('config.mjs', 'export const GOOGLE_CLIENT_ID = ' + JSON.stringify(client) + ';\n');
+    const sameTab = process.env.HAIR_STILLS_SAME_TAB === 'enabled';
+    output.set('config.mjs', 'export const GOOGLE_CLIENT_ID = ' + JSON.stringify(client) + ';\n' +
+      (sameTab ? 'export const GOOGLE_SAME_TAB = true;\n' : ''));
   }
   const worker = output.get('sw.js').toString('utf8');
   output.delete('sw.js');
@@ -96,7 +98,7 @@ async function build() {
     'sha256-' + hash(bytes, 'base64'),
   ]);
   // Change compatibility before a storage change that older clients cannot read and write.
-  const manifest = { compatibility: 1, appVersion, assets, sourceHash: hash(JSON.stringify([worker, headers])) };
+  const manifest = { compatibility: 2, appVersion, assets, sourceHash: hash(JSON.stringify([worker, headers])) };
   const version = hash(JSON.stringify(manifest));
   output.set('sw.js', worker
     .replace('BUILD_VERSION', () => JSON.stringify(version))

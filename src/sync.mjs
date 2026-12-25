@@ -1,5 +1,6 @@
+import { mountPassword } from './access.mjs'
 import { GOOGLE_CLIENT_ID } from './config.mjs'
-import { connectWindow, ExportError } from './google.mjs'
+import { beginGoogle, connectWindow, ExportError } from './google.mjs'
 import { createCloud, sha256 } from './cloud.mjs'
 import { inventory, verifyInventory, PREVIEW_MIN_EDGE, prepareUploads, rememberUploads, getHD, keepPreview, SyncError } from './photo-sync.mjs'
 import { emptyJournal, angleNames } from './shared.mjs'
@@ -349,7 +350,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=connectWin
     }
     if(pending.length){
       const upload=panel('New photos on this device')
-      upload.append(hint('Google receives the selected JPEGs at their saved size, including small photos, plus dates, times, angle codes, sizes and identifiers.'))
+      upload.append(hint('Google receives the selected JPEGs at their saved size, including small photos, plus dates, times, angle codes, sizes and identifiers. Photos go to My Drive/OpenDoers/HairStills/Photos.'))
       const group=el('div','','hm-sync-grid')
       const {selected}=view
       const boxes=[]
@@ -535,8 +536,8 @@ function mountJournalControls(root,sync,drive,signal,run){
   let lastConflict
   const connected=el('strong')
   root.append(el('h2','Encrypted journal sync'),connected,
-    hint('Sync saved check-ins, photos, preferences and reports. Drafts stay here. Changes to a draft’s source wait until you finish or discard it. Keep your recovery key or password to unlock the files.'),
-    hint('Hair Stills Journals in My Drive holds a full encrypted copy per version, including saved photos. All versions count toward your Drive storage. Earlier copies can include photos you later delete.'),
+    hint('Sync saved check-ins, photos, preferences and reports. Drafts stay here. Changes to a draft’s source wait until you finish or discard it. Keep your password or earlier recovery key to unlock the files.'),
+    hint('My Drive/OpenDoers/HairStills/Journals holds a full encrypted copy per version, including saved photos. All versions count toward your Drive storage. Earlier copies can include photos you later delete.'),
     status,storage,check,actions,review)
   actions.append(enable,retry,pause)
 
@@ -598,8 +599,8 @@ function mountJournalControls(root,sync,drive,signal,run){
 }
 
 export function mountGoogleStart(root,{
-  signal,onOpen,onBack,client=GOOGLE_CLIENT_ID,authorize=connectWindow,connect=createCloud,
-  createVault,restoreVault,getCheckpoint=checkpoint,mountRecovery,
+  signal,onOpen,onBack,client=GOOGLE_CLIENT_ID,authorize=beginGoogle,connect=createCloud,returned,
+  createVault,restoreVault,getCheckpoint=checkpoint,
   autoStart=false,onAccount=async()=>false,
 }){
   root.className='stack hm-settings hm-sync'
@@ -608,21 +609,32 @@ export function mountGoogleStart(root,{
   const content=el('section','','panel stack')
   const back=button('Back',onBack,'quiet')
   const header=el('div','','hm-heading')
-  header.append(el('h1','Continue with Google'),back)
+  header.append(el('h1','Google Drive'),back)
   root.append(header,status,content)
   const lifetime=new AbortController()
   const pending=AbortSignal.any([signal,lifetime.signal])
-  let account,task=false,recovery
+  let account,task=false,setupController
   function render(start=false){
     if(pending.aborted)return
-    content.replaceChildren(el('p','Choose a Google account to restore an encrypted journal or start a new one. Your recovery key or password unlocks your data.'))
+    content.replaceChildren(el('p','Choose a Google account to restore an encrypted journal or start a new one. Your password unlocks your data.'))
     const choose=button('Choose Google account',()=>{
-      return open('Waiting for Google…',async()=>{
-        account=await authorize(client,pending)
-        pending.throwIfAborted()
-        if(await onAccount(account,pending))return
-        pending.throwIfAborted()
-        await findVersions()
+      return open(returned?'Checking your account…':'Waiting for Google…',async()=>{
+        content.hidden=true
+        let leaving=false
+        try{
+          account=returned??await authorize(client,pending)
+          returned=null
+          pending.throwIfAborted()
+          if(!account){leaving=true;return}
+          if(await onAccount(account,pending))return
+          pending.throwIfAborted()
+          await findVersions()
+        }catch(error){
+          if(error?.canceled&&!pending.aborted&&onBack)return onBack()
+          throw error
+        }finally{
+          content.hidden=leaving
+        }
       })
     },'primary')
     choose.disabled=!client
@@ -689,10 +701,10 @@ export function mountGoogleStart(root,{
     const latest=(a,b)=>b.created-a.created||a.id.localeCompare(b.id)
     status.textContent=''
     const change=button('Change Google account',()=>{
-      recovery?.abort()
+      setupController?.abort()
       account=null
       status.textContent=''
-      render()
+      render(true)
     },'quiet')
     content.replaceChildren(el('strong',account.email))
     if(!files.length&&!incomplete.size)showForm([])
@@ -726,44 +738,41 @@ export function mountGoogleStart(root,{
     form.append(label)
     return field
   }
-  const disclosure='This turns on encrypted sync for saved check-ins, photos and reports. Each version is a full copy in Hair Stills Journals in My Drive, and every copy uses Drive storage.'
+  const disclosure='This turns on encrypted sync for saved check-ins, photos and reports. Each version is a full copy in My Drive/OpenDoers/HairStills/Journals, and every copy uses Drive storage.'
   function showForm(versions,localOnly=false){
     const fresh=!versions.length
     const title=localOnly?'Recover on this device':fresh?'Start an encrypted journal':'Restore your encrypted journal'
     const action=localOnly?'Verify and save locally':fresh?'Create and sync journal':'Restore and sync journal'
     content.append(el('h2',title))
-    if(fresh&&mountRecovery){
-      const setup=el('div','','stack')
-      const start=button(action,()=>{
-        if(!checkAccess()||recovery&&!recovery.signal.aborted)return
-        recovery=new AbortController()
-        const signal=AbortSignal.any([pending,recovery.signal])
-        mountRecovery(setup,{signal,onReady:async secret=>{
-          signal.throwIfAborted()
-          await open('Creating encrypted journal…',()=>save(secret),true)
-        }})
-      },'primary')
-      setup.append(start)
-      content.append(hint(disclosure),setup)
+    if(fresh){
+      const setup=el('div')
+      content.append(setup)
+      setupController=new AbortController()
+      const signal=AbortSignal.any([pending,setupController.signal])
+      mountPassword(setup,{signal,action,disclosure,onReady:async secret=>{
+        signal.throwIfAborted()
+        await open('Creating encrypted journal…',()=>save(secret),true)
+      }})
       return
     }
     const form=el('form','','stack')
     const select=el('select')
-    if(!fresh){
-      const label=el('label','','stack')
-      label.append(el('span','Encrypted journal version'),select)
-      for(const file of versions){
-        const option=el('option',versionDate(file)+' · '+file.revision.slice(0,8)+
-          (file.size?' · '+readableSize(file.size):''))
-        option.value=file.id
-        select.append(option)
-      }
-      select.value=versions[0].id
-      form.append(label)
-      if(versions.length>1)form.append(hint('Choose the version you want to open. Drive keeps the other versions available.'))
+    const label=el('label','','stack')
+    label.append(el('span','Encrypted journal version'),select)
+    for(const file of versions){
+      const option=el('option',versionDate(file)+' · '+file.revision.slice(0,8)+
+        (file.size?' · '+readableSize(file.size):''))
+      option.value=file.id
+      select.append(option)
     }
-    const password=input(form,fresh?'Create a journal password':'Recovery key or journal password',fresh?'new-password':'current-password')
-    const repeat=fresh&&input(form,'Repeat password','new-password')
+    select.value=versions[0].id
+    label.hidden=versions.length===1
+    form.append(label)
+    if(versions.length>1){
+      form.append(hint('Choose the version you want to open. Drive keeps the other versions available.'))
+    }else form.append(hint('Saved '+versionDate(versions[0])))
+    const password=input(form,'Password','current-password')
+    form.append(hint('If you have an earlier recovery key, enter it here with the hyphens.'))
     const submit=el('button',action,'primary')
     submit.type='submit'
     form.append(hint(localOnly?
@@ -772,18 +781,11 @@ export function mountGoogleStart(root,{
     content.append(form)
     form.onsubmit=event=>{
       event.preventDefault()
-      if(fresh&&password.value!==repeat.value){
-        status.className='problem'
-        status.textContent='Passwords do not match.'
-        repeat.focus()
-        return
-      }
-      const selected=fresh?null:versions.find(file=>file.id===select.value)
-      if(!fresh&&!selected)return
-      return open(fresh?'Creating encrypted journal…':'Downloading encrypted journal…',async()=>{
+      const selected=versions.find(file=>file.id===select.value)
+      if(!selected)return
+      return open('Downloading encrypted journal…',async()=>{
         await save(password.value,selected,localOnly)
         password.value=''
-        if(repeat)repeat.value=''
       })
     }
   }

@@ -1,5 +1,5 @@
 import { VIEWS, labels, sorted } from './shared.mjs'
-import { METRIC_BY_ID } from './metrics.mjs'
+import { METRIC_BY_ID, measuredPercent, DISTANCE_FEATURE, GRID_FEATURE } from './metrics.mjs'
 import { directionFor } from './ai-observations.mjs'
 
 // Keep an allowlist. The vault and the sync system can gain fields without
@@ -8,11 +8,17 @@ function* records(journal, includeText) {
   const names = includeText ? labels(journal) : VIEWS
   const angle = view => ({ view, angle: view ? names[view] ?? 'Custom angle' : '' })
   const note = text => includeText ? { text } : {}
-  function observation({ metric, view, value }, paired = false) {
+  function observation({ metric, view, value, measure }, paired = false) {
     const definition = METRIC_BY_ID[metric]
     const scale = paired ? METRIC_BY_ID['29'] : definition
+    const percent = measuredPercent(metric, measure)
+    const extra = percent === null ? {} : measure.points ? {
+      percent, method: '5x5 grid · ' + GRID_FEATURE[metric], points: measure.points,
+    } : {
+      percent, method: DISTANCE_FEATURE[metric].join(' / '), span: measure.span, reference: measure.reference,
+    }
     return {
-      ...angle(view), metric, topic: definition.name, value,
+      ...extra, ...angle(view), metric, topic: definition.name, value,
       unit: scale.kind === 'length' ? 'cm' : scale.kind,
       label: value === null ? 'Could not assess' : scale.labels[value] ?? '',
       // The topic and the compared property can point in opposite directions.
@@ -52,7 +58,7 @@ function* records(journal, includeText) {
 const columns = [
   'type', 'sessionId', 'date', 'condition', 'createdMs', 'view', 'angle', 'photoId', 'preview',
   'metric', 'topic', 'value', 'unit', 'label', 'direction', 'event', 'reportId', 'model', 'sessionIds', 'photoIds',
-  'comparability', 'uncertainty', 'issues', 'clarifiedCondition', 'text',
+  'comparability', 'uncertainty', 'issues', 'clarifiedCondition', 'text', 'method', 'percent', 'points', 'span', 'reference',
 ]
 
 function cell(value) {

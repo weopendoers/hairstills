@@ -13,6 +13,12 @@ A previously installed Hairmoir pilot can request its first upgrade with `hairmo
 - **Verify offline files** checks the chosen copy, previous build and any offered update. Damaged choices stay hidden until verification succeeds. A repair contacts the app host for missing or altered files and accepts only matching bytes. A withdrawn build may be impossible to repair.
 - A local rollback changes app files only. It leaves journal data, encrypted photos, backups, Drive and server deployments alone. Follow the [release procedure](release.md) for a corrective deployment.
 
+## Upgrading from 0.1 to 0.2
+
+Before recording measurements, sync your devices, finish drafts and export a verified encrypted backup. Update every device that opens this journal. Version 0.2 can read 0.1 data. Older clients may reject newer measurements. A previous backup still needs its original password or recovery key.
+
+The 0.2 worker can serve the verified format 1 shell until you choose **Update now**. Closing the last window, checking for updates or canceling a reload leaves your selection intact. Once you switch to format 2, **Use previous build** and automatic recovery can only return to another format 2 build. If the change is interrupted before the format marker advances, open the old selection and retry. If the marker changed but the selection did not finish saving, follow **Verify and open the downloaded build** in a single window. Keep the site data intact.
+
 ## Shell integration
 
 The [update module](../src/update.mjs) preserves the existing constructor and methods. Set up one controller for the page. Settings and the banner should read the same published state.
@@ -33,7 +39,7 @@ A failed launch tries to restore matching files, then a complete compatible pred
 
 The [builder](../build.mjs) requires identical numeric `0.x.y` values in the package and `APP_VERSION`. Build IDs are SHA-256 digests of the offline manifest, including worker and header identity. The release marker remains a single digest followed by a newline. The checksum file covers the whole static deployment except itself. File hashes detect incomplete or mixed downloads. They cannot authenticate a compromised host or worker.
 
-The compatibility number is independent of the public version and storage identifiers. Increase it before a change that could make earlier clients misread or discard data. An incompatible worker refuses installation over an existing selection. That boundary requires a separately tested migration. Review compatibility in both directions with the integrated journal and backup formats before shipping.
+The compatibility number is independent of the public version and storage identifiers. Increase it before a change that could make earlier clients misread or discard data. The reviewed 1 → 2 upgrade is the only cross-format exception. Other incompatible workers refuse installation over an existing selection. That boundary requires a separately tested migration. Review compatibility in both directions with the integrated journal and backup formats before shipping.
 
 Run with Node 24.13 or later on the Node 24 line.
 

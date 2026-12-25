@@ -16,9 +16,15 @@ async function digest(data) {
   return new Uint8Array(await crypto.subtle.digest('SHA-256', data));
 }
 
+// Format 2 reads format 1 journals. Until a confirmed switch, keep serving
+// the user's complete format 1 shell. No other cross-format path is allowed.
+function readable(format) {
+  return format === manifest.compatibility || (manifest.compatibility === 2 && format === 1);
+}
+
 async function validate(build) {
   const { manifest: data, version: hash } = build;
-  if (data.compatibility !== manifest.compatibility) throw new Error('Different journal format');
+  if (!readable(data.compatibility)) throw new IncompatibleFormat('Different journal format');
   const actual = await digest(bytes.encode(JSON.stringify(data)));
   if (Array.from(actual, n => n.toString(16).padStart(2, '0')).join('') !== hash) {
     throw new Error('Invalid offline release');
@@ -40,23 +46,36 @@ async function readState() {
     caches.match(url, { cacheName: settings })));
   // Before the independent marker, every installed selection used format 1.
   const format = marker ? await marker.text() : saved ? '1' : null;
-  if (format !== null && format !== String(manifest.compatibility)) {
+  if (format !== null && (!readable(Number(format)) || format !== String(Number(format)))) {
     throw new IncompatibleFormat('Different journal format');
   }
   if (!saved) return marker ? null : initialSelection;
   const state = await saved.json().catch(() => null);
   const declared = state?.current?.manifest?.compatibility;
-  if (Number.isSafeInteger(declared) && declared !== manifest.compatibility) {
+  if (declared !== undefined && !readable(declared)) {
     throw new IncompatibleFormat('Different journal format');
   }
+  // An interrupted commit can leave a newer marker beside an older shell.
+  // Require explicit recovery instead of launching either choice implicitly.
+  if (String(declared) !== format) return null;
   try { await validate(state?.current); }
   catch { return null; }
+  if (state.previous?.manifest?.compatibility !== declared) delete state.previous;
   return state;
 }
 
 async function saveState(state) {
   const cache = await caches.open(settings);
-  if (!await cache.match(formatURL)) await cache.put(formatURL, new Response(String(manifest.compatibility)));
+  const format = state.current.manifest.compatibility;
+  const marker = await cache.match(formatURL);
+  const current = marker && await marker.text();
+  if (marker && current !== String(format) && !(current === '1' && format === 2)) {
+    throw new IncompatibleFormat('Cannot switch to an older journal format');
+  }
+  if (state.previous?.manifest?.compatibility !== format) delete state.previous;
+  // Advance the downgrade barrier first. A failed selection write then
+  // leaves an explicit recovery path, never an old reader for newer data.
+  if (current !== String(format)) await cache.put(formatURL, new Response(String(format)));
   await cache.put(stateURL, Response.json(state));
 }
 
@@ -91,7 +110,7 @@ async function verify(build, repair = false) {
 
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
-    // A different journal format needs a separately reviewed migration.
+    // Check compatibility before downloading any replacement files.
     await readState();
     const name = prefix + version;
     const existed = (await caches.keys()).includes(name);

@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { mountDeviceSettings } from '../src/access-device.mjs'
-import { mountRecovery } from '../src/access.mjs'
-import { generateRecoveryKey } from '../src/recovery.mjs'
+import { mountPassword } from '../src/access.mjs'
 
 // Exercise the DOM lifecycle without a browser or saving generated keys.
 function element(tag) {
@@ -26,80 +25,65 @@ function element(tag) {
 function setup(onReady) {
   const root = element('div')
   const controller = new AbortController()
-  const cleanup = mountRecovery(root, { signal: controller.signal, onReady })
+  const cleanup = mountPassword(root, { signal: controller.signal, onReady })
   const [form] = root.children
-  const [, , key, confirm, status, button] = form.children
+  const [first, second, , status, button] = form.children
   const submit = form.onsubmit.bind(form, { preventDefault() {} })
-  return {
-    root, controller, cleanup, key, status, button, submit,
-    async hide() {
-      confirm.children[0].checked = true
-      await submit()
-      return form.children[2].children[0]
-    },
-  }
+  return { root, controller, cleanup, first:first.children[0], second:second.children[0], status, button, submit }
 }
 
-test('generates independent grouped keys with no ambiguous zero or one', () => {
-  const keys = new Set(Array.from({ length: 64 }, generateRecoveryKey))
-  assert.equal(keys.size, 64)
-  assert.ok([...keys].every(key => /^([A-HJ-NP-Z2-9]{4}-){7}[A-HJ-NP-Z2-9]{4}$/.test(key)))
-})
-
-test('requires saving, hiding and exact full re-entry before one callback', async () => {
-  let calls = 0
-  let matched = false
+test('password setup validates a chosen password and exact confirmation before one save', async () => {
   const waiting = Promise.withResolvers()
-  const ui = setup(secret => { calls++; matched = secret === original; return waiting.promise })
-  const original = ui.key.textContent
-  await ui.submit()
-  assert.ok(ui.key.textContent === original)
-  assert.match(ui.status.textContent, /check the box/)
-  const entry = await ui.hide()
-  assert.ok(!ui.key.textContent && !entry.value && entry.focused)
-  assert.equal(entry.type, 'password')
-  for (const wrong of ['', original.slice(0, -1), original + ' ', original.replaceAll('-', '')]) {
-    entry.value = wrong
-    await ui.submit()
-    assert.ok(!entry.value && !ui.key.textContent)
-    assert.match(ui.status.textContent, /doesn’t match/)
+  const calls = []
+  const ui = setup(secret => { calls.push(secret); return waiting.promise })
+  for (const input of [ui.first, ui.second]) {
+    assert.equal(input.type, 'password')
+    assert.equal(input.autocomplete, 'new-password')
+    assert.equal(input.minLength, 6)
   }
-  assert.equal(calls, 0)
-  entry.value = original
-  const done = ui.submit()
-  assert.ok(ui.button.disabled && !entry.value)
+  for (const weak of ['12345','       ','x'.repeat(257)]) {
+    ui.first.value = ui.second.value = weak
+    await ui.submit()
+    assert.match(ui.status.textContent, /6 to 256/)
+  }
+  const choice = ' Example Ω '
+  ui.first.value = choice
+  ui.second.value = choice.trim()
   await ui.submit()
-  assert.ok(matched && calls === 1)
+  assert.equal(ui.first.value, choice)
+  assert.ok(!ui.second.value && ui.second.focused)
+  assert.match(ui.status.textContent, /do not match/)
+  ui.second.value = choice
+  const done = ui.submit()
+  assert.ok(ui.button.disabled && ui.first.disabled && ui.second.disabled)
+  await ui.submit()
+  assert.deepEqual(calls, [choice])
   waiting.resolve()
   await done
-  assert.equal(ui.root.children.length, 0)
+  assert.ok(!ui.first.value && !ui.second.value && !ui.root.children.length)
 })
 
-test('aborts or unmounts synchronously and ignores late events and callback failures', async () => {
+test('password setup clears on exit, ignores late replies and keeps retry possible after errors', async () => {
   const ui = setup(() => assert.fail())
+  ui.first.value = ui.second.value = 'Example'
   ui.controller.abort()
-  assert.ok(!ui.key.textContent && !ui.root.children.length)
+  assert.ok(!ui.first.value && !ui.second.value && !ui.root.children.length)
   await ui.submit()
   const waiting = Promise.withResolvers()
   const late = setup(() => waiting.promise)
-  const saved = late.key.textContent
-  const entry = await late.hide()
-  entry.value = saved
+  late.first.value = late.second.value = 'Example'
   const task = late.submit()
   late.cleanup()
-  assert.ok(!entry.value && !late.root.children.length)
   waiting.reject(Error('Synthetic failure'))
   await task
-  assert.ok(!late.root.children.length)
-  const retry = setup(() => { throw Error('Synthetic failure') })
-  const original = retry.key.textContent
-  const field = await retry.hide()
-  field.value = original
+  assert.ok(!late.first.value && !late.second.value && !late.root.children.length)
+  let attempts = 0
+  const retry = setup(() => { if (!attempts++) throw Error('Synthetic failure') })
+  retry.first.value = retry.second.value = 'Example'
   await retry.submit()
-  assert.ok(!field.value && !field.disabled && !retry.status.textContent.includes('Synthetic'))
-  field.value = original
-  retry.controller.abort()
-  assert.ok(!field.value)
+  assert.ok(!retry.first.disabled && !retry.status.textContent.includes('Synthetic'))
+  await retry.submit()
+  assert.equal(attempts, 2)
 })
 
 test('device settings require explicit confirmation, clear inputs and ignore a late result after leaving', async () => {
@@ -145,4 +129,42 @@ test('device settings require explicit confirmation, clear inputs and ignore a l
   pending.resolve()
   await work
   assert.equal(root.children.length, 0)
+})
+
+test('a device-unlocked user can request a separate password copy and cancel before download', async t => {
+  const root = element('div')
+  const controller = new AbortController()
+  const waiting = Promise.withResolvers()
+  let chosen, downloads = 0
+  const vault = {
+    hasDeviceUnlock: async () => true,
+    async passwordCopy(password) {
+      chosen = password
+      return waiting.promise
+    },
+  }
+  const create = root.ownerDocument.createElement
+  root.ownerDocument.createElement = tag => {
+    const node = create(tag)
+    if (tag === 'a') node.click = () => downloads++
+    return node
+  }
+  const cleanup = mountDeviceSettings(root, { signal: controller.signal, vault, assertCurrent: async () => {} })
+  t.after(cleanup)
+  const [, details] = root.children
+  details.open = true
+  details.ontoggle()
+  const [, , setup] = details.children
+  const [form] = setup.children
+  const [a, b] = form.children
+  a.children[0].value = b.children[0].value = 'Example new password'
+  const task = form.onsubmit({ preventDefault() {} })
+  await Promise.resolve()
+  assert.equal(chosen, 'Example new password')
+  details.open = false
+  details.ontoggle()
+  waiting.resolve(new Blob(['fictional']))
+  await task
+  assert.equal(downloads, 0)
+  assert.ok(!a.children[0].value && !b.children[0].value)
 })

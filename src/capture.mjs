@@ -118,7 +118,7 @@ function copyWithCurrentPhotos(journal, session, index) {
     if (current?.id === photo.id) copy.photos[view] = current
   }
   if (copy.observations) {
-    // Insights stores manual photo observations by angle. Use the previous
+    // Trends stores manual photo observations by angle. Use the previous
     // photo ID in that angle to prevent a reading following a replacement.
     const sourceIds = new Map()
     const key = item => item.metric + ":" + item.view
@@ -707,6 +707,10 @@ export function mountCapture(root, ctx) {
   const save = element("button", returnToAI ? "Save and return to AI" :
     original ? "Save changes" : "Save check-in", "primary")
   save.type = "submit"
+  const saveReview = element("button", "Save & review with AI", "capture-review")
+  saveReview.type = "submit"
+  saveReview.hidden = !!returnToAI
+  saveReview.title = "Save and choose photos for an AI review. Nothing is sent yet."
   const discard = element("details", "", "capture-discard")
   const discardConfirmation = element("div", "", "capture-discard-confirmation")
   discardConfirmation.append(
@@ -720,7 +724,7 @@ export function mountCapture(root, ctx) {
     date.focus()
   }, "quiet")
   const saveActions = element("div", "", "capture-save-actions")
-  saveActions.append(saveDate, save)
+  saveActions.append(saveDate, save, saveReview)
   footer.append(impact, feedback, retry, saveActions)
 
   function working() {
@@ -866,7 +870,7 @@ export function mountCapture(root, ctx) {
     saveDate.textContent = date.value || "Choose date"
     saveDate.setAttribute("aria-label", "Edit check-in date, " + saveDate.textContent)
     saveDate.disabled = saving
-    save.disabled = saving || processing || !count
+    saveReview.disabled = save.disabled = saving || processing || !count
     discard.hidden = !original && draftRevision === 0 && !journal.draft
   }
 
@@ -1515,7 +1519,7 @@ export function mountCapture(root, ctx) {
     void task.finally(() => { if (finalization === task) finalization = undefined })
   }
 
-  async function saveSession() {
+  async function saveSession(reviewAfterSave = false) {
     cancelCountdown?.()
     if (!date.reportValidity() || !Object.keys(draft.photos).length) return false
     if (!length.validity.valid) {
@@ -1541,6 +1545,8 @@ export function mountCapture(root, ctx) {
           if (returnToAI) {
             const sessionIds = [...new Set([...(returnToAI.sessionIds ?? []), draft.id])]
             ctx.go("ai", { ...returnToAI, sessionIds })
+          } else if (reviewAfterSave) {
+            ctx.go("ai", { sessionIds: [draft.id] })
           } else {
             ctx.go("journal")
           }
@@ -1658,7 +1664,7 @@ export function mountCapture(root, ctx) {
   }, listenerOptions)
   form.addEventListener("submit", event => {
     event.preventDefault()
-    finalize(saveSession)
+    finalize(() => saveSession(event.submitter === saveReview))
   }, listenerOptions)
   document.addEventListener("keydown", event => {
     if (event.key === "Escape" && cancelCountdown) {

@@ -430,13 +430,13 @@ export function mountDrive(root, ctx, { client = GOOGLE_CLIENT_ID } = {}) {
   if (canPickFolder) localActions.append(chooseFolder);
   localActions.append(zipPrepare, zipDownload);
   const localHelp = canPickFolder
-    ? 'To browse by date in Google Drive, choose a synced folder such as My Drive. Your photos go in the Hair Stills folder, organized by date.'
-    : 'To browse by date in Google Drive, unzip the archive and upload the Hair Stills folder. On a phone, you can also open the extracted photos in Files.';
+    ? 'Choose a private folder. Hair Stills organizes the photos by date inside it.'
+    : 'Unzip the download to browse photos by date. On a phone, open the extracted photos in Files.';
   const destinationTitle = node('h2', 'Save photos');
   destinations.append(destinationTitle, privacy, node('p', localHelp, 'hint'), localActions);
   if (canPickFolder) {
     const zipHelp = details('Using a ZIP');
-    zipHelp.append(node('p', 'Unzip the download and upload the Hair Stills folder to Drive if you want to browse the photos there. ZIPs are limited to 128 MB of photos per download.', 'hint'));
+    zipHelp.append(node('p', 'Unzip the download to browse photos by date. ZIPs are limited to 128 MB of photos per download.', 'hint'));
     destinations.append(zipHelp);
   }
 

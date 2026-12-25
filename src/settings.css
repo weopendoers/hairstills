@@ -35,3 +35,13 @@
  .hs-setting-panel{gap:14px}
  .hs-setting-group h2{margin-left:4px}
 }
+.hs-setting-search{width:100%;min-height:46px}
+.hs-setting-index .hs-setting-group h2{font-size:.8rem;letter-spacing:.06em}
+.hs-setting-index{gap:16px}
+.hs-setting-panel :is(label,button,summary){overflow-wrap:anywhere}
+.hs-setting-panel .stack label:has(input[type=password]){display:grid;gap:5px}
+.hs-setting-panel input[type=password]{width:100%}
+@media(min-width:801px){
+ .hs-setting-layout{gap:24px;grid-template-columns:minmax(230px,28%) minmax(0,1fr)}
+ .hs-setting-group button{padding:10px 12px}
+}

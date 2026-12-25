@@ -84,7 +84,7 @@ export function mountChat(root, ctx) {
       }
     }
     const header = element('header', '', 'ai-heading')
-    header.append(element('h1', 'Temporary chat'), element('p', ctx.demo
+    header.append(element('h1', chat.turns.length ? 'Chat' : 'What’s on your mind?'), element('p', ctx.demo
       ? 'Try a fictional reply offline. Nothing leaves this device.'
       : 'Ask about photo quality, matching angles or preparing for a visit. Replies use a set of photo tips and cannot diagnose or recommend treatment.'))
     const conversation = element('div', '', 'stack chat-thread')
@@ -132,7 +132,21 @@ export function mountChat(root, ctx) {
       resetContext()
       compose('question')
     })
+    const suggestions = element('div', '', 'row chat-suggestions')
+    for (const [title, prompt] of [
+      ['Match angles', 'How can I match my camera angle to my last check-in?'],
+      ['Check lighting', 'How can I make my lighting more consistent?'],
+      ['Photograph the crown', 'How can I repeat a crown photo on my own?'],
+    ]) {
+      suggestions.append(button(title, () => {
+        if (!current() || input.value) return
+        input.value = chat.draft = prompt
+        update()
+        input.focus()
+      }))
+    }
     function update() {
+      suggestions.hidden = !!(chat.turns.length || input.value || blocked)
       summary.textContent = selected.size || previous.size
         ? 'Context · ' + count(selected.size, 'photo') + ' · ' + count(previous.size, 'exchange')
         : 'Add context · No photos or earlier messages'
@@ -206,7 +220,7 @@ export function mountChat(root, ctx) {
       showSelection()
     }
     choices.hidden = !!blocked
-    composer.append(choices, status, actions)
+    composer.append(choices, status, actions, suggestions)
     page.replaceChildren(header, conversation, composer, footer)
     update()
     if (focus === 'answer') {

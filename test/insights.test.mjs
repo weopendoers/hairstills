@@ -172,8 +172,10 @@ test('sample replay resets exact dates, evidence, favorites, gaps, and the measu
 
   const first = await sample()
   validate(first)
-  assert.deepEqual(first.sessions.map(item => item.date), ['2026-01-08', '2026-04-09', '2026-07-08'])
-  assert.equal(first.sessions[1].photos.crown, undefined)
+  assert.deepEqual(first.sessions.map(item => item.date), [
+    '2025-07-08', '2025-08-08', '2025-09-08', '2025-10-08', '2025-11-08', '2025-12-08',
+    '2026-01-08', '2026-04-09', '2026-07-08'])
+  assert.equal(first.sessions.at(-2).photos.crown, undefined)
   assert.ok(first.prefs.favorites.includes('33'))
   assert.equal(insightsData(first).history.length, 1)
   assert.equal(insightsData(first).changes.filter(item => item.value === null).length, 1)
@@ -183,7 +185,7 @@ test('sample replay resets exact dates, evidence, favorites, gaps, and the measu
   }
   assert.equal(getLength(first).difference, 1.3)
   assert.equal(getLength(first).cuts.length, 1)
-  first.sessions[2].observations.find(item => item.metric === '32').value = 14
+  first.sessions.at(-1).observations.find(item => item.metric === '32').value = 14
   assert.equal(getLength(first).difference, 2.2)
 
   const reset = await sample()

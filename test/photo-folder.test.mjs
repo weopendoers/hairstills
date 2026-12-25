@@ -22,8 +22,8 @@ function reader(files,current=folder){
     const query=url.searchParams.get('q')
     if(query){
       assert.match(query,/'root' in parents/)
+      if (query.includes("name = 'OpenDoers'")) return Response.json({files:[]})
       assert.match(query,/name = 'Hair Stills'/)
-      assert.match(query,/photo-export-v1/)
       return Response.json({files})
     }
     assert.equal(url.pathname,'/drive/v3/files/'+folder.id)
@@ -84,7 +84,8 @@ for(const stage of ['search','metadata','expiry']){
   test('folder '+stage+' rejects an expired grant before journal sync can be enabled',async t=>{
     const pending=Promise.withResolvers()
     const {root,drive}=mountFolder(t,(token,signal)=>createCloud(token,signal,async target=>{
-      if(stage!=='search'&&new URL(target).searchParams.has('q'))return Response.json({files:[folder]})
+      const query = new URL(target).searchParams.get('q')
+      if(stage!=='search' && query) return Response.json({files:query.includes("name = 'OpenDoers'") ? [] : [folder]})
       return pending.promise
     }).photoFolderId(accountId),true)
     await t.waitFor(()=>assert.ok(root.find('Get JPEG')))
@@ -309,3 +310,21 @@ for(const change of ['expiry','renewal','replacement']){
     if(change==='renewal')assert.equal(drive.connection,renewed)
   })
 }
+
+test('the new Photos link verifies ownership of each directory and takes priority over the legacy root', async () => {
+  const entries = [
+    { ...folder, parents:['root'] },
+    { ...folder, name:'OpenDoers', id:'publisher', parents:['root'], appProperties:{} },
+    { ...folder, name:'HairStills', id:'app', parents:['publisher'], appProperties:{'hair-stills':'app-folder-v1'} },
+    { ...folder, name:'Photos', id:'photos', parents:['app'], appProperties:{'hair-stills':'photo-folder-v2'} },
+  ]
+  const drive = mockDrive({initial:entries})
+  const lookup = () => createCloud('fictional-token',new AbortController().signal,drive.request).photoFolderId(accountId)
+  assert.equal(await lookup(), 'photos')
+  for (const entry of entries.slice(1)) {
+    entry.owners = [{permissionId:'another-account'}]
+    assert.equal(await lookup(), null)
+    entry.owners = folder.owners
+  }
+  assert.equal(drive.state.writes.length, 0)
+})

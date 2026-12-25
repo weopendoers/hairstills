@@ -12,7 +12,7 @@ if(window.opener || !GOOGLE_CLIENT_ID || !/^[a-f0-9-]{36}$/.test(nonce)){
 }else{
   const auth=new AbortController()
   const channel=new BroadcastChannel('hair-stills-login-'+nonce)
-  let sent=false
+  let sent=false, started=false
   // The journal may have canceled before this window finished loading.
   let timer=setTimeout(()=>end(),10000)
   function end(){
@@ -29,21 +29,21 @@ if(window.opener || !GOOGLE_CLIENT_ID || !/^[a-f0-9-]{36}$/.test(nonce)){
   window.addEventListener('pagehide',end,{once:true})
   channel.onmessage=async ({data})=>{
     if(data?.type==='close')return end()
-    if(data?.type!=='start')return
+    if(data?.type!=='start'||started)return
+    started=true
     clearTimeout(timer)
     timer=setTimeout(()=>end(),150000)
-    try{
-      await loadGoogle(auth.signal,window)
-      if(auth.signal.aborted)return
-      status.textContent=''
-      choose.disabled=false
-    }catch{status.textContent='Google could not load. Check your connection and try again.'}
+    choose.disabled=false
+    await choose.onclick()
   }
   choose.onclick=async()=>{
     if(choose.disabled)return
     choose.disabled=true
+    choose.hidden=true
     status.textContent='Waiting for Google…'
     try{
+      await loadGoogle(auth.signal,window)
+      auth.signal.throwIfAborted()
       const grant=await signIn(GOOGLE_CLIENT_ID,auth.signal,window)
       auth.signal.throwIfAborted()
       sent=true
@@ -51,6 +51,8 @@ if(window.opener || !GOOGLE_CLIENT_ID || !/^[a-f0-9-]{36}$/.test(nonce)){
       status.textContent='Connected. Return to your journal.'
     }catch(e){
       if(auth.signal.aborted)return
+      if(e?.canceled)return end()
+      choose.hidden=false
       status.textContent=e instanceof ExportError?e.message:'Could not connect to Google.'
       choose.disabled=false
     }

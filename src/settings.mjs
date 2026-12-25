@@ -334,7 +334,7 @@ function privacyDetails(root, ctx, show, signal, summaries) {
       block('Optional AI', hint('Review the recipient, selected copies, context and possible charges before sending. Provider retention may apply. Manual use needs no AI account.'),
         button('Review AI settings', () => show('ai'))), policy),
     disclosure('Recent Settings activity', hint('Latest download requests, verification and deletion in this unlocked session only.'), recent),
-    block('Manage your data', hint('Delete individual check-ins in Journal. Review earlier photo versions in Insights.'), management,
+    block('Manage your data', hint('Delete individual check-ins in Journal. Review earlier photo versions in Trends.'), management,
       disclosure('Remove copies when leaving Hair Stills',
         node('p', 'Keep and verify a backup first if you need one. Pause sync on each device. Lock the journal and clear site data for this address in every browser profile.'),
         node('p', 'Remove Drive files and empty their Trash separately. Check readable exports, downloaded backups and any shared copies. Revoke access in your Google Account connections. Deleting here cannot recall data already sent to a provider.'))))
@@ -453,7 +453,15 @@ export function mountSettings(root, ctx) {
   const { signal } = lifetime
   const index = node('nav', '', 'stack hs-setting-index')
   index.setAttribute('aria-label', 'Settings categories')
+  const search = node('input', '', 'hs-setting-search', 'find-setting')
+  search.type = 'search'
+  search.placeholder = 'Search settings'
+  search.setAttribute('aria-label', search.placeholder)
+  const empty = hint('No matching settings. Try another word.')
+  empty.hidden = true
+  index.append(search, empty)
   const rows = new Map()
+  const groups = new Map()
   const title = node('h2', '', '', 'hs-setting-title')
   title.tabIndex = -1
   const content = group('stack')
@@ -468,7 +476,9 @@ export function mountSettings(root, ctx) {
     if (groupName !== category) {
       groupName = category
       list = group('hs-setting-list')
-      index.append(group('hs-setting-group', node('h2', category, 'hm-eyebrow'), list))
+      const section = group('hs-setting-group', node('h2', category, 'hm-eyebrow'), list)
+      groups.set(category, section)
+      index.append(section)
     }
     const action = button('', () => id === selected ? title.focus() : show(id), 'hs-setting-link')
     action.setAttribute('aria-controls', panel.id)
@@ -476,7 +486,7 @@ export function mountSettings(root, ctx) {
     const chevron = node('span', '›', 'hs-setting-chevron')
     chevron.setAttribute('aria-hidden', 'true')
     action.append(group('hs-setting-label', node('span', name), summary), chevron)
-    rows.set(id, { action, name, summary })
+    rows.set(id, { action, name, summary, category })
     list.append(action)
   }
   const lock = button(sample ? 'Exit sample' : 'Lock journal', () => ctx.lock(), '', 'settings-lock')
@@ -549,8 +559,33 @@ export function mountSettings(root, ctx) {
     if (focus) title.focus()
   }
 
-  const actions = [...rows.values()].map(entry => entry.action)
+  const terms = {
+    access: 'password unlock face id touch id passkey logout sign out switch accounts lock',
+    storage: 'google drive reconnect storage cloud sync photos space',
+    privacy: 'delete activity chat data usage history consent clear',
+    backups: 'download import verify restore photos zip encrypted files',
+    ai: 'provider openai model key api billing cost review',
+    updates: 'offline version update install release rollback',
+  }
+  function filter() {
+    const words = search.value.trim().toLowerCase().split(/\s+/)
+    const found = new Set()
+    for (const [id, { action, name, summary, category }] of rows) {
+      const text = [category, name, summary.textContent, terms[id]].join(' ').toLowerCase()
+      action.hidden = !words.every(word => text.includes(word))
+      if (!action.hidden) found.add(category)
+    }
+    for (const [key, section] of groups) section.hidden = !found.has(key)
+    empty.hidden = !!found.size
+  }
+  search.addEventListener('input', filter, { signal })
   index.addEventListener('keydown', event => {
+    const actions = [...rows.values()].map(entry => entry.action).filter(action => !action.hidden)
+    if (event.target === search && event.key === 'ArrowDown' && actions.length) {
+      event.preventDefault()
+      actions[0].focus()
+      return
+    }
     const i = actions.indexOf(event.target)
     if (i < 0 || event.altKey || event.ctrlKey || event.metaKey) return
     const last = actions.length - 1
@@ -564,6 +599,7 @@ export function mountSettings(root, ctx) {
     if (!selected || event.key !== 'Escape' || event.defaultPrevented) return
     event.preventDefault()
     if (phone.matches) show('')
+    else if (rows.get(selected).action.hidden) search.focus()
     else rows.get(selected).action.focus()
   }, { signal })
   phone.addEventListener('change', () => {

@@ -1,5 +1,5 @@
 import { cloneJournal, VIEWS } from './shared.mjs'
-import { METRIC_BY_ID, validObservationValue } from './metrics.mjs'
+import { METRIC_BY_ID, validMeasure, validObservationValue } from './metrics.mjs'
 import { openDevice, protectDevice } from './passkey.mjs'
 import { vaultDatabase } from './accounts.mjs'
 
@@ -97,9 +97,13 @@ function inspectNotes(session) {
     requireValue(list(session.observations), message)
     const entries = new Set()
     for (const observation of session.observations) {
-      record(observation, ['metric', 'view', 'value'], message)
+      record(observation, ['metric', 'view', 'value'], message, ['measure'])
       const { metric, view, value } = observation
       const definition = metricDefinition(metric)
+      if (Object.hasOwn(observation, 'measure')) {
+        requireValue(validMeasure(metric, observation.measure) && definition.views.includes(view) &&
+          Object.hasOwn(session.photos, view), message)
+      }
       requireValue(validObservationValue(definition, value)
         && typeof view === 'string' && (view === '' || Object.hasOwn(VIEWS, view)), message)
       const slot = metric + ':' + view
@@ -285,7 +289,7 @@ function requirePassword(password) {
   // Reject unpaired UTF-16 surrogates before TextEncoder can replace them.
   const unpairedSurrogate = /[\uD800-\uDFFF]/u
   if (typeof password !== 'string' || password.length < 6 || password.length > 256 || unpairedSurrogate.test(password)) {
-    throw failure('PASSWORD', 'Enter your recovery key or a password with 6 to 256 characters.')
+    throw failure('PASSWORD', 'Enter your password or earlier recovery key (6 to 256 characters).')
   }
 }
 
@@ -385,7 +389,7 @@ async function readManifest(key, header) {
   try {
     bytes = await unseal(key, 'manifest', header.revision, header.ciphertext)
   } catch {
-    throw failure('AUTH', 'Check your recovery key or password. The encrypted journal could not be authenticated.')
+    throw failure('AUTH', 'Check your password or earlier recovery key and try again.')
   }
   try {
     const manifest = JSON.parse(decoder.decode(bytes))
@@ -781,6 +785,48 @@ function vault(db, key, journal, header, refs) {
       checkOpen()
       await this.assertCurrent()
       if (header.revision !== expected) throw failure('CONFLICT', 'The journal changed before backup.')
+      return new Blob(parts, { type: 'application/octet-stream' })
+    },
+
+    // A standalone copy gets a new salt (journal ID), never a new key
+    // on the existing sync history. Authenticate and re-seal one photo
+    // at a time so a large journal needs no second plaintext image set.
+    async passwordCopy(password, { signal } = {}) {
+      requirePassword(password)
+      checkOpen()
+      const expected = header.revision
+      const check = () => {
+        checkOpen()
+        signal?.throwIfAborted()
+        if (header.revision !== expected) throw deviceConflict()
+      }
+      check()
+      const snapshot = await readSnapshot(db)
+      check()
+      if (snapshot.header?.revision !== expected) throw deviceConflict()
+      if (!usableHeader(snapshot.header)) throw failure('CORRUPT', 'The journal cannot be read.')
+      const { manifest, refs: saved } = await readManifest(key, snapshot.header)
+      if (saved.size !== snapshot.objects.size) throw failure('CORRUPT', 'The photo count differs.')
+      check()
+      const salt = crypto.getRandomValues(new Uint8Array(SALT_BYTES))
+      const target = await deriveKey(password, salt)
+      check()
+      const revision = crypto.randomUUID()
+      const ciphertext = await seal(target, 'manifest', revision, encoder.encode(JSON.stringify(manifest)))
+      const parts = [backupHeader({ salt, revision, ciphertext }), ciphertext]
+      for (const { photo } of saved.values()) {
+        check()
+        const bytes = new Uint8Array(await readPhoto(key, photo, snapshot.objects.get(photo.key)))
+        try {
+          check()
+          parts.push(await seal(target, 'photo', photo.key, bytes))
+        } finally {
+          bytes.fill(0)
+        }
+      }
+      check()
+      await this.assertCurrent()
+      check()
       return new Blob(parts, { type: 'application/octet-stream' })
     },
 

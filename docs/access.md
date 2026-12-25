@@ -4,10 +4,10 @@ These are browser modules. The host owns navigation, Google account selection, u
 
 ## New journals
 
-Mount [mountRecovery](../src/access.mjs) in an empty element outside any form. Use a fresh view signal and provide a Back button. Abort on exit. The returned function also cleans up synchronously.
+Mount [mountPassword](../src/access.mjs) in an empty element outside any form. Use a fresh view signal and provide a Back button. Abort on exit. The returned function also cleans up synchronously.
 
 ```js
-const cleanup = mountRecovery(outlet, {
+const cleanup = mountPassword(outlet, {
   signal,
   async onReady(secret) {
     const vault = await create(secret, emptyJournal(), options)
@@ -17,9 +17,25 @@ const cleanup = mountRecovery(outlet, {
 })
 ```
 
-Use the same verification for local and Google creation. Show sync and storage choices before this step. Keep the view stable while copying, verifying and writing. Block duplicate navigation while saving. Resolve the callback only on success. On failure reject it and show any safe, specific recovery action separately. If local creation succeeded before a subsequent error, offer to unlock the existing journal. Never retry creation automatically.
+Both local and Drive setup ask for **Password** and **Confirm password**. Use 6–256 characters, including at least one non-space character. Save a unique, strong password somewhere safe. Your password manager can fill the form. The app compares the two values exactly, including spaces, case and Unicode. A mismatch clears only the confirmation. Submitting twice cannot launch two creates. The fields clear on success or exit. Never log or forward passwords.
 
-The browser generates eight groups of four characters from 32 equally likely symbols. The displayed string is the exact password, including case and hyphens. The user confirms a separate offline copy, hides the original and enters the entire key. The module clears the displayed text before accepting input and clears the field before handing off the string. JavaScript cannot guarantee erasure of immutable strings. Avoid logging, caching or forwarding the secret. Keep it out of URLs, app state, exports and diagnostics. Use a wrapping, selectable monospace style for `.recovery-key`.
+For Drive, review the connected account and storage disclosure before **Create and sync journal**. If a local creation succeeds but sync setup fails, open the saved journal and reconnect from Settings. A Google sign-in alone cannot unlock your journal. Google and OpenDoers cannot reset your password.
+
+## Google selection
+
+The [sign-in adapter](../src/google.mjs) uses the [same-tab callback](renewal.md) for the entrance on explicitly configured official builds. It asks only for online access to Drive files used with Hair Stills. The callback resumes account selection without another prompt. Cancel or expired authorization leaves the journal locked. An account that already has a local journal proceeds to unlock. A new device checks Drive before offering creation.
+
+Static builds and connections from an unlocked journal use an isolated window. This keeps Google scripts outside the journal document and preserves in-progress selections. The window requests the Google account chooser automatically. Only a blocked or unsuccessful request needs a manual retry. Closing it cancels the attempt. A disabled login build still supports local creation, offline unlock, backups and the sample.
+
+## Move from an earlier key
+
+Enter the original key, including case and hyphens, in **Password**. If you can still open the journal using a passkey, you can also save a new copy from that unlocked device.
+
+1. Finish any pending changes. Use **Get HD** for photos you need at full quality.
+2. In **Settings → Journal access → Save a copy with a new password**, choose and confirm your new password. Download the encrypted copy. This creates a separate journal with a fresh identity. Your existing device, original backups and Drive journal keep their old credentials.
+3. In a fresh profile choose **Restore an encrypted backup** and enter the new password. Verify check-ins, earlier photos, drafts, notes and reports. Keep the original until you have checked every item you need.
+
+The copy includes photos at the quality stored locally and preserves references to existing JPEG exports. It excludes device credentials, sync checkpoints, private chat history and API keys. Restoring the copy leaves sync off. It cannot be merged into the original with **Add from a backup**. Enabling sync later starts a separate history. Keep the old password or key for the original backup files.
 
 ## Existing storage and account selection
 
@@ -31,7 +47,7 @@ The browser generates eight groups of four characters from 32 equally likely sym
 
 ## Optional device unlock
 
-Mount [mountDeviceSettings](../src/access-device.mjs) with `mountDeviceSettings(outlet, { vault, signal })` outside another form in personal Settings. It returns synchronous cleanup. The open vault exposes `hasDeviceUnlock()`, `enableDeviceUnlock(secret, { signal })` and `revokeDeviceUnlock(secret, { signal })`. Both changes require the current recovery key or password. Enrollment never replaces an existing record. Revoke first to switch credentials.
+Mount [mountDeviceSettings](../src/access-device.mjs) with `mountDeviceSettings(outlet, { vault, signal, assertCurrent })` outside another form in personal Settings. It returns synchronous cleanup. The open vault exposes `hasDeviceUnlock()`, `enableDeviceUnlock(secret, { signal })` and `revokeDeviceUnlock(secret, { signal })`. Both changes require the current recovery key or password. Enrollment never replaces an existing record. Revoke first to switch credentials.
 
 On the locked screen, check `await hasDeviceUnlock(options)` from [vault.mjs](../src/vault.mjs) and `await deviceAvailable()` from [passkey.mjs](../src/passkey.mjs). Offer an explicit button. From its click handler call `await unlockWithDevice({ ...options, signal })` and enter the returned vault only if the view is still current. Close late results. Keep manual unlock visible through any failure. Show a generic retry for DEVICE or DEVICE_CANCELED, refresh on CONFLICT and suppress messages after leaving. Avoid automatic prompts and enrollment.
 
@@ -41,4 +57,4 @@ On the locked screen, check `await hasDeviceUnlock(options)` from [vault.mjs](..
 
 ## Verification
 
-Run `node --test test/access.test.mjs test/vault.test.mjs test/release-recovery.test.mjs` with Node 24.13 or later on the 24 line. The tests use simulated DOM, IndexedDB and WebAuthn with real Web Crypto. Before release, exercise both entry paths with fictional data, keyboard and narrow screens. Check private key display, aborted setup, offline restart, password fallback, successful platform PRF verification, prompt cancellation, local revocation, two isolated accounts and restore on a fresh profile. Never capture key material in screenshots or reports.
+Run `node --test test/access.test.mjs test/vault.test.mjs test/release-recovery.test.mjs test/drive-ui.test.mjs test/renewal.test.mjs test/offline-onboarding.test.mjs` with Node 24.13 or later on the 24 line. The tests use simulated DOM, IndexedDB and WebAuthn with real Web Crypto. Before release, exercise both entry paths with fictional data, keyboard and narrow screens. Check password mismatch and confirmation, earlier keys, independent copies, aborted setup, offline restart, password fallback, successful platform PRF verification, prompt cancellation, local revocation, two isolated accounts and restore on a fresh profile. Never capture key material in screenshots or reports.

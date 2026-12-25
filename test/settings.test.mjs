@@ -310,3 +310,16 @@ test('returning to Backups after import refreshes the inventory and reviewed dow
   assert.match(plain(root), /journal changed/i)
   assert.equal(document.downloads.length, 2)
 })
+
+test('search by task narrows the settings index and clears without switching the open panel', t => {
+  const {byId,link}=page(t,{phone:false,section:'storage'})
+  const search=byId('find-setting')
+  search.value='PASSword'
+  search.dispatchEvent(new Event('input'))
+  assert.equal(link('Journal access').hidden,false)
+  assert.equal(link('Storage & sync').hidden,true)
+  assert.equal(byId('hs-setting-title').textContent,'Storage & sync')
+  search.value=''
+  search.dispatchEvent(new Event('input'))
+  assert.equal(link('Storage & sync').hidden,false)
+})

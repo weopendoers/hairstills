@@ -6,7 +6,7 @@ export { reviewNames }
 // openSelection checks the source before navigation. Bind the destination to
 // those slots on arrival, including gaps, across refreshes of the same route.
 const snapshots = new WeakMap()
-const changed = () => Error('The selected photos changed. Reopen the selection from Compare or Insights.')
+const changed = () => Error('The selected photos changed. Reopen the selection from Compare or Trends.')
 
 export function bindSelection(journal, options) {
   if (snapshots.has(options)) {

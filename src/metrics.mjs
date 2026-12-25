@@ -95,3 +95,33 @@ export function validObservationValue(metric, value) {
   if (metric.kind === 'length') return value >= 0
   return Number.isInteger(value) && value >= 0 && value < metric.labels.length
 }
+
+// Optional manual measurements are stored alongside, never inferred from, a rating.
+// A 5×5 point count samples only the central half of the frame in each dimension.
+export const GRID_FEATURE = Object.freeze({
+  '02': 'visible scalp', '03': 'covering hair', '05': 'a sparse-looking area',
+  '10': 'covering hair', '16': 'gray or white hair', '24': 'visible redness',
+})
+export const DISTANCE_FEATURE = Object.freeze({
+  '04': ['Part width at the frame center', 'Head width through the same line'],
+  '07': ['Brow midpoint to center hairline', 'Distance between pupil centers'],
+  '08': ['Outer brow tip to temple edge directly above', 'Visible eye width on this side'],
+})
+
+export function validMeasure(id, measure) {
+  if (!measure || typeof measure !== 'object' || Array.isArray(measure)) return false
+  const keys = Object.keys(measure)
+  if (Object.hasOwn(GRID_FEATURE, id)) {
+    const { points } = measure
+    return keys.length === 1 && keys[0] === 'points' && Array.isArray(points) && points.length <= 25 &&
+      new Set(points).size === points.length && [...points].every(n => Number.isInteger(n) && n >= 0 && n < 25)
+  }
+  if (!Object.hasOwn(DISTANCE_FEATURE, id) || keys.length !== 2 || !keys.includes('span') || !keys.includes('reference')) return false
+  return [measure.span, measure.reference].every(n => Number.isFinite(n) && n >= 0 && n <= 100000) &&
+    measure.reference >= .01 && (id !== '04' || measure.span <= measure.reference)
+}
+
+export function measuredPercent(id, measure) {
+  if (!validMeasure(id, measure)) return null
+  return measure.points ? measure.points.length * 4 : Math.round(1000 * measure.span / measure.reference) / 10
+}

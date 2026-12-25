@@ -1,0 +1,60 @@
+.overview { gap: 22px; }
+.overview h2 { display: flex; align-items: center; gap: 8px; }
+.day-switch { display: flex; align-items: center; border: 1px solid var(--line); background: white; border-radius: 13px; }
+.day-switch button { font-size: 1.45rem; font-weight: 400; padding: 4px 14px; }
+.day-switch select { width: 44px; height: 44px; color: transparent; appearance: none; border: none; background: center no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='19' height='19' fill='none' stroke='%232c513e' stroke-width='1.8'%3E%3Crect x='3' y='5' width='18' height='16' rx='3'/%3E%3Cpath d='M3 10h18M7 3v4m10-4v4M7 14h2m2 0h2m2 0h2M7 17h2m2 0h2'/%3E%3C/svg%3E"); }
+.day-switch option { color: var(--ink); }
+.overview-hero,.overview-columns { display: grid; grid-template-columns: minmax(0,1.5fr) minmax(0,1fr); gap: 22px; }
+.overview-hero { grid-template-columns: minmax(255px, .8fr) minmax(0, 1.65fr); gap: 32px; padding: 26px 30px; align-items: center; background: linear-gradient(115deg,#e4edd9,#f1f2d9 60%,#dae8d6); border-radius: 24px; }
+.overview-info { align-content: center; gap: 12px; }
+.overview-info label { font-weight: 550; display: grid; gap: 4px; font-size: .9rem; }
+.overview-info select { width: 100%; font-weight: 400; }
+.overview-photos { display: flex; gap: 12px; }
+.overview-photos button { display: grid; grid-template-rows: 1fr auto; align-items: stretch; justify-content: stretch; background: transparent; padding: 0; border: none; flex: 1; text-align: left; overflow-wrap: anywhere; }
+.overview-photos img,.overview-photos strong { display: grid; place-items: center; background: #fff9; width: 100%; aspect-ratio: 4 / 3; max-height: 255px; border-radius: 16px; object-fit: contain; }
+.overview-photos img { background: #ffffff52; }
+.overview-photos button:hover img { filter: brightness(.96); }
+.overview-columns section { align-content: start; gap: 6px; padding-block: 16px; }
+.overview-columns .quiet { padding-inline: 4px; }
+.overview-columns .hm-heading { gap: 4px; }
+.reading-list button,.recent-list button { width: 100%; min-height: 66px; background: transparent; display: flex; justify-content: space-between; gap: 10px; text-align: left; padding: 12px 3px; border: 0; border-top: 1px solid var(--line); border-radius: 0; color: var(--ink); }
+.overview-columns button span { min-width: 0; overflow-wrap: anywhere; }
+.reading-list button span:last-child { text-align: right; font-size: 1.1rem; flex: 0 0 30%; }
+.overview-columns small { display: block; font-size: .81rem; font-weight: 400; line-height: 1.5; margin-top: 4px; }
+.recent-list small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.reading-list svg { width: 22%; max-width: 110px; flex: none; margin-left: auto; fill: #4a7859; }
+.reading-list polyline { fill: none; stroke: #598766; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.reading-list button:nth-child(3n+1) polyline { stroke: #b46943; }
+.reading-list button:nth-child(3n+1) svg { fill: #b46943; }
+#schedule:disabled { opacity: 1; color: var(--muted); font-size: .85rem; }
+.journal-search { gap: 10px; }
+.journal-search > div { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; }
+.journal-search label { display: grid; grid-template-columns: minmax(0,1fr); min-width: 0; gap: 4px; font-size: .9rem; flex: 1 1 135px; }
+.journal-search input { width: 100%; min-height: 44px; }
+.journal-search input[type=search] { height: 52px; }
+.journal-search p:empty { display:none; }
+@media(max-width: 850px) {
+  .overview-hero,.overview-columns { grid-template-columns: minmax(0,1fr); gap: 15px; }
+  .overview-hero { padding: 17px; }
+  .overview-info { display: contents; }
+  .overview-info h2 { order: -3; }
+  .overview-info label { order: -2; display:flex; align-items:center; gap: 12px; }
+  .overview-photos { order: -1; }
+  .overview-info .row button { flex: 1; }
+  .day-title .row { justify-content: space-between; }
+  .overview { gap: 14px; }
+  .overview-photos button span { font-size: .82rem; }
+}
+@media(max-width: 520px) {
+  .overview .day-title { width: 100%; }
+  .day-title .row { gap: 4px; }
+  .day-title .row h1 { flex: 1; min-width: 0; font-size: 1.52rem; }
+  .day-switch button { padding-inline: 12px; }
+  .overview-hero { gap: 10px; }
+  .overview h2 { font-size: 1.14rem; }
+  .overview-columns section { padding: 12px; }
+  .journal-search > div { gap: 6px; }
+  .journal-search label { flex-basis: 42%; }
+  #reset-search { padding: 2px 4px; margin-left: auto; }
+  .reading-list svg { width: 16%; }
+}

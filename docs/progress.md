@@ -6,7 +6,21 @@ The owner requested a standalone application with familiar Menumoir workflows. T
 
 Update a row with the reviewed revision, observed result and next action at each handoff. A change needs a separate reviewer, corrections and a recheck, then an integrated check. Track local review, provider tests, publication and live verification separately. No rollout or conversion of existing data is implied. Use fictional records. The build, tests, offline app, OAuth configuration, storage and releases belong to Hair Stills alone. Read the [development background](development.md) for design history.
 
-## Work and acceptance
+## 0.2.0 local review
+
+Based on `1e2682e`. Compared the [hosted journal](https://hairstills.weopendoers.org/) and the [hosted Menumoir sample](https://menumoir.weopendoers.org/demo#trends) in the in-app browser. The hosted Hair Stills client could still have an older offline shell. Reference behavior came from the running products. No shared code or storage.
+
+| Area | Observed workflow and local adaptation | Verification and limits |
+| --- | --- | --- |
+| Entry and storage | The old account handoff asked for another click. Start Google immediately in the isolated window, with a compact retry. A configured [same-tab callback](renewal.md) can replace that window at entry. Choose and confirm a journal password. Keep earlier secrets valid. | Tested password mismatch, creation, lock and unlock with a disposable journal. Simulated Google cancellation, callback, old snapshots and new [Drive paths](drive.md). A separately encrypted copy leaves the original password intact. |
+| Overview and Journal | Adapt the date selector, tracked values, recent items and log filters to photos. Keep the selected view even if the baseline lacks it. | Reviewed stale selections, missing angles and labels. Verified that hiding notes removes note matches. |
+| Capture and Compare | Keep an explicit review step for optional AI, with manual saving, a dated photo comparison and a split slider. | Tested a fictional capture to selected review and slider input. No provider request or physical camera test. |
+| Trends | Adapt date presets, chart ordering and point selection. Distinguish [33 measurements and ratings](observations.md#trends-in-020) by method, view, evidence and unit. Keep saved reviews and changes beside their sources. | Verified the grid change from 5/25 to 4/25, three-month filtering, haircut rate guard, source navigation and chart drag. Long charts now snap to whole columns. |
+| Chat and Settings | Start with an empty conversation and optional prompts. Group settings in a searchable list with a detail pane on wider screens. | Checked sample prompts and settings search. No paid requests, real Google grants or hardware passkey enrollment. |
+
+Independent cross-reviews covered access, cancellation, Drive, shell upgrades, evidence selection, note visibility and chart grouping. Corrections were rechecked with targeted tests. Integrated verification passed 524 tests and the build manifest. Browser checks used fictional data, 320 × 675 and 390 × 845 phone viewports, 1600 × 900 desktop and the navigation breakpoint at 1119–1121 px. These are simulated phone viewports. A physical phone and the configured Google callback still need verification. Before a future release, verify the target build, review [upgrade instructions](updates.md#upgrading-from-01-to-02) and test provider flows with an isolated QA account. No publication or migration has been performed for this revision.
+
+## Earlier work and acceptance
 
 | Work | Owner | Baseline and expected result | Status and next check |
 | --- | --- | --- | --- |

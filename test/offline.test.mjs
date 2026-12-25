@@ -437,8 +437,11 @@ test('prelaunch version errors leave the last successful build intact', async t 
   }
 });
 
-async function pair(t) {
+async function pair(t, legacy = false) {
   const { src, deployment, root } = await fixture(t);
+  const builder = join(root, 'build.mjs');
+  const currentBuilder = await readFile(builder, 'utf8');
+  if (legacy) await writeFile(builder, currentBuilder.replace('compatibility: 2', 'compatibility: 1'));
   const env = workerEnvironment();
   const scope = 'https://fixture.invalid/updates/';
   const tab = { id: 'main', url: scope, type: 'window' };
@@ -456,6 +459,7 @@ async function pair(t) {
   const firstRelease = await deployment();
   const first = await install();
   await first.lifecycle('activate');
+  if (legacy) await writeFile(builder, currentBuilder);
   const nextCode = 'export const revision = "new";';
   await writeFile(join(src, 'app.mjs'), nextCode);
   await writeFile(join(src, 'parts/new.mjs'), 'export default 1;');
@@ -521,10 +525,89 @@ test('detects tampering before switching, repairs exact bytes and recovers a com
   assert.equal(await message(second, 'rollback', offered.id), 'damaged');
 });
 
+test('format 2 keeps the verified format 1 choice until explicit upgrade and then excludes it from rollback and repair', async t => {
+  const { env, scope, settings, current, offered, second, firstRelease, cache, message, open, nextCode, attempt } = await pair(t, true);
+  const marker = scope + '.offline-format';
+  const selection = scope + '.offline-selection';
+  const legacy = (await settings.get(selection).clone().json()).current;
+  assert.equal(legacy.manifest.compatibility, 1);
+  // Installations older than the independent marker keep their original selection.
+  settings.delete(marker);
+  await second.lifecycle('activate');
+  env.goOffline();
+  assert.equal(await settings.get(marker).clone().text(), '1');
+  assert.equal((await message(second, 'status')).current.id, current.id);
+  assert.equal(await message(second, 'activate', offered.id), 'reload');
+  await message(second, 'cancel');
+  await open(attempt);
+  assert.equal(await second.request('./app.mjs'), source['app.mjs']);
+  const url = scope + 'app.mjs';
+  const good = cache(offered.id).get(url);
+  cache(offered.id).delete(url);
+  assert.equal(await message(second, 'activate', offered.id), 'damaged');
+  assert.equal(await settings.get(marker).clone().text(), '1');
+  cache(offered.id).set(url, good);
+  assert.equal(await message(second, 'activate', offered.id), 'reload');
+  await open(attempt);
+  assert.equal(await second.request('./app.mjs'), nextCode);
+  assert.equal(await settings.get(marker).clone().text(), '2');
+  const upgraded = await settings.get(selection).clone().json();
+  assert.equal(upgraded.current.version, offered.id);
+  assert.equal(upgraded.previous, undefined);
+  assert.ok(cache(current.id));
+  await assert.rejects(env.worker(firstRelease.worker, scope).lifecycle('install'), /Different journal format/);
+  // Even an otherwise valid stale reference must not allow a manual or automatic downgrade.
+  settings.set(selection, Response.json({ ...upgraded, previous: legacy }));
+  assert.equal((await message(second, 'verify')).previous, undefined);
+  assert.equal(await message(second, 'rollback', current.id), 'unavailable');
+  cache(offered.id).delete(url);
+  assert.match(await open(), /Keep your browser data/);
+  assert.equal((await message(second, 'status')).current.id, offered.id);
+});
+
+for (const failure of ['.offline-format', '.offline-selection']) {
+  test('interrupted format upgrade at ' + failure + ' preserves a safe retry', async t => {
+    const { env, scope, settings, current, offered, second, message, open, nextCode, attempt } = await pair(t, true);
+    const selection = scope + '.offline-selection';
+    const marker = scope + '.offline-format';
+    const originalSet = settings.set;
+    assert.equal(await message(second, 'activate', offered.id), 'activating');
+    await second.lifecycle('activate');
+    const before = await settings.get(selection).clone().text();
+    settings.set = function (url, response) {
+      if (url === scope + failure) throw Error('Simulated interrupted cache write');
+      return originalSet.call(this, url, response);
+    };
+    env.goOffline();
+    const page = await open(attempt);
+    assert.match(page, /Keep your browser data/);
+    settings.set = originalSet;
+    assert.equal(await settings.get(selection).clone().text(), before);
+    if (failure === '.offline-format') {
+      assert.equal(await settings.get(marker).clone().text(), '1');
+      assert.equal((await message(second, 'status')).current.id, current.id);
+      await open();
+      assert.equal(await second.request('./app.mjs'), source['app.mjs']);
+      assert.equal(await message(second, 'activate', offered.id), 'reload');
+      await open(attempt);
+    } else {
+      assert.equal(await settings.get(marker).clone().text(), '2');
+      assert.equal(await message(second, 'status'), 'unavailable');
+      const nextPage = await open();
+      assert.match(nextPage, /Keep your browser data/);
+      assert.equal(await settings.get(selection).clone().text(), before);
+      assert.equal(await recoveryAction(nextPage)(second), source['index.html']);
+    }
+    assert.equal(await settings.get(marker).clone().text(), '2');
+    assert.equal((await message(second, 'status')).current.id, offered.id);
+    assert.equal(await second.request('./app.mjs'), nextCode);
+  });
+}
+
 test('a different compatibility number blocks installation even when the app version is identical', async t => {
   const { second, root, install } = await pair(t);
   const path = join(root, 'build.mjs');
-  await writeFile(path, (await readFile(path, 'utf8')).replace('compatibility: 1', 'compatibility: 2'));
+  await writeFile(path, (await readFile(path, 'utf8')).replace('compatibility: 2', 'compatibility: 3'));
   await assert.rejects(install(), /Different journal format/);
   await second.lifecycle('activate');
   assert.equal(await second.request('./app.mjs'), source['app.mjs']);
@@ -582,7 +665,7 @@ for (const damage of ['invalid JSON', 'wrong digest']) {
     assert.ok(await retry(corrective) === source['index.html']);
     assert.ok(await visit('') === source['index.html']);
     assert.equal((await message(corrective, 'status')).current.id, replacement);
-    assert.equal(await settings.get(scope + '.offline-format').clone().text(), '1');
+    assert.equal(await settings.get(scope + '.offline-format').clone().text(), '2');
   });
 }
 
@@ -641,7 +724,7 @@ test('recovery rejects stale, forged and cross-window attempts without replacing
 test('a damaged selection cannot bypass a known different journal format', async t => {
   const { settings, scope, second, offered, install } = await pair(t);
   settings.set(scope + '.offline-selection', new Response('{'));
-  settings.set(scope + '.offline-format', new Response('2'));
+  settings.set(scope + '.offline-format', new Response('3'));
   await assert.rejects(install(), /Different journal format/);
   const page = await second.request('./?recover=' + offered.id, { mode: 'navigate' });
   assert.ok(page.includes('different journal format'));

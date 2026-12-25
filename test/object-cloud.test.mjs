@@ -92,8 +92,11 @@ function simulatedDrive() {
     if (params.has('q')) {
       const query = params.get('q');
       const parent = query.match(/'([^']+)' in parents/)?.[1];
+      const name = query.match(/name = '([^']+)'/)?.[1];
+      const mimeType = query.match(/mimeType = '([^']+)'/)?.[1];
       const props = [...query.matchAll(/key='([^']+)' and value='([^']+)'/g)];
       const matches = [...files.values()].filter(file => !file.trashed &&
+        (!name || file.name === name) && (!mimeType || file.mimeType === mimeType) &&
         (!parent || file.parents.includes(parent === 'root' ? 'my-drive' : parent)) &&
         props.every(([, key, value]) => file.appProperties[key] === value));
       const offset = Number(params.get('pageToken') ?? 0);
@@ -118,8 +121,11 @@ function simulatedDrive() {
     const owned = { ownedByMe: true, shared: false, trashed: false };
     if (pathname === '/drive/v3/files') {
       const folder = JSON.parse(options.body);
-      assert.deepEqual(folder.parents, ['root']);
-      const file = { ...folder, id: 'folder-' + ++sequence, parents: ['my-drive'], ...owned };
+      const parentName = { HairStills: 'OpenDoers', Journals: 'HairStills' }[folder.name];
+      if (parentName) assert.equal(files.get(folder.parents[0]).name, parentName);
+      else assert.deepEqual(folder.parents, ['root']);
+      const parents = parentName ? folder.parents : ['my-drive'];
+      const file = { ...folder, id: 'folder-' + ++sequence, parents, ...owned };
       files.set(file.id, file);
       return Response.json(file);
     }

@@ -27,7 +27,7 @@ The file is **unencrypted**. Photos are off by default. Check **Include reduced 
 
 The file excludes notes, custom labels, review text, identifiers, credentials and original image files. Custom angles use numbers within the selection. Inspect the preview and choose **Download report**, or close it to cancel. If preparation fails, try fewer dates or omit photos. Recheck the selection after a journal change. The report is separate from an encrypted backup. Deleting a check-in cannot remove a downloaded copy.
 
-## Insights
+## Trends
 
 **Monthly review** starts with the latest month containing check-ins. It uses saved dates, independently of the trend range below it. Same-day check-ins count separately but contribute one day. Photo totals count current versions. A single date cannot establish a trend.
 
@@ -37,8 +37,8 @@ The file excludes notes, custom labels, review text, identifiers, credentials an
 
 ## Integration checks
 
-Compare and Insights use the existing mount and cleanup interfaces. Insights passes only the selected `photoIds` and an optional `photoNumbers` object mapping those IDs to one-based report references. Compare uses the selected frames for its own export preview and the shell's `ctx.assertCurrent()` before download. It requires no Settings export of the full journal.
+Compare and Trends use the existing mount and cleanup interfaces. Trends passes only the selected `photoIds` and an optional `photoNumbers` object mapping those IDs to one-based report references. Compare uses the selected frames for its own export preview and the shell's `ctx.assertCurrent()` before download. It requires no Settings export of the full journal.
 
-Set `ctx.chatAvailable` to enable the optional chat action in Compare and in an Insights pair review. Both call `ctx.go('chat', { sessionIds, views })`. The destination must review the selection and require separate confirmation before sending. No notes, shared files, credentials or provider calls are part of this navigation.
+Set `ctx.chatAvailable` to enable the optional chat action in Compare and in a Trends pair review. Both call `ctx.go('chat', { sessionIds, views })`. The destination must review the selection and require separate confirmation before sending. No notes, shared files, credentials or provider calls are part of this navigation.
 
 Run `node --test test/compare*.test.mjs test/insights*.test.mjs` with Node 24.13 or newer on the 24 line. In the integrated shell, check 320 px, 390 × 844 and desktop layouts. Verify the first pair is visible before scrolling, controls wrap at larger text sizes, and the keyboard can select dates, reset alignment, stop playback and return from a source photo.

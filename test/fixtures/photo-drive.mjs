@@ -94,7 +94,8 @@ export function mockDrive({ initial = [], pageSize = 1000 } = {}) {
     assert.equal(url.pathname, '/drive/v3/files');
     const body = JSON.parse(options.body);
     assert.equal(body.mimeType, folderType);
-    assert.deepEqual(body.appProperties, { 'hair-stills': 'photo-export-v1' });
+    const marker = { OpenDoers: 'publisher-folder-v1', HairStills: 'app-folder-v1', Photos: 'photo-folder-v2' }[body.name];
+    assert.deepEqual(body.appProperties, { 'hair-stills': marker ?? 'photo-export-v1' });
     state.writes.push({ method, body });
     const entry = { ...base, ...body };
     files.set(entry.id, entry);

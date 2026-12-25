@@ -1,6 +1,6 @@
 # Observation catalog and research notes
 
-The six groups contain 28 single-session topics and five longitudinal questions. Hair Stills 0.1.0 defines the 33 topics and their response labels in the [metric catalog](../src/metrics.mjs). Topics can overlap. Each describes a specific appearance, personal observation or measurement.
+The six groups contain 28 single-session topics and five longitudinal questions. Hair Stills 0.2.0 defines the 33 topics and their response labels in the [metric catalog](../src/metrics.mjs). Topics can overlap. Each describes a specific appearance, personal observation or measurement.
 
 **Start with five comparison topics.** Prioritize scalp visibility, part width, frontal outline, temple contours and crown coverage. The two temples share one observation definition with separate evidence. In a first session, describe visible features only. Reserve words like "receding" for a comparison with usable prior evidence. Present the photo alongside every observation.
 
@@ -58,6 +58,35 @@ The suggested views are the minimum useful context to try, subject to adequate q
 | 31 | Change in graying | Repeat 16 under similar conditions and record dye or cut changes. |
 | 32 | Growth observations | Use repeated manual lengths and cut history if available. Short strands alone cannot establish regrowth. |
 | 33 | Changes around a routine | Compare selected views before and after an explicitly selected event. Report association only. |
+
+## Trends in 0.2.0
+
+Open **Trends** to see chart cards in the order saved under **Customize**. The first six also appear on Overview. Switch a chart with **Change metric**, or use **Customize** to add, remove or reorder charts. The first view uses the latest year. Select a preset, open the date range, or step by a day. Dates are inclusive local check-in dates. **All** includes the full record. Monthly review below the charts has its own calendar month.
+
+**Record value** adds or updates a value on an eligible check-in. **View readings** includes the individual entries, their sources and available photo comparisons. Select a column to open the exact reading. Choose a category to inspect the dates that contribute to its count. Click an event below a chart to inspect the event. For long series, scroll the chart horizontally. Each slot represents a check-in or a comparison. Equal horizontal spacing does not imply a constant time interval.
+
+### What the numbers mean
+
+| IDs | Quantitative output | Interpretation |
+| --- | --- | --- |
+| 01, 06, 09, 13, 17–20, 22, 27 | 1–5, with a change in levels | The five written anchors for the selected topic describe an appearance. A change of one level means the next label on that scale. |
+| 02, 03, 05, 10, 16, 24 | 1–5 and an optional sample percentage | Mark visible scalp, covering hair, a sparse-looking region, crown hair, gray or white hair, or visible redness at the specified dots. Each topic has its own sample. |
+| 04 | 1–5 and an optional width ratio | Part width at the center of the frame divided by head width along the same line, multiplied by 100. |
+| 07 | Shape counts and shares, plus an optional distance ratio | Distance from the brow midpoint to the center hairline divided by pupil-center spacing, multiplied by 100. The reference may be shorter than the measured distance. |
+| 08 | 1–5 and an optional distance ratio per side | Outer brow tip to the temple edge directly above, divided by visible eye width on the same side, multiplied by 100. Keep the eyes and head angle consistent. |
+| 11, 12, 14, 15, 28 | Count and share of recorded entries per category | Each label has a name and frequency. The saved category index has no numerical order. Curl pattern is self-reported. |
+| 21, 23, 25, 26 | 1–5 self-reported, with a change in levels | Use the written anchors for hair dryness, dandruff concern, scalp oiliness and scalp dryness. |
+| 29, 30, 31 | Difference in levels or percentage points for an individual feature, or a paired AI direction code | 29 draws on 01–06 and 10, 30 on 07–09, and 31 on 16. Check the exact property before interpreting a direction. More visible scalp and more covering hair have different meanings. |
+| 32 | Centimeters, difference in centimeters and optional net change in cm/month | Use the same measuring method and area. For a gap of at least 28 days without a recorded haircut, multiply the latest difference by 30.4375 and divide by elapsed days. A cut on either boundary suppresses the rate. The result describes length change, with no claim about biological growth. |
+| 33 | Difference in levels or percentage points around a routine, or a paired AI direction code | Manual results use the nearest eligible dates strictly before and after a routine event. Saved comparisons must span that event. The event identifies timing only. |
+
+**Grid sampling.** After choosing the description, enable **Measure with a 25-point grid**. The enlarged center covers half the width and half the height of the original frame. Mark only the dots directly on the named feature. Five marked dots mean 5/25 or 20% of sampled points. Zero means the user checked all dots and found no matches. Turn the grid off if the sample cannot be read. Changes use percentage points. This coarse manual estimate describes the sampled frame alone. Glare, clumping, distance and camera angle can change the result.
+
+**Landmark ratios.** Use the same ruler or pixel scale for both distances in the same image. Match framing, expression, head tilt, side, hair tension and landmark placement. Skip the ratio if either landmark is hidden. A ratio gives no absolute distance in millimeters. The grid, ratios and 1–5 scales are personal tracking tools without clinical validation.
+
+**Comparability.** Charts separate angles, photo conditions, sources, AI models and units. Manual changes require distinct, unambiguous dates. Photos with an unknown hair condition may display individual readings without an inferred change. A dash represents a gap or inadequate evidence. Check-in coverage divides usable readings by all check-ins in range. Pair coverage divides scored pairs by candidate pairs for that source. Only matched AI comparisons with adequate evidence are scored. The direction codes are −2 less, −1 possibly less, 0 no clear difference, +1 possibly more and +2 more. They express direction and uncertainty, with no physical magnitude. New single-photo AI estimates preserve their descriptive labels. Their 1–5 display values are derived from these labels alone.
+
+**Compatibility.** The stored level and category indices from older journals keep their definitions. Manual grid or landmark data adds an optional measurement to the original photo observation. Earlier clients may reject journals with those fields. Update all devices before saving measurements and keep an encrypted backup. Readable exports preserve the original label indices and include the measurement method and percentage. Grid positions are numbered 0–24 in row-major order. Distances remain in the chosen ruler units. The app sends no measurement requests to an AI provider.
 
 ## Reading saved values
 

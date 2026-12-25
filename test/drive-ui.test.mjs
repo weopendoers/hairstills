@@ -27,7 +27,7 @@ test('sign-in opens without an opener and abort closes its one-time channel', as
   assert.equal(channel.name, 'hair-stills-login-' + opened[0].split('#')[1]);
   channel.onmessage({data:{type:'ready'}});
   controller.abort();
-  await assert.rejects(pending, /canceled/);
+  await assert.rejects(pending, { canceled: true, message: 'Google sign-in canceled.' });
   assert.deepEqual(sent, ['start','close']);
   assert.equal(channel.closed, true);
   assert.equal(channel.onmessage, null);
@@ -411,20 +411,14 @@ test('Google sign-in starts in the button gesture and a saved slot bypasses Driv
   assert.doesNotMatch(text(root), /Could not open/);
 });
 
-test('a new Google journal requires sync consent and successful recovery setup, with retry', async t => {
+test('a new Google journal offers a single password form with sync consent and retry', async t => {
   const { root } = rootAndHead();
   mockGlobal(t, 'document', { createElement: tag => new Element(tag) });
   const account = fictionalAccount();
-  let ready, attempts = 0, opened = false, consent;
+  let attempts = 0, opened = false, consent;
   const cleanup = mountGoogleStart(root, {
     client: 'fictional', signal: new AbortController().signal, authorize: async () => account,
     connect: () => ({ async listJournals() { return []; } }),
-    mountRecovery(container, { onReady, signal }) {
-      assert.equal(container.parent.tagName, 'section');
-      assert.equal(signal.aborted, false);
-      container.replaceChildren(new Element('form'));
-      ready = onReady;
-    },
     async createVault(secret, journal, owner) {
       assert.equal(owner, account);
       assert.equal(secret, 'fictional secret');
@@ -436,15 +430,23 @@ test('a new Google journal requires sync consent and successful recovery setup, 
   });
   t.after(cleanup);
   await activate(button(root, 'Choose Google account'));
-  assert.equal(ready, undefined);
   assert.match(text(root), /turns on encrypted sync/);
-  await activate(button(root, 'Create and sync journal'));
+  assert.match(text(root), /My Drive\/OpenDoers\/HairStills\/Journals/);
+  assert.ok(button(root, 'Create and sync journal'));
   assert.equal(attempts, 0);
   assert.equal(walk(root).filter(el => el.tagName === 'form').length, 1);
-  await assert.rejects(ready('fictional secret'), /simulated failure/);
+  const fields = walk(root).filter(el => el.type === 'password');
+  assert.equal(fields.length, 2);
+  fields[0].value = 'fictional secret';
+  fields[1].value = 'fictional typo';
+  await submit(root);
+  assert.equal(attempts, 0);
+  fields[1].value = fields[0].value;
+  await submit(root);
+  assert.equal(attempts, 1);
   assert.equal(opened, false);
   assert.equal(consent, undefined);
-  await ready('fictional secret');
+  await submit(root);
   assert.equal(opened, account);
   assert.equal(consent.enabled, true);
   assert.equal(consent.accountId, account.accountId);
@@ -601,6 +603,9 @@ test('export review through real cloud upload keeps selection, receipts and conf
   assert.ok(button(root, 'Upload 1 photo'));
   assert.match(text(root), /Last export to fictional@example.invalid/);
   assert.equal(server.state.writes.filter(item => item.bytes).length, 2);
+  // The synthetic folders lack owner IDs. Wait for the read-only verification
+  // to finish before tearing down this account and its document.
+  await t.waitFor(() => assert.match(text(root), /Could not verify the JPEG folder/));
 });
 
 test('a stale Get HD button cannot turn a deleted preview into a fresh import', async t => {
@@ -773,3 +778,75 @@ test('pause takes effect before a pending photo list returns',async t=>{
   assert.match(text(root),/sync paused/)
   wait.resolve([])
 })
+
+test('a Google return never triggers a second sign-in and cancel returns to the locked view', async t => {
+  const { root } = rootAndHead();
+  mockGlobal(t, 'document', { createElement: tag => new Element(tag) });
+  const account = fictionalAccount();
+  let requests = 0, backs = 0;
+  const cleanup = mountGoogleStart(root, {
+    signal: new AbortController().signal, client: 'fictional', autoStart: true,
+    returned: account,
+    async authorize() { requests++; throw Object.assign(Error(), { canceled: true }); },
+    connect: () => ({ listJournals: async () => [] }),
+    onBack() { backs++; },
+  });
+  t.after(cleanup);
+  await new Promise(setImmediate);
+  assert.ok(button(root, 'Create and sync journal'));
+  assert.equal(requests, 0);
+  const password = walk(root).find(node => node.type === 'password');
+  password.value = 'fixture example';
+  await activate(button(root, 'Change Google account'));
+  await new Promise(setImmediate);
+  assert.equal(password.value, '');
+  assert.equal(requests, 1);
+  assert.equal(backs, 1);
+});
+
+test('an isolated sign-in window opens Google immediately and exposes retry only if blocked', async t => {
+  const { registerHooks } = await import('node:module');
+  const source = new URL('../src/signin.mjs', import.meta.url);
+  const hooks = registerHooks({ resolve(specifier, context, next) {
+    if (context.parentURL === source.href && specifier === './config.mjs') {
+      return { shortCircuit: true, url: 'data:text/javascript,export const GOOGLE_CLIENT_ID="fictional"' };
+    }
+    return next(specifier, context);
+  } });
+  t.after(() => hooks.deregister());
+  const states = { state: {}, choose: { disabled: true, hidden: true }, cancel: {} };
+  let channel, calls = 0, closed = false;
+  const sent = [];
+  mockGlobal(t, 'location', { hash: '#' + crypto.randomUUID(), pathname: '/signin' });
+  mockGlobal(t, 'document', { getElementById: id => states[id] });
+  mockGlobal(t, 'history', { replaceState() {} });
+  mockGlobal(t, 'BroadcastChannel', class {
+    constructor() { channel = this; }
+    postMessage({ type }) { sent.push(type); }
+    close() { closed = true; }
+  });
+  mockGlobal(t, 'window', Object.assign(new EventTarget(), {
+    close() {},
+    google: { accounts: { oauth2: {
+      initTokenClient(options) {
+        return { requestAccessToken() {
+          calls++;
+          options.error_callback({ type: calls === 1 ? 'popup_failed_to_open' : 'popup_closed' });
+        } };
+      },
+    } } },
+  }));
+  await import(source.href);
+  t.after(() => states.cancel.onclick());
+  assert.deepEqual(sent, ['ready']);
+  assert.equal(calls, 0);
+  await channel.onmessage({ data: { type: 'start' } });
+  assert.equal(calls, 1);
+  assert.equal(states.choose.hidden, false);
+  await channel.onmessage({ data: { type: 'start' } });
+  assert.equal(calls, 1);
+  await states.choose.onclick();
+  assert.equal(calls, 2);
+  assert.equal(closed, true);
+  assert.deepEqual(sent, ['ready', 'cancel']);
+});

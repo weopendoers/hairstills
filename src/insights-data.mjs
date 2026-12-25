@@ -43,14 +43,14 @@ export function insightsData(journal) {
     for (const [index, event] of (session.events ?? []).entries()) {
       events.push({ ...event, index, session })
     }
-    for (const { metric, view, value } of session.observations ?? []) {
+    for (const { metric, view, value, measure } of session.observations ?? []) {
       const definition = METRIC_BY_ID[metric]
       if (!validObservationValue(definition, value) || definition.kind === 'change') continue
       const photo = session.photos[view]
       if (definition.source === 'photo' && (!definition.views.includes(view) || !photo)) continue
       if (view && !definition.views.includes(view)) continue
       entries.push({
-        metric, view, value, session, source: definition.kind === 'length' ? 'Measured' :
+        metric, view, value, ...(measure ? { measure } : {}), session, source: definition.kind === 'length' ? 'Measured' :
           definition.source === 'self' ? 'Self-reported' : 'Manual',
         frames: photo ? [photos.get(photo.id)] : [],
       })
