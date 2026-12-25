@@ -28,7 +28,18 @@ Update a row with the reviewed revision, observed result and next action at each
 | I3. Later choices | Assistant and lead | Opt-in encrypted chat history, export and sync, retention, additional providers, budgets and local response repair. | [Local history](private-data.md) passed on f2e5d8c including consent, navigation, deletion and lock. No cloud history, additional provider, budget enforcement or automatic repair. |
 | R1. Updates | Updates | Protect pending work, verify offline files, compatible recovery, durable update choices and standalone 0.x build. | Independent review passed on 86ecea5. Simulated recovery, skip, rollback, interrupted activation and private writes. Old and newly installed clients still need device checks. |
 | R2. Integrated verification | Lead | Run isolated tests, build and checksums. Check responsive and keyboard workflows, wrong accounts, offline restarts, restore, quota and privacy. | At 1dcafaf both the working checkout and an isolated Git archive passed 460 tests with no skips. Build `fbd5d0574eda` without Google configuration. All 80 assets verified. See the browser sample and R3 limitations. |
-| R3. Real devices and providers | Lead | Dedicated QA Google sign-in, upload, readback, second-device restore, permission expiry, physical cameras and device verification. | Unverified. No personal data or paid requests. |
+| R3. Real devices and providers | Lead | Dedicated QA Google sign-in, upload, readback, second-device restore, permission expiry, physical cameras and device verification. | See the next round below. Separate browser origins exercise different storage on one machine. Physical devices remain open. |
+
+## Provider and recovery follow-up
+
+| Check | Owner | Evidence and next step |
+| --- | --- | --- |
+| Google authorization | Lead and access reviewer | The live site reached Google but failed with 400 origin_mismatch before account selection. Confirmed only the pilot origin was registered on the matching web client. With owner approval added the canonical HTTPS origin and two loopback origins on ports 47639 and 47640. Saved and read back all four. Recheck both live and local login. |
+| Real photo export and journal restore | Lead and Drive reviewer | Prepared isolated clients for 19a06b4, configured build `f7c8ceaaea00`. Verify account selection, a fictional JPEG, a fresh read and both directions of journal sync. |
+| Local and offline recovery | Access and reconcile | a66edae isolates damaged original headers. Independent review passed for offline restart and an overlapping save on 0decf69. A simulated remote held each reply and the client waited for both confirmations. |
+| Batch import | Capture | Independent review passed on 1b3df96. Date confirmation, skip, duplicate warnings and draft recovery covered. |
+| Export folder and size | Photos and objects | Review of 19fff4b found a stale grant after a folder check returned 401. Correction requested. Verify 2e9cb7e against real backup sizes. |
+| Previously installed pilot | Lead | The old pilot origin offered an update but reported it could not finish. Reload showed the pilot. No journal was opened there. |
 
 ## Browser evidence
 
