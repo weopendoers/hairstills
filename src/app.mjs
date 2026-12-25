@@ -251,7 +251,7 @@ function gate(mode=existing?'unlock':'home',connection=null){
       loginBusy=true
       try{
         const vault=await create(secret,emptyJournal(),profile)
-        if(signal.aborted){vault.close();return}
+        if(signal.aborted){vault.close();void refreshOpening();return}
         existing=true
         enter(vault,vault.journal)
         navigator.storage?.persist?.().catch(()=>{})
@@ -289,7 +289,7 @@ function gate(mode=existing?'unlock':'home',connection=null){
       const password=byId('password').value
       const signal=controller.signal
       const vault=importing?await restore(byId('file').files[0],password,profile):await unlock(password,profile)
-      if(signal.aborted){vault.close();return}
+      if(signal.aborted){vault.close();void refreshOpening();return}
       existing=true
       enter(vault,vault.journal,connection?.expires>Date.now()?connection:null)
       if(importing) navigator.storage?.persist?.().catch(()=>{})
@@ -330,7 +330,7 @@ function googleStart(){
     getCheckpoint:id=>checkpoint(target.slot?vaultDatabase(target)+':'+id:id),
     onBack:()=>{if(!signal.aborted){restoreSelection();gate()}},
     onOpen:(vault,connection)=>{
-      if(signal.aborted){vault.close();return}
+      if(signal.aborted){vault.close();void refreshOpening();return}
       profile=target
       existing=true
       enter(vault,vault.journal,connection)
@@ -360,7 +360,7 @@ function enter(vault,journal,connection){
     rememberProfile(profile)
     if(vault.sealPrivate){
       current.privateData=createPrivateData(vault,lifetime.signal)
-      void current.privateData.record('unlock')
+      void current.privateData.activity().catch(()=>{})
     }
     current.sync=createJournalSync({
       persistence:checkpoint(vault.storageId??vault.journalId),
@@ -415,6 +415,20 @@ document.addEventListener('visibilitychange',()=>{
   checkVisibility(document.hidden)
   if(!document.hidden)void updates.check()
 })
+// A committed create or restore may outlive a pagehide. Only replace the
+// untouched welcome screen, never interrupt another sign-in or reopen a vault.
+async function refreshOpening(){
+  if(account||activeView?.gate!=='home')return
+  const view=controller.signal
+  try{
+    const saved=await exists(profile)
+    if(!view.aborted&&saved&&!account){
+      existing=true
+      gate('unlock')
+    }
+  }catch{if(!view.aborted)notify('Could not check browser storage. Reload before creating a journal.')}
+}
+window.addEventListener('pageshow',()=>void refreshOpening())
 window.addEventListener('pagehide',()=>{
   if(account)return lock()
   restoreSelection()

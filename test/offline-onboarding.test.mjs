@@ -40,7 +40,7 @@ class Element {
   }
 }
 
-async function fixture(t,{configured,existing=false,linked=false}){
+async function fixture(t,{configured,existing=false,linked=false,install}){
   const root=new Element()
   root.innerHTML=index
   const get=id=>root.find(id)
@@ -52,6 +52,7 @@ async function fixture(t,{configured,existing=false,linked=false}){
   let storage={enabled:linked,result:{kind:linked?'reconnect':'off'}}
   const appFixture={
     exists:async()=>existing,
+    restore:async()=>{await install();existing=true;return {close(){},journal:emptyJournal()}},
     unlock:async()=>{unlockCount++;return {journal:emptyJournal()}},
     createJournalSync({drive}){
       account=drive
@@ -80,7 +81,7 @@ async function fixture(t,{configured,existing=false,linked=false}){
   const modules={
     './access.mjs':'export function mountRecovery(root){root.textContent="Save your recovery key";return ()=>{}}',
     './config.mjs':`export const GOOGLE_CLIENT_ID = ${JSON.stringify(configured?'fixture-client':'')}`,
-    './vault.mjs':'export const {exists,unlock}=globalThis.appFixture; export const create=()=>{},restore=()=>{}',
+    './vault.mjs':'export const {exists,unlock,restore}=globalThis.appFixture; export const create=()=>{}',
     './sample.mjs':'export const study=()=>{},sample=()=>{}',
     './sync.mjs':'export const {createJournalSync,mountSync,mountGoogleStart}=globalThis.appFixture',
   }
@@ -188,4 +189,23 @@ test('pagehide leaves setup and discards a late Google journal',async t=>{
   assert.equal(closed,true)
   assert.ok(app.get('start'))
   assert.equal(app.connection(),undefined)
+})
+
+test('a late restore after pagehide returns to unlock without opening the journal',async t=>{
+  const barrier=Promise.withResolvers()
+  const app=await fixture(t,{configured:true,install:()=>barrier.promise})
+  app.get('restore').onclick()
+  app.get('file').files=[new Blob(['fixture'])]
+  app.get('password').value='fictional password'
+  app.get('auth').onsubmit({preventDefault(){}})
+  window.dispatchEvent(new Event('pagehide'))
+  window.dispatchEvent(new Event('pageshow'))
+  await setImmediate()
+  assert.ok(app.get('start'))
+  barrier.resolve()
+  await setImmediate()
+  assert.ok(app.get('password'))
+  assert.equal(app.get('start'),undefined)
+  assert.equal(app.get('password').value,'')
+  assert.equal(app.counts().unlockCount,0)
 })
