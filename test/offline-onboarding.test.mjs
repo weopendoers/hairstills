@@ -25,6 +25,8 @@ class Element {
   }
 
   append(...children){this.children.push(...children)}
+  get firstElementChild(){return this.children[0]}
+  get lastElementChild(){return this.children.at(-1)}
   replaceChildren(){this.innerHTML=''}
   querySelectorAll(){return []}
   querySelector(){return new Element()}
@@ -54,7 +56,8 @@ async function fixture(t,{configured,existing=false,linked=false,install}){
     exists:async()=>existing,
     restore:async()=>{await install();existing=true;return {close(){},journal:emptyJournal()}},
     unlock:async()=>{unlockCount++;return {journal:emptyJournal()}},
-    createJournalSync({drive}){
+    createJournalSync({drive,onRemoteChange}){
+      appFixture.pull=onRemoteChange
       account=drive
       return {
         changed:()=>changeCount++,busy:()=>false,mountStatus(){},close(){},
@@ -97,6 +100,7 @@ async function fixture(t,{configured,existing=false,linked=false,install}){
 
   return {
     get,
+    pull:()=>appFixture.pull(),
     main:()=>get('main').markup,
     counts:()=>({openedGoogle,openedSync,unlockCount,changeCount}),
     connection:()=>account?.connection,
@@ -174,6 +178,38 @@ test('a linked journal opens offline and updates the account label when reconnec
   assert.equal(app.get('global-sync-label').textContent,'Synced')
   assert.equal(app.get('storage-mode').textContent,'Google Drive · sample@example.invalid')
   assert.equal(app.get('cloud').textContent,'Manage Drive sync')
+})
+
+test('a remote pull refreshes an idle home but keeps active views and pending interactions',async t=>{
+  const app=await fixture(t,{configured:true,existing:true,linked:true})
+  await app.unlock()
+  const main=app.get('main')
+  document.activeElement=main
+  window.scrollY=0
+  const first=app.get('new')
+  app.pull()
+  const second=app.get('new')
+  assert.notEqual(first,second)
+  assert.equal(app.get('journal-change').hidden,true)
+  for(const [target,key,value] of [
+    [document,'activeElement',second],[window,'scrollY',50],[app.get('message'),'open',true],
+    [main,'querySelectorAll',()=>[{}]],[document,'getSelection',()=>({isCollapsed:false})],
+    [document,'hidden',true],
+  ]){
+    const was=target[key]
+    target[key]=value
+    app.pull()
+    assert.equal(app.get('new'),second)
+    assert.equal(app.get('journal-change').hidden,false)
+    target[key]=was
+  }
+  document.dispatchEvent(new Event('visibilitychange'))
+  assert.notEqual(app.get('new'),second)
+  assert.equal(app.get('journal-change').hidden,true)
+  app.get('cloud').onclick()
+  app.pull()
+  assert.equal(app.counts().openedSync,1)
+  assert.equal(app.get('journal-change').hidden,false)
 })
 
 test('pagehide leaves setup and discards a late Google journal',async t=>{

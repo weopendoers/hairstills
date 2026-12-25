@@ -380,7 +380,7 @@ function enter(vault,journal,connection){
         if(account!==current)return
         current.remoteRevision++
         changes?.postMessage('changed')
-        renderJournalNotice()
+        if(!refreshIdleJournal())renderJournalNotice()
       },
     })
     if(current.privateData){
@@ -423,7 +423,10 @@ function lock(){
 }
 document.addEventListener('visibilitychange',()=>{
   checkVisibility(document.hidden)
-  if(!document.hidden)void updates.check()
+  if(!document.hidden){
+    refreshIdleJournal()
+    void updates.check()
+  }
 })
 // A committed create or restore may outlive a pagehide. Only replace the
 // untouched welcome screen, never interrupt another sign-in or reopen a vault.
@@ -553,6 +556,17 @@ function showPage(page,options){
   renderJournalNotice()
   renderUpdates()
   main.focus({preventScroll:true})
+}
+// A completed pull should not leave an idle journal showing the previous
+// check-in under a Synced badge. Preserve open controls and reading position.
+function refreshIdleJournal(){
+  if(!account||activeView?.page!=='journal'||activeView.revision===account.remoteRevision||
+      stale||document.hidden||beforeLeave||pendingJobs||dialog.open||updateState.applying||
+      window.scrollY!==0||main.querySelectorAll('details[open]').length||
+      (document.activeElement!==main&&document.activeElement!==document.body)||
+      document.getSelection?.()?.isCollapsed===false)return false
+  showPage('journal',activeView.options)
+  return true
 }
 function renderJournalNotice(){
   const notice=byId('journal-change')
