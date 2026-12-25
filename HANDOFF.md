@@ -70,6 +70,18 @@ They reviewed the findings and approved this work:
 | D4 | New journals accept 6-character passwords, while encrypted copies can be stored in Drive and attacked offline. PBKDF2 uses 600,000 iterations. |
 | D5 | There are 33 extra worktrees and about 50 local branches. `git cherry main` finds patches absent from `main` on only seven: `feat/optional-ai-review`, `feat/readable-drive-backups`, `fix/shared-drive-parent`, `hs/assistant`, `hs/retention`, `polish/lead` and `release/readable-photos-0.9`. Those may still have landed in another form. |
 
+### E. Found by the baseline testers
+
+| # | Finding | Package |
+| --- | --- | --- |
+| E1 | Files set on the photo field without first opening the picker were ignored without a message. A person using the button was not affected. Fixed in `6e2ea0b`. | 0 |
+| E2 | A note or hair length cannot be saved without a photo, and the page does not say so. Hair length is hard to find. | 1B, 1C |
+| E3 | The Trends headline shows the change since the previous check-in beside a one-year range. | 1C |
+| E4 | Opening Zoom in Compare pushes the photos off the screen. | 1A |
+| E5 | Check-in reminders do not remind anyone. | 1D |
+| E6 | The welcome, Chat and Settings pages use technical terms. Chat asks for a key only after the question is written. | 1D, 2A |
+| E7 | The search icon in Journal does not place the cursor in the search box. "Forgot password?" tells a locked-out person to unlock. Example angles ignore the chosen template. | Lead |
+
 ### Not checked
 
 Physical cameras and touch, installed PWAs, live Google Drive, passkeys, and real AI replies. The local build has no Google client ID, so Drive screens were not seen. Desktop got only a brief look at Overview. Add new findings to this file.
@@ -190,12 +202,12 @@ Update this after each step. Put evidence in [docs/progress.md](docs/progress.md
 
 | Step | Status | Branch and commit | Unit and browser tests | User test | Open items |
 | --- | --- | --- | --- | --- | --- |
-| 0 Foundations | Baseline user test running | `fix/real-features` | 766 unit, 4 browser (Chrome, 2 sizes) pass | Pending | Playwright 1.66.1, Apache-2.0 |
-| 1A Compare and gallery | Not started | | | | |
-| 1B Capture | Not started | | | | |
-| 1C Trends | Not started | | | | |
-| 1D Settings and sample | Not started | | | | |
-| 1E Release checks | Not started | | | | |
+| 0 Foundations | Done | `fix/real-features` `6e2ea0b` | 766 unit, 6 browser (Chrome, 2 sizes) pass | Two baseline reports on 0.10.0, see [progress](docs/progress.md) | Backup files not opened by testers |
+| 1A Compare and gallery | In progress | `fix/compare-touch` | | | |
+| 1B Capture | In progress | `fix/capture-angles` | | | |
+| 1C Trends | In progress | `fix/trends-focus` | | | |
+| 1D Settings and sample | In progress | `fix/settings-groups` | | | |
+| 1E Release checks | In progress | `fix/release-checks` | | | |
 | 1 Lead items and integration | Not started | | | | |
 | 2A Chat | Not started | | | | |
 | 2B Passwords | Not started | | | | |
