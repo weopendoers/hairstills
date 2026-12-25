@@ -1,4 +1,5 @@
 import { METRICS, METRIC_BY_ID, validObservationValue } from './metrics.mjs'
+import { evidenceJournal } from './compare.mjs'
 import { openSelection, selectionSource } from './compare-selection.mjs'
 import { today, removeHistoryPhoto } from './shared.mjs'
 import { directionFor, metricApplies } from './ai-observations.mjs'
@@ -217,11 +218,34 @@ export function mountInsights(root, ctx) {
     return figure
   }
 
+  function evidenceButton(label, frames, report) {
+    const selection = sourceSelection(frames, report)
+    const original = evidenceJournal(journal, selection)
+    const source = selectionSource(original, journal)
+    const saved = report && JSON.stringify(report)
+    // Both evidence lookups omit missing photos. Never accept the surviving subset.
+    const complete = (!report || report.photoIds.every(id => data.photos.has(id))) &&
+      frames.every(frame => original.sessions.some(row =>
+        row.sourceSessionId === frame.sessionId && row.photos[frame.view] === frame.photo))
+
+    return button(label, () => {
+      if (ctx.signal.aborted) return
+      const current = ctx.get()
+      const reviewMatches = !report || current.reports.some(item => item.id === report.id && JSON.stringify(item) === saved)
+      if (!complete || !reviewMatches ||
+          !source.matches(evidenceJournal(current, selection), original.sessions, selection.views, current)) {
+        dialog.close()
+        ctx.notify('The review or source photos changed. Refresh Insights and check your selection.')
+        return
+      }
+      ctx.go('compare', selection)
+    })
+  }
+
   function evidenceActions(frames, report) {
     const actions = node('div', undefined, 'row')
     if (frames.length) {
-      actions.append(button(frames.length > 1 ? 'Open in Compare' : 'Open source photo', () =>
-        ctx.go('compare', sourceSelection(frames, report))))
+      actions.append(evidenceButton(frames.length > 1 ? 'Open in Compare' : 'Open source photo', frames, report))
     }
     return actions
   }
@@ -281,8 +305,7 @@ export function mountInsights(root, ctx) {
     content.append(node('p', report.text, 'hm-text'))
     const actions = node('div', undefined, 'row')
     if (frames.length) {
-      actions.append(button(frames.length > 1 ? 'Compare source photos' : 'View source photo',
-        () => ctx.go('compare', sourceSelection(frames, report))))
+      actions.append(evidenceButton(frames.length > 1 ? 'Compare source photos' : 'View source photo', frames, report))
     }
     actions.append(button('Delete review', () => confirm('Delete this review?',
       'This permanently deletes the review from this journal. Its source photos stay in the journal.',

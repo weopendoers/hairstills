@@ -242,7 +242,7 @@ test('empty monthly review leads to a manual check-in', t => {
   assert.deepEqual(navigation, [['capture', undefined]])
 })
 
-test('a monthly finding keeps original report numbers without expanding its evidence subset', t => {
+function findingJournal() {
   const journal = emptyJournal()
   const photo = id => ({ id, blob: new Blob(['fictional'], { type: 'image/jpeg' }) })
   journal.sessions = ['a', 'b'].map((id, i) => ({
@@ -255,9 +255,17 @@ test('a monthly finding keeps original report numbers without expanding its evid
     findings: [{ metric: '10', view: 'crown', value: 2, comparability: 'matched',
       uncertainty: 'low', issues: [], photoIds: ['a-crown', 'b-crown'] }],
   }]
-  const { root, navigation } = mountFixture(t, journal)
+  return journal
+}
+
+function openFinding(root) {
   const month = root.querySelector('.hm-insights-month')
   labeled(month, 'strong', 'Crown coverage · No clear difference').parentElement.dispatchEvent(new Event('click'))
+}
+
+test('a monthly finding keeps original report numbers without expanding its evidence subset', t => {
+  const { root, navigation } = mountFixture(t, findingJournal())
+  openFinding(root)
   assert.ok(labeled(root, 'strong', 'P3 · Crown · Jun 1, 2026'))
   assert.ok(labeled(root, 'strong', 'P4 · Crown · Jun 2, 2026'))
   click(root, 'Open in Compare')
@@ -268,6 +276,76 @@ test('a monthly finding keeps original report numbers without expanding its evid
   click(root, 'Read saved review')
   click(root, 'Compare source photos')
   assert.deepEqual(navigation[1][1].photoNumbers, { 'a-top': 1, 'b-top': 2, 'a-crown': 3, 'b-crown': 4 })
+})
+
+test('a monthly finding cannot open only P4 after sync removes the P3 check-in and review', t => {
+  const journal = findingJournal()
+  const { root, navigation, messages } = mountFixture(t, journal)
+  openFinding(root)
+  journal.sessions.shift()
+  journal.reports = []
+  click(root, 'Open in Compare')
+  assert.deepEqual(navigation, [])
+  assert.match(messages[0], /Refresh/)
+  assert.equal(root.querySelector('dialog').open, false)
+})
+
+test('a finding rejects a replaced photo even when its ID and review are unchanged', t => {
+  const journal = findingJournal()
+  const { root, navigation, messages } = mountFixture(t, journal)
+  openFinding(root)
+  journal.sessions[0].photos.crown.blob = new Blob(['replacement'])
+  click(root, 'Open in Compare')
+  assert.deepEqual(navigation, [])
+  assert.match(messages[0], /Refresh/)
+})
+
+test('a saved review cannot open after deletion even if all photos remain', t => {
+  const journal = findingJournal()
+  const { root, navigation, messages } = mountFixture(t, journal)
+  openFinding(root)
+  click(root, 'Read saved review')
+  journal.reports = []
+  click(root, 'Compare source photos')
+  assert.deepEqual(navigation, [])
+  assert.match(messages[0], /Refresh/)
+})
+
+test('a finding rejects changed P numbers in a same-ID review', t => {
+  const journal = findingJournal()
+  const { root, navigation, messages } = mountFixture(t, journal)
+  openFinding(root)
+  journal.reports[0].photoIds.reverse()
+  click(root, 'Open in Compare')
+  assert.deepEqual(navigation, [])
+  assert.match(messages[0], /Refresh/)
+})
+
+test('a saved review already missing a source cannot open a partial comparison', t => {
+  const journal = findingJournal()
+  delete journal.sessions[0].photos.top
+  const { root, navigation, messages } = mountFixture(t, journal)
+  openFinding(root)
+  click(root, 'Read saved review')
+  click(root, 'Compare source photos')
+  assert.deepEqual(navigation, [])
+  assert.match(messages[0], /Refresh/)
+})
+
+test('a saved review keeps earlier versions and blocks a missing historical photo', t => {
+  const journal = findingJournal()
+  const first = journal.sessions[0]
+  first.history = [{ view: 'top', photo: first.photos.top, date: first.date, condition: 'wet' }]
+  first.photos.top = { id: 'retake', blob: new Blob(['new']) }
+  const { root, navigation, messages } = mountFixture(t, journal)
+  openFinding(root)
+  click(root, 'Read saved review')
+  click(root, 'Compare source photos')
+  assert.deepEqual(navigation[0][1].photoIds, ['a-top', 'b-top', 'a-crown', 'b-crown'])
+  first.history = []
+  click(root, 'Compare source photos')
+  assert.equal(navigation.length, 1)
+  assert.match(messages[0], /Refresh/)
 })
 
 test('Insights rejects a renamed custom angle and changed same-ID Blob before handoff', t => {
