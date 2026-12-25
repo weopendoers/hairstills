@@ -1441,7 +1441,10 @@ export function mountCapture(root, ctx) {
         refreshShot()
       }
     }
-    shotFeedback.replaceChildren(shotStatus, recovery)
+    // Hiding the page also ends up here. Moving a focused button would lose keyboard focus.
+    if (![shotStatus, recovery].every(node => shotFeedback.contains(node))) {
+      shotFeedback.replaceChildren(shotStatus, recovery)
+    }
     liveGuide.open = false
     preview.hidden = !draft.photos[selected]
     refreshInstructions()

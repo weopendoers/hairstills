@@ -185,3 +185,28 @@ test('adds a sample photo without moving the page or repeating the action', asyn
   await expect(page).toHaveTitle('Hair Stills · Capture');
   await expect(page.getByRole('button', { name: 'Front, photo added' })).toBeAttached();
 });
+
+test('keeps keyboard focus on a photo action when the page is hidden and shown', async ({ page }) => {
+  await openSample(page);
+  await visit(page, 'Capture');
+  await page.getByRole('button', { name: 'Add sample photo' }).click();
+  await expect(page.getByAltText('Front photo')).toBeVisible();
+  const remove = page.getByRole('button', { name: 'Delete photo' });
+  await page.getByRole('button', { name: 'Try camera' }).focus();
+  await page.keyboard.press('Tab');
+  await expect(remove).toBeFocused();
+  // Playwright pages never become hidden, so report the state a tab switch would.
+  await page.evaluate(() => {
+    for (const state of ['hidden', 'visible']) {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: state });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }
+  });
+  await expect(remove).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.locator('.capture-details > summary')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.locator('summary', { hasText: 'Discard draft' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'Save check-in' })).toBeFocused();
+});
