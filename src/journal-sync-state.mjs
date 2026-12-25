@@ -49,8 +49,9 @@ export function checkpoint(id, database = globalThis.indexedDB) {
 
   return {
     read: () => transact('readonly', value => value),
-    write: (previous, value, signal) => transact('readwrite', (current, store) => {
+    write: (previous, value, signal, validate) => transact('readwrite', (current, store) => {
       signal?.throwIfAborted();
+      validate?.();
       if (current?.stamp !== previous?.stamp) {
         throw new JournalSyncError('CHECKPOINT_CHANGED', 'Journal sync changed in another tab. Try again.');
       }

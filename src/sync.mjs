@@ -400,7 +400,7 @@ function mountJournalControls(root,sync,drive,signal,run){
     pause.disabled=true
     status.textContent='Pausing journal sync…'
     try{
-      await sync.configure(false,signal)
+      await sync.configure(false)
       if(!signal.aborted)status.textContent=sync.read().enabled?'Could not pause. Try again.':'Journal sync paused on this browser.'
     }catch{
       if(!signal.aborted)status.textContent='Could not pause. Check storage and try again.'

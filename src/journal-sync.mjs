@@ -19,7 +19,7 @@ export function createJournalSync({
   const lifetime = new AbortController();
   const active = signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal;
   const listeners = new Set();
-  let stale = false;
+  let stale = false, pauseError = false;
   let state, inventory, result = { kind: 'loading' }, job, photoJob, photoStatus = '', queued = false;
   let timer, expiry, editedAt = 0, configuring = false;
   let failures = 0, retryAt = 0, followUps = 0;
@@ -29,6 +29,7 @@ export function createJournalSync({
   let journalController = new AbortController();
 
   function pendingResult() {
+    if (pauseError) return { kind: 'error', text: 'Stopped here. Pause could not be saved. Retry before leaving this browser.' };
     if (!state?.enabled) return { kind: 'off' };
     if (!drive.connection || drive.connection.accountId !== state.accountId) return { kind: 'reconnect' };
     if (!availability()) return { kind: 'offline' };
@@ -69,7 +70,7 @@ export function createJournalSync({
   }
   function schedule(delay = 0) {
     clearTimeout(timer);
-    if (stale || active.aborted || pausedAfterFailure()) return;
+    if (stale || pauseError || active.aborted || pausedAfterFailure()) return;
     // Focus, online events and local saves share the same retry deadline.
     timer = setTimeout(() => { void runNow(); }, Math.max(delay, retryAt - Date.now()));
   }
@@ -108,39 +109,56 @@ export function createJournalSync({
   }
 
   async function configure(enabled, consent = active) {
-    await ready;
-    const pending = AbortSignal.any([active, consent]);
-    pending.throwIfAborted();
-    if (configuring) return;
+    active.throwIfAborted();
+    consent.throwIfAborted();
+    if (configuring) throw new JournalSyncError('BUSY', 'Wait for the current sync choice to finish.');
+    // Turning sync on requires a live view and the original connection.
+    // An explicit stop survives navigation and releases no journal content.
+    const current = drive.connection;
+    const pending = enabled ? AbortSignal.any([active, consent, connectionController.signal]) :
+      new AbortController().signal;
+    function checkChoice() {
+      pending.throwIfAborted();
+      if (enabled && (stale || !current?.accountId || drive.connection !== current ||
+          !Number.isFinite(current.expires) || current.expires <= Date.now())) {
+        throw new JournalSyncError('ACCOUNT', 'Reopen the journal and reconnect your account first.');
+      }
+    }
     configuring = true;
     try {
       if (!enabled) {
         clearTimeout(timer);
         journalController.abort();
         journalController = new AbortController();
-        pending.throwIfAborted();
       }
-      const current = drive.connection;
-      if (enabled && (!current?.accountId || current.expires <= Date.now())) {
-        throw new JournalSyncError('ACCOUNT', 'Connect your Google account first.');
-      }
+      await ready;
+      checkChoice();
       await withSyncSettings(storageId, pending, async () => {
         const previous = await persistence.read();
+        checkChoice();
         if (enabled && previous && previous.accountId !== current.accountId) {
           throw new JournalSyncError('ACCOUNT', 'Reconnect the Google account this journal used before.');
         }
-        pending.throwIfAborted();
         if (previous || enabled) {
           state = await persistence.write(previous, previous ? { ...previous, enabled } :
-            initialCheckpoint(current.accountId), pending);
+            initialCheckpoint(current.accountId), pending, checkChoice);
         }
       });
+      pauseError = false;
+      if (active.aborted) return;
       channel?.postMessage('configuration changed');
       resetRetries();
       set(pendingResult());
+    } catch (error) {
+      if (!enabled) {
+        pauseError = true;
+        set(pendingResult());
+        if (!active.aborted) notify(pendingResult().text);
+      }
+      throw error;
     } finally {
       configuring = false;
-      if (state?.enabled) changedSoon();
+      if (state?.enabled && !pauseError) changedSoon();
     }
   }
   function changed() {
@@ -180,7 +198,7 @@ export function createJournalSync({
   async function runNow(resolution) {
     if (stale) return;
     await ready;
-    if (active.aborted || configuring) return;
+    if (active.aborted || configuring || stale || pauseError) return;
     clearTimeout(timer);
     if (job) {
       queued = true;
@@ -379,7 +397,7 @@ export function createJournalSync({
       disconnect();
     },
     changed, close, mountStatus, connected, disconnect, configure, run, subscribe, photoTransfer,
-    busy: () => Boolean(job || photoJob),
+    busy: () => Boolean(job || photoJob || configuring),
     stopPhoto: () => photoJob?.abort(),
     read: () => ({ stale, result, inventory, enabled: Boolean(state?.enabled), paused: Boolean(state && !state.enabled), photoStatus, statusText: statusText(), photoBusy: Boolean(photoJob), syncing: Boolean(job) }),
     async downloadVersion(file, pending) {

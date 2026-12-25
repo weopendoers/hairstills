@@ -1615,3 +1615,54 @@ for (const confirmed of [1, 12]) {
     reopened.vault.close();
   });
 }
+
+test('pause survives view cleanup and a failed pause cannot automatically resume uploading',async()=>{
+  const cloud=simulatedDrive()
+  const db=globalThis.indexedDB=memoryDatabase()
+  const local=await device(await create(password,emptyJournal()),db,cloud,null)
+  const navigation=new AbortController()
+  let fail=true
+  const persistence={...local.persistence,async write(...args){
+    if(fail)throw Error('fixture')
+    return local.persistence.write(...args)
+  }}
+  const engine=createJournalSync({ ...local,drive:{connection:owner},persistence,connect:cloud.api })
+  try {
+    await assert.rejects(engine.configure(false))
+    engine.changed()
+    await engine.run()
+    assert.equal(engine.read().result.kind,'error')
+    assert.equal(cloud.puts.length,0)
+    fail=false
+    const saved=engine.configure(false,navigation.signal)
+    navigation.abort()
+    await saved
+    assert.equal((await local.persistence.read()).enabled,false)
+  } finally {engine.close();local.vault.close()}
+})
+
+for(const reason of ['invalidate','disconnect','expiry','account switch']){
+  test('sync enable is rejected if '+reason+' occurs while the checkpoint is loading',async()=>{
+    const cloud=simulatedDrive()
+    const db=globalThis.indexedDB=memoryDatabase()
+    const vault=await create(password,emptyJournal())
+    const store=writer(vault,vault.journal,()=>true)
+    const drive={connection:{...owner}}
+    const start=Promise.withResolvers(),done=Promise.withResolvers()
+    let reads=0,writes=0
+    const persistence={async read(){if(++reads===2){start.resolve();await done.promise}return null},
+      async write(){writes++}}
+    const engine=createJournalSync({vault,store,drive,persistence,connect:cloud.api})
+    try {
+      const opening=engine.configure(true)
+      await start.promise
+      if(reason==='expiry')drive.connection.expires=0
+      else if(reason==='account switch')drive.connection={...owner,accountId:'other'}
+      else engine[reason]()
+      done.resolve()
+      await assert.rejects(opening)
+      assert.equal(writes,0)
+      assert.equal(engine.read().enabled,false)
+    }finally{engine.close();vault.close()}
+  })
+}
