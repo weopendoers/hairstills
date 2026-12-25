@@ -296,7 +296,9 @@ function previewRequest(server, url, method = 'GET') {
 }
 
 test('preview serves dist and enforces matching headers at root and subpath', async t => {
-  const { dist, root, deployment, readDist } = await fixture(t);
+  const { dist, root, src, deployment, readDist } = await fixture(t);
+  const privacySource = new URL('../src/privacy.html', import.meta.url);
+  await copyFile(privacySource, join(src, 'privacy.html'));
   await deployment();
   const server = await previewServer(dist);
   const subpath = await previewServer(dist, '/apps/hair-stills/');
@@ -312,11 +314,17 @@ test('preview serves dist and enforces matching headers at root and subpath', as
   assert.match(csp, /media-src 'self' blob:;/);
   assert.match(csp, /connect-src 'self' https:\/\/api\.openai\.com https:\/\/www\.googleapis\.com https:\/\/accounts\.google\.com;/);
   const headers = await readDist('_headers');
+  assert.match(headers, /^\/\*\n(?:  [^\n]+\n)*  Cache-Control: no-cache, no-transform$/m);
   for (const [name, value] of Object.entries(page.headers)) {
     if (name.startsWith('Content-') && name !== 'Content-Security-Policy') continue;
     assert.ok(headers.includes(`  ${name}: ${value}\n`));
   }
   assert.match(headers, /^\/\*\.mjs\n  Content-Type: text\/javascript; charset=utf-8$/m);
+
+  const privacy = await previewRequest(server, '/privacy');
+  assert.equal(privacy.status, 200);
+  assert.equal(privacy.headers['Cache-Control'], 'no-cache, no-transform');
+  assert.equal(privacy.body, await readFile(privacySource, 'utf8'));
 
   const redirect = await previewRequest(subpath, '/apps/hair-stills?install=1');
   assert.equal(redirect.status, 308);
@@ -326,7 +334,7 @@ test('preview serves dist and enforces matching headers at root and subpath', as
   const worker = await previewRequest(subpath, '/apps/hair-stills/sw.js', 'HEAD');
   assert.equal(worker.status, 200);
   assert.equal(worker.headers['Content-Type'], 'text/javascript; charset=utf-8');
-  assert.equal(worker.headers['Cache-Control'], 'no-cache');
+  assert.equal(worker.headers['Cache-Control'], 'no-cache, no-transform');
   assert.equal(worker.body, undefined);
   const module = await previewRequest(subpath, '/apps/hair-stills/app.mjs');
   assert.equal(module.status, 200);

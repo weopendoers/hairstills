@@ -28,7 +28,7 @@ export const securityHeaders = {
     "form-action 'self'",
     "frame-ancestors 'none'",
   ].join('; '),
-  'Cache-Control': 'no-cache',
+  'Cache-Control': 'no-cache, no-transform',
   'Cross-Origin-Opener-Policy': 'same-origin-allow-popups',
   'Permissions-Policy': 'camera=(self), microphone=(), geolocation=()',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
