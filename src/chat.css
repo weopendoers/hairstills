@@ -112,17 +112,21 @@ html:has(.chat-review-bar) { scroll-padding-bottom:210px; }
 .chat-saved > li { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; border-bottom:1px solid var(--line); }
 .chat-saved button.chat-open { display:grid; justify-content:start; justify-items:start; gap:3px; text-align:left; padding:11px 6px; }
 .chat-open small { font-weight:400; font-size:.82rem; }
+.chat-limit { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; }
+.chat-saved .chat-row-menu { border:0; padding:0; }
 .chat-row-menu[open] { grid-column:1 / -1; }
 .chat-row-menu > .row { padding:2px 6px 10px; }
 .chat-row-menu summary { font-size:.87rem; padding-inline:6px; }
 
-/* On a phone, leave the space to the conversation. */
+/* Once it starts, leave the space to the conversation. */
+.chat-started .chat-strip img { height:44px; }
+.chat-started .chat-strip-note:not(.chat-missing) { display:none; }
+.chat-started textarea { min-height:2.4em; }
+
 @media(max-width:640px) {
   .chat-welcome:has(.chat-setup:not([hidden])) img { display:none; }
   .chat-cost { flex-basis:100%; }
-  .chat-started .chat-strip img { height:44px; }
-  .chat-started :is(.chat-taken, .chat-strip-note:not(.chat-missing)) { display:none; }
-  .chat-started textarea { min-height:2.4em; }
+  .chat-started .chat-taken { display:none; }
 }
 @media(max-height:620px) {
   .chat-welcome img { display:none; }

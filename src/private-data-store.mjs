@@ -37,6 +37,7 @@ const validRow = (kind, row) => validTime(row?.at) && rowChecks[kind](row)
 
 function validState(kind, state) {
   return uuid(state.generation) && Array.isArray(state.rows) &&
+    (kind !== 'conversations' || state.temporary === undefined || typeof state.temporary === 'boolean') &&
     (kind === 'activity' ? typeof state.enabled === 'boolean' && state.rows.length <= 50
       : limits.includes(state.limit) && state.rows.length <= state.limit &&
         new Set(state.rows.map(row => row.id)).size === state.rows.length) &&
@@ -404,10 +405,10 @@ export function createPrivateData(vault, signal) {
   const revisions = (...values) => values.some(Boolean) ? values.map(value => value ?? '').join('/') : null
   const revisionParts = value => (value ?? '/').split('/').map(part => part || null)
   async function history() {
-    const { revision, limit, rows } = await list('conversations')
+    const { revision, limit, temporary = false, rows } = await list('conversations')
     const older = await list('chats')
     const ids = new Set(rows.map(row => row.id))
-    return { revision: revisions(revision, older.revision), limit,
+    return { revision: revisions(revision, older.revision), limit, temporary,
       rows: [...rows, ...older.rows.filter(row => !ids.has(row.id)).map(({ id, at, question, answer }) => ({
         id, at, older: true, turns: [{ id, at, status: 'done', question, answer, photos: [] }],
       }))].sort((a, b) => b.at - a.at) }
@@ -473,10 +474,16 @@ export function createPrivateData(vault, signal) {
       conversations: state => {
         if (!limits.includes(limit)) throw unavailable()
         state.limit = limit
+        state.temporary = false
         state.rows = state.rows.slice(0, limit)
       },
       chats: limit === 0 && (state => { state.rows = [] }),
     }),
+    // Whether new chats start temporary while saved chats stay.
+    setNewChats: ({ temporary }, revision) => changeHistory(revision, { conversations: state => {
+      if (typeof temporary !== 'boolean') throw unavailable()
+      state.temporary = temporary
+    } }),
     async deleteChat(id, revision) {
       const remove = state => { state.rows = state.rows.filter(row => row.id !== id) }
       const [saved, older] = [await list('conversations'), await list('chats')].map(({ rows }) => rows.some(row => row.id === id))

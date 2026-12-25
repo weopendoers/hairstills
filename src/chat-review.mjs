@@ -1,5 +1,5 @@
 import { ReviewError, rememberReview, reviewChoice, sendDirect } from './ai-review.mjs'
-import { button, element, panel } from './ai-ui.mjs'
+import { button, checkbox, element, panel } from './ai-ui.mjs'
 import { photoReview } from './ai-photos.mjs'
 import { OPENAI_ENDPOINT, streamOpenAI } from './ai-provider.mjs'
 import { isCurrent, reviewControls, trackRequest } from './ai-settings.mjs'
@@ -72,7 +72,9 @@ export function openReview({ page, ctx, session, settings, request, framing, app
   ].join(' · ') + '. Hair Stills adds its own fixed instructions.')
   const cost = element('p', '', 'hint chat-cost')
   const controls = reviewControls(ctx, settings, MAX_OUTPUT, refresh, refreshAction)
-  outgoing.append(controls.node, details)
+  // A key typed here is used once unless the person asks to keep it in memory.
+  const keep = session.key || session.stale || session.keyDamaged ? null : checkbox('Keep using this key until I lock', false, () => {})
+  outgoing.append(controls.node, ...(keep ? [keep.label] : []), details)
   const choice = reviewChoice(ctx, photos.length ? 'photos' : 'text')
   const remember = rememberReview(outgoing, choice, (photos.length
     ? 'Your next questions with photos, including the crops and earlier messages, go to OpenAI as soon as you tap send. Preview stays available.'
@@ -133,6 +135,7 @@ export function openReview({ page, ctx, session, settings, request, framing, app
     if (!isCurrent(ctx, session) || !controls.current()) return cancel('Nothing sent. Your settings or account changed.')
     const skip = remember?.checked
     if (remember) remember.disabled = true
+    if (keep) keep.input.disabled = true
     const { prepared } = stage
     const { model } = settings
     const key = controls.take()
@@ -161,6 +164,10 @@ export function openReview({ page, ctx, session, settings, request, framing, app
         })
         // Starting the conversation closes this review.
         close()
+        if (keep?.input.checked) {
+          Object.assign(session, { key, device: false, keyRevision: Symbol() })
+          session.events.dispatchEvent(new Event('change'))
+        }
         onStart()
         return pending
       })
@@ -172,6 +179,7 @@ export function openReview({ page, ctx, session, settings, request, framing, app
       stage.reveal?.()
       stage.waiting = images.inert = false
       if (remember) remember.checked = remember.disabled = false
+      if (keep) keep.input.disabled = false
       controls.disable(false)
       status.textContent = 'Nothing sent. ' + error.message
       refreshAction()

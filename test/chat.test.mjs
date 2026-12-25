@@ -563,6 +563,37 @@ test('clearing or replacing the shared key invalidates an open review, and a one
   assert.equal(aiSession.readAI().key, key)
 })
 
+test('a key typed in a review is kept only when asked, and a model chosen in Chat lasts', async t => {
+  const aiSession = {}, bodies = []
+  const { root, controller } = mount(t, { aiSession, fetchMock: async (_, init) => { bodies.push(body(init)); return reply() } })
+  review(root)
+  authorize(root)
+  await tick()
+  await tick()
+  assert.equal(aiSession.readAI().key, undefined)
+  review(root, 'SECOND')
+  toggle(root, 'Keep using this key until I lock')
+  const [model] = all(root, node => node.tag === 'select')
+  model.value = 'gpt-6-luna'
+  model.dispatchEvent(new Event('change'))
+  authorize(root)
+  await tick()
+  await tick()
+  assert.equal(aiSession.readAI().key, key)
+  assert.ok(!aiSession.readAI().device)
+  controller.abort()
+  const again = mount(t, { aiSession, fetchMock: async (_, init) => { bodies.push(body(init)); return reply() } })
+  review(again.root, 'THIRD')
+  assert.equal(all(again.root, node => node.type === 'password').length, 0)
+  action(again.root, 'Send to OpenAI').click()
+  await tick()
+  await tick()
+  assert.deepEqual(bodies.map(item => item.model === 'gpt-6-luna'), [false, true, true])
+  // A new default in Settings wins over the earlier choice here.
+  aiSession.readAI().effort = 'high'
+  assert.notEqual(mount(t, { aiSession }) && aiSession.readAI().chatSettings.model, 'gpt-6-luna')
+})
+
 test('a revoked device key blocks Chat before dispatch and preserves the question', async t => {
   let calls = 0
   const aiSession = {}
@@ -664,7 +695,8 @@ function savedChats({ limit = 0, rows = [] } = {}) {
   const change = work => { work(); state.revision++; events.dispatchEvent(new Event('conversations')) }
   return { events, state, signal: new AbortController().signal,
     history: async () => structuredClone(state),
-    setHistoryLimit: async value => change(() => { state.limit = value }),
+    setHistoryLimit: async value => change(() => { state.limit = value; state.temporary = false }),
+    setNewChats: async ({ temporary }) => change(() => { state.temporary = temporary }),
     deleteChat: async id => change(() => { state.rows = state.rows.filter(row => row.id !== id) }),
     beginChat: async ({ temporary, id, known }) => temporary !== false || !state.limit ? null : async ({ turns }) => {
       const index = state.rows.findIndex(row => row.id === id)
@@ -702,7 +734,7 @@ test('Temporary starts on, says so, and turning it off saves this chat and later
   await flush()
   assert.equal(privateData.state.limit, 20)
   assert.equal(privateData.state.rows[0].turns.length, 1)
-  assert.match(visible(root), /Saved on this device as you go[^]*New chats are saved too/)
+  assert.match(visible(root), /Saved on this device as you go[^]*New chats are saved too, up to the latest 20, until you turn Temporary on again/)
   review(root, 'QUESTION_TWO')
   assert.match(visible(root), /This chat is saved on this device, text only/)
   authorize(root)
@@ -718,6 +750,15 @@ test('Temporary starts on, says so, and turning it off saves this chat and later
   assert.equal(privateData.state.rows.length, 0)
   assert.equal(temporary(root).checked, true)
   assert.match(visible(root), /QUESTION_TWO/)
+  // The choice holds for the next chat and after a lock.
+  assert.equal(temporary(mount(t, { privateData }).root).disabled, true)
+  assert.equal(privateData.state.temporary, true)
+  const later = mount(t, { privateData })
+  await flush()
+  assert.equal(temporary(later.root).checked, true)
+  setTemporary(later.root, false)
+  await flush()
+  assert.deepEqual([privateData.state.temporary, privateData.state.limit], [false, 20])
 })
 
 test('a new chat asks about an unsaved one, and a deleted chat is never written again', async t => {

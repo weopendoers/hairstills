@@ -9,9 +9,9 @@ Chat needs an OpenAI key. A key is like a password that lets Hair Stills use you
 ## Ask and follow up
 
 1. Tap **Photos** to attach up to eight saved photos. They stay attached to every question until you remove them. Each photo keeps one label, such as P1, for the whole chat. A label never moves to another photo.
-2. Tap **Context** to change what else goes along: the latest 0, 1, 3, 5 or 10 questions with their replies (5 at first), and check-in details (hair condition, hair length and notes, off at first). Model and reasoning for this visit are here too.
+2. Tap **Context** to change what else goes along: the latest 0, 1, 3, 5 or 10 questions with their replies (5 at first), and check-in details (hair condition, hair length and notes, off at first). Model and reasoning are here too. They apply to Chat until you lock or change the default in Settings.
 3. Type a question. The line below the box shows the most this question should cost with the photos and earlier messages attached. Most cost less. The actual cost appears under the reply.
-4. Tap the arrow to review. The review shows your question, check-in details and each cropped photo as they will be sent. Open **Earlier messages sent with it** to read those. The cost and **Send to OpenAI** stay in view. The first crop trims the lower quarter. At least one edge must be trimmed. Check for faces and other identifying details yourself. **Send to OpenAI** sends one request.
+4. Tap the arrow to review. The review shows your question, check-in details and each cropped photo as they will be sent. Open **Earlier messages sent with it** to read those. The cost and **Send to OpenAI** stay in view. The first crop trims the lower quarter. At least one edge must be trimmed. Check for faces and other identifying details yourself. Without a stored key, type one here. It is used once unless you choose **Keep using this key until I lock**. **Send to OpenAI** sends one request.
 5. The reply appears as it is written. **Stop** ends it and keeps what arrived. After a stopped or failed reply, **Edit and ask again** puts the question back in the box. A stopped or failed reply is never sent along with later questions. Hair Stills never retries by itself, and OpenAI may still charge for a stopped or failed reply.
 
 You can write the next question while a reply arrives, or open another page and come back. Locking or switching accounts ends the reply.
@@ -22,10 +22,10 @@ Choose **Don’t ask again** and send to skip future reviews for this kind of ch
 
 ## Temporary and saved chats
 
-Every chat starts temporary until you choose otherwise. The **Temporary chat** switch shows the current state.
+Every chat starts temporary until you choose otherwise. The **Temporary chat** switch shows the current state, and new chats start the way you last set it, also after a lock.
 
 - **On:** nothing is stored. The chat clears when you lock, reload or switch accounts.
-- **Off:** this chat is saved on this device as it grows, and new chats are saved too, up to the latest 20. Turning it on again deletes the saved copy after you confirm.
+- **Off:** this chat is saved on this device as it grows, and new chats are saved too, up to the latest 20. Turning it on again deletes the saved copy of the open chat after you confirm. Other saved chats stay.
 
 Saving is off at first because chat text can be sensitive and an accidental copy is harder to undo than a missing one. Saved chats hold text only: questions, replies and the date and angle of attached photos. They are encrypted on this device and left out of Drive sync and journal backups. **New chat** and opening another chat ask first if the current one would be lost.
 

@@ -106,7 +106,10 @@ export function mountChat(root, ctx) {
   let chat = session.chat ??= emptyChat()
   const page = element('div', '', 'stack chat-page')
   root.append(page)
-  const settings = { model: session.model, effort: session.effort }
+  // A model chosen here lasts until lock, or until the default changes.
+  const defaults = session.model + '/' + session.effort
+  if (session.chatSettings?.defaults !== defaults) session.chatSettings = { defaults, model: session.model, effort: session.effort }
+  const settings = session.chatSettings
   const data = ctx.privateData?.history ? ctx.privateData : null
   const urls = new Map()
   // The list of saved chats: undefined until read, null if it cannot be read.
@@ -129,7 +132,15 @@ export function mountChat(root, ctx) {
     }
     return chat.refs.get(photo.id)
   }
-  const attached = () => chat.photos.map(photo => ({ ...photo, ref: refFor(photo) }))
+  function attached() {
+    // Until the first question, number the photos by date.
+    if (!chat.turns.length) {
+      chat.photos.sort((a, b) => a.date.localeCompare(b.date))
+      chat.refs.clear()
+      chat.lastRef = 0
+    }
+    return chat.photos.map(photo => ({ ...photo, ref: refFor(photo) }))
+  }
 
   // Everything a send would include. The composer estimate and review share it.
   function buildRequest(question) {
@@ -156,7 +167,7 @@ export function mountChat(root, ctx) {
     const state = await readHistory()
     if (!active || chat !== checked) return
     chat.saver = null
-    if (chat.temporary === undefined) chat.temporary = !state?.limit
+    if (chat.temporary === undefined) chat.temporary = !state?.limit || !!state.temporary
     else if (stored && chat.stored && state && !state.rows.some(row => row.id === chat.id)) {
       chat.stored = false
       chat.temporary = true
@@ -186,7 +197,7 @@ export function mountChat(root, ctx) {
     page.scrollTop = 0
     compose('question')
     if (chat.temporary === undefined && history !== undefined) {
-      chat.temporary = !history?.limit
+      chat.temporary = !history?.limit || !!history.temporary
       view?.refresh()
     }
   }
@@ -349,8 +360,8 @@ export function mountChat(root, ctx) {
     const header = element('div', '', 'hm-heading chat-head')
     header.append(openHistory, fresh)
 
-    // On keeps this chat out of storage. Off saves it, which also turns saving
-    // on for new chats if it was off.
+    // On keeps this chat out of storage and off saves it. New chats start the
+    // way it was last set, so nothing is saved after someone chose temporary.
     const temporary = checkbox('Temporary chat', true, value => { void setTemporary(value) })
     temporary.input.className = 'hs-switch'
     temporary.input.setAttribute('role', 'switch')
@@ -377,18 +388,19 @@ export function mountChat(root, ctx) {
           }
           target.temporary = true
           target.saver = null
+          const { revision, limit, temporary } = await data.history()
+          if (limit && !temporary) await data.setNewChats({ temporary: true }, revision)
           return true
         }
-        let first = false
-        if (!history.limit) {
-          await data.setHistoryLimit(DEFAULT_LIMIT, (await data.history()).revision)
-          first = true
-        }
+        const { revision, limit, temporary: before } = await data.history()
+        const first = !limit
+        if (first) await data.setHistoryLimit(DEFAULT_LIMIT, revision)
+        else if (before) await data.setNewChats({ temporary: false }, revision)
         target.temporary = false
         target.saver = null
         if (target.turns.length && !await persist(target)) return false
         if (first) {
-          target.notice = 'Saving is on. New chats are saved too, up to the latest ' + DEFAULT_LIMIT + '. Change this in History.'
+          target.notice = 'Saved. New chats are saved too, up to the latest ' + DEFAULT_LIMIT + ', until you turn Temporary on again.'
           view?.showNotice()
         }
         return true
@@ -459,7 +471,8 @@ export function mountChat(root, ctx) {
       const used = chat.turns.findLast(turn => turn.photos.length)?.photos
       if (!used || chat.refs.size) return null
       const names = used.map(text => text.replace(/^P\d+ · /, ''))
-      return { found: photoChoices(ctx.get()).filter(photo => names.includes(described(photo))) }
+      const found = photoChoices(ctx.get()).filter(photo => names.includes(described(photo)))
+      return { found: found.sort((a, b) => names.indexOf(described(a)) - names.indexOf(described(b))) }
     }
     const attach = button('', () => {
       chat.photos = earlierPhotos().found
@@ -488,7 +501,7 @@ export function mountChat(root, ctx) {
       // With photos attached the card would push them away.
       addKey.hidden = !!session.key || !setup.hidden && !chat.turns.length
       setupCost.textContent = 'OpenAI charges your account for each question. Each costs ' + limit + ' with ' + MODELS[settings.model][0] +
-        '. Photos and longer chats can add a few cents. The rest of Hair Stills works without a key.'
+        '. Photos and long chats add a little. The rest of Hair Stills works without a key.'
       costs.textContent = (sending ? 'Goes straight to OpenAI. ' : 'You check everything before it goes to OpenAI. ') +
         'This question costs ' + limit + '.' + (session.key ? '' : ' Needs an OpenAI key.')
       strip.hidden = !kind
@@ -580,7 +593,7 @@ export function mountChat(root, ctx) {
           earlier, element('p', answered ? count(answered, 'reply').replace('replys', 'replies') + ' in this chat so far. Follow-up questions need earlier messages to make sense.'
             : 'Follow-up questions need earlier messages to make sense.', 'hint'),
           details.label, element('h3', 'Model for now'), modelFields(settings, refresh),
-          element('p', 'Applies until you leave Chat. Change the default in Settings.', 'hint'))
+          element('p', 'Applies to Chat until you lock. Change the default in Settings.', 'hint'))
         dialog.showModal()
       } }
     }

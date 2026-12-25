@@ -203,6 +203,8 @@ test('saves a chat only when asked, then finds, continues, exports and deletes i
   await expect(history(page).getByText(/private question/)).toHaveCount(0);
   await noOverflow(page);
   await page.screenshot({ path: info.outputPath('history.png') });
+  // The latest choice was temporary, so nothing is saved by surprise.
+  await expect(history(page).getByText(/New chats start temporary/)).toBeVisible();
   await saved.click();
   await expect(thread(page).getByText(/please see a clinician/)).toBeVisible();
   await ask(page, 'Which of those should I fix first?');

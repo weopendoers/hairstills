@@ -319,6 +319,21 @@ test('single exchanges from an earlier version open, continue, export and delete
   assert.deepEqual([limit, rows], [20, []])
 })
 
+test('starting new chats as temporary keeps saved ones and still allows saving a chosen one', async t => {
+  const { first, second, stored, tab } = await setup(t)
+  await first.setHistoryLimit(5, null)
+  await save(first, 1)
+  await first.setNewChats({ temporary: true }, (await first.history()).revision)
+  let state = await second.history()
+  assert.deepEqual([state.temporary, state.limit, answers(state.rows)], [true, 5, ['1']])
+  assert.equal(await save(first, 2), true)
+  assert.equal((await second.history()).temporary, true)
+  await assert.rejects(first.setNewChats({ temporary: 1 }, (await first.history()).revision))
+  await first.setHistoryLimit(20, (await first.history()).revision)
+  assert.equal((await tab().history()).temporary, false)
+  assert.deepEqual([...stored().keys()], ['conversations'])
+})
+
 test('retention trims oldest first, clear and opt-out invalidate even unsaved replies', async t => {
   const { first, second } = await setup(t)
   await assert.rejects(first.setHistoryLimit(-1, null))

@@ -38,7 +38,7 @@ function activityControls(body, data, { enabled, rows, revision, missed }, run) 
 
 const saved = count => count + (count === 1 ? ' saved chat' : ' saved chats')
 
-function historyControls(body, data, { limit, rows, revision }, run, download, open) {
+function historyControls(body, data, { limit, temporary, rows, revision }, run, download, open) {
   if (rows.length) {
     const list = node('ul', '', 'chat-saved')
     for (const { id, at, turns, older } of rows) {
@@ -67,7 +67,8 @@ function historyControls(body, data, { limit, rows, revision }, run, download, o
   } else body.append(node('p', limit ? 'No saved chats yet.' : 'No saved chats. Saving is off.', 'hint'))
 
   const controls = node('div', '', 'row')
-  const label = node('label', 'Save new chats ')
+  if (limit) body.append(node('p', temporary ? 'New chats start temporary, because you last turned Temporary chat on.' : 'New chats are saved, unless you turn Temporary chat on.', 'hint'))
+  const label = node('label', 'Saved chats ', 'chat-limit')
   const select = node('select')
   for (const count of limits) {
     const option = node('option', count ? 'Keep the latest ' + count : 'Off')
@@ -124,7 +125,7 @@ export function mountPrivateData(root, ctx, kind) {
     return () => view.remove()
   }
   view.append(node('p', description),
-    node('p', 'Stays off until you turn it on. Encrypted in this browser and left out of Drive sync and journal backups. Clearing browser data removes it.', 'hint'))
+    node('p', 'Optional. Encrypted in this browser and left out of Drive sync and journal backups. Clearing browser data removes it.', 'hint'))
   const controller = new AbortController()
   const { signal } = controller
   const urls = new Set()
