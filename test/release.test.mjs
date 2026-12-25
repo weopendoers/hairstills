@@ -11,7 +11,7 @@ const stale = 'b'.repeat(40);
 const previous = '11111111-1111-4111-8111-111111111111';
 const next = '22222222-2222-4222-8222-222222222222';
 const approved = {
-  GITHUB_REPOSITORY: 'weopendoers/hair-stills',
+  GITHUB_REPOSITORY: 'weopendoers/hairstills',
   GITHUB_EVENT_NAME: 'workflow_dispatch',
   GITHUB_REF: 'refs/heads/main',
   GITHUB_SHA: sha,
@@ -37,7 +37,7 @@ const deployed = {
 test('requires a fresh manual approval by the owner for the exact SHA on upstream main', () => {
   assert.equal(checkApproval(approved), sha);
   for (const [field, value] of Object.entries({
-    GITHUB_REPOSITORY: 'fictional/hair-stills', GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/tags/main',
+    GITHUB_REPOSITORY: 'fictional/hairstills', GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/tags/main',
     GITHUB_SHA: stale, GITHUB_ACTOR: 'other-user', GITHUB_ACTOR_ID: '1234',
     TRIGGERING_ACTOR: 'other-user', GITHUB_RUN_ATTEMPT: '2', APPROVED_SHA: sha.slice(0, 12),
   })) {
@@ -165,7 +165,7 @@ function rehearsal(t, options = {}) {
       const result = options.afterUpload ?? (postUploadReads > (options.staleReads ?? 0) ? deployed : target);
       return Response.json({ success: true, result });
     }
-    if (url === 'https://api.github.com/repos/weopendoers/hair-stills/git/ref/heads/main') {
+    if (url === 'https://api.github.com/repos/weopendoers/hairstills/git/ref/heads/main') {
       assert.equal(config.headers.Authorization, `Bearer ${env.GH_TOKEN}`);
       calls.push('remote main');
       if (options.githubStatus) return Response.json({}, { status: options.githubStatus });

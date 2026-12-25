@@ -41,7 +41,7 @@ jobs:
     needs: verify
     if: >-
       success() &&
-      github.repository == 'weopendoers/hair-stills' &&
+      github.repository == 'weopendoers/hairstills' &&
       github.event_name == 'workflow_dispatch' &&
       github.ref == 'refs/heads/main' &&
       github.actor == 'jaaack-wang' &&

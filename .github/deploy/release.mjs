@@ -4,7 +4,7 @@ import { lstatSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:
 import { extname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
-const repository = 'weopendoers/hair-stills';
+const repository = 'weopendoers/hairstills';
 const mainRef = 'refs/heads/main';
 const owner = 'jaaack-wang';
 const ownerId = '74220936';

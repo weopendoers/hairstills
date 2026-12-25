@@ -4,7 +4,7 @@ Hair Stills is a static Pages app. GitHub Actions verifies pull requests and pus
 
 ## One-time setup
 
-1. In `weopendoers/hair-stills`, restrict changes to `main` and workflow files to trusted maintainers and require a passing `verify` job before merging. Keep the default Actions workflow permissions read-only. Create the GitHub environment `production` and restrict **Deployment branches and tags** to the single branch `main`.
+1. In `weopendoers/hairstills`, restrict changes to `main` and workflow files to trusted maintainers and require a passing `verify` job before merging. Keep the default Actions workflow permissions read-only. Create the GitHub environment `production` and restrict **Deployment branches and tags** to the single branch `main`.
 2. Attach `hairstills.weopendoers.org` to the existing `hairmoir-v0` Cloudflare Pages project. Use direct upload for the `main` production branch and keep automatic deployments disconnected. Confirm the custom domain is active and record the current canonical production deployment for release history.
 3. Set the following values in the GitHub `production` environment. Authorize `https://hairstills.weopendoers.org` on the Google web client. The static app has no server-side OAuth credentials.
 
