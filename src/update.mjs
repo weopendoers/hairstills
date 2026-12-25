@@ -73,12 +73,22 @@ export function createAppUpdates({ workers, blocked, publish, reload, now = Date
   const watched = new WeakSet()
   const key = () => 'hair-stills-update:' + registration.scope
 
-  function report() {
+  // An active task can temporarily explain why a switch is blocked. Keep
+  // that message separate from the worker's last result and never auto-retry.
+  let taskReason = ''
+  function refreshBlock() {
+    if (!taskReason) return
+    const reason = blocked()
+    if (reason !== taskReason) report(reason)
+  }
+
+  function report(reason = '') {
+    taskReason = reason
     const hidden = pending && pending.id === choice?.id && (choice.skip || choice.until > now())
     publish({
       supported: !!workers, offlineReady, current, previous, pending,
       ready: !!pending, visible: !!pending && !hidden, skipped: !!hidden && !!choice.skip,
-      checking: !!check, applying: !!applying || reloading, status,
+      checking: !!check, applying: !!applying || reloading, status: reason || status,
     })
   }
 
@@ -91,17 +101,17 @@ export function createAppUpdates({ workers, blocked, publish, reload, now = Date
     } catch { /* The choice still applies to this window. */ }
   }
 
-  function finish(text) {
+  function finish(text, reason) {
     applying?.cancel()
     applying = null
     status = text
-    report()
+    report(reason)
   }
 
   function completed(worker) {
     if (applying?.worker !== worker || reloading) return
     const reason = blocked()
-    if (reason) return finish(reason)
+    if (reason) return finish(pending ? 'An update is ready.' : 'Switch canceled.', reason)
     try {
       markNavigation(page, applying.attempt)
       applying.close()
@@ -236,7 +246,7 @@ export function createAppUpdates({ workers, blocked, publish, reload, now = Date
     const worker = rollback ? registration?.active : candidate
     if (!target || !worker) return
     const reason = blocked()
-    if (reason) return finish(reason)
+    if (reason) return report(reason)
     if (worker !== registration.waiting && worker !== registration.active) return finish('Check for updates again.')
 
     const channel = new MessageChannel()
@@ -280,7 +290,7 @@ export function createAppUpdates({ workers, blocked, publish, reload, now = Date
   }
 
   return {
-    start, check: checkForUpdate, updateNow: () => switchBuild(false), later: () => defer(false),
+    start, refreshBlock, check: checkForUpdate, updateNow: () => switchBuild(false), later: () => defer(false),
     skip: () => defer(true), verify: () => checkForUpdate({ repair: true }), rollback: () => switchBuild(true),
   }
 }

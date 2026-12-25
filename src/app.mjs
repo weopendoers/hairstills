@@ -62,7 +62,7 @@ let stale=false,beforeLeave,activeView,pendingJobs=0,updateState={}
 function beginTask(){
   pendingJobs++
   let finished=false
-  return ()=>{if(!finished){finished=true;pendingJobs--}}
+  return ()=>{if(!finished){finished=true;pendingJobs--;updates.refreshBlock()}}
 }
 const navNames={overview:'Overview',journal:'Journal',capture:'Capture',compare:'Compare',insights:'Trends'}
 const updates=createAppUpdates({
@@ -146,6 +146,7 @@ byId('privacy').onclick=()=>message('Your photos and data',
   '<p>Optional AI sends only the reviewed selection to OpenAI using your own key. Charges and provider retention can apply. Use your key once, until lock or encrypted in this browser. Manage it in AI settings. Chat shares your question and chosen context. Optional saved text and activity stay encrypted in this browser, outside backups and sync. Manage them in Privacy center.</p>'+
   '<p>For personal observation. For sudden hair loss, painful or inflamed skin, seek professional care.</p>')
 function header(page){
+  queueMicrotask(updates.refreshBlock)
   if(!page)document.title='Hair Stills · Photo journal'
   const demo=account?.demo
   const brand='<div class="hm-lockup"><button class="hm-brand" data-page="overview"><img src="./hair-stills-header.svg" width="157" height="40" alt="Hair Stills"></button><a class="hm-byline" href="https://weopendoers.org/" target="_blank" rel="noopener noreferrer" aria-label="by OpenDoers" title="OpenDoers (opens in a new tab)"></a></div>'
@@ -712,7 +713,7 @@ function showPage(page,options){
       return ()=>{if(beforeLeave===fn)beforeLeave=null}
     },
     update:async (mutator,{finishOnNavigation=false}={})=>{
-      pendingJobs++
+      const finish=beginTask()
       try {
         await current.store.update(next=>{
           if(changedHere()&&['overview','journal','compare','insights','ai','chat','settings','drive'].includes(page))throw outdated()
@@ -724,7 +725,7 @@ function showPage(page,options){
         }
       }
       catch(e){if(account===current&&e.code==='CONFLICT')conflict();throw e}
-      finally{pendingJobs--}
+      finally{finish()}
     }}
   document.title='Hair Stills · '+(navNames[page]??({chat:'Chat',settings:'Settings',sync:'Drive sync',drive:'Photo exports',ai:'AI review'})[page])
   header(page)

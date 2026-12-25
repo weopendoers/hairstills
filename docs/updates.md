@@ -29,6 +29,7 @@ The [update module](../src/update.mjs) preserves the existing constructor and me
 | `updateBlock({ ...existingFlags, chatDraft, chatBusy, activeTask })` | Supply current booleans for unsaved chat text or attachments, a live chat request and any other work that must survive a reload. Include offscreen work. The chat page also blocks switching. |
 | `updates.check({ manual: true })`, `updates.verify()` | Check the host for a release or check the offline files. Show `status` in a live region and disable actions during `checking` or `applying`. |
 | `updates.updateNow()`, `updates.later()`, `updates.skip()` | Keep the banner conditional on `visible`. Settings can show an update whenever `ready` is true. Hide the skip action when `skipped` is true. |
+| `updates.refreshBlock()` | Recheck the task warning after navigation or a completed write. A cleared warning never starts the switch. |
 | `updates.rollback()` | Offer the previous build when `previous` exists. Explain that only the app changes. The worker verifies the files again before switching. |
 | `current`, `pending`, `previous` | Optional objects with `version` and `id`. Show a short ID when distinguishing builds with the same version. Use `offlineReady` for verified readiness. |
 
