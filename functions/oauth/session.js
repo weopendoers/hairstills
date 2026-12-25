@@ -36,6 +36,45 @@ async function payload(request) {
   }
 }
 
+const encode = value => new TextEncoder().encode(value);
+const account = value => text(value, 128) && /^[\w-]+$/.test(value);
+const pack = bytes => btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+
+// Stateless tickets are still credentials. Only the journal's encrypted local
+// settings may retain one. Rotating the client secret invalidates old tickets.
+async function ticketKey(env) {
+  const source = await crypto.subtle.importKey('raw', encode(env.GOOGLE_CLIENT_SECRET), 'HKDF', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({
+    name: 'HKDF', hash: 'SHA-256', salt: encode(callback), info: encode('hair-stills:drive-renewal:v1'),
+  }, source, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+function binding(iv, client, accountId) {
+  return { name: 'AES-GCM', iv, additionalData: encode(JSON.stringify([client, scope, accountId])) };
+}
+async function sealTicket(key, client, accountId, refresh) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ciphertext = await crypto.subtle.encrypt(binding(iv, client, accountId), key, encode(refresh));
+  return 'v1.' + pack([...iv, ...new Uint8Array(ciphertext)]);
+}
+async function openTicket(key, { client, accountId, ticket }) {
+  const data = ticket.slice(3);
+  const bytes = Uint8Array.from(atob(data.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
+  if (pack(bytes) !== data) return null;
+  const clear = await crypto.subtle.decrypt(binding(bytes.slice(0, 12), client, accountId), key, bytes.slice(12));
+  return new TextDecoder('utf-8', { fatal: true }).decode(clear);
+}
+async function verifyCode(input) {
+  const remember = input.remember === true;
+  if (Object.keys(input).length !== (remember ? 5 : 4) ||
+      !text(input.code) || !nonce(input.state) || !nonce(input.verifier)) return false;
+  const prefix = remember ? 'hair-stills:v3:remember:' : 'hair-stills:v2:';
+  const proof = await crypto.subtle.digest('SHA-256', encode(prefix + input.verifier));
+  return Array.from(new Uint8Array(proof), n => n.toString(16).padStart(2, '0')).join('') === input.state;
+}
+
+// A generic gateway error must never cause the browser to forget a saved grant.
+const rejected = status => new Response(null, { status, headers: { ...headers, 'X-Hair-Stills-Renewal': 'rejected' } });
+
 export async function session(request, env, send = fetch) {
   if (request.method !== 'POST') return fail(405, 'POST');
   if (request.url !== origin + '/oauth/session' || request.headers.get('Origin') !== origin ||
@@ -44,11 +83,20 @@ export async function session(request, env, send = fetch) {
   try {
     if (!configured(env)) return fail(503);
     const input = await payload(request).catch(() => null);
-    if (input?.client !== env.GOOGLE_CLIENT_ID || Object.keys(input).length !== 4 ||
-        !text(input.code) || !nonce(input.state) || !nonce(input.verifier)) return fail(401);
-    const bytes = new TextEncoder().encode('hair-stills:v2:' + input.verifier);
-    const proof = await crypto.subtle.digest('SHA-256', bytes);
-    if (Array.from(new Uint8Array(proof), n => n.toString(16).padStart(2, '0')).join('') !== input.state) return fail(401);
+    if (input?.client !== env.GOOGLE_CLIENT_ID) return fail(401);
+    const renewing = Object.hasOwn(input, 'ticket');
+    let grant, key;
+    if (renewing) {
+      if (Object.keys(input).length !== 3 || !account(input.accountId) ||
+          !text(input.ticket, 2800) || !/^v1\.[\w-]{39,}$/.test(input.ticket)) return fail(401);
+      key = await ticketKey(env);
+      const refresh = await openTicket(key, input).catch(() => null);
+      if (!text(refresh, 2048)) return rejected(401);
+      grant = { grant_type: 'refresh_token', refresh_token: refresh };
+    } else {
+      if (!await verifyCode(input)) return fail(401);
+      grant = { grant_type: 'authorization_code', code: input.code, code_verifier: input.verifier, redirect_uri: callback };
+    }
 
     // The provider verifies PKCE and consumes the single-use code. Never
     // follow redirects carrying credentials or retry an uncertain exchange.
@@ -57,13 +105,15 @@ export async function session(request, env, send = fetch) {
     const result = await send('https://oauth2.googleapis.com/token', {
       ...options, method: 'POST',
       body: new URLSearchParams({
-        client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET,
-        grant_type: 'authorization_code', code: input.code, code_verifier: input.verifier, redirect_uri: callback,
+        client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET, ...grant,
       }),
     });
     const value = await result.json();
-    if (!result.ok) return fail(value?.error === 'invalid_grant' ? 401 : 503);
-    if (value?.scope !== scope) return fail(403);
+    if (!result.ok) {
+      if (result.status !== 400 || value?.error !== 'invalid_grant') return fail(503);
+      return renewing ? rejected(401) : fail(401);
+    }
+    if (value?.scope !== scope) return renewing && typeof value?.scope === 'string' ? rejected(403) : fail(403);
     const { access_token: token, expires_in: seconds } = value;
     if (value.token_type !== 'Bearer' || !text(token) || !Number.isInteger(seconds) ||
         seconds < 60 || seconds > 86400) return fail(503);
@@ -73,8 +123,17 @@ export async function session(request, env, send = fetch) {
     });
     if (!about.ok) return fail(about.status === 401 ? 401 : 503);
     const { permissionId: accountId, emailAddress: email } = (await about.json()).user;
-    if (!text(accountId, 128) || !/^[\w-]+$/.test(accountId) || !text(email, 320)) return fail(503);
-    return Response.json({ token, accountId, email, expires: started + seconds * 1000 }, { headers });
+    if (!account(accountId) || !text(email, 320)) return fail(503);
+    if (renewing && accountId !== input.accountId) return rejected(403);
+    const output = { token, accountId, email, expires: started + seconds * 1000 };
+    if (renewing || input.remember === true) {
+      if (renewing && value.refresh_token === undefined) output.ticket = input.ticket;
+      else if (text(value.refresh_token, 2048)) {
+        output.ticket = await sealTicket(key ?? await ticketKey(env), input.client, accountId, value.refresh_token);
+      } else if (renewing) return fail(503);
+      else output.ticket = null;
+    }
+    return Response.json(output, { headers });
   } catch {
     return fail(503);
   }

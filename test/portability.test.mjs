@@ -89,7 +89,9 @@ test('text requires opt-in, CSV quotes punctuation and neutralizes spreadsheet e
 })
 
 test('same-journal verification uses the real vault without installing the selected version', async t => {
-  // Simulate the one initial installation. Any subsequent IndexedDB access fails.
+  // Installation now reads back the saved encrypted rows before returning.
+  // Any verification access after the initial installation still fails.
+  const rows = new Map([['vault', new Map()], ['photos', new Map()]])
   const db = {
     close() {},
     transaction() {
@@ -100,7 +102,16 @@ test('same-journal verification uses the real vault without installing the selec
         return request
       }
       const transaction = {
-        objectStore: () => ({ get: () => pending(undefined), count: () => pending(0), add() {}, put() {} }),
+        objectStore(name) {
+          const store = rows.get(name)
+          return {
+            get: key => pending(structuredClone(store.get(key))),
+            getAll: () => pending(structuredClone([...store.values()])),
+            count: () => pending(store.size),
+            add: row => store.set(row.key, structuredClone(row)),
+            put: (row, key) => store.set(key, structuredClone(row)),
+          }
+        },
       }
       queueMicrotask(() => {
         for (const step of steps) step()

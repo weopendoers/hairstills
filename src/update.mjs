@@ -1,10 +1,9 @@
-export const APP_VERSION = '0.3.0'
+export const APP_VERSION = '0.4.0'
 
 export const RELEASE_NOTES = [
-  'Choose a Drive journal after Google sign-in, even if the copy in this browser uses another password.',
-  'Preview a merge in Drive sync. The original journal stays on this device and earlier versions stay in Drive.',
-  'Set up Face ID or a passkey in Settings → Journal access to unlock automatically and reset a forgotten journal password.',
-  'Update all your devices before changing your password. Keep the old password for earlier backups.',
+  'On a trusted device, select Reconnect Drive after unlock before signing in with Google. Next time, just unlock your synced journal.',
+  'If a saved photo cannot be verified, repair it from a matching Drive version or encrypted backup. Your local edits and drafts stay in place.',
+  'Restored journals now check the photos saved in this browser before opening.',
 ]
 
 const CHECK_INTERVAL = 60 * 60 * 1000

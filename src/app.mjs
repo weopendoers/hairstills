@@ -1,6 +1,9 @@
 import {accountSlot,recoverySlot,vaultDatabase} from './accounts.mjs'
 import {mountPassword} from './access.mjs'
 import {returnGoogle,openSelection as openDriveSelection} from './google.mjs'
+import {createDriveAccess,hasDriveChoice} from './drive-access.mjs'
+import {rememberLabel,rememberHint} from './drive-choice.mjs'
+import {repairFromDrive} from './photo-repair.mjs'
 import {deviceAvailable} from './passkey.mjs'
 import {mountDevicePrompt} from './device-prompt.mjs'
 import {mountDeviceSettings} from './access-device.mjs'
@@ -48,6 +51,9 @@ const checkVisibility=backgroundLock(lock,()=>account&&!account.demo,Date.now,se
 const changes=typeof BroadcastChannel==='function'?new BroadcastChannel('hair-stills-change'):null
 let refreshBadge=()=>{}
 let priorGoogleSelection
+// Keep the optional return ticket out of the Drive client and discard it
+// after its first successful journal unlock, including picker detours.
+const tickets=new WeakMap()
 let stale=false,beforeLeave,activeView,pendingJobs=0,updateState={}
 function beginTask(){
   pendingJobs++
@@ -68,7 +74,7 @@ const updates=createAppUpdates({
     dialogOpen:dialog.open,
     syncing:account?.sync?.busy(),
     demo:account?.demo,
-    entering:!!(byId('password')?.value||byId('repeat')?.value||byId('file')?.files?.length),
+    entering:!!(byId('password')?.value||byId('repeat')?.value||byId('file')?.files?.length||byId('repair-file')?.files?.length),
   }),
   publish:state=>{updateState=state;renderUpdates()},
   reload:()=>location.reload(),
@@ -93,7 +99,7 @@ function renderUpdates(){
       verify.disabled=rollback.disabled=skip.disabled=!!(checking||applying)
       verify.onclick=updates.verify
       rollback.hidden=!updateState.previous
-      rollback.onclick=()=>message('Use the previous build?','<p>Only the app files change. Your journal and Google Drive stay as they are. Close other Hair Stills tabs first.</p>','Use previous build',updates.rollback)
+      rollback.onclick=()=>message('Use the previous build?','<p>Only the app files change. Older versions cannot forget saved Drive access. Disconnect first to clear it. Close other Hair Stills tabs first.</p>','Use previous build',updates.rollback)
       skip.hidden=!ready||updateState.skipped
       skip.onclick=updates.skip
     }
@@ -132,6 +138,7 @@ byId('privacy').onclick=()=>message('Your photos and data',
   '<p>Hair Stills stores an encrypted journal in this browser. You can use it without an account. The hosting service receives web requests when you load or update the app.</p>'+
   '<p>Keep your password. Google and OpenDoers cannot reset it. Clearing site data, changing the web address or losing this device can make the journal unavailable. Keep an encrypted backup elsewhere.</p>'+
   '<p>Optional journal sync stores encrypted journal versions in your Google Drive. They can include saved photos, notes and reviews. Drafts stay in this browser until saved or discarded. Your journal password unlocks them. Deletions sync to other devices, and older Drive versions can still contain deleted data.</p>'+
+  '<p>On a trusted device, you can save encrypted Drive access separately for this journal. Anyone who unlocks it here can sync. Disconnect or log out to forget that access.</p>'+
   '<p>Photo exports make readable JPEG copies in the destination you choose. Deleting a check-in leaves separately exported files and downloaded backups in place.</p>'+
   '<p>Optional AI sends only the reviewed selection to OpenAI using your own key. Charges and provider retention can apply. Use your key once, until lock or encrypted in this browser. Manage it in AI settings. Chat shares your question and chosen context. Optional saved text and activity stay encrypted in this browser, outside backups and sync. Manage them in Privacy center.</p>'+
   '<p>For personal observation. For sudden hair loss, painful or inflamed skin, seek professional care.</p>')
@@ -161,13 +168,15 @@ function header(page){
     button.onclick=()=>{if(activeView?.gate!=='google'&&page!=='sync')go('sync')}
     refreshBadge=()=>{
       const state=sync.read()
-      const [short,detail]=syncBadge({...state,stale})
+      const [short,detail]=!stale&&state.result.kind==='reconnect'&&account.access?.reconnecting()?
+        ['Connecting','Reconnecting Google Drive…']:syncBadge({...state,stale})
       label.textContent=short
       button.title=detail
       button.setAttribute('aria-label','Drive sync · '+short+' · '+detail)
       button.setAttribute('data-state',stale?'conflict':state.result.kind)
     }
     sync.subscribe(refreshBadge,controller.signal)
+    account.access?.subscribe(refreshBadge,controller.signal)
   }
   if(account) byId('lock').onclick=()=>leave(lock)
 }
@@ -183,7 +192,7 @@ function clearView(){
   main.replaceChildren()
   window.scrollTo(0,0)
 }
-function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,autoDevice=false}={}){
+function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,autoDevice=false,repairSource=connection}={}){
   clearView()
   activeView={gate:mode}
   header()
@@ -191,26 +200,33 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
   const home=mode==='home', fresh=mode==='create', importing=mode==='restore'
   const slots=knownSlots()
   const number=slots.indexOf(profile.slot)+1
+  const remember=GOOGLE_CLIENT_ID?'<label class="hm-remember" id="remember-choice"><input id="remember-drive" type="checkbox"><span>'+rememberLabel+'<small>'+rememberHint+'</small></span></label>':''
   const content=home?
     '<div class="hm-eyebrow">Personal photo journal</div><h1>See your hair change over time.</h1>'+
     '<p>Take a photo from the same angle each time. Compare your hairline, part or crown side by side, at your own pace.</p>'+
     '<div class="hm-note">'+icon('lock')+'<p class="hint">'+(GOOGLE_CLIENT_ID?
       'Use Google to sync across devices. Drive stores an encrypted copy when you enable sync. Your password unlocks it.':
       'Google Drive is unavailable in this version. You can keep an encrypted journal in this browser and download backups.')+'</p></div>'+
-    '<div class="hm-actions">'+(GOOGLE_CLIENT_ID?'<button class="primary" id="google">Continue with Google</button><button id="start">This browser only</button>':
+    remember+'<div class="hm-actions">'+(GOOGLE_CLIENT_ID?'<button class="primary" id="google">Continue with Google</button><button id="start">This browser only</button>':
       '<button class="primary" id="start">Start a journal '+icon('arrow')+'</button>')+'</div>'+
     '<div class="row hm-start-links"><button class="quiet" id="sample">Try a sample</button><button class="quiet" id="restore">Restore an encrypted backup</button></div>':
     '<h1>'+(fresh?'Create your journal':importing?'Restore your journal':'Welcome back')+'</h1>'+
     (fresh?'<p>Your journal stays encrypted in this browser. Clearing site data can erase it. Download a backup after saving photos.</p><div id="setup-password"></div>':
     (connection?'<p>Connected to '+esc(connection.email)+'.</p>':
-      existing&&GOOGLE_CLIENT_ID?'<button class="primary" id="google">Continue with Google</button>':'')+
-    '<p>'+(importing?'Choose an encrypted backup and use its original password.':connection?'Your Google sign-in is complete. Unlock the journal saved in this browser.':'This browser has a saved journal. You can unlock it offline.')+'</p>'+
+      existing&&GOOGLE_CLIENT_ID?remember+'<button class="primary" id="google">Continue with Google</button>':'')+
+    '<p id="unlock-info">'+(importing?'Choose an encrypted backup and use its original password.':connection?'Your Google sign-in is complete. Unlock the journal saved in this browser.':'This browser has a saved journal. You can unlock it offline.')+'</p>'+
     (!importing?'<button id="device" hidden>Unlock with Face ID or passkey</button>'+
       '<p id="device-hint" class="hint" hidden>Your device may use a fingerprint, PIN or screen lock instead.</p>':'')+
     '<form id="auth" class="stack">'+
     (importing?'<label>Backup file<input type="file" required id="file"></label>':'')+
     '<label>'+(importing?'Backup password':'Journal password')+'<input type="password" autocomplete="current-password" id="password" required minlength="6" maxlength="256" autocapitalize="off" spellcheck="false"></label>'+
     '<p class="problem" role="alert" id="problem" hidden></p><button class="primary">'+(importing?'Restore backup':'Unlock journal')+'</button></form>'+
+    (importing?'':'<section class="panel stack" id="repair" hidden><h2>Repair saved photos</h2>'+
+      '<p class="hint">Keep your site data. Only matching photos that fail verification can be repaired. Your notes, drafts and other photos stay in place.</p>'+
+      (repairSource?'<button class="primary" id="repair-drive">Repair from Drive</button><p class="hint">Using '+esc(repairSource.email)+'. Downloads a matching encrypted version of this journal. Repair makes no Drive changes. Normal sync resumes after unlock if enabled.</p>':
+        GOOGLE_CLIENT_ID?'<p class="hint">To repair from Drive, choose Continue with Google above and unlock with the same password.</p>':'')+
+      '<label>Encrypted backup of this journal<input type="file" id="repair-file"></label><button id="repair-local">Repair from backup file</button>'+
+      '<p role="status" id="repair-status"></p></section>')+
     (connection?'<button id="drive-choose">Choose a journal from Drive</button>'+
       '<p class="hint">Different password? Open the Drive journal directly, or unlock this copy and use Drive sync to merge them.</p>':'')+
     (importing?'':'<details><summary>Forgot password?</summary>'+
@@ -227,6 +243,16 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
     ['front','crown'].flatMap(v=>[0,2].map(i=>'<figure><canvas aria-hidden="true" data-study="'+v+'" data-index="'+i+'"></canvas><figcaption><strong>'+(v==='front'?'Front':'Crown')+'</strong><span>'+(i?'Jul 8':'Jan 8')+'</span></figcaption></figure>')).join('')+
     '</div></div></div>'
   main.querySelectorAll('canvas').forEach(c=>study(c,c.dataset.study,Number(c.dataset.index)))
+  if(!connection&&mode==='unlock'&&byId('remember-choice')&&vaultStore.originalId){
+    const selected=profile
+    vaultStore.originalId(selected).then(id=>{
+      const storageId=selected.slot?vaultDatabase(selected)+':'+id:id
+      if(viewSignal.aborted||!hasDriveChoice(storageId)||byId('remember-drive').checked)return
+      byId('remember-choice').hidden=true
+      byId('google').className=''
+      byId('unlock-info').textContent='Drive access saved. Unlock here to reconnect when sync is on. Offline access still works.'
+    }).catch(()=>{})
+  }
   if(!connection&&(home||mode==='unlock')&&slots.length){
     const selector=document.createElement('details')
     selector.innerHTML='<summary>Saved journals on this browser'+(number?' · No. '+number:'')+'</summary><div class="row"></div>'
@@ -260,7 +286,9 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
         if(!saved)return googleStart(connection,target)
         profile=target
         existing=true
-        gate('unlock')
+        // The recovery slot stays disconnected. Only the explicit repair
+        // action can use this account to read its matching snapshot.
+        gate('unlock',null,{repairSource:connection})
       })
     }).catch(()=>{if(!viewSignal.aborted)notify('Could not check recovery storage.')})
   }
@@ -280,7 +308,7 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
     byId('start').onclick=()=>{if(!loginBusy)gate('create')}
     byId('restore').onclick=()=>{if(!loginBusy)gate('restore')}
   }
-  if(byId('google'))byId('google').onclick=()=>{if(!loginBusy)googleStart()}
+  if(byId('google'))byId('google').onclick=()=>{if(!loginBusy)googleStart(null,null,false,false,byId('remember-drive')?.checked===true)}
   if(byId('original'))byId('original').onclick=()=>attempt(async()=>{
     const saved=await exists()
     viewSignal.throwIfAborted()
@@ -317,8 +345,9 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
     try {await task()}catch(e){
       if(viewSignal.aborted)return
       const status=byId('problem')
+      if(e.photoFailure&&byId('repair'))byId('repair').hidden=false
       const text=e.code==='AUTH'&&connection?'This password didn’t open the saved journal. Try its original password or choose a journal from Drive.':
-        ['AUTH','PASSWORD','INVALID_BACKUP','CORRUPT','EXISTS','MISMATCH','DEVICE','DEVICE_CANCELED'].includes(e.code)?e.message:
+        ['AUTH','PASSWORD','INVALID_BACKUP','CORRUPT','REPAIR','EXISTS','MISMATCH','DEVICE','DEVICE_CANCELED'].includes(e.code)?e.message:
         'Could not open this journal. Check browser storage, the file and your password.'
       if(status){status.hidden=false;status.textContent=text}else notify(text)
     }finally{loginBusy=false;btn.disabled=false;btn.textContent=label}
@@ -329,6 +358,30 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
     restoreSelection()
     enter(null,entries)
   })
+  const repair=remote=>attempt(async()=>{
+    const password=byId('password').value
+    const file=byId('repair-file').files?.[0]
+    const status=byId('repair-status')
+    if(!remote&&!file){status.textContent='Choose an encrypted backup first.';return}
+    const signal=controller.signal
+    status.textContent=remote?'Checking the matching Drive version…':'Verifying the encrypted backup…'
+    byId('repair').inert=true
+    try {
+      const vault=remote?await repairFromDrive(password,profile,repairSource,signal):
+        await vaultStore.repairPhotos(password,profile,file,signal)
+      if(signal.aborted){vault.close();return}
+      enter(vault,vault.journal,connection?.expires>Date.now()?connection:null,resumeSync)
+      notify('Photos verified. Your local changes are intact.')
+    } catch(error) {
+      if(!signal.aborted){
+        byId('repair').inert=false
+        status.textContent=['AUTH','PASSWORD','INVALID_BACKUP','CORRUPT','REPAIR','DIFFERENT_JOURNAL','CONFLICT'].includes(error.code)?
+          error.message:'Could not finish repair. Keep your site data and try another backup.'
+      }
+    }
+  })
+  if(byId('repair-drive'))byId('repair-drive').onclick=()=>repair(true)
+  if(byId('repair-local'))byId('repair-local').onclick=()=>repair(false)
   if(byId('auth'))byId('auth').onsubmit=event=>{
     event.preventDefault()
     attempt(async()=>{
@@ -350,7 +403,7 @@ function restoreSelection(){
   existing=priorGoogleSelection.existing
   priorGoogleSelection=null
 }
-function googleStart(returned,copyTarget=null,browseOnly=false,returnSync=false){
+function googleStart(returned,copyTarget=null,browseOnly=false,returnSync=false,remember=false){
   priorGoogleSelection??={profile,existing}
   clearView()
   activeView={gate:'google'}
@@ -361,7 +414,7 @@ function googleStart(returned,copyTarget=null,browseOnly=false,returnSync=false)
   const copyOnly=!!copyTarget
   let target=copyTarget??{}
   cleanup=mountGoogleStart(outlet,{
-    signal,autoStart:true,returned,copyOnly,browseOnly,
+    signal,autoStart:true,returned,copyOnly,browseOnly,remember,
     async browserJournal(connection){
       if(copyOnly||browseOnly)return null
       const id=await vaultStore.originalId().catch(()=>null)
@@ -473,6 +526,13 @@ function enter(vault,journal,connection,resumeSync=false){
       },lifetime.signal)
     }
   }
+  const ticket=tickets.get(connection)
+  if(connection)tickets.delete(connection)
+  if(GOOGLE_CLIENT_ID&&vault?.sealPrivate){
+    current.access=createDriveAccess({vault,signal:lifetime.signal,client:GOOGLE_CLIENT_ID,sync:current.sync,drive,
+      notify:text=>{if(account===current)notify(text)}})
+    if(!resumeSync)void current.access.start(connection,ticket)
+  }
   checkVisibility(document.hidden)
   if(!resumeSync)return go('overview')
   clearView()
@@ -482,6 +542,8 @@ function enter(vault,journal,connection,resumeSync=false){
   const resume=async()=>{
     if(!connection)throw Error()
     await current.sync.connected(connection)
+    if(account!==current)return
+    void current.access?.start(connection,ticket)
     let options={}
     try{options=await openDriveSelection(vault,resumeSync.selection)}
     catch{if(account===current)notify('Select your photos again. Your journal is unchanged.')}
@@ -497,7 +559,7 @@ function accessPanel(root,ctx){
   root.innerHTML='<div class="stack"><label>Lock after time in the background<select id="lock-delay">'+
     [1,5,15].map(n=>'<option value="'+n+'">'+n+' minute'+(n===1?'':'s')+'</option>').join('')+
     '</select></label><p class="hint">Applies to all journals in this browser. Closing the page locks immediately.</p>'+
-    '<div id="device-panel"></div><p class="hint">Lock keeps your passkey shortcut. Log out also pauses that shortcut until you enter your password. Both end this tab’s Google connection. Saved journals and your Google sign-in outside Hair Stills stay in place.</p></div>'
+    '<div id="device-panel"></div><p class="hint">Lock keeps your passkey shortcut. Log out also pauses that shortcut until you enter your password. Lock stops Google access until unlock. Log out forgets saved Drive access for this journal here. Saved journals and your Google sign-in outside Hair Stills stay in place.</p></div>'
   const delay=root.querySelector('#lock-delay')
   delay.value=String(lockMinutes())
   delay.onchange=()=>{
@@ -610,11 +672,13 @@ function showPage(page,options){
     window.addEventListener('focus',recheck,{signal})
   }
   const ctx={demo:current.demo,signal,options,get:current.store.get,
-    assertCurrent,drive:current.drive,sync:current.sync,
+    assertCurrent,drive:current.drive,sync:current.sync,access:current.access,
     vault:current.vault,settled:current.store.settled,aiSession:current.aiSession,resumeSlot:profile.slot,
     lock:()=>leave(lock),logOut:()=>leave(()=>{
+      const forgotten=current.access?.forget()
       const paused=signOut(profile)
       lock()
+      forgotten?.then(ok=>{if(!ok)notify('Could not forget Drive access. Revoke Hair Stills in your Google Account before sharing this browser.')})
       if(!paused)message('Journal locked','<p>This browser could not save your log-out choice. A passkey may still work after reopening. Turn off device unlock before sharing this browser.</p>')
     }),
     async openMerged({vault,options},connection){
@@ -879,6 +943,7 @@ async function loadProfile(){
   // Leaving this page while the callback or storage check is in flight
   // already reset the gate. Never resume that superseded Google attempt.
   if(activeView)return
+  if(result.connection&&result.ticket!==undefined)tickets.set(result.connection,result.ticket)
   if(result.connection&&result.resume){
     const target=result.resume==='browser'?{}:{slot:result.resume}
     const available=await exists(target)

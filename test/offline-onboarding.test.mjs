@@ -44,7 +44,7 @@ class Element extends EventTarget {
   }
 }
 
-async function fixture(t,{configured,existing=false,linked=false,install,wrongPassword=false,device,returned}){
+async function fixture(t,{configured,existing=false,linked=false,install,photoFailure=false,wrongPassword=false,device,returned}){
   const root=new Element()
   root.innerHTML=index
   const get=id=>root.find(id)
@@ -62,6 +62,7 @@ async function fixture(t,{configured,existing=false,linked=false,install,wrongPa
     restore:async()=>{await install();existing=true;return {close(){},journal:emptyJournal()}},
     unlock:async()=>{
       unlockCount++
+      if(photoFailure)throw Object.assign(new Error("Photo failed."),{code:"CORRUPT",photoFailure:true})
       if(wrongPassword)throw Object.assign(new Error('Check your password.'),{code:'AUTH'})
       return {journal:emptyJournal()}
     },
@@ -388,4 +389,47 @@ test('a local password mismatch after Google sign-in offers Drive without anothe
   assert.match(app.main(),/unlock it offline/)
   assert.equal(app.counts().changeCount,0)
   assert.equal(app.counts().unlockCount,1)
+})
+
+test('remembering Drive requires an explicit choice before Google and is unavailable for local-only builds',async t=>{
+  const app=await fixture(t,{configured:true,existing:true})
+  assert.match(app.main(),/Reconnect Drive after unlock/)
+  assert.doesNotMatch(app.main(),/id="remember-drive"[^>]*checked/)
+  app.get('remember-drive').checked=true
+  app.get('google').onclick()
+  assert.equal(app.google().remember,true)
+})
+
+test('a photo failure alone reveals recovery and keeps the password and original journal selected',async t=>{
+  const app=await fixture(t,{configured:true,existing:true,photoFailure:true})
+  assert.ok(app.get('repair').hidden)
+  await app.unlock()
+  assert.equal(app.get('repair').hidden,false)
+  assert.equal(app.get('password').value,'fictional password')
+  assert.equal(app.get('repair-drive'),undefined)
+  const connection={accountId:'fixture',email:'fixture@example.invalid',expires:Date.now()+60000}
+  app.get('google').onclick()
+  const signIn=app.google()
+  assert.equal(await signIn.onAccount(connection,signIn.signal),true)
+  await app.unlock()
+  assert.equal(app.get('repair').hidden,false)
+  assert.ok(app.get('repair-drive'))
+  await app.get('repair-local').onclick()
+  assert.match(app.get('repair-status').textContent,/Choose an encrypted backup/)
+  assert.equal(app.connection(),undefined)
+})
+
+test('a recovered copy can repair from the selected account without connecting on open',async t=>{
+  const app=await fixture(t,{configured:true,existing:true,photoFailure:true})
+  const connection={accountId:'fixture',email:'fixture@example.invalid',expires:Date.now()+60000}
+  app.get('google').onclick()
+  const signIn=app.google()
+  await signIn.onAccount(connection,signIn.signal)
+  await t.waitFor(()=>assert.equal(app.get('drive-copy').textContent,'Open recovered copy'))
+  await app.get('drive-copy').onclick()
+  assert.equal(app.get('drive-choose'),undefined)
+  await app.unlock()
+  assert.equal(app.get('repair').hidden,false)
+  assert.ok(app.get('repair-drive'))
+  assert.equal(app.connection(),undefined)
 })

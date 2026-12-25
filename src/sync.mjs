@@ -1,4 +1,6 @@
+import { checkSnapshot } from './photo-repair.mjs'
 import { discoverVersions, mergeCandidates, previewMerge } from './drive-merge.mjs'
+import { rememberLabel, rememberHint } from './drive-choice.mjs'
 import { mountPassword } from './access.mjs'
 import { GOOGLE_CLIENT_ID } from './config.mjs'
 import { beginGoogle, sealSelection, ExportError } from './google.mjs'
@@ -96,6 +98,29 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
   header.append(el('h1','Drive sync'),button('Back to journal',()=>ctx.go('journal')))
   stop.hidden=true
   root.append(header,status,stop)
+  const consentStatus=el('div','','row')
+  const saved=hint('Automatic reconnection is saved for this journal on this device. Sync must be on.')
+  async function forget(){
+    const result=ctx.access?ctx.access.forget():disconnect()
+    if(!ctx.access)render()
+    const ok=await result
+    if(signal.aborted)return
+    status.textContent=ok===false?'Could not forget Drive access. Revoke Hair Stills in your Google Account before sharing this browser.':'Disconnected. Drive files are unchanged.'
+  }
+  const forgetSaved=button('Forget Drive access',forget,'quiet')
+  const retrySaved=button('Retry connection',()=>ctx.access.retry())
+  function showAccess(){
+    consentStatus.hidden=!ctx.access?.remembered()
+    saved.textContent=ctx.access?.reconnecting()?'Reconnecting Google Drive…':'Automatic reconnection is saved for this journal on this device. Sync must be on.'
+    forgetSaved.hidden=Boolean(drive.connection)
+    retrySaved.hidden=ctx.access?.reconnecting()||Boolean(drive.connection)||!sync?.read().enabled||sync.read().paused
+  }
+  if(ctx.access){
+    consentStatus.append(saved,retrySaved,forgetSaved)
+    root.append(consentStatus)
+    ctx.access.subscribe(showAccess,signal)
+    showAccess()
+  }
   const showJournal=sync&&!ctx.demo&&client
   const fromPhotos=options.dates||options.fileId
   if(showJournal&&!fromPhotos)root.append(journal)
@@ -168,6 +193,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
   }
   function run(label,work){
     if(operation || signal.aborted)return
+    const startedWith=drive.connection
     const job=operation=new AbortController()
     const pending=AbortSignal.any([signal,job.signal])
     stop.hidden=false
@@ -181,6 +207,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
         status.textContent=result||''
       }catch(e){
         if(signal.aborted)return
+        if(e.reconnect&&drive.connection!==startedWith)return
         if(e.reconnect)disconnect()
         status.className='problem'
         status.textContent=pending.aborted?'Stopped. Completed transfers remain. Refresh before retrying.':
@@ -188,7 +215,12 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
             driveError(e,'Could not finish. Check local storage and your connection, then refresh.')
       }finally{
         operation=null
-        if(!signal.aborted){content.inert=false;stop.hidden=true;render()}
+        if(!signal.aborted){
+          content.inert=false
+          stop.hidden=true
+          render()
+          if(work===refresh&&drive.connection&&drive.connection!==startedWith&&!sync?.read().photoBusy)void run('Checking dates and angles…',refresh)
+        }
       }
     }
     return execute()
@@ -286,12 +318,19 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
       const intro=panel('Connect your Drive')
       intro.append(el('p','Connect to sync your encrypted journal or manage readable photo copies.'),
         hint('Google opens in this tab. Unlock this journal again after choosing your account. Only files used with Hair Stills are accessible.'))
+      const remember=el('input')
+      remember.type='checkbox'
+      const choice=el('label','','hm-remember')
+      const title=el('span',rememberLabel)
+      title.append(el('small',rememberHint))
+      choice.append(remember,title)
+      intro.append(choice)
       intro.append(button('Connect Google Drive',()=>run('Opening Google…',async pending=>{
         await ctx.assertCurrent()
         pending.throwIfAborted()
         const selection=await sealSelection(ctx.vault,options)
         pending.throwIfAborted()
-        await authorize(client,pending,ctx.resumeSlot??'browser',globalThis,selection)
+        await authorize(client,pending,ctx.resumeSlot??'browser',globalThis,selection,remember.checked===true)
         return 'Opening Google…'
       }),'primary'))
       content.append(intro)
@@ -301,11 +340,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
     const actions=el('div','','row')
     const refreshButton=button('Refresh photo list',()=>run('Checking dates and angles…',refresh))
     refreshButton.disabled=Boolean(photoBusy)
-    actions.append(folder,refreshButton,button('Disconnect',()=>{
-      disconnect()
-      status.textContent='Disconnected. Drive files are unchanged.'
-      render()
-    },'quiet'))
+    actions.append(folder,refreshButton,button('Disconnect',forget,'quiet'))
     account.append(el('strong',drive.connection.email),actions,
       hint('Separate from encrypted sync. Anyone with access to the exported JPEGs can see them. Deleting a check-in leaves these copies in Drive.'))
     content.append(account)
@@ -477,6 +512,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
   if(drive.connection?.expires<=Date.now())disconnect()
   render()
   const unbind=sync?.subscribe(()=>{
+    if(ctx.access)showAccess()
     const {photoBusy,photoStatus}=sync.read()
     const connectionChanged=lastConnection!==drive.connection
     lastConnection=drive.connection
@@ -493,7 +529,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
     photoWasBusy=photoBusy
     if(connectionChanged||photoChanged)render()
     if(ended&&!drive.connection)transferStatus.textContent='Transfer stopped. Reconnect the same Google account to check confirmed copies and continue.'
-    if(ended&&drive.connection&&!operation)void run('Checking dates and angles…',refresh)
+    if((ended||(connectionChanged&&ctx.access?.remembered()))&&drive.connection&&!photoBusy&&!operation)void run('Checking dates and angles…',refresh)
   },signal)
   const unmountJournal=sync && mountJournalControls(journal,ctx,run,cloud)
   if(drive.connection){
@@ -794,7 +830,7 @@ function mountJournalControls(root,ctx,run,cloud){
 export function mountGoogleStart(root,{
   signal,onOpen,onBack,client=GOOGLE_CLIENT_ID,authorize=beginGoogle,connect=createCloud,returned,
   createVault,restoreVault,getCheckpoint=checkpoint,
-  autoStart=false,copyOnly=false,browseOnly=false,browserJournal,selectJournal,selectRecovery,onAccount=async()=>false,
+  autoStart=false,copyOnly=false,browseOnly=false,remember=false,browserJournal,selectJournal,selectRecovery,onAccount=async()=>false,
 }){
   root.className='stack hm-settings hm-sync'
   const status=hint('')
@@ -815,7 +851,7 @@ export function mountGoogleStart(root,{
         content.hidden=true
         let leaving=false
         try{
-          account=returned??await authorize(client,pending)
+          account=returned??await authorize(client,pending,null,globalThis,null,remember)
           returned=null
           pending.throwIfAborted()
           if(!account){leaving=true;return}
@@ -861,6 +897,7 @@ export function mountGoogleStart(root,{
     status.textContent=''
     const change=button('Change Google account',()=>{
       setupController?.abort()
+      remember=false
       account=null
       status.textContent=''
       render(true)
@@ -1054,16 +1091,4 @@ export function mountGoogleStart(root,{
   }
   render(autoStart)
   return ()=>{lifetime.abort();root.replaceChildren()}
-}
-
-// Compare the public HAIRST1 header to the selection before restore commits.
-// The vault still authenticates the manifest and every referenced photo.
-async function checkSnapshot(blob,selected){
-  const header=new Uint8Array(await blob.slice(0,60).arrayBuffer())
-  const decode=bytes=>new TextDecoder().decode(bytes)
-  const journalId=Array.from(header.slice(8,24),byte=>byte.toString(16).padStart(2,'0')).join('')
-  if(decode(header.slice(0,8))!=='HAIRST1\n'||journalId!==selected.journalId||
-    decode(header.slice(24))!==selected.revision){
-    throw new ExportError('The encrypted backup differs from its Drive listing. Choose another version.')
-  }
 }

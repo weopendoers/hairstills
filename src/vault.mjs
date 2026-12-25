@@ -8,6 +8,7 @@ const PHOTO_STORE = 'photos'
 const HEADER_KEY = 'journal'
 const DEVICE_KEY = 'device-unlock'
 const HISTORY_KEY = 'local-key-history'
+const REPAIR_KEY = 'photo-repair-revision'
 const MAX_PHOTO = 4 * 1024 * 1024
 const MAX_MANIFEST = 64 * 1024 * 1024
 const JPEG = 'image/jpeg'
@@ -319,8 +320,25 @@ async function seal(key, purpose, id, bytes) {
   return new Blob([iv, ciphertext])
 }
 
+async function readBytes(blob) {
+  try {
+    return await blob.arrayBuffer()
+  } catch (error) {
+    if (typeof FileReader !== 'function') throw error
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(reader.result)
+      reader.onerror = reader.onabort = () => reject(error)
+      reader.readAsArrayBuffer(blob)
+    })
+  }
+}
+
 async function unseal(key, purpose, id, blob) {
-  const bytes = new Uint8Array(await blob.arrayBuffer())
+  return decrypt(key, purpose, id, new Uint8Array(await readBytes(blob)))
+}
+
+function decrypt(key, purpose, id, bytes) {
   return crypto.subtle.decrypt(gcm(bytes.subarray(0, IV_BYTES), purpose, id), key, bytes.subarray(IV_BYTES))
 }
 
@@ -400,19 +418,30 @@ async function readManifest(key, header) {
   }
 }
 
+function photoFailure(message) {
+  return Object.assign(failure('CORRUPT', message), { photoFailure: true })
+}
+
 async function readPhoto(key, photo, ciphertext) {
   if (!(ciphertext instanceof Blob) || ciphertext.size !== photo.size + OVERHEAD) {
-    throw failure('CORRUPT', 'An encrypted photo is missing or incomplete.')
+    throw photoFailure('An encrypted photo is missing or incomplete.')
+  }
+  let bytes
+  try {
+    bytes = new Uint8Array(await readBytes(ciphertext))
+  } catch {
+    throw photoFailure('The browser could not read an encrypted photo. Try opening the journal again.')
   }
   try {
-    return await unseal(key, 'photo', photo.key, ciphertext)
-  } catch {
-    throw failure('CORRUPT', 'An encrypted photo could not be authenticated.')
+    return await decrypt(key, 'photo', photo.key, bytes)
+  } catch (error) {
+    if (error.name !== 'OperationError') throw error
+    throw photoFailure('An encrypted photo could not be authenticated.')
   }
 }
 
 async function hydrate(key, manifest, refs, objects) {
-  if (objects.size !== refs.size) throw failure('CORRUPT', 'The encrypted journal photo count is inconsistent.')
+  if (objects.size > refs.size) throw failure('CORRUPT', 'The encrypted journal photo count is inconsistent.')
   for (const item of refs.values()) {
     const { photo } = item
     const bytes = await readPhoto(key, photo, objects.get(photo.key))
@@ -462,16 +491,18 @@ function transactionDone(transaction) {
   })
 }
 
-async function readSnapshot(db, includePhotos = true) {
+async function readSnapshot(db, includePhotos = true, forRepair = false) {
   const stores = includePhotos ? [VAULT_STORE, PHOTO_STORE] : [VAULT_STORE]
   const transaction = db.transaction(stores, 'readonly')
   const header = transaction.objectStore(VAULT_STORE).get(HEADER_KEY)
   const history = includePhotos ? transaction.objectStore(VAULT_STORE).get(HISTORY_KEY) : null
+  const repair = forRepair ? transaction.objectStore(VAULT_STORE).get(REPAIR_KEY) : null
   const photos = includePhotos ? transaction.objectStore(PHOTO_STORE).getAll() : null
   await transactionDone(transaction)
   return {
     header: header.result,
     history: history?.result,
+    repair: repair?.result,
     objects: new Map(photos?.result.map(record => [record.key, record.ciphertext])),
   }
 }
@@ -752,7 +783,7 @@ function vault(db, key, journal, header, refs, history) {
       const { header: incoming, end } = await parseBackup(file)
       checkOpen()
       if (!equalBytes(header.salt, incoming.salt)) throw failure('DIFFERENT_JOURNAL', 'Choose the same journal.')
-      const result = await withLocalHistory(async candidate => (await decodeBackup(candidate, file, incoming, end)).journal,
+      const result = await withLocalHistory(candidate => decodeBackup(candidate, file, incoming, end),
         error => error.code === 'AUTH')
       checkOpen()
       return result
@@ -975,7 +1006,7 @@ function vault(db, key, journal, header, refs, history) {
       }
       const decoded = await decodeBackup(key, file, incoming, end)
       checkOpen()
-      return decoded.journal
+      return decoded
     },
 
     close() {
@@ -1011,7 +1042,7 @@ function backupHeader({ salt, revision, ciphertext }) {
 async function parseBackup(file) {
   const invalid = failure('INVALID_BACKUP', 'Choose a complete, supported Hair Stills backup file.')
   if (!(file instanceof Blob) || file.size < BACKUP_HEADER_BYTES + OVERHEAD + 1) throw invalid
-  const bytes = new Uint8Array(await file.slice(0, BACKUP_HEADER_BYTES).arrayBuffer())
+  const bytes = new Uint8Array(await readBytes(file.slice(0, BACKUP_HEADER_BYTES)))
   if (!equalBytes(bytes.subarray(0, MAGIC.length), MAGIC)) throw invalid
   const revision = new TextDecoder().decode(bytes.subarray(MAGIC.length + SALT_BYTES, BACKUP_HEADER_BYTES - 4))
   const length = new DataView(bytes.buffer).getUint32(BACKUP_HEADER_BYTES - 4)
@@ -1021,7 +1052,7 @@ async function parseBackup(file) {
   return { header: { salt, revision, ciphertext: file.slice(BACKUP_HEADER_BYTES, end) }, end }
 }
 
-async function decodeBackup(key, file, header, offset) {
+async function backupObjects(key, file, header, offset) {
   const { manifest, refs } = await readManifest(key, header)
   const objects = new Map()
   for (const { photo } of refs.values()) {
@@ -1031,21 +1062,34 @@ async function decodeBackup(key, file, header, offset) {
     offset = next
   }
   if (offset !== file.size) throw failure('INVALID_BACKUP', 'The backup has unexpected extra data.')
-  const journal = await hydrate(key, manifest, refs, objects)
-  return { journal, refs, objects }
+  return { manifest, refs, objects }
+}
+
+async function decodeBackup(key, file, header, offset) {
+  const { manifest, refs, objects } = await backupObjects(key, file, header, offset)
+  return hydrate(key, manifest, refs, objects)
 }
 
 // Identify the original installation without reading photos or unlocking it.
-export async function originalId(options) {
+async function originalHeader(options) {
   const db = await openDatabase(options)
   try {
     const { header } = await readSnapshot(db, false)
     if (header === undefined) return null
     if (!usableHeader(header)) throw failure('CORRUPT', 'The original journal header is damaged or unsupported.')
-    return journalId(header)
+    return header
   } finally {
     db.close()
   }
+}
+
+export async function originalId(options) {
+  const header = await originalHeader(options)
+  return header && journalId(header)
+}
+
+export async function originalRevision(options) {
+  return (await originalHeader(options))?.revision ?? null
 }
 
 export async function exists(options) {
@@ -1081,18 +1125,30 @@ export async function unlock(password, options) {
   requirePassword(password)
   const db = await openDatabase(options)
   try {
-    const { header, objects, history } = await readSnapshot(db)
+    const snapshot = await readSnapshot(db)
+    const { header } = snapshot
     if (header === undefined) throw failure('MISSING', 'This browser does not have a journal yet.')
     if (!usableHeader(header)) throw failure('CORRUPT', 'The encrypted journal header is damaged or unsupported.')
     const key = await deriveKey(password, header.salt)
-    const { manifest, refs } = await readManifest(key, header)
-    const journal = await hydrate(key, manifest, refs, objects)
-    if ((await readSnapshot(db, false)).header?.revision !== header.revision) throw deviceConflict()
-    return vault(db, key, journal, header, refs, history)
+    return await openSnapshot(db, key, snapshot)
   } catch (error) {
     db.close()
     throw error
   }
+}
+
+async function openSnapshot(db, key, { header, objects, history }, signal) {
+  const { manifest, refs } = await readManifest(key, header)
+  const journal = await hydrate(key, manifest, refs, objects)
+  if ((await readSnapshot(db, false)).header?.revision !== header.revision) throw deviceConflict()
+  signal?.throwIfAborted()
+  return vault(db, key, journal, header, refs, history)
+}
+
+// A backup can be a File or a single large download. Persist independent
+// encrypted bytes, never sliced views sharing the backup's backing store.
+async function independentBlob(slice) {
+  return new Blob([await readBytes(slice)])
 }
 
 // Authenticate the whole file in memory. Only a confirmed restore may claim
@@ -1101,7 +1157,10 @@ export async function inspectBackup(file, password) {
   requirePassword(password)
   const { header, end } = await parseBackup(file)
   const key = await deriveKey(password, header.salt)
-  const { journal, refs, objects } = await decodeBackup(key, file, header, end)
+  header.ciphertext = await independentBlob(header.ciphertext)
+  const { manifest, refs, objects } = await backupObjects(key, file, header, end)
+  for (const [id, slice] of objects) objects.set(id, await independentBlob(slice))
+  const journal = await hydrate(key, manifest, refs, objects)
   return {
     journal: cloneJournal(journal), journalId: journalId(header), revision: header.revision,
     async install(options, signal) {
@@ -1110,7 +1169,19 @@ export async function inspectBackup(file, password) {
         signal?.throwIfAborted()
         const writes = [...objects].map(([key, ciphertext]) => ({ key, ciphertext }))
         await commit(db, undefined, { header, writes, deletes: [] })
-        return vault(db, key, journal, header, refs)
+        // Authenticate what this browser saved before reporting success.
+        // Check one row at a time to avoid a second full plaintext copy.
+        const stored = await readSnapshot(db)
+        if (stored.header?.revision !== header.revision || !equalBytes(stored.header.salt, header.salt)) throw deviceConflict()
+        const saved = await readManifest(key, stored.header)
+        if (stored.objects.size > saved.refs.size) throw failure('CORRUPT', 'The encrypted journal photo count is inconsistent.')
+        for (const { photo } of saved.refs.values()) {
+          signal?.throwIfAborted()
+          await readPhoto(key, photo, stored.objects.get(photo.key))
+        }
+        if ((await readSnapshot(db, false)).header?.revision !== header.revision) throw deviceConflict()
+        signal?.throwIfAborted()
+        return vault(db, key, journal, stored.header, refs)
       } catch (error) {
         db.close()
         throw error
@@ -1123,6 +1194,95 @@ export async function restore(file, password, options) {
   requirePassword(password)
   if (await exists(options)) throw failure('EXISTS', 'This browser already has a journal.')
   return (await inspectBackup(file, password)).install(options)
+}
+
+// Repairs keep the journal revision and sync checkpoint. A separate local
+// stamp prevents two concurrent repairs from replacing the same rows.
+async function writeRepairs(db, snapshot, writes, signal) {
+  signal?.throwIfAborted()
+  const tx = db.transaction([VAULT_STORE, PHOTO_STORE], 'readwrite', { durability: 'strict' })
+  const done = transactionDone(tx)
+  const metadata = tx.objectStore(VAULT_STORE)
+  const photos = tx.objectStore(PHOTO_STORE)
+  const current = metadata.get(HEADER_KEY)
+  const stamp = metadata.get(REPAIR_KEY)
+  const abort = () => {
+    try { tx.abort() } catch { /* Already committed. */ }
+  }
+  signal?.addEventListener('abort', abort, { once: true })
+  let error
+  stamp.onsuccess = () => {
+    try {
+      signal?.throwIfAborted()
+      if (stamp.result !== snapshot.repair || current.result?.revision !== snapshot.header.revision ||
+          !equalBytes(current.result.salt, snapshot.header.salt)) throw deviceConflict()
+      for (const row of writes) photos.put(row)
+      metadata.put(crypto.randomUUID(), REPAIR_KEY)
+    } catch (cause) {
+      error = cause
+      abort()
+    }
+  }
+  try {
+    await done
+  } catch (cause) {
+    throw signal?.reason ?? error ?? cause
+  } finally {
+    signal?.removeEventListener('abort', abort)
+  }
+}
+
+// The caller selects the verified account's existing writer. Authenticate
+// both manifests with the local password. Never import the remote manifest,
+// discard local edits, or match a photo by date, angle or size alone.
+export async function repairPhotos(password, options, file, signal) {
+  requirePassword(password)
+  signal?.throwIfAborted()
+  const db = await openDatabase(options)
+  try {
+    const snapshot = await readSnapshot(db, true, true)
+    const { header, objects } = snapshot
+    if (!usableHeader(header)) throw failure('CORRUPT', 'A saved journal is required to repair photos.')
+    const key = await deriveKey(password, header.salt)
+    const { refs } = await readManifest(key, header)
+    const { header: incoming, end } = await parseBackup(file)
+    if (!equalBytes(header.salt, incoming.salt)) throw failure('DIFFERENT_JOURNAL', 'Choose the same journal.')
+    const source = await backupObjects(key, file, incoming, end)
+    const needed = new Set()
+    let found = 0
+    for (const [id, item] of refs) {
+      signal?.throwIfAborted()
+      if (objects.has(item.photo.key)) found++
+      try {
+        await readPhoto(key, item.photo, objects.get(item.photo.key))
+      } catch (error) {
+        if (!error.photoFailure) throw error
+        const match = source.refs.get(id)
+        if (!match || match.photo.key !== item.photo.key || match.session !== item.session ||
+            match.view !== item.view || match.size !== item.size) {
+          throw failure('CORRUPT', 'This version cannot repair every affected photo. Keep your site data and try another version.')
+        }
+        needed.add(id)
+      }
+    }
+    if (found !== objects.size) throw failure('CORRUPT', 'The encrypted journal photo count is inconsistent.')
+    const writes = []
+    for (const [id, { photo }] of source.refs) {
+      signal?.throwIfAborted()
+      const slice = source.objects.get(photo.key)
+      const ciphertext = needed.has(id) ? await independentBlob(slice) : slice
+      await readPhoto(key, photo, ciphertext)
+      if (needed.has(id)) writes.push({ key: photo.key, ciphertext })
+    }
+    if (writes.length) await writeRepairs(db, snapshot, writes, signal)
+    signal?.throwIfAborted()
+    const stored = await readSnapshot(db)
+    if (stored.header?.revision !== header.revision || !equalBytes(stored.header.salt, header.salt)) throw deviceConflict()
+    return await openSnapshot(db, key, stored, signal)
+  } catch (error) {
+    db.close()
+    throw error
+  }
 }
 
 // HAIRST1 uses a fixed-width UUID per encrypted object. A draft never

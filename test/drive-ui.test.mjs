@@ -874,3 +874,32 @@ test('one incomplete or competing journal cannot hide a healthy merge destinatio
   api.journalFile=async()=>{throw Object.assign(Error(),{status:403})}
   await assert.rejects(mergeCandidates(api,'source'),{status:403})
 })
+
+test('a late 401 from a JPEG listing cannot drop the renewed Google connection',async t=>{
+  mockGlobal(t,'document',{createElement:tag=>new Element(tag)})
+  const {root}=rootAndHead()
+  const drive={connection:fictionalAccount()}
+  const stale=Promise.withResolvers()
+  const calls=[]
+  let update,disconnects=0
+  const sync={
+    disconnect(){disconnects++;drive.connection=null},
+    read:()=>({result:{kind:'off'}}),
+    subscribe(fn){update??=fn;fn();return ()=>{}},
+  }
+  const signal=new AbortController().signal
+  t.after(mountSync(root,{drive,sync,signal,get:emptyJournal,assertCurrent:async()=>{}},{
+    client:'fixture',connect:token=>({list:async()=>{
+      calls.push(token)
+      return calls.length===1?stale.promise:[]
+    }}),
+  }))
+  await t.waitFor(()=>assert.equal(calls.length,1))
+  const next=drive.connection={...fictionalAccount(),token:'renewed'}
+  update()
+  stale.reject(Object.assign(Error(),{reconnect:true}))
+  await t.waitFor(()=>assert.equal(calls.length,2))
+  assert.equal(calls[1],next.token)
+  assert.equal(drive.connection,next)
+  assert.equal(disconnects,0)
+})

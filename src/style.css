@@ -93,6 +93,10 @@ button.danger,.problem{color:#982d1c}
 .hm-record h2{font-size:1.17rem}
 .hm-record .quiet{padding-inline:9px}
 .hm-auth{justify-self:start;max-width:485px}
+label.hm-remember{display:flex;gap:10px;align-items:flex-start;cursor:pointer;font-weight:580;line-height:1.4}
+.hm-remember input{flex:none;width:19px;height:19px;margin:1px 0}
+.hm-remember small{display:block;margin-top:3px;font-weight:400;font-size:.85rem}
+#repair input{display:block;margin-top:5px;width:100%}
 .hm-note{display:flex;gap:12px;align-items:flex-start}
 .hm-note .hm-symbol{margin-top:3px}
 #message{width:min(92%,480px);max-height:90%;border:0;border-radius:20px;background:var(--bg);color:var(--ink);padding:24px}

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { beforeEach, test } from 'node:test'
 import { deviceAvailable } from '../src/passkey.mjs'
-import { create, exists, hasDeviceUnlock, restore, unlock, unlockWithDevice, validate } from '../src/vault.mjs'
+import { create, exists, hasDeviceUnlock, originalRevision, repairPhotos, restore, unlock, unlockWithDevice, validate } from '../src/vault.mjs'
 import { archiveRetakes, emptyJournal, removeHistoryPhoto, removeSession, sorted, writer } from '../src/shared.mjs'
-import { accountSlot, recoverySlot } from '../src/accounts.mjs'
+import { accountSlot, recoverySlot, vaultDatabase } from '../src/accounts.mjs'
 import { checkpoint, initialCheckpoint } from '../src/journal-sync-state.mjs'
 import { reconcileJournal } from '../src/journal-sync-engine.mjs'
 import { sha256 } from '../src/cloud.mjs'
@@ -153,8 +153,12 @@ function isolatedStorage() {
                   get: key => schedule(name, 'get', store => store.get(key)),
                   getAll: () => schedule(name, 'getAll', store => [...store.values()]),
                   count: () => schedule(name, 'count', store => store.size),
-                  put: (value, key) => schedule(name, 'put', store => { store.set(key, structuredClone(value)) }),
+                  put: (value, key) => schedule(name, 'put', store => {
+                    storage.onWrite?.(name, value)
+                    store.set(name === 'photos' ? value.key : key, structuredClone(value))
+                  }),
                   add: value => schedule(name, 'add', store => {
+                    storage.onWrite?.(name, value)
                     if (store.has(value.key)) {
                       tx.error = new DOMException('Duplicate key', 'ConstraintError')
                       tx.abort()
@@ -777,6 +781,179 @@ test('authenticated photo objects cannot be substituted for one another', async 
   await assert.rejects(owner.backup(), { code: 'CORRUPT' })
   owner.close()
   await assert.rejects(unlock(PASSWORD), { code: 'CORRUPT' })
+})
+
+test('restore detaches backup slices and checks persisted objects before opening a journal', async () => {
+  const slices = new WeakSet()
+  class Download extends Blob {
+    slice(...args) {
+      const part = super.slice(...args)
+      slices.add(part)
+      return part
+    }
+  }
+  const download = new Download([initialBackup])
+  let detached = 0
+  storage.onWrite = (name, row) => {
+    if (!slices.has(row.ciphertext)) detached++
+  }
+  const restored = await restore(download, PASSWORD)
+  assert.equal(detached, 2)
+  const revision = restored.revision
+  const expected = restored.journal
+  restored.close()
+  const reopened = await unlock(PASSWORD)
+  await assertJournal(reopened.journal, expected)
+  reopened.close()
+
+  const destination = isolatedStorage()
+  assert.equal(await originalRevision(), null)
+  destination.onWrite = (name, row) => {
+    if (name === 'photos') row.ciphertext = download.slice(0, row.ciphertext.size)
+  }
+  await assert.rejects(restore(download, PASSWORD), { code: 'CORRUPT', photoFailure: true })
+  assert.equal(await originalRevision(), revision)
+  await assert.rejects(unlock(PASSWORD), { code: 'CORRUPT', photoFailure: true })
+  destination.onWrite = null
+  const repaired = await repairPhotos(PASSWORD, {}, initialBackup)
+  await assertJournal(repaired.journal, expected)
+  repaired.close()
+})
+
+test('legacy encrypted photo read failures are distinct and alternate reads still require authentication', async t => {
+  const original = await restore(initialBackup, PASSWORD)
+  original.close()
+  const [row] = storage.stores.get('photos').values()
+  const read = Blob.prototype.arrayBuffer
+  t.mock.method(Blob.prototype, 'arrayBuffer', async function () {
+    if (this.size === row.ciphertext.size) throw new DOMException('Synthetic failure', 'NotReadableError')
+    return read.call(this)
+  })
+  await assert.rejects(unlock(PASSWORD), { photoFailure: true, message: /could not read/ })
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'FileReader')
+  t.after(() => {
+    if (descriptor) Object.defineProperty(globalThis, 'FileReader', descriptor)
+    else delete globalThis.FileReader
+  })
+  let corrupt = false
+  globalThis.FileReader = class {
+    async readAsArrayBuffer(blob) {
+      this.result = await read.call(blob)
+      if (corrupt) new Uint8Array(this.result)[0] ^= 1
+      this.onload()
+    }
+  }
+  const opened = await unlock(PASSWORD)
+  assert.equal(opened.journal.sessions.length, 1)
+  opened.close()
+  corrupt = true
+  await assert.rejects(unlock(PASSWORD), { photoFailure: true, message: /could not be authenticated/ })
+})
+
+test('repair uses only matching encrypted rows and preserves the selected writer and its local changes', async t => {
+  mockPlatform(t)
+  const source = await create(PASSWORD, journalWithObservations())
+  const { blob } = await source.committedBackup()
+  const options = { slot: await accountSlot('fixture') }
+  const owner = await restore(blob, PASSWORD, options)
+  const expected = structuredClone(owner.journal)
+  expected.sessions[0].notes = 'Unsynced local edit'
+  expected.draft = session()
+  const marker = crypto.randomUUID()
+  await owner.save(expected, { syncMarker: marker })
+  const revision = owner.revision
+  const privateRow = await owner.sealPrivate('notes', { text: 'Local only' })
+  await owner.enableDeviceUnlock(PASSWORD)
+  const progress = checkpoint(owner.storageId)
+  const saved = await progress.write(null, initialCheckpoint('fixture'))
+  const before = await owner.backup()
+  owner.close()
+  const stores = storage.databases.get(vaultDatabase(options))
+  const rows = stores.get('photos')
+  const [first, second, third] = rows.values()
+  const header = stores.get('vault').get('journal')
+  const device = stores.get('vault').get('device-unlock')
+  first.ciphertext = blob.slice(0, first.ciphertext.size)
+  rows.delete(second.key)
+  await assert.rejects(unlock(PASSWORD, options), { photoFailure: true })
+  const repaired = await repairPhotos(PASSWORD, options, blob)
+  assert.equal(repaired.revision, revision)
+  assert.equal(repaired.syncMarker, marker)
+  assert.equal(stores.get('photos').get(third.key), third)
+  assert.equal(stores.get('vault').get('journal'), header)
+  assert.equal(stores.get('vault').get('device-unlock'), device)
+  assert.deepEqual(await progress.read(), saved)
+  assert.deepEqual(await repaired.openPrivate('notes', privateRow), { text: 'Local only' })
+  assert.deepEqual(await (await repaired.backup()).arrayBuffer(), await before.arrayBuffer())
+  repaired.close()
+  const deviceOpen = await unlockWithDevice(options)
+  await assertJournal(deviceOpen.journal, expected)
+  deviceOpen.close()
+  const validRows = stores.get('photos')
+  const again = await repairPhotos(PASSWORD, options, blob)
+  await assertJournal(again.journal, expected)
+  assert.equal(stores.get('photos'), validRows)
+  again.close()
+  await assertJournal(await source.readBackup(blob), { ...source.journal, draft: null })
+  source.close()
+})
+
+test('repair refuses incomplete matches, wrong credentials, other journals and invalid source bytes without writes', async () => {
+  const owner = await create(PASSWORD, journal())
+  const partial = await owner.backup()
+  const next = structuredClone(owner.journal)
+  next.sessions.push(session())
+  await owner.save(next)
+  const full = await owner.backup()
+  const bytes = new Uint8Array(await full.arrayBuffer())
+  bytes[bytes.length - 1] ^= 1
+  owner.close()
+  const photos = storage.stores.get('photos')
+  const [first, second] = photos.values()
+  first.ciphertext = second.ciphertext
+  await assert.rejects(repairPhotos(SHORT_PASSWORD, {}, full), { code: 'AUTH' })
+  await assert.rejects(repairPhotos(PASSWORD, {}, initialBackup), { code: 'DIFFERENT_JOURNAL' })
+  await assert.rejects(repairPhotos(PASSWORD, {}, new Blob([bytes])), { code: 'CORRUPT' })
+  photos.delete([...photos.keys()].at(-1))
+  await assert.rejects(repairPhotos(PASSWORD, {}, partial), { code: 'CORRUPT', message: /every affected photo/ })
+  assert.equal(storage.stores.get('photos'), photos)
+  const stop = new AbortController()
+  storage.onWrite = () => stop.abort()
+  await assert.rejects(repairPhotos(PASSWORD, {}, full, stop.signal), { name: 'AbortError' })
+  assert.equal(storage.stores.get('photos'), photos)
+  storage.onWrite = () => { storage.interruptNextWrite = 'put' }
+  await assert.rejects(repairPhotos(PASSWORD, {}, full), { name: 'QuotaExceededError' })
+  assert.equal(storage.stores.get('photos'), photos)
+})
+
+test('repair stops after either a competing save or another completed repair', async t => {
+  const owner = await create(PASSWORD, journal())
+  const backup = await owner.backup()
+  const [first, second] = storage.stores.get('photos').values()
+  first.ciphertext = second.ciphertext
+  for (const action of ['save', 'repair']) {
+    const started = Promise.withResolvers()
+    const resume = Promise.withResolvers()
+    const derive = crypto.subtle.deriveKey.bind(crypto.subtle)
+    const hold = t.mock.method(crypto.subtle, 'deriveKey', async (...args) => {
+      started.resolve()
+      await resume.promise
+      return derive(...args)
+    }, { times: 1 })
+    const pending = repairPhotos(PASSWORD, {}, backup)
+    await started.promise
+    hold.mock.restore()
+    try {
+      if (action === 'save') await owner.save(owner.journal)
+      else (await repairPhotos(PASSWORD, {}, backup)).close()
+    } finally {
+      resume.resolve()
+    }
+    const current = storage.stores.get('photos')
+    await assert.rejects(pending, { code: 'CONFLICT' })
+    assert.equal(storage.stores.get('photos'), current)
+  }
+  owner.close()
 })
 
 test('account slots isolate journals, checkpoint IDs and photo objects without claiming the default', async () => {

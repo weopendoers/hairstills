@@ -790,11 +790,15 @@ test('only an unchanged background window can stay open during a same-version fi
   }
 });
 
-test('the reviewed 0.2.0 to 0.3.0 update can proceed with a retained idle client only', async t => {
-  for (const [from, legacy, permitted] of [['0.2.0', false, true], ['0.2.0', true, false], ['0.1.0', false, false]]) {
-    const { scope, second, offered, current, message, env, nextCode } = await pair(t, legacy, from, '0.3.0');
+test('reviewed format-compatible upgrades allow only retained idle clients', async t => {
+  for (const [from, to, legacy, permitted] of [
+    ['0.2.0', '0.3.0', false, true], ['0.2.0', '0.3.0', true, false], ['0.1.0', '0.3.0', false, false],
+    ['0.2.0', '0.4.0', false, true], ['0.3.0', '0.4.0', false, true], ['0.3.0', '0.4.0', true, false],
+    ['0.1.0', '0.4.0', false, false], ['0.4.0', '0.3.0', false, false],
+  ]) {
+    const { scope, second, offered, current, message, env, nextCode } = await pair(t, legacy, from, to);
     assert.equal(current.version, from);
-    assert.equal(offered.version, '0.3.0');
+    assert.equal(offered.version, to);
     const main = { type: 'window', url: scope, id: 'main', visibilityState: 'visible' };
     const idle = { ...main, id: 'idle', visibilityState: 'hidden', focused: false };
     const action = { type: 'hair-stills-activate', id: offered.id, attempt: crypto.randomUUID() };

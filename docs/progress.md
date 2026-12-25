@@ -6,6 +6,14 @@ The owner requested a standalone application with familiar Menumoir workflows. T
 
 Update a row with the reviewed revision, observed result and next action at each handoff. A change needs a separate reviewer, corrections and a recheck, then an integrated check. Track local review, provider tests, publication and live verification separately. No rollout or conversion of existing data is implied. Use fictional records. The build, tests, offline app, OAuth configuration, storage and releases belong to Hair Stills alone. Read the [development background](development.md) for design history.
 
+## Drive reconnection and local photo repair in 0.4.0
+
+Started from 0.3.0 at `3178f49`. Existing HAIRST1 backups, checkpoints and clients remain readable. No journal migration runs. No new Drive scope or service binding. See [access and recovery](access.md) and the [release procedure](release.md).
+
+- Reproduced the same unlock error from an unreadable photo and altered bytes. Restores now materialize independent encrypted objects and verify the persisted copy. Repair replaces only fully matched failed objects. Tests cover interruption, quota, stale writers, account mismatches, deletion, retained drafts, private records and earlier versions. An independent check reopened repaired data in 0.3.0, saved edits and restored a new export across versions.
+- Opt-in renewal follows unlock and enabled sync. Independent review caught repeated failures resetting the retry budget, a late JPEG response clearing a newer connection and a paused account being superseded. Corrected and rechecked. A first full run exposed three JPEG status regressions and an incomplete storage fixture. Restricted the refresh and added real readback semantics to the fixture.
+- In the in-app browser at 375 and 1600 CSS pixels, fictional Google and Drive services exercised a 0.3.0 journal with an altered photo and unsynced draft. Repair restored the photo, the draft note survived, a local unlock reconnected after reload, and disconnect stopped automatic access. The phone-specific storage fault and live Google grant remain unverified. Keep rollout evidence separately in the private release record.
+
 ## Installed update to 0.3.0
 
 The [0.3.0 release](https://github.com/weopendoers/hairstills/actions/runs/51746346950) at `44c39fe` passed production checks. A cached 0.2.0 browser reported other windows even after all exposed tabs had closed. The [update](updates.md) now accepts the reviewed same-format 0.2.0 → 0.3.0 transition when the other clients stay hidden and unfocused through reload. Other version pairs, format changes and rollback retain the single-window requirement. Verify the offered build in the original browser without clearing its storage. Keep production results in the private release record.

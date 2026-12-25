@@ -91,11 +91,15 @@ export function createJournalSync({
     inventory = undefined;
     set(state?.enabled ? { kind: 'reconnect' } : { kind: 'off' });
   }
-  async function connected(account) {
+  async function connected(account, guard) {
     active.throwIfAborted();
     await ready;
-    state = await persistence.read();
+    const latest = await persistence.read();
     active.throwIfAborted();
+    // Renewal must not race a pause, transfer or explicit disconnection.
+    if (guard && (!latest?.enabled || pauseError || configuring || changingPassword || job || photoJob ||
+        account.expires <= Date.now() || !guard())) throw new DOMException('Connection changed.', 'AbortError');
+    state = latest;
     if (stale) throw new JournalSyncError('CONFLICT', statusText());
     if (state?.enabled && state.accountId !== account.accountId) {
       throw new JournalSyncError('ACCOUNT', 'Choose the Google account you originally used for journal sync.');
@@ -453,7 +457,7 @@ export function createJournalSync({
     changePassword, changed, close, mountStatus, connected, disconnect, configure, run, subscribe, photoTransfer,
     busy: () => Boolean(job || photoJob || configuring || changingPassword),
     stopPhoto: () => photoJob?.abort(),
-    read: () => ({ stale, result, inventory, enabled: Boolean(state?.enabled), paused: Boolean(state && !state.enabled), photoStatus, statusText: statusText(), photoBusy: Boolean(photoJob), syncing: Boolean(job) }),
+    read: () => ({ stale, result, inventory, enabled: Boolean(state?.enabled), accountId: state?.accountId, paused: pauseError || Boolean(state && !state.enabled), photoStatus, statusText: statusText(), photoBusy: Boolean(photoJob), syncing: Boolean(job) }),
     async downloadVersion(file, pending) {
       const account = drive.connection;
       if (!account || account.accountId !== state?.accountId) throw new JournalSyncError('ACCOUNT', 'Reconnect the journal’s Google account.');

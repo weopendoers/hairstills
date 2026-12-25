@@ -5,8 +5,12 @@ const origin = 'https://hairstills.weopendoers.org'
 const callback = origin + '/oauth-return'
 const pending = 'hair-stills:oauth:v2'
 const valid = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
+const validClient = value => typeof value === 'string' && /^\d+-[a-z0-9-]+\.apps\.googleusercontent\.com$/i.test(value)
+const validAccount = value => typeof value === 'string' && /^[\w-]{1,128}$/.test(value)
+const validTicket = value => typeof value === 'string' && /^v1\.[\w-]{39,2797}$/.test(value)
 const digest = async text => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))
 const hex = bytes => Array.from(bytes, n => n.toString(16).padStart(2,'0')).join('')
+const proof = (verifier, remember) => digest((remember ? 'hair-stills:v3:remember:' : 'hair-stills:v2:') + verifier).then(hex)
 export class ExportError extends Error {}
 
 // Only the initiating tab can finish the exchange. A reconnect remembers which
@@ -26,28 +30,70 @@ export async function openSelection(vault, selection) {
   return vault.openPrivate('drive-selection',blob)
 }
 
-export async function beginGoogle(client, signal, resume = null, win = window, selection = null) {
+export async function beginGoogle(client, signal, resume = null, win = window, selection = null, remember = false) {
   signal.throwIfAborted()
-  if (win.location.origin !== origin || !/^\d+-[a-z0-9-]+\.apps\.googleusercontent\.com$/i.test(client))
+  if (win.location.origin !== origin || !validClient(client))
     throw new ExportError('Open Hair Stills on its official site to connect Google Drive.')
   if (win.navigator.onLine === false) throw new ExportError('Reconnect to the internet to sign in.')
+  if (typeof remember !== 'boolean') throw new ExportError('Check your Google sign-in choice and try again.')
   const verifier = hex(crypto.getRandomValues(new Uint8Array(32)))
-  const state = hex(await digest('hair-stills:v2:' + verifier))
+  const state = await proof(verifier, remember)
   const challenge = btoa(String.fromCharCode(...await digest(verifier)))
     .replaceAll('+','-').replaceAll('/','_').replaceAll('=','')
   const query = new URLSearchParams({
     client_id: client, redirect_uri: callback, response_type: 'code',
     scope: 'https://www.googleapis.com/auth/drive.file', include_granted_scopes: 'false',
-    prompt: 'select_account', access_type: 'online', state,
+    prompt: remember ? 'select_account consent' : 'select_account', access_type: remember ? 'offline' : 'online', state,
     code_challenge: challenge, code_challenge_method: 'S256',
   })
   signal.throwIfAborted()
   try {
-    win.sessionStorage.setItem(pending, JSON.stringify({client, state, verifier, resume, selection, until:Date.now()+600000}))
+    win.sessionStorage.setItem(pending, JSON.stringify({client, state, verifier, resume, selection, remember, until:Date.now()+600000}))
     win.location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + query)
   } catch {
     try { win.sessionStorage.removeItem(pending) } catch {}
     throw new ExportError('Could not open Google. Allow storage in this tab and try again.')
+  }
+}
+
+function exchange(send, signal, body) {
+  signal.throwIfAborted()
+  return send(origin+'/oauth/session',{
+    method:'POST', headers:{'Content-Type':'application/json'},
+    credentials:'omit', cache:'no-store', redirect:'error', referrerPolicy:'origin',
+    signal:AbortSignal.any([signal,AbortSignal.timeout(25000)]),
+    body:JSON.stringify(body),
+  })
+}
+
+// Keep the renewal credential out of the short-lived connection object passed
+// to Drive, photo transfers and account selection.
+function readConnection({token,expires,email,accountId}) {
+  if (typeof token!=='string'|| !/^[!-~]{1,4096}$/.test(token) ||
+      !Number.isSafeInteger(expires)||expires<=Date.now()||expires>Date.now()+86400000 ||
+      typeof email!=='string'|| !/^[!-~]{1,320}$/.test(email) || !validAccount(accountId)) throw Error()
+  return {token,expires,email,accountId}
+}
+
+export async function renewGoogle(client, ticket, accountId, signal, win = window, send = fetch) {
+  let permanent = false
+  try {
+    if (win.location.origin!==origin || !validClient(client) || !validAccount(accountId) ||
+        !validTicket(ticket) || win.navigator.onLine===false) throw Error()
+    const response = await exchange(send, signal, {client,ticket,accountId})
+    if (!response.ok) {
+      permanent = [401,403].includes(response.status) && response.headers.get('X-Hair-Stills-Renewal')==='rejected'
+      throw Error()
+    }
+    const value = await response.json()
+    const connection = readConnection(value)
+    if (connection.accountId!==accountId || !validTicket(value.ticket)) throw Error()
+    signal.throwIfAborted()
+    return {connection,ticket:value.ticket}
+  } catch {
+    signal.throwIfAborted()
+    if (permanent) throw Object.assign(new ExportError('Reconnect Google Drive to resume sync.'),{permanent:true})
+    throw new ExportError('Could not reconnect Google Drive. Try again later.')
   }
 }
 
@@ -70,29 +116,28 @@ export async function returnGoogle(client, win = window, send = fetch, originalI
     const params = new URLSearchParams(fragment.slice(1))
     const code = params.get('code')
     const state = params.get('hsreturn')
-    if (!client || params.size !== 2 || !code || !/^[!-~]{1,4096}$/.test(code) ||
+    if (!validClient(client) || params.size !== 2 || !code || !/^[!-~]{1,4096}$/.test(code) ||
         !valid(state) || flow?.state !== state || flow.client !== client || !valid(flow.verifier) ||
         !Number.isSafeInteger(flow.until) || flow.until <= Date.now() || flow.until > Date.now()+600000 ||
         !(flow.resume === null || flow.resume === 'browser' || valid(flow.resume))) return retry
-    const response = await send(origin+'/oauth/session',{
-      method:'POST', headers:{'Content-Type':'application/json'},
-      credentials:'omit', cache:'no-store', redirect:'error', referrerPolicy:'origin',
-      signal:AbortSignal.any([ctrl.signal,AbortSignal.timeout(25000)]),
-      body:JSON.stringify({client,code,state,verifier:flow.verifier}),
-    })
+    const remember = flow.remember === true
+    if (state !== await proof(flow.verifier,remember)) return retry
+    const input = {client,code,state,verifier:flow.verifier}
+    if (remember) input.remember = true
+    const response = await exchange(send,ctrl.signal,input)
     if (response.status===401) return retry
     if (response.status===403) return {error:'Google Drive permission is needed. Please sign in again.'}
     if (!response.ok) throw Error()
-    const {token,expires,email,accountId} = await response.json()
-    if (typeof token!=='string'|| !/^[!-~]{1,4096}$/.test(token) ||
-        !Number.isSafeInteger(expires)||expires<=Date.now()||expires>Date.now()+86400000 ||
-        typeof email!=='string'|| !/^[!-~]{1,320}$/.test(email) ||
-        typeof accountId!=='string'|| !/^[\w-]{1,128}$/.test(accountId)) throw Error()
+    const value = await response.json()
+    const connection = readConnection(value)
+    const {accountId} = connection
     if (valid(flow.resume) && await accountSlot(accountId)!==flow.resume && await recoverySlot(accountId)!==flow.resume &&
         !await matchesJournalSlot(accountId, flow.resume, originalId))
       return {error:'Choose the Google account linked to this journal.'}
     ctrl.signal.throwIfAborted()
-    return {connection:{token,expires,email,accountId},resume:flow.resume,selection:flow.selection}
+    const result = {connection,resume:flow.resume,selection:flow.selection}
+    if (remember) result.ticket = validTicket(value.ticket) ? value.ticket : null
+    return result
   } catch {
     return {error:'Could not finish Google sign-in. Check your connection and try again.'}
   } finally {

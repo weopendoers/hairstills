@@ -144,3 +144,68 @@ test('expired or revoked grants, unexpected scopes and transport failures releas
     assert.equal(calls, 2);
   }
 });
+
+const trusted = { ...input, remember: true,
+  state: createHash('sha256').update('hair-stills:v3:remember:' + verifier).digest('hex') };
+async function issue(refresh = 'fictional-refresh') {
+  const response = await session(request(trusted), env, async (_, options) => options.body ?
+    Response.json({ ...grant, refresh_token: refresh }) : Response.json({ user }));
+  check(response, 200);
+  const body = await response.json();
+  assert.equal(body.accountId, user.permissionId);
+  assert.deepEqual(Object.keys(body).sort(), ['accountId', 'email', 'expires', 'ticket', 'token']);
+  assert.ok(!JSON.stringify(body).includes(refresh));
+  return body.ticket;
+}
+
+test('tickets are opaque, randomized, bounded and bound to this client, service and Drive account', async () => {
+  const ticket = await issue();
+  assert.notEqual(ticket, await issue());
+  assert.ok((await issue('x'.repeat(2048))).length <= 2800);
+  assert.equal(await issue('x'.repeat(2049)), null);
+  const renewal = { client, ticket, accountId: user.permissionId };
+  const otherClient = '456-other.apps.googleusercontent.com';
+  let attempts = 0;
+  for (const [body, config = env] of [
+    [{ ...input, remember: true }], [{ ...input, state: trusted.state }], [{ ...input, remember: 'true' }],
+    [{ ...renewal, accountId: 'different' }], [{ ...renewal, remember: true }], [{ ...renewal, code }],
+    [{ ...renewal, ticket: 'v1.' + 'x'.repeat(2900) }], [{ ...renewal, ticket: ticket.slice(0, -3) + '___' }],
+    [{ ...renewal, client: otherClient }, { ...env, GOOGLE_CLIENT_ID: otherClient }],
+    [renewal, { ...env, GOOGLE_CLIENT_SECRET: 'rotated' }],
+  ]) {
+    check(await session(request(body), config, async () => { attempts++; throw Error(); }), 401);
+  }
+  assert.equal(attempts, 0);
+});
+
+test('renewal checks scope and account on every use and never exposes a raw or rotated credential', async () => {
+  const ticket = await issue();
+  const renewal = { client, ticket, accountId: user.permissionId };
+  for (const [provider, about, status, rejected] of [
+    [Response.json(grant), Response.json({ user }), 200, false],
+    [Response.json({ ...grant, scope: 'other ' + scope }), null, 403, true],
+    [Response.json({ ...grant, scope: undefined }), null, 403, false],
+    [Response.json({ ...grant, refresh_token: '' }), Response.json({ user }), 503, false],
+    [Response.json({ error: 'invalid_grant' }, { status: 400 }), null, 401, true],
+    [Response.json({ error: 'invalid_grant' }, { status: 500 }), null, 503, false],
+    [Response.json(grant), Response.json({ user: { ...user, permissionId: 'different' } }), 403, true],
+    [Response.json(grant), new Response(null, { status: 403 }), 503, false],
+  ]) {
+    const calls = [];
+    const response = await session(request(renewal), env, async (url, options) => {
+      calls.push({ url, options });
+      return calls.length === 1 ? provider : about;
+    });
+    check(response, status);
+    assert.equal(response.headers.get('X-Hair-Stills-Renewal'), rejected ? 'rejected' : null);
+    assert.equal(calls.length, about ? 2 : 1);
+    assert.deepEqual(Object.fromEntries(calls[0].options.body), {
+      client_id: client, client_secret: env.GOOGLE_CLIENT_SECRET, grant_type: 'refresh_token', refresh_token: 'fictional-refresh',
+    });
+    if (about) {
+      assert.equal(calls[1].url, 'https://www.googleapis.com/drive/v3/about?fields=user(permissionId,emailAddress)');
+      assert.deepEqual(calls[1].options.headers, { Authorization: 'Bearer ' + grant.access_token });
+    }
+    if (status === 200) assert.equal((await response.json()).ticket, ticket);
+  }
+});

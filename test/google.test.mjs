@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { beginGoogle, returnGoogle } from '../src/google.mjs'
+import { beginGoogle, returnGoogle, renewGoogle } from '../src/google.mjs'
 import { accountSlot, journalSlot, recoverySlot } from '../src/accounts.mjs'
 import { onRequest } from '../functions/oauth-return.js'
 import { session } from '../functions/oauth/session.js'
@@ -19,12 +19,13 @@ function tab() {
   })
   return {win,values}
 }
-async function start(resume=null) {
+async function start(resume=null,remember=false) {
   const {win,values}=tab()
-  await beginGoogle(client,signal,resume,win)
+  await beginGoogle(client,signal,resume,win,null,remember)
   const params=win.url.searchParams
   assert.equal(win.url.origin,'https://accounts.google.com')
-  assert.equal(params.get('access_type'),'online')
+  assert.equal(params.get('access_type'),remember?'offline':'online')
+  assert.equal(params.get('prompt'),remember?'select_account consent':'select_account')
   assert.equal(params.get('scope'),'https://www.googleapis.com/auth/drive.file')
   assert.equal(params.get('code_challenge_method'),'S256')
   assert.equal(params.get('include_granted_scopes'),'false')
@@ -61,6 +62,94 @@ test('the browser, Pages relay and session agree on state, challenge, scope and 
     assert.deepEqual(await returnGoogle(client,win),{})
     assert.equal(values.size,0)
   }
+})
+
+test('only a confirmed trusted sign-in yields a ticket and renewal rechecks Drive without another account chooser',async()=>{
+  const {win,values,params}=await start(await accountSlot(accountId),true)
+  const provider=[],browser=[]
+  const send=async(url,init)=>{
+    browser.push({url,init})
+    return session(new Request(url,{...init,headers:{...init.headers,Origin:origin}}),env,async(_,options)=>{
+      if(options.method==='POST'){
+        provider.push(options.body)
+        return Response.json({access_token:'test-access',token_type:'Bearer',scope:params.get('scope'),expires_in:3600,
+          refresh_token:'mock-grant-'+provider.length})
+      }
+      return Response.json({user:{permissionId:accountId,emailAddress:'sample@example.invalid'}})
+    })
+  }
+  const first=await returnGoogle(client,win,send)
+  assert.ok(first.ticket)
+  assert.equal(values.size,0)
+  const next=await renewGoogle(client,first.ticket,accountId,signal,win,send)
+  assert.notEqual(first.ticket,next.ticket)
+  assert.deepEqual(Object.keys(next.connection).sort(),['accountId','email','expires','token'])
+  assert.equal(next.connection.accountId,accountId)
+  assert.equal(provider[1].get('refresh_token'),'mock-grant-1')
+  assert.equal(provider[1].get('grant_type'),'refresh_token')
+  assert.equal(win.location.hash,'')
+  assert.equal(values.size,0)
+  assert.equal(browser.length,2)
+  for(const {url,init} of browser){
+    assert.equal(url,origin+'/oauth/session')
+    assert.equal(init.method,'POST')
+    assert.equal(init.credentials,'omit')
+    assert.equal(init.cache,'no-store')
+    assert.equal(init.redirect,'error')
+    assert.doesNotMatch(init.body,/mock-grant/)
+  }
+  assert.deepEqual(JSON.parse(browser[1].init.body),{client,ticket:first.ticket,accountId})
+})
+
+test('sign-in cannot silently upgrade consent and remains usable without a renewal grant',async()=>{
+  const access={token:'test',accountId,email:'test@example.invalid',expires:Date.now()+60000}
+  for(const remember of [false,true]){
+    const {win,values}=await start(null,remember)
+    const [key]=values.keys()
+    values.set(key,JSON.stringify({...JSON.parse(values.get(key)),remember:!remember}))
+    let called=false
+    assert.ok((await returnGoogle(client,win,()=>{called=true})).error)
+    assert.equal(called,false)
+    const clean=await start(null,remember)
+    const grant=await returnGoogle(client,clean.win,async()=>Response.json({...access,ticket:remember?null:'v1.'+'a'.repeat(64)}))
+    assert.deepEqual(grant.connection,access)
+    assert.equal(grant.ticket,remember?null:undefined)
+  }
+  const legacy=await start()
+  const [key]=legacy.values.keys()
+  const flow=JSON.parse(legacy.values.get(key))
+  delete flow.remember
+  legacy.values.set(key,JSON.stringify(flow))
+  assert.deepEqual((await returnGoogle(client,legacy.win,async()=>Response.json(access))).connection,access)
+})
+
+test('only a verified rejection retires a grant, and delayed replies cannot reopen a locked journal',async()=>{
+  const {win}=tab()
+  const ticket='v1.'+'b'.repeat(62)
+  const access={token:'test',accountId,email:'test@example.invalid',expires:Date.now()+60000,ticket}
+  for(const status of [401,403,503]){
+    for(const marked of [true,false]){
+      const headers=marked?{'X-Hair-Stills-Renewal':'rejected'}:{}
+      await assert.rejects(renewGoogle(client,ticket,accountId,signal,win,async()=>new Response(null,{status,headers})),
+        error=>Boolean(error.permanent)===(marked&&status!==503))
+    }
+  }
+  for(const send of [
+    async()=>{throw Error('sensitive')},
+    async()=>Response.json({...access,accountId:'other'}),
+    async()=>Response.json({...access,ticket:'invalid'}),
+    async()=>Response.json({...access,expires:1}),
+  ])await assert.rejects(renewGoogle(client,ticket,accountId,signal,win,send),error=>!error.permanent&&!error.message.includes('sensitive'))
+  const locked=new AbortController()
+  await assert.rejects(renewGoogle(client,ticket,accountId,locked.signal,win,async()=>{
+    locked.abort()
+    return Response.json(access)
+  }),{name:'AbortError'})
+  let requests=0
+  for(const change of [{location:{origin:'https://other.invalid'}},{navigator:{onLine:false}}]){
+    await assert.rejects(renewGoogle(client,ticket,accountId,signal,{...win,...change},async()=>{requests++}))
+  }
+  assert.equal(requests,0)
 })
 test('denial, wrong state, missing storage, duplicate parameters and stale attempts cannot exchange a code',async()=>{
   for(const variant of ['denied','wrong','missing','duplicate','expired']){
