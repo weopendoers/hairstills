@@ -3,6 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { checkRelease } from '../../scripts/check-release.mjs';
 
 const repository = 'weopendoers/hairstills';
 const mainRef = 'refs/heads/main';
@@ -248,7 +249,7 @@ async function verifyPublished(getTarget, previous, sha, build, send, pause) {
 }
 
 export async function publish(env, { send = fetch, execute = execFileSync, pause = delay,
-  directory = process.cwd(), log = console.log } = {}) {
+  directory = process.cwd(), log = console.log, review = checkRelease } = {}) {
   const sha = checkApproval(env);
   const { CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_API_TOKEN: token, GH_TOKEN: gitToken } = env;
   check(/^[a-f0-9]{32}$/.test(account) && token && gitToken && env.CLOUDFLARE_PROJECT_NAME === project,
@@ -262,7 +263,12 @@ export async function publish(env, { send = fetch, execute = execFileSync, pause
     check(body?.success === true && body.result, 'Cloudflare Pages returned no project details.');
     return body.result;
   };
-  const previous = checkTarget(await getTarget(), build.clientId);
+  const target = await getTarget();
+  const previous = checkTarget(target, build.clientId);
+  // Earlier checks compared with main. This one compares with what people use today.
+  const live = target.canonical_deployment.deployment_trigger?.metadata?.commit_hash;
+  check(/^[0-9a-f]{40}$/.test(live), 'Cannot determine the live commit to compare this release with.');
+  for (const line of review(directory, live, sha)) log(line);
   const head = execute('git', ['rev-parse', 'HEAD'], { cwd: directory, encoding: 'utf8', timeout: 10000 }).trim();
   const wrangler = resolve(directory, '.github/deploy/node_modules/.bin/wrangler');
   // Isolate Wrangler from repository configuration and unrelated Functions.

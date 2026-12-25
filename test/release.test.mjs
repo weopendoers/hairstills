@@ -10,6 +10,7 @@ import { onRequest as session } from '../functions/oauth/session.js';
 
 const sha = 'a'.repeat(40);
 const stale = 'b'.repeat(40);
+const live = 'c'.repeat(40);
 const previous = '11111111-1111-4111-8111-111111111111';
 const next = '22222222-2222-4222-8222-222222222222';
 const approved = {
@@ -36,7 +37,7 @@ const functions = {
 const target = {
   name: 'hairmoir-v0', subdomain: 'hairmoir-v0.pages.dev', production_branch: 'main', source: null,
   domains: ['hairmoir-v0.pages.dev', 'hairstills.weopendoers.org'],
-  canonical_deployment: { id: previous },
+  canonical_deployment: { id: previous, deployment_trigger: { metadata: { branch: 'main', commit_hash: live } } },
   deployment_configs: { production: { env_vars: bindings }, preview: { env_vars: {} } },
 };
 const deployed = {
@@ -256,7 +257,13 @@ function rehearsal(t, options = {}) {
     const content = pathname === options.differentRoute ? 'Fictional stale response' : body;
     return new Response(content, { headers: { 'content-type': options.contentTypes?.[pathname] ?? type } });
   };
-  const run = config => publish({ ...env, ...config }, { send, execute, directory: root,
+  const review = (...args) => {
+    calls.push('release review');
+    assert.deepEqual(args, [root, live, sha]);
+    if (options.undisclosed) throw new Error('Fictional undisclosed change');
+    return ['Fictional review passed.'];
+  };
+  const run = config => publish({ ...env, ...config }, { send, execute, ...(options.realReview ? {} : { review }), directory: root,
     pause: async () => calls.push('pause'), log: message => messages.push(message) });
   return { run, calls, messages, root };
 }
@@ -264,12 +271,13 @@ function rehearsal(t, options = {}) {
 test('publishes once after checking main and verifies the active revision and live files', async t => {
   const { run, calls, messages, root } = rehearsal(t, { staleReads: 1 });
   await run();
-  assert.deepEqual(calls, ['Pages target', 'local revision', ...Object.keys(functions), 'remote main', 'upload', 'Pages target',
+  assert.deepEqual(calls, ['Pages target', 'release review', 'local revision', ...Object.keys(functions), 'remote main', 'upload', 'Pages target',
     'pause', 'Pages target', '/SHA256SUMS', '/', '/privacy', '/manifest.webmanifest', '/app.mjs',
     '/update.mjs', '/sw.js', '/style.css', '/icon.png', '/guide-long.jpg', '/parts/angled%20view.svg', '/release.txt', '/config.mjs',
     '/oauth-return', '/oauth/session']);
-  assert.match(messages[0], new RegExp(`${sha}, manifest sha256:[a-f0-9]{64}`));
-  assert.match(messages[0], new RegExp(`${previous} → ${next}`));
+  assert.equal(messages[0], 'Fictional review passed.');
+  assert.match(messages[1], new RegExp(`${sha}, manifest sha256:[a-f0-9]{64}`));
+  assert.match(messages[1], new RegExp(`${previous} → ${next}`));
   assert.deepEqual(readdirSync(root).sort(), ['dist', 'functions', 'wrangler.toml']);
 });
 
@@ -285,6 +293,11 @@ test('does not upload when the project, checkout or GitHub tip fails verificatio
   for (const [options, message] of [
     [{ target: { ...target, name: 'different-project' } }, /approved direct-upload Pages project/],
     [{ target: { ...target, domains: ['different.example.invalid'] } }, /Attach hairstills\.weopendoers\.org/],
+    [{ undisclosed: true }, /undisclosed change/],
+    // The fixture is not a Git checkout, so the real check cannot find the live commit there.
+    [{ realReview: true }, /Git checkout/],
+    [{ target: { ...target, canonical_deployment: { id: previous } } }, /live commit/],
+    [{ target: { ...target, canonical_deployment: { id: previous, deployment_trigger: { metadata: { commit_hash: 'main' } } } } }, /live commit/],
     [{ head: stale }, /approved SHA/],
     [{ main: { ...main, object: { ...main.object, sha: stale } } }, /approved SHA/],
     [{ githubStatus: 403 }, /GitHub main request failed \(HTTP 403\)/],
@@ -317,7 +330,7 @@ test('reports an uncertain upload once and keeps Wrangler diagnostics out of out
   const { run, calls, messages } = rehearsal(t, { uploadError: true });
   await assert.rejects(run(), { message: 'Pages upload failed or timed out. Inspect Cloudflare deployment history before a fresh approval.' });
   assert.equal(calls.filter(call => call === 'upload').length, 1);
-  assert.deepEqual(messages, []);
+  assert.deepEqual(messages, ['Fictional review passed.']);
 });
 
 test('fails after bounded read retries when production still differs from the release', async t => {
@@ -337,7 +350,7 @@ test('fails after bounded read retries when production still differs from the re
     await assert.rejects(run(), message);
     assert.equal(calls.filter(call => call === 'pause').length, 5);
     assert.equal(calls.filter(call => call === 'upload').length, 1);
-    assert.deepEqual(messages, []);
+    assert.deepEqual(messages, ['Fictional review passed.']);
   }
 });
 
@@ -350,6 +363,6 @@ test('fails the release when an imported shell module is missing or served as HT
     await assert.rejects(run(), message);
     assert.equal(calls.filter(call => call === '/update.mjs').length, 6);
     assert.equal(calls.filter(call => call === 'upload').length, 1);
-    assert.deepEqual(messages, []);
+    assert.deepEqual(messages, ['Fictional review passed.']);
   }
 });
