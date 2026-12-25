@@ -711,6 +711,8 @@ function accessPanel(root,ctx){
       try{
         const result=await ctx.sync.changePassword(options)
         changes?.postMessage('changed')
+        // A lock may close this message before anyone reads it.
+        if(account===owner)passwordNotes.set(profile.slot,'You changed this journal’s password. Use the new one, unless you changed it again in another tab.')
         report('Password changed','Use your new password from now on. '+changedText(result))
         return result
       }catch(error){
@@ -741,7 +743,7 @@ function finishLogout(forgotten){
 }
 function lock(){
   if(!account)return
-  if(account.savingPassword)passwordNotes.set(profile.slot,'Your new password was still being saved. Try it first, then the one before it.')
+  if(account.savingPassword)passwordNotes.set(profile.slot,'Your new password was still being saved. Try it first, then the one before it. If you changed it again in another tab, use that one.')
   closeSession()
   gate()
   // With a keyboard, typing can start at once. On a phone it would pop up over the page.

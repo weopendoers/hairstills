@@ -256,6 +256,11 @@ for (const after of [false, true]) {
     await expect(dialogText(page)).toContainText(after ? 'Use your new password from now on.' : 'Keep using your current one');
     await page.keyboard.press('Escape');
     await lock(page);
+    if (after) await expect(page.locator('#unlock-info')).toContainText('Use the new one');
+    await unlock(page, after ? longer : password);
+    await expect(page).toHaveTitle('Hair Stills · Overview');
+    await lock(page);
+    await expect(page.locator('#unlock-info')).not.toContainText('Use the new one');
     await unlock(page, after ? longer : password);
     await expect(page).toHaveTitle('Hair Stills · Overview');
   });
