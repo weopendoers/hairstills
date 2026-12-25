@@ -600,7 +600,8 @@ function enter(vault,journal,connection,resumeSync=false,next=null){
     rememberProfile(profile)
     if(vault.sealPrivate){
       current.privateData=createPrivateData(vault,lifetime.signal)
-      void current.privateData.activity().catch(()=>{})
+      // Read the saved choice first. Nothing is recorded while the log is off.
+      void current.privateData.activity().then(()=>current.privateData.record('unlock')).catch(()=>{})
     }
     current.sync=createJournalSync({
       persistence:checkpoint(vault.storageId??vault.journalId),
