@@ -794,7 +794,7 @@ export function mountCapture(root, ctx) {
       }, "quiet")
       row.append(field("Event type", type), field("Event date", day), field("Event note (optional)", note), removeEvent)
       eventList.append(row)
-      if (focusIndex === index) note.focus()
+      if (focusIndex === index) day.focus()
     })
   }
   detailsBody.append(optional, eventEditor)

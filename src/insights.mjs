@@ -779,7 +779,7 @@ export function mountInsights(root, ctx) {
     const actions = node('div', undefined, 'row')
     actions.append(submit)
     if (existing) actions.append(button('Remove event', () => confirm('Remove this event?',
-      'This removes ' + EVENT_NAMES[existing.type].toLowerCase() + ' on ' + dateText(existing.date) + ' and its note.', 'Remove event',
+      EVENT_NAMES[existing.type] + ' on ' + dateText(existing.date) + (existing.note ? ' and its note' : '') + ' will be removed.', 'Remove event',
       onError => save(changeEvent(null), 'Event removed.', focus, onError)), 'danger'))
     content.append(dateField, node('p', 'Use the day it happened. No photo is needed for that day.', 'hint'),
       control(type), noteField, error, actions)

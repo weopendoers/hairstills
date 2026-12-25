@@ -218,6 +218,19 @@ function graph(series, range, actions, others) {
     ordinal = range.sessions[i - 1]?.date === session.date ? ordinal + 1 : 1
     if (ordinal > 1 || range.sessions[i + 1]?.date === session.date) sameDay.set(session.id, ordinal)
   })
+  // Slots are evenly spaced. Within the gap between two bars, a line follows its date.
+  // Before the first bar and after the last one, only the order is known.
+  function eventLines(column, days, before, after) {
+    const dates = [...days]
+    dates.forEach((date, index) => {
+      const share = before && after ? (Date.parse(date) - Date.parse(before)) / (Date.parse(after) - Date.parse(before))
+        : (index + 1) / (dates.length + 1)
+      const line = node('span', undefined, 'tr-event-line')
+      line.style.setProperty('--at', (!before ? share * 22 : !after ? 78 + share * 22 : (share - 0.5) * 44) + '%')
+      column.append(line)
+    })
+  }
+  let previous
   for (const [session, point] of slots) {
     const other = point ? undefined : others.get(session.id)
     const { entry, value } = point ?? other ?? {}
@@ -259,14 +272,9 @@ function graph(series, range, actions, others) {
       tick.append(line)
     }
     if (eventSessions.has(session.id)) tick.classList.add('tr-mark')
-    const lines = (dates, className = '') => [...dates].forEach((_date, index) => {
-      const line = node('span', undefined, 'tr-event-line' + className)
-      line.style.setProperty('--shift', (className ? index - dates.size + 1
-        : session === slots[0][0] ? index : index - (dates.size - 1) / 2) * Math.min(9, 36 / dates.size) + 'px')
-      action.append(line)
-    })
-    lines(eventsBefore.get(session.id) ?? [])
-    if (session === slots.at(-1)[0]) lines(eventsAfter, ' tr-event-last')
+    if (eventsBefore.has(session.id)) eventLines(action, eventsBefore.get(session.id), previous?.date, session.date)
+    if (session === slots.at(-1)[0]) eventLines(action, eventsAfter, session.date)
+    previous = session
     action.append(area, tick)
     plot.append(action)
   }

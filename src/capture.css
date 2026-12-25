@@ -169,6 +169,10 @@
   height: 48px;
 }
 
+.capture-event > label:nth-of-type(3) {
+  flex-basis: 260px;
+}
+
 .capture-quality-fields {
   display: grid;
   gap: 8px;
