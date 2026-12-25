@@ -2,6 +2,10 @@
 
 The owner requested a standalone application with familiar Menumoir workflows. The baseline is 9dc6f32. Keep app versions in the 0.x series until the owner declares the formal launch. Existing data identifiers, including internal format revisions, are compatibility contracts.
 
+## 0.8.0 release candidate
+
+The interface changes below are the only feature changes since 0.7.0. Removed the unused welcome eyebrow style and consolidated duplicate thumbnail and draft layout rules. The offline upgrade tests cover compatible background windows from 0.2.0 through 0.7.0, incompatible storage, rollbacks, active windows and an unreviewed future version. Existing journal and backup readers are unchanged.
+
 ## Photo-first interface on 0.7.0
 
 Local development based on `290b1eb`. Adapted the public Menumoir PWA’s grouped settings, phone detail navigation, desktop panes, centered chat illustration and bottom composer. Hair Stills retains its own local state, explicit request review, journal access and privacy controls. The six destinations share the new typography and navigation. A single import stays visible for review. Camera sequences and reviewed batches can continue automatically. Journal now opens photos directly, groups date actions under one menu and keeps search and layout separate from Settings. Retired duplicate storage and photo actions, settings search, the header chat shortcut, repeated unlocked footers and the generated line drawings in the sample journal. No journal format, recovery, account or AI payload changes.

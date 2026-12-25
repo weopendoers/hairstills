@@ -1,4 +1,4 @@
-export const APP_VERSION = '0.7.0'
+export const APP_VERSION = '0.8.0'
 
 export const RELEASE_NOTES = [
   'Tap photos in Journal to view them. Open the three dots next to a date for check-in options.',
