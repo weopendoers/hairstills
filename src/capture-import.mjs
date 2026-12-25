@@ -112,6 +112,15 @@ export function reviewImports({ dialog, files, angles, existing, date, prepare, 
     close()
   }, options)
 
+  function updateChoices() {
+    const assigned = new Set(rows.map(({ select }) => select.value))
+    for (const { select } of rows) {
+      for (const option of select.children) {
+        option.disabled = angles.has(option.value) && option.value !== select.value && assigned.has(option.value)
+      }
+    }
+  }
+
   function selection() {
     const valid = validDate(localDate)
     impact.textContent = !valid ? "Enter a valid date." :
@@ -184,7 +193,10 @@ export function reviewImports({ dialog, files, angles, existing, date, prepare, 
       select.append(option)
     }
     select.value = ""
-    select.addEventListener("change", revise, options)
+    select.addEventListener("change", () => {
+      updateChoices()
+      revise()
+    }, options)
     label.append(caption, select)
     row.append(image, label)
     if (warningText || hint) {
@@ -196,6 +208,7 @@ export function reviewImports({ dialog, files, angles, existing, date, prepare, 
       row.append(warning)
     }
     rows.push({ select, blob, hint })
+    updateChoices()
     list.append(row)
   }
 

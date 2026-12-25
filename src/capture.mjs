@@ -7,6 +7,7 @@ import { reviewImports } from "./capture-import.mjs"
 const MAX_VIEWS = 16
 const MAX_JPEG_BYTES = 4 * 1024 * 1024
 const PREVIEW_EDGE = 1024
+const CAMERA_PAUSED = "Camera paused. Wait for the preview or choose Library."
 const SELF_REPORTS = METRICS.filter(metric => metric.source === "self")
 const LENGTH_METRIC = "32"
 const EVENT_TYPES = [["cut", "Haircut"], ["color", "Color"], ["routine", "Routine change"], ["other", "Other"]]
@@ -72,19 +73,21 @@ function copySession(session) {
   return copy
 }
 
+class CaptureError extends Error {}
+
 function assertDraftOwner(journal, session, editSource) {
   if (journal.draft && journal.draft.id !== session.id) {
-    throw new Error("Another draft is open. Return to Capture to resume it.")
+    throw new CaptureError("Another draft is open. Return to Capture to resume it.")
   }
   if (!editSource) return -1
   const index = journal.sessions.findIndex(item => item.id === session.id)
-  if (index === -1) throw new Error("This check-in was deleted. The edit could not be saved.")
+  if (index === -1) throw new CaptureError("This check-in was deleted. The edit could not be saved.")
   const latest = journal.sessions[index]
   if (latest.id !== editSource.id || latest.created !== editSource.created ||
       sessionDetailsChanged(latest, editSource) ||
       Object.keys(latest.photos).length !== Object.keys(editSource.photos).length ||
       Object.entries(latest.photos).some(([view, photo]) => editSource.photos[view]?.id !== photo.id)) {
-    throw new Error("This check-in changed. Reopen it before editing.")
+    throw new CaptureError("This check-in changed. Reopen it before editing.")
   }
   return index
 }
@@ -159,10 +162,10 @@ function obsoleteReports(journal, original, updated) {
 
 export function commitCapture(journal, session, editSource, preferences) {
   const index = assertDraftOwner(journal, session, editSource)
-  if (!Object.keys(session.photos).length) throw new Error("Add a photo before saving.")
+  if (!Object.keys(session.photos).length) throw new CaptureError("Add a photo before saving.")
   if (index < 0) {
     if (journal.sessions.some(item => item.id === session.id)) {
-      throw new Error("This check-in was already saved.")
+      throw new CaptureError("This check-in was already saved.")
     }
     journal.sessions.push(copyWithCurrentPhotos(journal, session, index))
   } else {
@@ -196,10 +199,21 @@ function resizeFrame(canvas, source, width, height, edge) {
   context.drawImage(source, 0, 0, canvas.width, canvas.height)
 }
 
-async function canvasJpeg(canvas, quality) {
-  const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", quality))
-  if (blob?.type !== "image/jpeg" || !blob.size) throw new Error("This photo could not be saved as a JPEG.")
-  return blob
+async function canvasJpeg(canvas, quality, signal) {
+  signal?.throwIfAborted()
+  let abort
+  try {
+    const blob = await new Promise((resolve, reject) => {
+      abort = () => reject(signal.reason)
+      signal?.addEventListener("abort", abort, { once: true })
+      canvas.toBlob(resolve, "image/jpeg", quality)
+    })
+    signal?.throwIfAborted()
+    if (blob?.type !== "image/jpeg" || !blob.size) throw new Error("This photo could not be saved as a JPEG.")
+    return blob
+  } finally {
+    signal?.removeEventListener("abort", abort)
+  }
 }
 
 function releaseCanvas(canvas) {
@@ -207,7 +221,8 @@ function releaseCanvas(canvas) {
   canvas.height = 0
 }
 
-export async function encodeCaptureJpeg(source, width, height, choice = "balanced") {
+export async function encodeCaptureJpeg(source, width, height, choice = "balanced", signal) {
+  signal?.throwIfAborted()
   if (!(width > 0 && height > 0)) throw new Error("The image is empty.")
   const preset = PHOTO_QUALITY[captureQuality(choice)]
   const edge = Math.min(preset.edge, Math.max(width, height))
@@ -218,14 +233,14 @@ export async function encodeCaptureJpeg(source, width, height, choice = "balance
     // Hold the first frame so the camera can stop before asynchronous JPEG encoding finishes.
     resizeFrame(frame, source, width, height, edge)
     for (const quality of [preset.jpeg, ...[0.86, 0.82].filter(value => value < preset.jpeg)]) {
-      const blob = await canvasJpeg(frame, quality)
+      const blob = await canvasJpeg(frame, quality, signal)
       if (blob.size <= MAX_JPEG_BYTES) return blob
     }
     for (let next = edge; next > floor;) {
       next = Math.max(floor, Math.floor(next * 0.85))
       smaller ??= element("canvas")
       resizeFrame(smaller, frame, frame.width, frame.height, next)
-      const blob = await canvasJpeg(smaller, 0.82)
+      const blob = await canvasJpeg(smaller, 0.82, signal)
       if (blob.size <= MAX_JPEG_BYTES) return blob
     }
     throw Object.assign(new Error("This photo could not fit the 4 MiB limit. Try another photo."), {
@@ -290,15 +305,18 @@ export function makePreview(blob) {
   })
 }
 
-async function prepareCapture(source, width, height, quality) {
+async function prepareCapture(source, width, height, quality, signal) {
   const hint = captureQualityHint(source, width, height)
-  const blob = await encodeCaptureJpeg(source, width, height, quality)
+  const blob = await encodeCaptureJpeg(source, width, height, quality, signal)
   return { blob, hint }
 }
 
 function errorText(error, fallback) {
-  return error?.code === "CONFLICT" ? "This journal changed in another tab. Reopen the journal and try again." :
-    error instanceof Error && error.name === "Error" && error.message ? error.message : fallback
+  if (error?.code === "CONFLICT") return "This journal changed in another tab. Reopen the journal and try again."
+  if (error?.name === "QuotaExceededError") {
+    return "Storage is full. Free up space without clearing this site’s data, then try again."
+  }
+  return error instanceof CaptureError ? error.message : fallback
 }
 
 function mountUnavailableEdit(root, ctx, lockedByDraft) {
@@ -353,6 +371,7 @@ export function mountCapture(root, ctx) {
   let processing = false
   let stream
   let video
+  let waitingForVideo = false
   let cameraEvents
   let cameraVersion = 0
   let cameraSource
@@ -532,6 +551,7 @@ export function mountCapture(root, ctx) {
   qualityOptions.append(element("summary", "Photo quality"), qualityFields)
   anglePanel.append(qualityOptions)
   let filePicker
+  let cancelImport
   const importDialog = element("dialog", "", "capture-import")
   const fileInput = element("input")
   fileInput.type = "file"
@@ -539,6 +559,7 @@ export function mountCapture(root, ctx) {
   fileInput.hidden = true
   const openCamera = button(ctx.demo ? "Try camera" : "Use camera", () => void startCamera(), "primary")
   const importPhoto = button(ctx.demo ? "Add sample photo" : "Choose photo", () => {
+    if (cancelImport) return cancelImport()
     if (processing || saving) return
     stopCamera()
     if (ctx.demo) {
@@ -791,19 +812,39 @@ export function mountCapture(root, ctx) {
     return changes
   }
 
-  function prepareImport(blob) {
+  function prepareImport(blob, signal = events.signal) {
     return withDecodedPhoto(blob, (source, width, height) =>
-      prepareCapture(source, width, height, preferences.quality), events.signal)
+      prepareCapture(source, width, height, preferences.quality, signal), signal)
+  }
+
+  async function prepareSingleImport(file) {
+    // Browser decoders and canvas encoders can finish long after cancellation.
+    // Release the UI immediately and let withDecodedPhoto free any late bitmap.
+    const controller = new AbortController()
+    const canceled = new Promise(resolve => {
+      cancelImport = () => {
+        resolve(null)
+        controller.abort()
+      }
+    })
+    updateShotActions()
+    importPhoto.focus({ preventScroll: true })
+    try {
+      return await Promise.race([prepareImport(file, controller.signal), canceled])
+    } finally {
+      cancelImport = undefined
+      if (working()) updateShotActions()
+    }
   }
 
   function prepareForReview(file, signal) {
     return withDecodedPhoto(file, async (source, width, height) => {
-      const photo = await prepareCapture(source, width, height, preferences.quality)
+      const photo = await prepareCapture(source, width, height, preferences.quality, signal)
       signal.throwIfAborted()
       const canvas = element("canvas")
       try {
         resizeFrame(canvas, source, width, height, 320)
-        return { ...photo, thumbnail: await canvasJpeg(canvas, 0.82) }
+        return { ...photo, thumbnail: await canvasJpeg(canvas, 0.82, signal) }
       } finally {
         releaseCanvas(canvas)
       }
@@ -813,6 +854,8 @@ export function mountCapture(root, ctx) {
   function draftMessage(message, allowRetry = false) {
     feedback.textContent = message
     footer.hidden = false
+    if (allowRetry) retry.textContent = draftRevision > persisted ? "Retry draft save" :
+      preferenceRevision > persisted ? "Retry saving angles" : "Retry saving photo quality"
     retry.hidden = !allowRetry
   }
 
@@ -823,7 +866,6 @@ export function mountCapture(root, ctx) {
     const snapshot = draftRevision > persisted ? copySession(draft) : undefined
     const changes = preferenceSnapshot()
     const templateChanged = preferenceRevision > persisted
-    retry.textContent = snapshot ? "Retry draft save" : templateChanged ? "Retry saving angles" : "Retry saving photo quality"
     if (working()) draftMessage(snapshot ? "Saving draft…" :
       templateChanged ? "Saving angles…" : "Saving photo quality…")
     const promise = (async () => {
@@ -863,10 +905,12 @@ export function mountCapture(root, ctx) {
   async function beforeLeave() {
     cancelCountdown?.()
     const initialPicker = filePicker
+    const initialCamera = cameraVersion
     // Keep editing available while a write drains. Recheck every guard
     // after each await, including work that has not changed the draft yet.
     while (working() && !finished) {
       if (importDialog.open || (filePicker && filePicker !== initialPicker)) return false
+      if (viewfinder.open && initialCamera !== cameraVersion) return false
       if (finalization) {
         departureWaitingForFinalization = true
         try {
@@ -1154,12 +1198,18 @@ export function mountCapture(root, ctx) {
     return otherAngles.find(view => !draft.photos[view] && (!ctx.demo || sampleFor(view)))
   }
 
+  function previewReady() {
+    return ctx.demo || (!waitingForVideo && !video.paused && video.readyState >= 2 &&
+      video.videoWidth > 0 && video.videoHeight > 0 &&
+      stream.getVideoTracks().some(track => !track.muted && track.readyState !== "ended"))
+  }
+
   function updateShotActions() {
     const sampleMissing = ctx.demo && !sampleFor(selected)
     const busy = saving || processing
     firstShotHint.hidden = !camera.hidden || Boolean(Object.keys(draft.photos).length)
     openCamera.disabled = busy || sampleMissing
-    importPhoto.disabled = busy || sampleMissing
+    importPhoto.disabled = !cancelImport && (busy || sampleMissing)
     undo.disabled = busy
     const toDelete = deletionTarget()
     // For a new single shot, Delete already does what Undo would do.
@@ -1180,12 +1230,12 @@ export function mountCapture(root, ctx) {
     remove.hidden = !toDelete
     remove.textContent = cameraSource && toDelete ? "Delete " + name(toDelete) : "Delete photo"
     recovery.hidden = undo.hidden && review.hidden && remove.hidden
-    if (cameraCapture) cameraCapture.disabled = busy || (!cancelCountdown && !ctx.demo && cameraSource.readyState < 2)
+    if (cameraCapture) cameraCapture.disabled = busy || (!cancelCountdown && !previewReady())
     openCamera.hidden = !camera.hidden
     openCamera.textContent = ctx.demo ? "Try camera" :
       draft.photos[selected] ? "Retake with camera" : "Use camera"
     fileInput.multiple = !ctx.demo && !draft.photos[selected] && Boolean(nextUnfilledAngle())
-    importPhoto.textContent = ctx.demo ? "Add sample photo" :
+    importPhoto.textContent = cancelImport ? "Cancel import" : ctx.demo ? "Add sample photo" :
       draft.photos[selected] ? "Replace from library" : fileInput.multiple ? "Choose photos" : "Choose photo"
     next.disabled = busy
     next.textContent = !nextUnfilledAngle() ? "Check-in details" :
@@ -1283,6 +1333,7 @@ export function mountCapture(root, ctx) {
 
   function stopCamera(switching = false) {
     cancelCountdown?.()
+    if (shotStatus.textContent === CAMERA_PAUSED) shotStatus.textContent = ""
     clearTimeout(noticeTimer)
     cameraVersion += 1
     cameraEvents?.abort()
@@ -1294,6 +1345,7 @@ export function mountCapture(root, ctx) {
     }
     stopTracks(stream)
     stream = undefined
+    waitingForVideo = false
     releaseReference()
     if (sampleUrl) URL.revokeObjectURL(sampleUrl)
     sampleUrl = undefined
@@ -1413,12 +1465,13 @@ export function mountCapture(root, ctx) {
     })
     const take = () => {
       if (processing || saving || !working() || source !== cameraSource || document.visibilityState === "hidden") return
-      if (!ctx.demo && source.readyState < 2) {
-        shotStatus.textContent = "The camera lost the preview. Wait for the picture and try again."
+      if (!previewReady()) {
+        shotStatus.textContent = CAMERA_PAUSED
+        updateShotActions()
         return
       }
       void startPhoto(() => ctx.demo ? prepareImport(sampleFor(selected).blob) :
-        prepareCapture(source, source.videoWidth, source.videoHeight, preferences.quality))
+        prepareCapture(source, source.videoWidth, source.videoHeight, preferences.quality, events.signal))
     }
     const shutterLabel = () => delay === "0" ? "Take photo" : "Take in " + delay + "s"
     timer.addEventListener("change", () => {
@@ -1512,13 +1565,27 @@ export function mountCapture(root, ctx) {
     refreshAngles()
     updateShotActions()
     if (!ctx.demo) {
-      const refreshVideo = () => {
+      // Initial buffering should not hide a notice about a failed camera switch.
+      let started = previewReady()
+      const refreshVideo = event => {
         if (source !== cameraSource) return
+        if (event.type === "waiting") waitingForVideo = true
+        if (event.type === "playing" || event.type === "canplay") waitingForVideo = false
+        const ready = previewReady()
+        if (!ready || event.type === "mute" || event.type === "pause") cancelCountdown?.()
+        if (ready) {
+          started = true
+          if (shotStatus.textContent === CAMERA_PAUSED) shotStatus.textContent = ""
+        } else if (started && !processing) shotStatus.textContent = CAMERA_PAUSED
         updateShotActions()
         if (!capture.disabled && document.activeElement === close) capture.focus()
       }
-      for (const event of ["loadeddata", "playing", "canplay", "waiting"]) {
+      for (const event of ["loadeddata", "playing", "canplay", "waiting", "pause", "resize"]) {
         source.addEventListener(event, refreshVideo, { signal: cameraEvents.signal })
+      }
+      for (const track of stream.getVideoTracks()) {
+        track.addEventListener("mute", refreshVideo, { signal: cameraEvents.signal })
+        track.addEventListener("unmute", refreshVideo, { signal: cameraEvents.signal })
       }
     }
     if (capture.disabled) close.focus()
@@ -1567,14 +1634,15 @@ export function mountCapture(root, ctx) {
       camera.replaceChildren()
       showCameraControls(source)
       shotStatus.textContent = result.notice
-      for (const track of stream.getVideoTracks()) {
-        track.addEventListener("ended", () => {
-          if (!current()) return
-          stopCamera()
-          shotStatus.textContent = "The camera stopped. Reopen it or choose a photo."
-          openCamera.focus()
-        }, { signal: cameraEvents.signal, once: true })
+      const stopped = () => {
+        if (!current()) return
+        stopCamera()
+        shotStatus.textContent = "The camera stopped. Reopen it or choose a photo."
+        importPhoto.focus()
       }
+      const once = { signal: cameraEvents.signal, once: true }
+      source.addEventListener("error", stopped, once)
+      for (const track of stream.getVideoTracks()) track.addEventListener("ended", stopped, once)
       try {
         await source.play()
       } catch (error) {
@@ -1617,7 +1685,7 @@ export function mountCapture(root, ctx) {
       }
       refresh()
       if (cameraCapture) cameraCapture.focus({ preventScroll: true })
-      else focusReview()
+      else if (!detailsPanel.contains(document.activeElement)) focusReview()
     }
     const notice = shot.imported ?
       "Added to draft · " + shot.imported.map(name).join(", ") + "." :
@@ -1650,8 +1718,13 @@ export function mountCapture(root, ctx) {
     let shot
     let saved = false
     try {
-      const { blob, hint, batch, batchDate } = await prepare()
+      const prepared = await prepare()
       if (!working()) return false
+      if (!prepared) {
+        shotStatus.textContent = "Import canceled."
+        return false
+      }
+      const { blob, hint, batch, batchDate } = prepared
       if (batch) {
         const imported = batch.map(item => item.view)
         const available = allAngles().filter(angle => !draft.photos[angle])
@@ -1695,8 +1768,8 @@ export function mountCapture(root, ctx) {
             name(shot.view) + " photo is waiting to be saved."
           pendingShot = { ...shot, warning }
           shotStatus.textContent = warning
-          retry.focus()
-        } else (cameraCapture ?? importPhoto).focus()
+          if (!detailsPanel.contains(document.activeElement)) retry.focus()
+        } else if (!detailsPanel.contains(document.activeElement)) (cameraCapture ?? importPhoto).focus()
       }
     }
   }
@@ -1743,7 +1816,7 @@ export function mountCapture(root, ctx) {
       }
       return true
     } catch (error) {
-      if (working()) draftMessage(errorText(error, "Could not save. Your draft is still open."))
+      if (working()) draftMessage(errorText(error, "Could not save. Your draft is still open."), persisted < revision)
       return false
     } finally {
       saving = false
@@ -1770,7 +1843,7 @@ export function mountCapture(root, ctx) {
       }
       return true
     } catch (error) {
-      if (working()) draftMessage(errorText(error, "Could not discard the draft. Try again."))
+      if (working()) draftMessage(errorText(error, "Could not discard the draft. Try again."), persisted < revision)
       return false
     } finally {
       saving = false
@@ -1805,7 +1878,7 @@ export function mountCapture(root, ctx) {
     filePicker = undefined
     if (ctx.demo || !working() || processing || saving || !files.length || view !== selected) return
     if (files.length === 1) {
-      void startPhoto(() => prepareImport(files[0]))
+      void startPhoto(() => prepareSingleImport(files[0]))
       return
     }
     if (!fileInput.multiple || files.length > MAX_VIEWS) {
@@ -1856,7 +1929,10 @@ export function mountCapture(root, ctx) {
     finalize(() => saveSession(event.submitter === saveReview))
   }, listenerOptions)
   document.addEventListener("keydown", event => {
-    if (event.key === "Escape" && cancelCountdown) {
+    if (event.key === "Escape" && cancelImport) {
+      event.preventDefault()
+      cancelImport()
+    } else if (event.key === "Escape" && cancelCountdown) {
       event.preventDefault()
       cancelCountdown()
       cameraCapture.focus()
@@ -1884,6 +1960,7 @@ export function mountCapture(root, ctx) {
     if (!finished && writeTimer && revision > persisted && !saving) void persistDraft()
     clearTimeout(writeTimer)
     events.abort()
+    cancelImport?.()
     stopCamera()
     releaseThumbnails(true)
     root.classList.remove("capture")

@@ -25,7 +25,8 @@ class TestNode extends EventTarget {
   replaceChildren(...children) { this.children = children }
   setAttribute(name, value) { this.attributes.set(name, value) }
   getAttribute(name) { return this.attributes.get(name) }
-  focus() { document.focused = this }
+  focus() { document.activeElement = document.focused = this }
+  contains(node) { return this === node || this.children.some(child => child.contains(node)) }
   click() { this.dispatchEvent(new Event("click")) }
   showModal() { this.open = true }
   close() { this.open = false }
@@ -704,6 +705,14 @@ test("review multiple photos locally, preserve filled angles and undo the group 
   add.click()
   assert.equal(app.updates.length, 0)
   selectField(app, "Angle for photo 1", "back")
+  const option = (select, value) => select.children.find(item => item.value === value)
+  assert.equal(option(choices[0], "back").disabled, false)
+  assert.equal(option(choices[1], "back").disabled, true)
+  assert.equal(option(choices[1], "skip").disabled, false)
+  selectField(app, "Angle for photo 1", "skip")
+  assert.equal(option(choices[1], "back").disabled, false)
+  selectField(app, "Angle for photo 1", "back")
+  // Also reject a duplicate introduced without using the native picker.
   selectField(app, "Angle for photo 2", "back")
   assert.equal(add.disabled, true)
   add.click()
@@ -1380,4 +1389,287 @@ test("a failed flip preview restores the lens once and keeps the selected refere
     item.firstElementChild.textContent === "Reference photo").querySelector("select").value, "1")
   assert.ok(app.root.querySelectorAll("p").some(p => p.textContent.includes("previous camera")))
   assert.equal(app.button("Take photo").disabled, false)
+})
+
+test("canceling one stalled replacement frees navigation and ignores its late bitmap after a new retake", async context => {
+  const journal = emptyJournal()
+  const original = checkIn()
+  original.observations = [{ metric: "01", view: "top", value: 2 }]
+  journal.sessions.push(original)
+  const app = fixture(context, journal, false, { editId: original.id, view: "top" })
+  const first = Promise.withResolvers()
+  const slow = file()
+  let closed = 0
+  const bitmap = encoded => ({ encoded, width: 1700, height: 1200, close() { closed++ } })
+  mockLibraryCodec(context, app, async photo => photo === slow ? first.promise : bitmap("second"))
+  chooseFiles(app, [slow], "Replace from library")
+  const leaving = app.leave()
+  const cancel = app.button("Cancel import")
+  assert.equal(cancel?.disabled, false)
+  cancel.click()
+  assert.equal(await leaving, false)
+  assert.equal(await app.leave(), true)
+  assert.equal(app.activeAngle(), "top")
+  assert.equal(app.document.focused, app.button("Replace from library"))
+  assert.ok(app.root.querySelectorAll("p").some(p => p.textContent === "Import canceled."))
+  assert.equal(app.updates.length, 0)
+  assert.deepEqual(app.journal().sessions[0], original)
+
+  chooseFiles(app, [file()], "Replace from library")
+  await tick()
+  assert.equal(app.button("Cancel import"), undefined)
+  assert.equal(app.button("Replace from library").disabled, true)
+  assert.equal(app.updates.length, 1)
+  app.updates[0].commit()
+  await tick()
+  first.resolve(bitmap("late"))
+  await tick()
+  assert.equal(closed, 2)
+  assert.equal(app.updates.length, 1)
+  assert.equal(await app.journal().draft.photos.top.blob.text(), "second")
+  app.button("Undo").click()
+  app.updates[1].commit()
+  await tick()
+  assert.deepEqual(app.journal().draft, original)
+})
+
+test("Escape cancels a single import during encoding and preserves the prior draft and undo", async context => {
+  const journal = emptyJournal()
+  journal.draft = checkIn()
+  const app = fixture(context, journal)
+  app.button("Front").click()
+  app.button("Delete photo").click()
+  app.updates[0].commit()
+  await tick()
+  let closed = false
+  mockLibraryCodec(context, app, async () => ({ width: 1800, height: 1600, close() { closed = true } }))
+  let finish
+  let encodes = 0
+  const create = app.document.createElement
+  app.document.createElement = tag => {
+    const node = create(tag)
+    if (tag === "canvas") node.toBlob = callback => {
+      encodes++
+      finish = callback
+    }
+    return node
+  }
+  chooseFiles(app, [file()])
+  await tick()
+  const escape = Object.assign(new Event("keydown", { cancelable: true }), { key: "Escape" })
+  app.document.dispatchEvent(escape)
+  await tick()
+  assert.ok(escape.defaultPrevented)
+  assert.ok(closed, "cancel releases the bitmap before the browser returns its JPEG")
+  assert.equal(app.button("Choose photos").disabled, false)
+  app.button("Undo").click()
+  app.updates[1].commit()
+  finish({ type: "image/jpeg", size: 4 * 1024 * 1024 + 1 })
+  await tick()
+  assert.equal(encodes, 1, "canceled imports must not start more encoding attempts")
+  assert.equal(app.updates.length, 2)
+  assert.deepEqual(app.journal().draft, journal.draft)
+})
+
+function mockMedia(context, value) {
+  const media = Object.getOwnPropertyDescriptor(navigator, "mediaDevices")
+  Object.defineProperty(navigator, "mediaDevices", { configurable: true, value })
+  context.after(() => {
+    if (media) Object.defineProperty(navigator, "mediaDevices", media)
+    else delete navigator.mediaDevices
+  })
+}
+
+function mockPreview(context, app) {
+  const track = Object.assign(new EventTarget(), { muted: false, stopped: 0, stop() { this.stopped++ } })
+  mockMedia(context, { async getUserMedia() { return { getVideoTracks: () => [track], getTracks: () => [track] } } })
+  const create = app.document.createElement
+  app.document.createElement = tag => {
+    const node = create(tag)
+    if (tag === "video") Object.assign(node, {
+      videoWidth: 720, videoHeight: 1280, readyState: 4, play() {}, pause() {}
+    })
+    return node
+  }
+  return track
+}
+
+test("an interrupted preview disarms a timed retake even if live video resumes before the deadline", async context => {
+  for (const interruption of ["mute", "waiting", "pause"]) {
+    await context.test(interruption, async child => {
+      child.mock.timers.enable({ apis: ["setInterval"] })
+      const journal = emptyJournal()
+      journal.draft = checkIn()
+      const app = fixture(child, journal)
+      const encodes = []
+      mockLibraryCodec(child, app, () => assert.fail("Unexpected library decode"), encodes)
+      const track = mockPreview(child, app)
+      app.button("Front").click()
+      app.button("Retake with camera").click()
+      await tick()
+      const video = app.root.querySelector("video")
+      selectField(app, "Timer", "3")
+      const shutter = app.button("Take in 3s")
+      shutter.click()
+      child.mock.timers.tick(1000)
+      if (interruption === "mute") {
+        track.muted = true
+        track.dispatchEvent(new Event("mute"))
+      } else if (interruption === "pause") {
+        video.paused = true
+        video.dispatchEvent(new Event("pause"))
+      } else {
+        video.readyState = 1
+        video.dispatchEvent(new Event("waiting"))
+      }
+      assert.equal(shutter.disabled, true)
+      assert.equal(shutter.textContent, "Take in 3s")
+      assert.ok(app.root.querySelectorAll("p").some(p => p.textContent.includes("Camera paused")))
+      if (interruption === "mute") {
+        track.muted = false
+        track.dispatchEvent(new Event("unmute"))
+      } else {
+        video.paused = false
+        video.readyState = 4
+        video.dispatchEvent(new Event("playing"))
+      }
+      assert.equal(shutter.disabled, false)
+      child.mock.timers.tick(5000)
+      await tick()
+      assert.equal(encodes.length, 0)
+      assert.equal(app.updates.length, 0)
+      assert.deepEqual(app.journal().draft, journal.draft)
+      shutter.click()
+      child.mock.timers.tick(3000)
+      await tick()
+      assert.equal(encodes.length, 1)
+      app.updates[0].commit()
+      await tick()
+      assert.notEqual(app.journal().draft.photos.front.id, journal.draft.photos.front.id)
+      track.muted = true
+      track.dispatchEvent(new Event("mute"))
+      app.button("Close camera").click()
+      assert.equal(track.stopped, 1)
+      assert.ok(!app.root.querySelectorAll("p").some(p => p.textContent.includes("Camera paused")))
+    })
+  }
+})
+
+test("video failure releases the camera and offers import for the same angle", async context => {
+  const journal = emptyJournal()
+  journal.draft = checkIn()
+  const app = fixture(context, journal)
+  const track = mockPreview(context, app)
+  app.button("Top").click()
+  app.button("Retake with camera").click()
+  await tick()
+  const video = app.root.querySelector("video")
+  video.dispatchEvent(new Event("error"))
+  assert.equal(track.stopped, 1)
+  assert.equal(video.srcObject, null)
+  assert.equal(app.activeAngle(), "top")
+  assert.equal(app.document.focused, app.button("Replace from library"))
+  assert.equal(app.root.querySelectorAll("dialog").some(dialog => dialog.open), false)
+  assert.deepEqual(app.journal().draft, journal.draft)
+  mockLibraryCodec(context, app, async () => ({ width: 900, height: 800, close() {} }))
+  chooseFiles(app, [file()], "Replace from library")
+  await tick()
+  app.updates[0].commit()
+  await tick()
+  assert.notEqual(app.journal().draft.photos.top.id, journal.draft.photos.top.id)
+  assert.deepEqual(app.journal().draft.photos.front, journal.draft.photos.front)
+})
+
+test("a slow photo write keeps focus and edits in the check-in details", async context => {
+  const app = fixture(context)
+  mockLibraryCodec(context, app, async () => ({ width: 1800, height: 1400, close() {} }))
+  chooseFiles(app, [file()])
+  await tick()
+  const notes = app.root.querySelector("textarea")
+  notes.focus()
+  app.enterNotes("Typing while the photo saves")
+  app.updates[0].commit()
+  await tick()
+  assert.equal(app.document.focused, notes)
+  assert.equal(app.activeAngle(), "top")
+  const leaving = app.leave()
+  app.updates[1].commit()
+  assert.equal(await leaving, true)
+  assert.equal(app.journal().draft.notes, notes.value)
+  assert.ok(app.journal().draft.photos.front)
+})
+
+test("failed check-in save still offers a local retry for unsaved notes and a retake", async context => {
+  const journal = emptyJournal()
+  journal.draft = checkIn()
+  const app = fixture(context, journal)
+  mockLibraryCodec(context, app, async () => ({ width: 1800, height: 1400, close() {} }))
+  app.button("Front").click()
+  chooseFiles(app, [file()], "Replace from library")
+  await tick()
+  app.updates[0].reject(new DOMException("Fictional detail", "QuotaExceededError"))
+  await tick()
+  assert.ok(app.root.querySelectorAll("p").some(node => node.textContent.includes("Storage is full")))
+  app.enterNotes("Pending notes")
+  app.root.querySelector("form").dispatchEvent(new Event("submit", { cancelable: true }))
+  app.updates[1].reject(new Error("Fictional detail"))
+  await tick()
+  const retry = app.button("Retry draft save")
+  assert.equal(retry.hidden, false)
+  assert.equal(retry.disabled, false)
+  assert.ok(!app.root.querySelectorAll("p").some(node => node.textContent.includes("Fictional detail")))
+  assert.deepEqual(app.journal().draft, journal.draft)
+  retry.click()
+  app.updates[2].commit()
+  await tick()
+  assert.equal(await app.leave(), true)
+  assert.equal(app.journal().draft.notes, "Pending notes")
+  assert.notEqual(app.journal().draft.photos.front.id, journal.draft.photos.front.id)
+  assert.equal(app.journal().sessions.length, 0)
+})
+
+test("a camera opened during a draft flush stays open after the write", async context => {
+  const journal = emptyJournal()
+  journal.sessions.push(checkIn())
+  const app = fixture(context, journal, true)
+  app.enterNotes("A fictional note")
+  const leaving = app.leave()
+  app.button("Try camera").click()
+  app.updates[0].commit()
+  assert.equal(await leaving, false)
+  assert.equal(app.root.querySelector("dialog").open, true)
+  app.button("Close camera").click()
+  assert.equal(await app.leave(), true)
+})
+
+test("camera access failures preserve the retake and let the user switch to the library", async context => {
+  for (const [cause, expected] of [
+    ["NotAllowedError", /Allow camera access/],
+    ["NotFoundError", /No camera/],
+    ["unsupported", /unavailable in this browser/]
+  ]) {
+    await context.test(cause, async child => {
+      const journal = emptyJournal()
+      journal.draft = checkIn()
+      const app = fixture(child, journal)
+      let requests = 0
+      mockMedia(child, cause === "unsupported" ? undefined : { async getUserMedia() {
+        requests++
+        throw new DOMException("Fictional device detail", cause)
+      } })
+      app.button("Top").click()
+      app.button("Retake with camera").click()
+      await tick()
+      const messages = app.root.querySelectorAll("p").map(node => node.textContent).join(" ")
+      assert.match(messages, expected)
+      assert.doesNotMatch(messages, /Fictional device detail/)
+      assert.equal(app.document.focused, app.button("Replace from library"))
+      app.button("Replace from library").click()
+      app.root.querySelectorAll("input").find(input => input.type === "file").dispatchEvent(new Event("cancel"))
+      assert.equal(app.activeAngle(), "top")
+      assert.equal(requests, cause === "unsupported" ? 0 : 1)
+      assert.equal(app.updates.length, 0)
+      assert.deepEqual(app.journal().draft, journal.draft)
+    })
+  }
 })

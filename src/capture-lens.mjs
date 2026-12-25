@@ -25,6 +25,8 @@ export function permissionDenied(error) {
 
 export function lensError(error) {
   if (permissionDenied(error)) return "Allow camera access for this site in your browser settings, or choose a photo."
+  if (error?.name === "NotSupportedError") return "Camera access is unavailable in this browser. Choose a photo from your library."
+  if (error?.name === "NotFoundError") return "No camera was found. Connect a camera or choose a photo from your library."
   if (error?.name === "NotReadableError" || error?.name === "AbortError") {
     return "Close other apps using the camera and try again, or choose a photo."
   }
@@ -37,6 +39,7 @@ export async function openLens({ edge, previous, current, restore = false }) {
   const switching = valid(previous)
   const requested = switching ? (previous === "user" ? "environment" : "user") : preferredLens()
   const media = navigator.mediaDevices
+  if (typeof media?.getUserMedia !== "function") throw new DOMException("", "NotSupportedError")
   const constraints = media.getSupportedConstraints?.()
   // A browser that ignores facingMode cannot confirm a flip. Keep the preview usable.
   const attemptSwitch = switching && !restore && (!constraints || constraints.facingMode)

@@ -7,7 +7,7 @@ Open **Capture** to start a check-in or resume the current draft. The heading sh
 1. Select an angle and choose **Use camera**. The viewfinder fills the app window. Hair Stills requests video only and prefers the rear camera on first use. If permission is denied, allow camera access in your browser settings or choose photos from your library.
 2. Use **Flip** to change cameras. The browser remembers the last working direction when storage is available. Front camera video and its reference are mirrored for framing. The saved JPEG keeps the camera’s original orientation. If another camera is unavailable, Hair Stills tries to reopen the previous one. Closing or hiding the viewfinder releases the camera.
 3. Use **Guide** for placement. **Framing** offers an outline, a grid or no lines. **Overlay** appears when a matching reference exists. Opening the camera or switching angles starts with a clear preview, including on retakes. To line up a shot, choose a reference and raise **Overlay opacity** from zero. Return it to zero to hide the reference. Guides and references stay out of the saved JPEG.
-4. Tap the round shutter for an immediate shot. For hands-free capture, set **Timer** to 3, 5 or 10 seconds first. Tap the stop square or press Escape to cancel. Switching angles or cameras, closing the viewfinder and hiding the app also cancel the timer. Timer and framing choices last while Capture stays open.
+4. Tap the round shutter for an immediate shot. For hands-free capture, set **Timer** to 3, 5 or 10 seconds first. Tap the stop square or press Escape to cancel. Switching angles or cameras, closing the viewfinder and hiding the app also cancel the timer. If the preview pauses, the countdown stops. Wait for live video and tap the shutter again, or choose **Library**. Timer and framing choices last while Capture stays open.
 5. A dot marks each photographed angle. The camera advances after each successful draft write. Tap another angle or **Skip** to keep shooting. Choose **Retake Front** to try the front angle again or **Delete Front** to drop just that photo. To delete another photo, tap its marked angle and check the name on the delete button. **Library** switches to import.
 6. Choose **Done** to review the photos or finish all angles to return automatically. Tap a thumbnail to review or replace it, or choose **Delete photo** to remove it from the draft. Empty angles stay available for another photo. Check the date, then choose **Save check-in** or **Save & review with AI**. AI review still requires a separate confirmation before sending anything.
 
@@ -15,9 +15,11 @@ Use **Undo** to restore a deleted photo before changing another photo or leaving
 
 ## Library
 
-Select an empty angle and choose **Choose photos**. A single photo goes directly to the selected angle. When at least two angles are empty you can select up to 16 files together.
+Select an empty angle and choose **Choose photos**. A single photo goes directly to the selected angle. While it is being prepared, choose **Cancel import** or press Escape to keep the current photo and any observations. Once the photo enters the draft, use **Undo** to reverse a replacement or **Delete photo** to remove a new photo.
 
-- For multiple files, choose a different empty angle or **Skip** for every readable photo. Check the counts below the thumbnails. Unreadable files have numbered notices. You can continue with the others or use **Cancel** or Escape to leave the draft unchanged.
+When at least two angles are empty you can select up to 16 files together.
+
+- Choose a different empty angle or **Skip** for every readable photo. An assigned angle becomes unavailable for the other photos. To free it, change the first selection to **Skip** or another angle. Check the counts below the thumbnails. Unreadable files have numbered notices. You can continue with the others or use **Cancel** or Escape to leave the draft unchanged.
 - **Identical file** means the selected files have the same bytes, even if renamed. **Matching JPEG** means the prepared image matches another prepared photo in this batch or the current check-in. Edits and different encodings may go undetected. If a comparison fails, the review shows a warning. You can keep both copies by assigning different angles.
 - Check or edit **Check-in date**, then confirm the date for the whole check-in, including any existing photos. Changing the date or assignments clears confirmation. Use separate check-ins for different dates. Changing the date on a saved check-in can remove linked reports when you save changes.
 - **Add to draft** writes the date and selected photos together. If saving fails, use **Retry draft save** before leaving. **Undo import** removes the group and restores the previous date unless you edited the date afterward. Undo is available until the next photo change or departure from Capture.
@@ -27,7 +29,7 @@ Select an empty angle and choose **Choose photos**. A single photo goes directly
 
 The sample journal uses fictional photos in memory. It never opens the library or requests a camera. In a personal journal the app prepares photos locally, respecting the source orientation and the quality preset under **Capture settings**. Each stored JPEG is limited to 4 MiB. The review uses temporary thumbnails. Only confirmed batch photos enter the draft. Keep original files separately if you need them.
 
-A saved draft on this device does not confirm a backup or sync. Capture works without an account or an AI request. Existing journal settings govern sync. Returning from a targeted capture to AI restores the selection without sending a request.
+If storage is full, keep Capture open and free up space without clearing this site’s data. Choose **Retry draft save** if offered, then save the check-in. A saved draft on this device does not confirm a backup or sync. Capture works without an account or an AI request. Existing journal settings govern sync. Returning from a targeted capture to AI restores the selection without sending a request.
 
 ## Verification
 
