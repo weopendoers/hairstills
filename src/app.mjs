@@ -10,7 +10,7 @@ import {mountDeviceSettings} from './access-device.mjs'
 import {knownSlots,signedOut,signOut,lockMinutes,setLockMinutes,chooseProfile,driveTarget,preferDriveTarget,previousProfile,rememberProfile} from './profiles.mjs'
 import {checkpoint} from './journal-sync-state.mjs'
 import * as vaultStore from './vault.mjs'
-import {customizeJournal,syncBadge,journalReminder,reviewReturns} from './journal-home.mjs'
+import {customizeJournal,syncBadge,journalReminder,reviewReturns,comparisonReturn} from './journal-home.mjs'
 import {emptyJournal,writer,removeSession,checkInPair,esc,newestFirst,today,backgroundLock} from './shared.mjs'
 import {create,exists,unlock,restore} from './vault.mjs'
 import {mountCapture} from './capture.mjs'
@@ -616,8 +616,8 @@ function conflict(){
 }
 async function leave(action){
   const signal=controller.signal
-  if(beforeLeave&&!stale){
-    try {if(!await beforeLeave({locking:action===lock}))return}
+  if(beforeLeave){
+    try {if(!await beforeLeave({locking:action===lock,stale}))return}
     catch {if(!signal.aborted)notify('Unable to save changes. Please retry.');return}
   }
   if(!signal.aborted)action()
@@ -736,7 +736,9 @@ function showPage(page,options){
   description.setAttribute('role','status')
   const refresh=document.createElement('button')
   refresh.textContent='Refresh view'
-  refresh.onclick=()=>go(page,options)
+  refresh.onclick=()=>{
+    if(!signal.aborted)go(page,page==='compare'?comparisonReturn(activeView):options)
+  }
   notice.append(description,refresh)
   main.append(notice)
   const outlet=document.createElement('div')

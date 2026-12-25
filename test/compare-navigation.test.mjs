@@ -672,3 +672,29 @@ test('pinning a date that changed during sync cannot make a different visit the 
   assert.equal(journal.prefs.baseline, 'jul');
   assert.match(notices.at(-1), /Refresh/);
 });
+
+test('manual sync refresh uses the live comparison and its old revision, never the original route', async t => {
+  const { comparisonReturn } = await import('../src/journal-home.mjs');
+  const { root, ctx, cleanup, journal } = fixture(t, {sessionIds: ['jan','jul']});
+  const [jul,apr] = root.one('.compare-date-choices').querySelectorAll('input');
+  jul.checked = false;
+  jul.change('off');
+  apr.checked = true;
+  apr.change('on');
+  const view = {page: 'compare', options: ctx.options, revision: 3, snapshot: ctx.snapshot};
+  const refresh = comparisonReturn(view);
+  assert.deepEqual(refresh.sessionIds, ['jan','apr']);
+  assert.equal(refresh.revision, 3);
+  cleanup();
+  journal.sessions.splice(1,1);
+  ctx.options = refresh;
+  ctx.revision = 4;
+  const release = mountCompare(root, ctx);
+  assert.ok(root.button('Dates · 0'));
+  assert.ok(root.button('Export').disabled);
+  assert.ok(root.button('Review').disabled);
+  assert.equal(root.one('img'), undefined);
+  release();
+  const evidence = {photoIds:['archived'],sessionIds:['jan']};
+  assert.equal(comparisonReturn({page:'compare',options:evidence}),evidence);
+});

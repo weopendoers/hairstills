@@ -1,3 +1,9 @@
+// A refreshed comparison and a round trip through review must use the same
+// selection. Evidence views keep their original, restricted source IDs.
+export function comparisonReturn(view) {
+  return view.snapshot ? { ...view.snapshot(), revision: view.revision } : view.options
+}
+
 // Keep return points only for the current photo review. Never copy a chat
 // or AI handoff, a photo object, or a request into a navigation destination.
 export function reviewReturns(view, destination) {
@@ -8,7 +14,7 @@ export function reviewReturns(view, destination) {
     return { [view.page]: view.snapshot() }
   }
   if (view.page === 'compare' && view.snapshot) {
-    return { ...view.returns, compare: { ...view.snapshot(), revision: view.revision } }
+    return { ...view.returns, compare: comparisonReturn(view) }
   }
   if (destination === 'compare' && view.returns?.compare) {
     const { compare, ...origin } = view.returns

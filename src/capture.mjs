@@ -936,8 +936,18 @@ export function mountCapture(root, ctx) {
     return promise
   }
 
-  async function beforeLeave({ locking = false } = {}) {
+  async function beforeLeave({ locking = false, stale = false } = {}) {
     cancelCountdown?.()
+    if (stale) {
+      if (locking || finished) return true
+      if (revision <= persisted && !processing && !saving) return validateDetails()
+      clearTimeout(writeTimer)
+      writeTimer = undefined
+      draftMessage("Another tab changed this journal. Copy your unsaved notes before locking and reopening. Unsaved photos will be lost.")
+      feedback.tabIndex = -1
+      feedback.focus()
+      return false
+    }
     const initialPicker = filePicker
     const initialCamera = cameraVersion
     // Keep editing available while a write drains. Recheck every guard

@@ -1888,3 +1888,17 @@ test("an invalid optional measurement cannot trap a user trying to lock a saved 
   assert.equal(app.journal().draft.notes, "Keep the valid details")
   assert.equal(app.journal().draft.observations, undefined)
 })
+
+test("an outdated tab retains pending notes without retrying a rejected draft on ordinary navigation", async context => {
+  const app = fixture(context)
+  app.enterNotes("Keep this note visible")
+  const leaving = app.leave()
+  app.updates[0].reject(Object.assign(new Error("Changed"), { code: "CONFLICT" }))
+  assert.equal(await leaving, false)
+  assert.equal(await app.leave({ stale: true }), false)
+  assert.equal(app.root.querySelector("textarea").value, "Keep this note visible")
+  assert.equal(app.updates.length, 1)
+  assert.ok(app.root.querySelectorAll("p").some(node => node.textContent.includes("Copy your unsaved notes")))
+  assert.equal(app.button("Retry draft save").hidden, true)
+  assert.equal(await app.leave({ stale: true, locking: true }), true)
+})
