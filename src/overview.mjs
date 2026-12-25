@@ -1,6 +1,7 @@
 import {angleNames, checkInPair, esc, newestFirst, today, VIEWS} from './shared.mjs'
 import {selectionSource, openSelection} from './compare-selection.mjs'
 import {trendSummaries} from './trends.mjs'
+import {showGallery} from './journal-gallery.mjs'
 import {EVENT_NAMES} from './insights-data.mjs'
 import {nextCheckIn,reminderDays} from './journal-home.mjs'
 
@@ -149,6 +150,13 @@ export function mountOverview(root, ctx, icon) {
     const missing = rows.every(row=>!row.photos[view])
     const photos = find('#photos')
     photos.replaceChildren()
+    const gallery = rows.filter(row => row.photos[view]).map(row => ({
+      row, name:labels.get(row.id), remote:row.photos[view].remote,
+    }))
+    const enlarge = row => {
+      for (const item of gallery) item.url = urls.get(item.row.photos[view].blob)
+      showGallery(root, ctx, names[view], gallery, gallery.findIndex(item => item.row === row))
+    }
     for (const row of rows) {
       const item = document.createElement('button')
       const photo = row.photos[view]
@@ -162,7 +170,8 @@ export function mountOverview(root, ctx, icon) {
         item.prepend(placeholder)
       }
       item.disabled = !photo
-      item.onclick = open
+      item.title = 'Enlarge photo'
+      item.onclick = () => enlarge(row)
       photos.append(item)
     }
     const recent = find('.recent-list')
@@ -181,7 +190,7 @@ export function mountOverview(root, ctx, icon) {
       recent.append(button)
     }
     find('#pair-open').disabled = missing
-    find('#pair-open').onclick = open
+    find('#pair-open').onclick = reference ? open : () => enlarge(current)
     const review = find('#review')
     review.setAttribute('aria-label','AI review · '+names[view]+' · '+labels.get(current.id))
     review.disabled = !current.photos[view]

@@ -289,9 +289,10 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
       if(loginBusy)return
       const device=!byId('device').hidden&&!signedOut(profile)
       message('Forgot your password?',
-        '<p>'+(device?'Use this device to unlock and open Change password. Verify again when you save.':
-        'On a device where you set up Face ID or a passkey, unlock and go to Settings → Journal access → Change password. Choose Use Face ID or passkey instead.')+
-        '</p><p>Keep your site data. Neither Google nor OpenDoers can reset your password. A backup still needs its original password.</p>'+
+        (device?'<p>Use this device to unlock and open Change password. Verify again when you save.</p>':
+        '<p>If you set up Face ID or a passkey on this or another device, unlock with it there and choose Change password in Settings.</p>'+
+        '<p>If not, only the password opens this journal. Nobody can reset it, including Google and OpenDoers.</p>')+
+        '<p>Keep this browser’s site data so you can try again if you remember it. An older backup opens with the password it was made with.</p>'+
         '<button id="backup-help">View backup options</button>')
       byId('backup-help').onclick=()=>{
         dialog.close()
@@ -940,6 +941,8 @@ function mountJournal(root,ctx){
       saving=false
     }
   }
+  // Overview guides the first check-in. Journal only says what will appear there.
+  const journalPage=activeView.page==='journal'
   root.className='stack hm-history'
   const tools=`<details name="journal-tools" class="hm-journal-tools journal-search">
       <summary aria-label="Search &amp; filter" title="Search &amp; filter">${icon('search')}</summary>
@@ -956,14 +959,16 @@ function mountJournal(root,ctx){
         <small>${ctx.demo?'For this view':'On this browser'}</small>
       </div>
     </details>`
-  root.innerHTML=`<div class="journal-toolbar"><h1>${sessions.length?'Journal':'Your first check-in'}</h1>
+  root.innerHTML=`<div class="journal-toolbar"><h1>${sessions.length||journalPage?'Journal':'Your first check-in'}</h1>
       ${sessions.length?tools:''}</div>
     ${resume?'<div class="hm-overview"><button id="new" class="primary">Resume draft</button><small>'+dateLabel(j.draft.date)+'</small><button class="quiet" id="discard">Discard draft</button></div>':''}
     ${sessions.length?`<p class="hm-note" id="reminder-summary" hidden></p>
       <div class="journal-results"><p class="hint" role="status" id="match-count"></p><button class="quiet" id="reset-search" hidden>Clear filters</button></div>`:
+      journalPage?`<div class="hm-empty stack"><p>No check-ins yet. Each one you save appears here by date.</p>
+      ${resume?'':'<button id="new" class="primary">'+icon('capture')+'Start your first check-in</button>'}</div>`:
       `<div class="hm-empty stack"><p>Start with one photo. You can add other angles anytime.</p>
       ${resume?'':'<button id="new" class="primary">'+icon('capture')+'Take or import a photo</button>'}
-      ${angleExamples()}</div>`}
+      ${angleExamples(j.prefs.views)}</div>`}
     <div id="records" class="stack"></div><button id="more" hidden>Show more dates</button>`
   if(byId('new'))byId('new').onclick=()=>ctx.go('capture')
   if(sessions.length){
@@ -1086,6 +1091,10 @@ function mountJournal(root,ctx){
       delete ctx.options.sessionId
       ctx.options.filters={query:search.value,from:from.value,to:to.value,open:search.closest('details').open}
       filter()
+    }
+    // Only a person opening the panel moves the cursor. Restored filters do not.
+    search.closest('details').querySelector('summary').onclick=()=>{
+      if(!search.closest('details').open)requestAnimationFrame(()=>search.focus())
     }
     search.closest('details').ontoggle=()=>{
       if(ctx.options.filters)ctx.options.filters.open=search.closest('details').open

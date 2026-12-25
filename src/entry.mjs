@@ -1,4 +1,4 @@
-import {esc} from './shared.mjs'
+import {esc,VIEWS} from './shared.mjs'
 import {rememberLabel,rememberHint} from './drive-choice.mjs'
 
 const sample = '<button id="sample">Explore with sample photos</button>'
@@ -113,13 +113,18 @@ function unlock({connection, configured, resumeSync, repairSource, number, logge
   ${photoRepair(repairSource, configured)}`
 }
 
-export function angleExamples() {
-  const pair = (view, name) =>
-    `<div class="capture-examples" data-angle="${view}" role="img" aria-label="${name} examples with long and short hair"></div>`
+// Only these angles have approved example photos.
+const illustrated = ['front', 'top', 'crown', 'back']
+
+export function angleExamples(chosen = []) {
+  const shown = chosen.filter(view => illustrated.includes(view)).slice(0, 2)
+  const pair = view => `<figure>
+      <div class="capture-examples" data-angle="${view}" role="img" aria-label="${VIEWS[view]} examples with long and short hair"></div>
+      <figcaption>${VIEWS[view]}</figcaption>
+    </figure>`
   return `<div class="hm-study">
     <div class="hm-heading"><strong>Photo angles</strong><small>Fictional examples</small></div>
-    <figure>${pair('top','Top')}<figcaption>Top</figcaption></figure>
-    <figure>${pair('back','Back')}<figcaption>Back</figcaption></figure>
+    ${(shown.length ? shown : ['top', 'back']).map(pair).join('')}
   </div>`
 }
 
