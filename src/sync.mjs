@@ -255,18 +255,20 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=connectWin
     }
     if(full.length){
       const details=el('details','','panel')
-      details.append(el('summary','Save space on this device'))
+      details.append(el('summary','Replace full photos with previews'))
       const tray=el('div','','stack hm-sync-list')
-      details.append(hint('Replace a local HD copy with a 1024 px preview after checking the saved Drive file. Offline viewing, AI, backups and exports will use that preview. Keep the Drive file to get HD back.'),tray)
+      details.append(hint('A 1024 px preview saves space in your journal. Backups and devices that sync this journal will use the preview.'),tray)
       for(const row of full.sort(newest)){
-        const line=el('div','','hm-heading')
-        const shrink=button('Keep preview',()=>transfer('Checking the Drive copy…',async (journalContext,sig,report,account)=>{
+        const item=el('details','','panel')
+        const name=title(row)
+        item.append(el('summary',name+' · '+row.edge+' px · '+readableSize(row.size)+' in Drive'))
+        const shrink=button('Replace full photo with preview',()=>transfer('Checking the Drive copy…',async (journalContext,sig,report,account)=>{
           const changed=await keepPreview(journalContext,cloud(sig,account),row,sig)
-          return changed?'Preview saved. Use Get HD to restore the full photo.':'No space saved. Kept the full photo.'
+          return changed?'Preview saved in the journal. Use Get HD to restore full resolution.':'No space saved. Kept the full photo.'
         }))
-        shrink.setAttribute('aria-label','Keep preview · '+title(row))
-        line.append(el('span',title(row)+' · '+row.edge+' px · '+readableSize(row.size)+' in Drive'),shrink)
-        tray.append(line)
+        shrink.setAttribute('aria-label','Replace full photo with preview · '+name)
+        item.append(hint('This replaces the full photo in your journal. The preview will reach linked devices when they sync, including if you enable sync later. New backups there will contain the preview. Keep the full JPEG in Drive to restore it with Get HD.'),shrink)
+        tray.append(item)
       }
       content.append(details)
     }

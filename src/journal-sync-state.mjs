@@ -54,5 +54,5 @@ export function checkpoint(id, database = globalThis.indexedDB) {
 }
 
 export function initialCheckpoint(accountId, head = null, revision = null, fingerprint = null) {
-  return { accountId, enabled: true, head, revision, fingerprint, equivalentHead: null, pending: null, lastSynced: null };
+  return { accountId, enabled: true, head, revision, fingerprint, equivalentHead: null, applying: null, mergeParents: null, pending: null, lastSynced: null };
 }

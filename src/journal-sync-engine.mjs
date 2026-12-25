@@ -6,7 +6,7 @@ const missingVersion = () => new JournalSyncError('MISSING_VERSION',
   'A version needed for sync is missing in Drive. Restore the encrypted file from Drive Trash, then retry.');
 const localEdit = () => new JournalSyncError('LOCAL_EDIT', 'New changes were saved here. Checking again…');
 
-export async function journalGraph(api, journalId, pinned) {
+export async function journalGraph(api, journalId, pinned = []) {
   const files = new Map();
   function add(record) {
     if (files.has(record.id) || record.journalId !== journalId) throw missingVersion();
@@ -19,7 +19,7 @@ export async function journalGraph(api, journalId, pinned) {
     if (!record) throw missingVersion();
     add(record);
   }
-  if (pinned) await get(pinned);
+  for (const id of [pinned].flat().filter(Boolean)) await get(id);
   for (const record of files.values()) {
     for (const parent of record.parents) await get(parent);
   }
@@ -150,7 +150,7 @@ export async function reconcileJournal({
       progress('Uploading encrypted journal · ' + Math.round(100 * sent / total) + '%');
     });
     await save({ head: saved.id, equivalentHead: null, revision: record.revision, fingerprint,
-      pending: null, lastSynced: Date.now() });
+      pending: null, mergeParents: null, lastSynced: Date.now() });
   }
   async function upload(parents, revision) {
     progress('Preparing encrypted journal…');
@@ -174,24 +174,58 @@ export async function reconcileJournal({
     signal.throwIfAborted();
     return data.journal ?? data;
   }
-  async function apply(next, expected) {
+  async function finishApply() {
+    const intent = state.applying;
+    if (!intent) return;
+    if (vault.syncMarker !== intent.marker) {
+      // The durable intent exists, but its vault transaction did not commit.
+      await save({ applying: null });
+      return;
+    }
+    if (intent.lineage.parents) {
+      await save({ applying: null, mergeParents: intent.lineage.parents });
+      return;
+    }
+    const revision = vault.revision;
+    const signature = await journalFingerprint(store.get(), journalId);
+    // Additional edits can exist by the time this runs. Keep the newly
+    // installed Drive version as their base and upload the newer local data.
+    await save({ ...intent.lineage, applying: null, fingerprint: intent.fingerprint,
+      revision: signature === intent.fingerprint ? revision : null, lastSynced: Date.now() });
+  }
+  async function apply(next, expected, lineage) {
     await verify();
     if (vault.revision !== expected) throw localEdit();
-    if (store.get().draft) return null;
-    if (equivalent(store.get(), next)) return expected;
+    if (store.get().draft) return false;
+    const fingerprint = await journalFingerprint(next, journalId);
+    if (vault.revision !== expected) throw localEdit();
+    if (equivalent(store.get(), next)) {
+      await save(lineage.parents ? { mergeParents: lineage.parents } :
+        { ...lineage, revision: expected, fingerprint, lastSynced: Date.now() });
+      return true;
+    }
+    // Save the intended parents first. The opaque marker is then written in
+    // the same local transaction as the journal and survives later edits.
+    const marker = crypto.randomUUID();
+    await save({ applying: { marker, lineage, fingerprint } });
+    await verify();
     await store.update(value => {
       signal.throwIfAborted();
       if (vault.revision !== expected || value.draft) throw localEdit();
       Object.assign(value, next);
-    }, signal);
-    const revision = vault.revision;
+    }, signal, { syncMarker: marker });
+    if (vault.syncMarker !== marker) {
+      throw new JournalSyncError('STORAGE', 'Could not confirm the journal version in browser storage.');
+    }
     onRemoteChange();
-    return revision;
+    await finishApply();
+    return true;
   }
   await store.settled();
   await verify();
+  await finishApply();
   async function inspectDrive() {
-    const graph = await journalGraph(api, journalId, state.head);
+    const graph = await journalGraph(api, journalId, [state.head, ...(state.mergeParents ?? [])]);
     signal.throwIfAborted();
     const bytes = [...graph.files.values()].reduce((total, file) => total + file.size, 0);
     onInventory({ count: graph.files.size, bytes });
@@ -203,6 +237,11 @@ export async function reconcileJournal({
   if (state.pending) {
     await confirmPending();
     graph = await inspectDrive();
+  }
+  if (state.mergeParents) {
+    if (resolve) throw localEdit();
+    await upload(state.mergeParents, vault.revision);
+    return { kind: 'again' };
   }
   let revision = vault.revision;
 
@@ -243,11 +282,9 @@ export async function reconcileJournal({
     if (tip.id === state.head) return { kind: 'synced', at: state.lastSynced };
     if (store.get().draft) return { kind: 'draft' };
     const next = await read(tip);
-    const fingerprint = await journalFingerprint(next, journalId);
-    const applied = await apply(next, revision);
+    const applied = await apply(next, revision, { head: tip.id, equivalentHead: null });
     if (!applied) return { kind: 'draft' };
-    await save({ head: tip.id, equivalentHead: null, revision: applied, fingerprint, lastSynced: Date.now() });
-    return { kind: 'synced', at: state.lastSynced };
+    return state.revision === vault.revision ? { kind: 'synced', at: state.lastSynced } : { kind: 'again' };
   }
 
   if (store.get().draft) return { kind: 'draft' };
@@ -272,17 +309,17 @@ export async function reconcileJournal({
     ] };
   }
 
-  const applied = await apply(next, revision);
-  if (!applied) return { kind: 'draft' };
   if (equal && heads.length === 2) {
     // Two devices may independently produce the same merge. Keep both as
     // parents of the next real edit rather than uploading another full copy.
     const [head, equivalentHead] = [...parents].sort();
-    await save({ head, equivalentHead, revision: applied, fingerprint: await journalFingerprint(next, journalId),
-      lastSynced: Date.now() });
-    return { kind: 'synced', at: state.lastSynced };
+    const applied = await apply(next, revision, { head, equivalentHead });
+    if (!applied) return { kind: 'draft' };
+    return state.revision === vault.revision ? { kind: 'synced', at: state.lastSynced } : { kind: 'again' };
   }
-  await upload(parents, applied);
+  const applied = await apply(next, revision, { parents });
+  if (!applied || store.get().draft) return { kind: 'draft' };
+  await upload(state.mergeParents, vault.revision);
   // Another device may have published while this merge was transferring.
   return { kind: 'again' };
 }

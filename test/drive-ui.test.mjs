@@ -280,3 +280,29 @@ test('Google onboarding creates or restores a linked journal with consent in the
     cleanup();
   }
 });
+
+test('replacing a full photo requires a per-photo confirmation with cross-device and backup disclosure', async t => {
+  const { root } = rootAndHead();
+  mockGlobal(t, 'document', { createElement: tag => new Element(tag) });
+  const journal = emptyJournal();
+  const photo = { id: 'fictional-photo', blob: new Blob(['fictional'], { type: 'image/jpeg' }) };
+  const session = { id: 'fictional-session', date: '2026-11-10', created: Date.UTC(2026, 10, 10),
+    condition: 'dry', notes: '', photos: { front: photo } };
+  journal.sessions.push(session);
+  const row = { photoId: photo.id, sessionId: session.id, date: session.date, created: session.created,
+    viewId: 'front', size: photo.blob.size, edge: 2000, fileId: 'fictional-file' };
+  const controller = new AbortController();
+  const drive = { connection: { token: 'fictional-token', expires: Date.now() + 60_000, email: 'fictional@example.invalid' } };
+  const cleanup = mountSync(root, {
+    drive, get: () => journal, options: {}, signal: controller.signal, async assertCurrent() {},
+  }, { client: 'fictional-client', connect: () => ({ list: async () => [row] }) });
+  t.after(cleanup);
+  await new Promise(setImmediate);
+  const action = button(root, 'Replace full photo with preview');
+  assert.ok(action);
+  assert.equal(action.parent.tagName, 'details');
+  assert.match(text(action.parent), /linked devices when they sync, including if you enable sync later/);
+  assert.match(text(action.parent), /New backups there will contain the preview/);
+  assert.ok(walk(root).some(element => element.tagName === 'summary' &&
+    element.textContent === 'Replace full photos with previews'));
+});

@@ -210,9 +210,9 @@ async function device(vault, database, cloud, start) {
   const store = writer(vault, vault.journal, () => true);
   return {
     vault, store, persistence,
-    async sync(resolve) {
+    async sync(resolve, overrides = {}) {
       return reconcileJournal({ vault, store, api: cloud.api(), persistence, state: await persistence.read(),
-        signal: signal(), progress() {}, onRemoteChange() {}, resolve });
+        signal: signal(), progress() {}, onRemoteChange() {}, resolve, ...overrides });
     },
   };
 }
@@ -548,4 +548,109 @@ test('rejects a shared or moved journal folder before writing encrypted bytes', 
       local.vault.close();
     }
   }
+});
+
+for (const interruptedAt of ['after installing the merge', 'while preparing the merge upload']) {
+  test('a saved revert after interruption ' + interruptedAt + ' stays reverted on both devices', async () => {
+    const cloud = simulatedDrive();
+    const firstDB = globalThis.indexedDB = memoryDatabase();
+    const journal = emptyJournal();
+    journal.sessions.push(session('01', 'Original first note'), session('05', 'Original second note'));
+    const first = await device(await create(password, journal), firstDB, cloud, null);
+    await first.sync();
+    const [base] = await cloud.api().listJournals();
+    const secondDB = globalThis.indexedDB = memoryDatabase();
+    const second = await device(await restore(await cloud.api().downloadJournal(base), password), secondDB, cloud, base.id);
+    await first.store.update(next => { next.sessions[0].notes = 'First device edit'; });
+    await second.store.update(next => { next.sessions[1].notes = 'Second device edit'; });
+    await first.sync();
+
+    const stop = () => { throw new Error('Fictional interruption after merge'); };
+    const interrupted = interruptedAt === 'after installing the merge' ?
+      { onRemoteChange: stop } : {
+        api: { ...cloud.api(), async reserveJournalId() {
+          if (second.vault.syncMarker) stop();
+          return cloud.api().reserveJournalId();
+        } },
+      };
+    await assert.rejects(second.sync(undefined, interrupted), /Fictional interruption after merge/);
+    const saved = await second.persistence.read();
+    const parents = saved.applying?.lineage.parents ?? saved.mergeParents;
+    assert.equal(saved.pending, null);
+    assert.equal(parents.length, 2);
+    assert.equal(second.store.get().sessions[0].notes, 'First device edit');
+    assert.equal(JSON.stringify(saved).includes('First device edit'), false);
+    const marker = second.vault.syncMarker;
+    second.vault.close();
+
+    const reopened = await device(await unlock(password), secondDB, cloud);
+    await reopened.store.update(next => { next.sessions[0].notes = 'Original first note'; });
+    assert.equal(reopened.vault.syncMarker, marker);
+    assert.equal((await reopened.sync()).kind, 'again');
+    assert.equal((await reopened.sync()).kind, 'synced');
+    assert.equal((await first.sync()).kind, 'synced');
+    const latest = [...cloud.files.values()].at(-1);
+    assert.deepEqual([latest.appProperties.parent1, latest.appProperties.parent2], parents);
+    for (const store of [first.store, reopened.store]) {
+      assert.deepEqual(store.get().sessions.map(item => item.notes), ['Original first note', 'Second device edit']);
+    }
+    first.vault.close();
+    reopened.vault.close();
+  });
+}
+
+test('a saved revert after an interrupted remote pull uses the installed Drive version as its parent', async () => {
+  const cloud = simulatedDrive();
+  const firstDB = globalThis.indexedDB = memoryDatabase();
+  const journal = emptyJournal();
+  journal.sessions.push(session('01', 'Previous note'));
+  const first = await device(await create(password, journal), firstDB, cloud, null);
+  await first.sync();
+  const [base] = await cloud.api().listJournals();
+  const secondDB = globalThis.indexedDB = memoryDatabase();
+  const second = await device(await restore(await cloud.api().downloadJournal(base), password), secondDB, cloud, base.id);
+  await first.store.update(next => { next.sessions[0].notes = 'Changed in Drive'; });
+  await first.sync();
+  const tip = (await first.persistence.read()).head;
+  await assert.rejects(second.sync(undefined, { onRemoteChange() { throw new Error('Fictional loss after pull'); } }),
+    /Fictional loss after pull/);
+  assert.equal((await second.persistence.read()).applying.lineage.head, tip);
+  assert.equal(second.store.get().sessions[0].notes, 'Changed in Drive');
+  second.vault.close();
+
+  const reopened = await device(await unlock(password), secondDB, cloud);
+  await reopened.store.update(next => { next.sessions[0].notes = 'Previous note'; });
+  assert.equal((await reopened.sync()).kind, 'synced');
+  assert.equal([...cloud.files.values()].at(-1).appProperties.parent1, tip);
+  assert.equal((await first.sync()).kind, 'synced');
+  assert.equal(first.store.get().sessions[0].notes, 'Previous note');
+  first.vault.close();
+  reopened.vault.close();
+});
+
+test('an apply intent without a committed vault marker cannot become the base for later edits', async () => {
+  const cloud = simulatedDrive();
+  const firstDB = globalThis.indexedDB = memoryDatabase();
+  const journal = emptyJournal();
+  journal.sessions.push(session('01', 'Original first note'), session('05', 'Original second note'));
+  const first = await device(await create(password, journal), firstDB, cloud, null);
+  await first.sync();
+  const [base] = await cloud.api().listJournals();
+  const secondDB = globalThis.indexedDB = memoryDatabase();
+  const second = await device(await restore(await cloud.api().downloadJournal(base), password), secondDB, cloud, base.id);
+  await first.store.update(next => { next.sessions[0].notes = 'First device edit'; });
+  await first.sync();
+  const brokenWriter = { ...second.store, update() { throw new Error('Fictional transaction failure'); } };
+  await assert.rejects(second.sync(undefined, { store: brokenWriter }), /Fictional transaction failure/);
+  assert.ok((await second.persistence.read()).applying);
+  assert.equal(second.vault.syncMarker, null);
+
+  second.vault.close();
+  const reopened = await device(await unlock(password), secondDB, cloud);
+  await reopened.store.update(next => { next.sessions[1].notes = 'Second device edit'; });
+  assert.equal((await reopened.sync()).kind, 'again');
+  assert.equal((await first.sync()).kind, 'synced');
+  assert.deepEqual(first.store.get().sessions.map(item => item.notes), ['First device edit', 'Second device edit']);
+  first.vault.close();
+  reopened.vault.close();
 });
