@@ -1,3 +1,4 @@
+import { chooseParent } from './choose-parent.mjs';
 import { VIEWS } from './shared.mjs';
 
 const FILES = 'https://www.googleapis.com/drive/v3/files';
@@ -205,11 +206,11 @@ async function requestFailure(response) {
   return failure;
 }
 
-export function createCloud(token, signal, request = fetch) {
+export function createCloud(token, signal, request = fetch, pickParent = chooseParent) {
   if (typeof token !== 'string' || !token.trim()) {
     throw new CloudError('AUTH_REQUIRED', 'Connect a Google Drive account to sync photos.');
   }
-  let uploading = false;
+  let uploading = false, preparedId;
 
   async function call(url, options = {}, read = response => response.json(), accept = [], timeout = 45000) {
     signal.throwIfAborted();
@@ -301,13 +302,20 @@ export function createCloud(token, signal, request = fetch) {
   // Folder names come only from our constants, validated dates and UUIDs.
   // Drive resolves 'root' to an actual parent ID. Pin that ID on the first
   // response and recheck the entire chain immediately before sending data.
-  function directoryResolver({ write, journalError, owner } = {}) {
+  function directoryResolver({ write, journalError, owner, interactive = false, publisherId } = {}) {
     const fields = BASE_FIELDS + (owner ? ',owners(permissionId)' : '');
     const cache = new Map();
     function validate(file, name, parent, expectedId) {
       if (!privateOwned(file)) throw journalError?.() ?? privateRequired();
       const marker = file.appProperties?.['hair-stills'];
       const expected = FOLDER_MARKERS.get(name) ?? FOLDER_MARKER;
+      if (name === 'OpenDoers' && ((preparedId && file.id !== preparedId) ||
+          (publisherId !== undefined && publisherId !== file.id))) {
+        throw new CloudError('PARENT_CHANGED', 'The OpenDoers folder changed. Restore the original folder in My Drive before syncing.');
+      }
+      if (name === 'HairStills' && file.appProperties?.publisherId != null && file.appProperties.publisherId !== parent) {
+        throw new CloudError('PARENT_CHANGED', 'Move HairStills back to its original private OpenDoers folder before syncing.');
+      }
       const reusable = (name === 'OpenDoers' || name === 'HairStills') && marker == null;
       if (!fileId(file.id) || file.id === 'root' || file.id === file.parents?.[0] ||
           (expectedId && (file.id !== expectedId || file.parents?.[0] !== parent)) ||
@@ -325,6 +333,27 @@ export function createCloud(token, signal, request = fetch) {
       validate(fresh, name, parent, id);
     }
 
+    const marked = name => `appProperties has { key='hair-stills' and value='${FOLDER_MARKERS.get(name)}' }`;
+    function byName(name, parent) {
+      const path = `name = '${name}' and '${parent}' in parents and mimeType = '${FOLDER}'`;
+      // Include a moved app folder. Its marker must still resolve to the
+      // same ID and parent as the visible HairStills child.
+      return name === 'HairStills' && write ? `(${path}) or ${marked(name)}` : path;
+    }
+    async function verifyWritePath(chain) {
+      // Check the pinned IDs and detect competing folders in a single list
+      // before sending data. Restrict the results to these exact paths.
+      const query = chain.map(({ name, parent }, index) =>
+        '(' + byName(name, index === 0 ? 'root' : parent) + ')').join(' or ');
+      const files = await find(query, fields, journalError);
+      if (files.length !== chain.length) throw journalError?.() ?? conflict();
+      for (const { id, name, parent } of chain) {
+        const current = files.find(file => file?.id === id);
+        if (!current) throw journalError?.() ?? conflict();
+        validate(current, name, parent, id);
+      }
+    }
+
     async function resolve(names) {
       const chain = [];
       let path = '', created = false;
@@ -332,38 +361,72 @@ export function createCloud(token, signal, request = fetch) {
         const parent = chain.at(-1)?.id ?? 'root';
         path += '/' + name;
         if (!cache.has(path)) {
-          const query = `name = '${name}' and '${parent}' in parents and mimeType = '${FOLDER}'`;
-          const matches = created ? [] : await find(query, fields, journalError);
+          const query = byName(name, parent);
+          let matches = created ? [] : await find(query, fields, journalError);
+          // drive.file may hide another app's root. An empty page never
+          // authorizes creation, even after an account reset or a lost grant.
+          if (name === 'OpenDoers' && !matches.length) {
+            if (!interactive && !write) return null;
+            if ((await find(marked(name), fields, journalError)).length) {
+              throw journalError?.() ?? conflict();
+            }
+            if (!interactive) {
+              throw new CloudError('SELECT_PARENT', 'Open Drive sync and choose Sync now to select your private OpenDoers folder.');
+            }
+            let selected;
+            try {
+              selected = await pickParent(token, signal);
+            } catch (error) {
+              signal.throwIfAborted();
+              throw new CloudError('SELECT_PARENT', error?.message || 'Choose your OpenDoers folder to continue.');
+            }
+            signal.throwIfAborted();
+            matches = await find(query, fields, journalError);
+            if (!fileId(selected) || matches.length !== 1 || matches[0]?.id !== selected) {
+              throw new CloudError('SELECT_PARENT', 'Choose the private OpenDoers folder directly in My Drive for this Google account and try again.');
+            }
+          }
           if (matches.length > 1) throw journalError?.() ?? conflict();
           let folder = matches[0];
-          if (!folder) {
+          if (!folder && name !== 'OpenDoers') {
             if (!write) return null;
             const marker = FOLDER_MARKERS.get(name) ?? FOLDER_MARKER;
-            // A moved journal hierarchy must not leave a second active tree.
-            if (journalError && (await find(`appProperties has { key='hair-stills' and value='${marker}' }`, fields, journalError)).length) {
-              throw journalError();
+            // Never replace a moved app or journal folder with a new tree.
+            if (journalError && name !== 'HairStills' && (await find(marked(name), fields, journalError)).length) {
+              throw journalError?.() ?? conflict();
             }
             // A new parent was validated on creation. An existing parent may
             // have been moved or shared while looking up a child.
             if (chain.length && (!created || journalError)) await check(chain.at(-1));
+            const appProperties = { 'hair-stills': marker };
+            if (name === 'HairStills') appProperties.publisherId = parent;
             folder = await write(() => call(FILES + '?' + new URLSearchParams({ fields }), {
               method: 'POST', headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ name, parents: [parent], mimeType: FOLDER, appProperties: { 'hair-stills': marker } }),
+              body: JSON.stringify({ name, parents: [parent], mimeType: FOLDER, appProperties }),
             }));
+            if (name === 'HairStills' && folder?.appProperties?.publisherId !== parent) throw journalError?.() ?? conflict();
             created = true;
           } else created = false;
           cache.set(path, validate(folder, name, parent));
         } else created = false;
         chain.push(cache.get(path));
       }
-      return { id: chain.at(-1).id, verify: () => Promise.all(chain.map(check)) };
+      return { id: chain.at(-1).id,
+        verify: () => write ? verifyWritePath(chain) : Promise.all(chain.map(check)) };
     }
 
     // Photo exports and encrypted sync use different locks and may run in
     // parallel. Serialize folder discovery and creation across those writers.
-    return names => write && globalThis.navigator?.locks ?
+    return names => (write || interactive) && globalThis.navigator?.locks ?
       navigator.locks.request('hair-stills-drive-directories', { signal }, () => resolve(names)) :
       resolve(names);
+  }
+
+  async function prepareParent(publisherId) {
+    const parent = await directoryResolver({ interactive: true, publisherId })(['OpenDoers']);
+    await parent.verify();
+    preparedId = parent.id;
+    return preparedId;
   }
 
   async function photoFolderId(accountId) {
@@ -399,7 +462,7 @@ export function createCloud(token, signal, request = fetch) {
     return call(fileURL(selected.fileId, { alt: 'media' }), {}, (response, deadline) => readMedia(response, selected, deadline, JPEG, message => new CloudError('INVALID_JPEG', message)));
   }
 
-  async function upload(items, verify, progress = noProgress, confirmed = noProgress, reservePhoto) {
+  async function upload(items, verify, progress = noProgress, confirmed = noProgress, reservePhoto, publisherId) {
     signal.throwIfAborted();
     if (uploading) throw new CloudError('BUSY', 'A photo sync upload is already in progress.');
     if (!Array.isArray(items) || typeof verify !== 'function' || typeof progress !== 'function' || typeof confirmed !== 'function') {
@@ -438,7 +501,7 @@ export function createCloud(token, signal, request = fetch) {
         if (targetSession && targetSession !== item.sessionId) throw conflict();
       }
       const saved = [];
-      const privateFolder = directoryResolver({ write: async start => {
+      const privateFolder = directoryResolver({ interactive: true, publisherId, write: async start => {
         await verify();
         return start();
       } });
@@ -525,7 +588,7 @@ export function createCloud(token, signal, request = fetch) {
     }
   }
 
-  return { list, upload, download, verifyFile, photoFolderId, ...journalCloud({ call, find, fileURL, signal, directoryResolver }) };
+  return { list, upload, download, verifyFile, photoFolderId, prepareParent, ...journalCloud({ call, find, fileURL, signal, directoryResolver }) };
 }
 
 const JOURNAL = 'application/octet-stream';
@@ -694,7 +757,7 @@ function journalCloud({ call, find, fileURL, signal, directoryResolver }) {
     }
   }
 
-  async function publishJournal(record, blob, verify, progress = noProgress) {
+  async function publishJournal(record, blob, verify, progress = noProgress, { interactive = false, publisherId } = {}) {
     const known = await journalFile(record.id);
     if (known) {
       if (!sameVersion(known, record)) throw journalError();
@@ -708,7 +771,7 @@ function journalCloud({ call, find, fileURL, signal, directoryResolver }) {
     const appProperties = { 'hair-stills': JOURNAL_MARKER, journalId: record.journalId, revision: record.revision, digest: record.sha256 };
     Object.assign(appProperties, replacementFields(record));
     for (const [index, parent] of record.parents.entries()) appProperties['parent' + (index + 1)] = parent;
-    const resolve = directoryResolver({ write: start => dispatch(verify, start, false), journalError: folderError });
+    const resolve = directoryResolver({ interactive, publisherId, write: start => dispatch(verify, start, false), journalError: folderError });
     const folder = await resolve(JOURNAL_PATH);
     const metadata = { id: record.id, name: 'Hair Stills encrypted journal ' + record.revision + '.hair-stills',
       parents: [folder.id], mimeType: JOURNAL, appProperties };

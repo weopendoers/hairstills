@@ -23,6 +23,7 @@ function button(label,action,cls=''){
   b.onclick=action
   return b
 }
+const folderHint='If prompted, select your private OpenDoers folder in My Drive. If you have none, create it once in Google Drive first.'
 const hint=text=>el('p',text,'hint')
 const panel=title=>{
   const section=el('section','','panel stack')
@@ -350,7 +351,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
     }
     if(pending.length){
       const upload=panel('New photos on this device')
-      upload.append(hint('Google receives the selected JPEGs at their saved size, including small photos, plus dates, times, angle codes, sizes and identifiers. Photos go to My Drive/OpenDoers/HairStills/Photos.'))
+      upload.append(hint('Google receives the selected JPEGs at their saved size, including small photos, plus dates, times, angle codes, sizes and identifiers. Photos go to My Drive/OpenDoers/HairStills/Photos. '+folderHint))
       const group=el('div','','hm-sync-grid')
       const {selected}=view
       const boxes=[]
@@ -393,7 +394,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
               throw new SyncError('Drive confirmed the JPEG, but the link could not be saved here. Check browser storage and refresh the photo list.')
             }
             if(!signal.aborted&&rows)rows=[...rows.filter(row=>row.fileId!==item.fileId),item]
-          },journalContext.reservePhoto)
+          },journalContext.reservePhoto,journalContext.publisherId)
         const locks=globalThis.navigator?.locks
         try{
           if(locks)await locks.request('hair-stills-photo-export-google',{signal:sig},upload)
@@ -538,6 +539,7 @@ function mountJournalControls(root,sync,drive,signal,run){
   root.append(el('h2','Encrypted journal sync'),connected,
     hint('Sync saved check-ins, photos, preferences and reports. Drafts stay here. Changes to a draft’s source wait until you finish or discard it. Keep your password to unlock the files.'),
     hint('My Drive/OpenDoers/HairStills/Journals holds a full encrypted copy per version, including saved photos. All versions count toward your Drive storage. Earlier copies can include photos you later delete.'),
+    hint(folderHint),
     status,storage,check,actions,review)
   actions.append(enable,retry,pause)
 
@@ -768,9 +770,16 @@ export function mountGoogleStart(root,{
       content.append(setup)
       setupController=new AbortController()
       const signal=AbortSignal.any([pending,setupController.signal])
-      mountPassword(setup,{signal,action,disclosure,onReady:async password=>{
+      mountPassword(setup,{signal,action,disclosure:disclosure+' '+folderHint,
+        failureMessage:error=>driveError(error,''),onReady:async password=>{
         signal.throwIfAborted()
-        await open('Creating encrypted journal…',()=>save(password),true)
+        await open('Checking your Drive folder…',async()=>{
+          if(!checkAccess())throw new ExportError(status.textContent)
+          const publisherId=await connect(account.token,signal).prepareParent()
+          signal.throwIfAborted()
+          status.textContent='Creating encrypted journal…'
+          await save(password,null,false,publisherId)
+        },true)
       }})
       return
     }
@@ -813,7 +822,7 @@ export function mountGoogleStart(root,{
     status.textContent='Google Drive access expired. Change Google account to reconnect.'
     return false
   }
-  async function save(password,selected=null,localOnly=false){
+  async function save(password,selected=null,localOnly=false,publisherId){
     if(!checkAccess())throw new ExportError(status.textContent)
     let vault
     if(!selected){
@@ -844,8 +853,10 @@ export function mountGoogleStart(root,{
     }
     try{
       const saved=getCheckpoint(vault.journalId)
-      await saved.write(await saved.read(),initialCheckpoint(account.accountId,selected?.id??null,
-        selected?vault.revision:null, selected?await journalFingerprint(vault.journal,vault.journalId):null),pending)
+      const next=initialCheckpoint(account.accountId,selected?.id??null,
+        selected?vault.revision:null, selected?await journalFingerprint(vault.journal,vault.journalId):null)
+      if(publisherId)next.publisherId=publisherId
+      await saved.write(await saved.read(),next,pending)
     }catch{
       if(pending.aborted){vault.close();return}
       // The journal is durable even if the opt-in could not be saved.

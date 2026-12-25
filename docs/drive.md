@@ -43,9 +43,13 @@ ZIP downloads and direct local folder copies keep the portable `Hair Stills/YYYY
 
 ### Reusing folders
 
-Hair Stills reuses a visible private **OpenDoers** and **HairStills** folder you own. It creates its own **Journals** and **Photos** subfolders only when each feature first writes. Leave their names, locations and sharing settings unchanged. If there are conflicting visible folders, check their locations and contents before retrying. Keep a backup and avoid deleting files that earlier check-ins may need.
+Hair Stills uses one private **OpenDoers** folder directly in **My Drive**. If the app already has access, it reuses that folder automatically. It creates only its own **HairStills** folder and the subfolders it needs. Keep the names, locations and sharing settings unchanged. Hair Stills records the parent ID in private Drive metadata on newly created **HairStills** folders and in this browser when you set up journal sync. If the original folder moves, restore its location before retrying. A replacement with the same name has a different ID.
 
-The app requests access only to files available to it through Google’s `drive.file` permission. An existing folder created by another app can be invisible to Hair Stills. Google Drive may then show more than one **OpenDoers** directory. No additional permission is requested. Starting two new devices simultaneously can also create duplicates, so complete the first sync on one before adding another.
+Google’s file-specific permission can hide a folder another app created. If prompted during journal setup, **Sync now** or a JPEG upload, follow these steps.
+
+1. Check **My Drive** in the same account, including after starting over. If **OpenDoers** already exists, use that folder. If you have none, create one private folder named **OpenDoers** directly in **My Drive**. Hair Stills never creates this outer folder.
+2. Return to Hair Stills and choose **Choose folder**. In the new Google tab, select **OpenDoers** and allow access. Leave the original tab open. Hair Stills checks the account and folder before writing anything.
+3. If you cancel or the selection expires, retry the same action. If an automatic upload pauses, open **Drive sync** and choose **Sync now**. If there are conflicting folders, check their contents and ownership before retrying. Keep an independent backup and avoid deleting older files.
 
 ## Quality
 
@@ -60,7 +64,7 @@ Camera and imported photos are re-encoded. Small images keep their original dime
 
 ## Maintainer setup
 
-Enable the Drive API in the Google Cloud project. Configure the OAuth audience, user support, public home and privacy links for Hair Stills. Authorize `https://hairstills.weopendoers.org` as a JavaScript origin on the web OAuth client and use the [drive.file scope](https://developers.google.com/workspace/drive/api/guides/api-specific-auth). Register the [same-tab callback](access.md#google-selection) at `https://hairstills.weopendoers.org/oauth-return`. Reconnecting from Drive sync requires unlocking again. Grants and email addresses live in memory. IndexedDB keeps an opaque account identifier and sync checkpoints, including an encrypted file while a journal upload is pending. Revocation and remote file deletion are Google account actions.
+Enable the Drive and Google Picker APIs in the same Google Cloud project. Check [folder selection on the deployed origin](release.md) before rollout. Configure the OAuth audience, user support, public home and privacy links for Hair Stills. Authorize `https://hairstills.weopendoers.org` as a JavaScript origin on the web OAuth client and use the [drive.file scope](https://developers.google.com/workspace/drive/api/guides/api-specific-auth). Register the [same-tab callback](access.md#google-selection) at `https://hairstills.weopendoers.org/oauth-return`. Reconnecting from Drive sync requires unlocking again. Grants and email addresses live in memory. IndexedDB keeps an opaque account identifier and sync checkpoints, including an encrypted file while a journal upload is pending. Revocation and remote file deletion are Google account actions.
 
 Supply the public web client ID as `GOOGLE_CLIENT_ID`. The build can also run without Google configuration for local journals and manual exports. Keep client secrets, tokens and personal test data out of builds. The sample stays in memory and has no Google connection.
 

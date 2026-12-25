@@ -119,7 +119,7 @@ function protectsDraft(current, next) {
 }
 
 export async function reconcileJournal({
-  vault, store, api, persistence, state: original, signal, progress, onRemoteChange, onInventory = () => {}, resolve, checkRemote = false,
+  vault, store, api, persistence, state: original, signal, progress, onRemoteChange, onInventory = () => {}, resolve, checkRemote = false, interactive = false,
 }) {
   let state = original;
   const journalId = vault.journalId;
@@ -224,7 +224,7 @@ export async function reconcileJournal({
     progress('Uploading encrypted journal…');
     const saved = await api.publishJournal(record, blob, dispatch, (sent, total) => {
       progress('Uploading encrypted journal · ' + Math.round(100 * sent / total) + '%');
-    });
+    }, { interactive, publisherId: state.publisherId });
     await acknowledge(saved);
   }
   async function upload(parents, revision) {

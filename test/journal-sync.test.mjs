@@ -84,7 +84,7 @@ const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const owner = { token: 'fictional-token', accountId: 'fictional-id', email: 'fictional@example.invalid',
   expires: Date.now() + 600_000 };
 
-function simulatedDrive({ beforeMultipart, afterMultipart } = {}) {
+function simulatedDrive({ beforeMultipart, afterMultipart, pickParent } = {}) {
   const files = new Map();
   const folders = new Map();
   const puts = [];
@@ -95,6 +95,10 @@ function simulatedDrive({ beforeMultipart, afterMultipart } = {}) {
   let changeOnFolderRead, denyFolder = false;
   const folderType = 'application/vnd.google-apps.folder';
   const rootId = 'fixture-my-drive';
+  const publisher = { id: 'publisher', name: 'OpenDoers', parents: [rootId], mimeType: folderType,
+    appProperties: { 'hair-stills': 'publisher-folder-v1' },
+    ownedByMe: true, shared: false, trashed: false };
+  folders.set(publisher.id, publisher);
   const metadata = ({bytes,...file}) => file;
   function save(file, bytes) {
     const entry = { ...file, bytes, ownedByMe: true, shared: false, trashed: false,
@@ -127,13 +131,20 @@ function simulatedDrive({ beforeMultipart, afterMultipart } = {}) {
     if (searchParams.has('q')) {
       const query = searchParams.get('q');
       if (query.includes(folderType) || query.includes('-folder-v')) {
-        const name = query.match(/name = '([^']+)'/)?.[1];
-        const parent = query.match(/'([^']+)' in parents/)?.[1];
-        const marker = query.match(/key='hair-stills' and value='([^']+)'/)?.[1];
+        if (changeOnFolderRead && query.includes(' or ') && query.includes("name = 'OpenDoers'")) {
+          Object.assign(folders.get('publisher'), changeOnFolderRead);
+          changeOnFolderRead = undefined;
+        }
+        const queries = query.split(' or ').map(part => {
+          const name = part.match(/name = '([^']+)'/)?.[1];
+          const parent = part.match(/'([^']+)' in parents/)?.[1];
+          const marker = part.match(/key='hair-stills' and value='([^']+)'/)?.[1];
+          return folder => (!name || folder.name === name) &&
+            (!parent || folder.parents.includes(parent === 'root' ? rootId : parent)) &&
+            (!marker || folder.appProperties?.['hair-stills'] === marker);
+        });
         return Response.json({ files: [...folders.values()].filter(folder =>
-          !folder.trashed && (!name || folder.name === name) &&
-          (!parent || folder.parents.includes(parent === 'root' ? rootId : parent)) &&
-          (!marker || folder.appProperties['hair-stills'] === marker)) });
+          !folder.trashed && queries.some(matches => matches(folder))) });
       }
       const journalId = query.match(/key='journalId' and value='([^']+)'/)?.[1];
       return Response.json({ files: [...files.values()].filter(file =>
@@ -159,10 +170,11 @@ function simulatedDrive({ beforeMultipart, afterMultipart } = {}) {
     if (pathname === '/drive/v3/files' && method === 'POST') {
       const folder = JSON.parse(options.body);
       if (denyFolder === true || denyFolder === folder.name) return new Response('', { status: 403 });
-      const marker = { OpenDoers: 'publisher-folder-v1', HairStills: 'app-folder-v1', Journals: 'journal-folder-v2' }[folder.name];
+      const marker = { HairStills: 'app-folder-v1', Journals: 'journal-folder-v2' }[folder.name];
       assert.ok(marker);
-      assert.deepEqual(folder, { mimeType: folderType, name: folder.name, parents: [folder.parents[0]],
-        appProperties: { 'hair-stills': marker } });
+      const appProperties = { 'hair-stills': marker };
+      if (folder.name === 'HairStills') appProperties.publisherId = folder.parents[0];
+      assert.deepEqual(folder, { mimeType: folderType, name: folder.name, parents: [folder.parents[0]], appProperties });
       const id = 'journal-folder-' + (folders.size + 1);
       const entry = { ...folder, id, parents: folder.parents[0] === 'root' ? [rootId] : folder.parents, ownedByMe: true, shared: false, trashed: false };
       folders.set(id, entry);
@@ -210,7 +222,7 @@ function simulatedDrive({ beforeMultipart, afterMultipart } = {}) {
     files, folders, puts, requests,
     denyFolder: value => { denyFolder = value; },
     changeOnFolderRead: change => { changeOnFolderRead = change; },
-    api: (token = owner.token, pending = signal()) => createCloud(token, pending, request),
+    api: (token = owner.token, pending = signal()) => createCloud(token, pending, request, pickParent),
     interrupt: () => { loseNext = true; },
     recover: id => id ? unavailable.delete(id) : unavailable.clear(),
     expire: () => { failAuth = true; },
@@ -679,12 +691,14 @@ test('a partial directory setup leaves the legacy journal recoverable and retrie
     await local.sync();
     const [first] = await cloud.api().listJournals();
     const previous = cloud.files.get(first.id);
+    const publisher = cloud.folders.get('publisher');
     cloud.folders.clear();
     cloud.folders.set('old', {
       id: 'old', name: 'Hair Stills Journals', parents: ['fixture-my-drive'],
       appProperties: { 'hair-stills': 'journal-folder-v1' }, mimeType: 'application/vnd.google-apps.folder',
       ownedByMe: true, shared: false, trashed: false,
     });
+    cloud.folders.set(publisher.id, publisher);
     previous.parents = ['old'];
     const original = structuredClone(previous);
     await local.store.update(next => { next.sessions.pop(); next.prefs.quality = 'compact'; });
@@ -1753,7 +1767,7 @@ test('Drive guards only actual media as journal dispatch and preserves supersess
     const verify = (start, media) => { started.push(media); return start(); };
     verify.supportsDispatch = true;
     const saved = await api.publishJournal(record, blob, verify);
-    assert.deepEqual(started, size === 128 ? [false, false, false, true] : [false, false, false, false, true, true]);
+    assert.deepEqual(started, size === 128 ? [false, false, true] : [false, false, false, true, true]);
     assert.equal(saved.supersedes, record.supersedes);
     assert.deepEqual(saved.supersededIds, record.supersededIds);
     assert.equal((await api.listJournals(record.journalId))[0].supersedes, record.supersedes);
@@ -1865,3 +1879,100 @@ for(const reason of ['invalidate','disconnect','expiry','account switch']){
     }finally{engine.close();vault.close()}
   })
 }
+
+test('first journal sync waits for an explicit parent selection and reuses it after a local reset', async t => {
+  let picks = 0;
+  const cloud = simulatedDrive({ pickParent: async () => {
+    if (++picks === 1) throw Error('Folder selection canceled.');
+    cloud.folders.set('shared-parent', {
+      id: 'shared-parent', name: 'OpenDoers', parents: ['fixture-my-drive'],
+      mimeType: 'application/vnd.google-apps.folder', ownedByMe: true, shared: false, trashed: false,
+    });
+    return 'shared-parent';
+  } });
+  cloud.folders.clear();
+  const db = globalThis.indexedDB = memoryDatabase();
+  const local = await device(await create(password, emptyJournal()), db, cloud, null);
+  const engine = createJournalSync({ ...local, drive: { connection: owner }, connect: cloud.api });
+  try {
+    await t.waitFor(() => assert.equal(engine.read().result.kind, 'error'));
+    assert.match(engine.read().statusText, /Sync now/);
+    assert.equal(picks, 0);
+    const pending = (await local.persistence.read()).pending;
+    assert.equal(pending.dispatched, false);
+    await engine.run();
+    assert.match(engine.read().statusText, /canceled/);
+    assert.equal(picks, 1);
+    assert.equal(cloud.puts.length, 0);
+    assert.equal(cloud.folders.size, 0);
+    await engine.run();
+    assert.equal(engine.read().result.kind, 'synced');
+    assert.equal(cloud.puts[0].id, pending.record.id);
+    assert.deepEqual(await savedCounts(cloud, local.vault), [0]);
+  } finally {
+    engine.close();
+    local.vault.close();
+  }
+  const nextDB = globalThis.indexedDB = memoryDatabase();
+  const next = await device(await create(password, emptyJournal()), nextDB, cloud, null);
+  try {
+    await cloud.api().prepareParent();
+    assert.equal((await next.sync()).kind, 'synced');
+    assert.equal(picks, 2);
+    assert.equal(cloud.folders.size, 3);
+    const app = [...cloud.folders.values()].find(item => item.name === 'HairStills');
+    assert.deepEqual(app.parents, ['shared-parent']);
+    assert.equal(cloud.puts.length, 2);
+  } finally {
+    next.vault.close();
+  }
+});
+
+test('disconnect while choosing a parent leaves the existing local journal unlinked', async () => {
+  const started = Promise.withResolvers(), finish = Promise.withResolvers();
+  const cloud = simulatedDrive({ pickParent: async () => { started.resolve(); return finish.promise; } });
+  cloud.folders.clear();
+  const db = globalThis.indexedDB = memoryDatabase();
+  const local = await device(await create(password, emptyJournal()), db, cloud);
+  const engine = createJournalSync({ ...local, drive: { connection: owner }, connect: cloud.api });
+  try {
+    const opening = engine.configure(true);
+    await started.promise;
+    engine.disconnect();
+    finish.resolve('late-folder');
+    await assert.rejects(opening, { name: 'AbortError' });
+    assert.equal(await local.persistence.read(), null);
+    assert.equal(cloud.folders.size, 0);
+    assert.equal(cloud.puts.length, 0);
+  } finally {
+    engine.close();
+    local.vault.close();
+  }
+});
+
+test('a new sync checkpoint pins the selected parent before the first upload', async () => {
+  const cloud = simulatedDrive();
+  const db = globalThis.indexedDB = memoryDatabase();
+  const local = await device(await create(password, emptyJournal()), db, cloud);
+  const engine = createJournalSync({ ...local, drive: { connection: owner }, connect: cloud.api });
+  try {
+    await engine.configure(true);
+    assert.equal((await local.persistence.read()).publisherId, 'publisher');
+    const publisher = cloud.folders.get('publisher');
+    cloud.folders.set('replacement', { ...publisher, id: 'replacement', appProperties: {} });
+    publisher.name = 'Archived';
+    await engine.run();
+    assert.match(engine.read().statusText, /OpenDoers folder changed/);
+    assert.equal(cloud.puts.length, 0);
+    assert.equal(cloud.folders.size, 2);
+    cloud.folders.delete('replacement');
+    publisher.name = 'OpenDoers';
+    await engine.run();
+    assert.equal(engine.read().result.kind, 'synced');
+    assert.equal(cloud.puts.length, 1);
+    assert.equal([...cloud.folders.values()].find(file => file.name === 'HairStills').appProperties.publisherId, 'publisher');
+  } finally {
+    engine.close();
+    local.vault.close();
+  }
+});

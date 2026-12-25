@@ -7,6 +7,10 @@ const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 
 export function mockDrive({ initial = [], pageSize = 1000 } = {}) {
   const files = new Map(initial.map(entry => [entry.id, entry]));
+  if (!initial.some(item => item.name === 'OpenDoers')) {
+    files.set('publisher', { id: 'publisher', name: 'OpenDoers', parents: ['root'], mimeType: folderType,
+      ownedByMe: true, shared: false, trashed: false });
+  }
   const state = {
     calls: [], writes: [], events: [], failAuth: false, loseUploadReply: false, nextId: 0, hidden: new Set(),
   };
@@ -34,14 +38,17 @@ export function mockDrive({ initial = [], pageSize = 1000 } = {}) {
     if (url.searchParams.has('q')) {
       const q = url.searchParams.get('q');
       assert.match(q, /^trashed = false and \(/);
-      const name = q.match(/name = '([^']+)'/)?.[1];
-      const parent = q.match(/'([^']+)' in parents/)?.[1];
-      const marker = q.match(/appProperties has \{ key='hair-stills' and value='([^']+)' \}/)?.[1];
-      const type = q.match(/mimeType = '([^']+)'/)?.[1];
+      const queries = q.split(' or ').map(part => {
+        const name = part.match(/name = '([^']+)'/)?.[1];
+        const parent = part.match(/'([^']+)' in parents/)?.[1];
+        const marker = part.match(/appProperties has \{ key='hair-stills' and value='([^']+)' \}/)?.[1];
+        const type = part.match(/mimeType = '([^']+)'/)?.[1];
+        return file => (!marker || file.appProperties?.['hair-stills'] === marker) && (!name || file.name === name) &&
+          (!parent || file.parents?.includes(parent)) && (!type || file.mimeType === type);
+      });
       const start = Number(url.searchParams.get('pageToken') || 0);
       const result = [...files.values()].filter(file => !file.trashed && !state.hidden.has(file.id) &&
-        (!marker || file.appProperties?.['hair-stills'] === marker) && (!name || file.name === name) &&
-        (!parent || file.parents?.includes(parent)) && (!type || file.mimeType === type));
+        queries.some(matches => matches(file)));
       const cursor = start + pageSize;
       return Response.json({
         files: result.slice(start, cursor).map(record),
@@ -94,8 +101,11 @@ export function mockDrive({ initial = [], pageSize = 1000 } = {}) {
     assert.equal(url.pathname, '/drive/v3/files');
     const body = JSON.parse(options.body);
     assert.equal(body.mimeType, folderType);
-    const marker = { OpenDoers: 'publisher-folder-v1', HairStills: 'app-folder-v1', Photos: 'photo-folder-v2' }[body.name];
-    assert.deepEqual(body.appProperties, { 'hair-stills': marker ?? 'photo-export-v1' });
+    assert.notEqual(body.name, 'OpenDoers');
+    const marker = { HairStills: 'app-folder-v1', Photos: 'photo-folder-v2' }[body.name];
+    const properties = { 'hair-stills': marker ?? 'photo-export-v1' };
+    if (body.name === 'HairStills') properties.publisherId = body.parents[0];
+    assert.deepEqual(body.appProperties, properties);
     state.writes.push({ method, body });
     const entry = { ...base, ...body };
     files.set(entry.id, entry);

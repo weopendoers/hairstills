@@ -128,6 +128,12 @@ The Google Auth Platform brand now uses Hair Stills, the canonical home page and
 
 The header credit opens the [OpenDoers homepage](https://weopendoers.org/) separately. The Hair Stills control retains journal navigation. The footer, sign-in helper and privacy page offer the same external credit. All four credits omit underlines and retain keyboard focus outlines. The first deployment at 3cfe0c2 passed the file checks and sample save. The earlier installed client reported other windows during activation. Track cached upgrades separately from fresh visits in private release evidence.
 
+## Private Drive folder selection
+
+On baseline `28764aa`, replaced automatic creation of the outer **OpenDoers** folder with [explicit selection](drive.md#reusing-folders) when the connected app lacks access. Encrypted journals and readable photos use the same folder checks. Background jobs pause for manual retry. Older journal versions and JPEGs remain readable in place.
+
+The five focused Node suites passed 127 tests with simulated Drive data. Checks included cancellation, reconnect, a fresh local setup, concurrent exports and competing folder IDs. Review exposed a folder substitution risk. New HairStills folders and journal setup now retain the original parent ID. A competing app folder or changed destination blocks the upload. Independent review confirmed both substitution checks after the fix. All 514 tests passed and 85 build files matched their checksums. A local simulation covered folder selection, cancellation and retry in the in-app browser at desktop and mobile sizes. The [live Google handoff checks](release.md) remain open, including installed phone apps.
+
 ## Remaining product decisions
 
 Prioritize long-term storage management and event summaries. Evaluate photo grouping, household profiles and consent for any scheduled AI separately. Keep manual capture, comparison, recovery and local summaries useful with no provider.

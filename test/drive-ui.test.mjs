@@ -5,7 +5,7 @@ import { mountDrive } from '../src/drive.mjs';
 import { initialBackup } from './fixtures/hair-stills-backups.mjs';
 import { mockDrive } from './fixtures/photo-drive.mjs';
 import { create, exists, restore, unlock } from '../src/vault.mjs';
-import { sha256, createCloud } from '../src/cloud.mjs';
+import { sha256, createCloud, CloudError } from '../src/cloud.mjs';
 import { emptyJournal, writer } from '../src/shared.mjs';
 
 class Element {
@@ -188,6 +188,7 @@ test('Google onboarding creates or restores a linked journal with consent in the
     let opened, optIn, providerCalls = 0;
     const done = new Promise(resolve => { opened = resolve; });
     const api = {
+      async prepareParent() { assert.ok(fresh); return 'publisher'; },
       async listJournals() { return fresh ? [] : [version]; },
       async downloadJournal(row) {
         assert.equal(row.id, version.id);
@@ -228,6 +229,7 @@ test('Google onboarding creates or restores a linked journal with consent in the
     walk(root).find(element => element.tagName === 'form').onsubmit({ preventDefault() {} });
     assert.deepEqual(await done, [vault, account]);
     assert.equal(optIn.enabled, true);
+    assert.equal(optIn.publisherId, fresh ? 'publisher' : undefined);
     assert.equal(optIn.head, fresh ? null : version.id);
     assert.equal(optIn.accountId, account.accountId);
     assert.ok(!JSON.stringify(optIn).includes(account.token));
@@ -362,10 +364,15 @@ test('a new Google journal offers a single password form with sync consent and r
   const { root } = rootAndHead();
   mockGlobal(t, 'document', { createElement: tag => new Element(tag) });
   const account = fictionalAccount();
-  let attempts = 0, opened = false, consent;
+  let attempts = 0, opened = false, consent, picks = 0;
   const cleanup = mountGoogleStart(root, {
     client: 'fictional', signal: new AbortController().signal, authorize: async () => account,
-    connect: () => ({ async listJournals() { return []; } }),
+    connect: () => ({
+      async listJournals() { return []; },
+      async prepareParent() {
+        if (++picks === 1) throw new CloudError('SELECT_PARENT', 'Folder selection canceled.');
+      },
+    }),
     async createVault(secret, journal, owner) {
       assert.equal(owner, account);
       assert.equal(secret, 'fictional secret');
@@ -389,6 +396,12 @@ test('a new Google journal offers a single password form with sync consent and r
   await submit(root);
   assert.equal(attempts, 0);
   fields[1].value = fields[0].value;
+  await submit(root);
+  assert.equal(attempts, 0);
+  assert.equal(consent, undefined);
+  assert.match(text(root), /Folder selection canceled/);
+  assert.doesNotMatch(text(root), /Check your storage/);
+  assert.equal(fields[1].value, 'fictional secret');
   await submit(root);
   assert.equal(attempts, 1);
   assert.equal(opened, false);

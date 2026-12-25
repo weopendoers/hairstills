@@ -1,6 +1,6 @@
 // One setup form for browser-only and Drive journals. The host owns the
 // lifetime and performs the storage operation only after explicit submission.
-export function mountPassword(container, { signal, onReady, action = 'Create journal', disclosure, copy = false }) {
+export function mountPassword(container, { signal, onReady, action = 'Create journal', disclosure, copy = false, failureMessage }) {
   if (signal?.aborted) return () => {}
   const element = (tag, text = '', className = '') => {
     const node = (container.ownerDocument ?? document).createElement(tag)
@@ -68,12 +68,12 @@ export function mountPassword(container, { signal, onReady, action = 'Create jou
     try {
       await onReady(password.value)
       cleanup()
-    } catch {
+    } catch (error) {
       if (closed) return
       submit.disabled = password.disabled = repeat.disabled = false
       submit.textContent = action
-      problem(copy ? 'Couldn’t prepare this copy. Reopen Settings and try again.'
-        : 'Couldn’t create this journal. Check your storage and try again.', password)
+      problem(failureMessage?.(error) || (copy ? 'Couldn’t prepare this copy. Reopen Settings and try again.'
+        : 'Couldn’t create this journal. Check your storage and try again.'), password)
     }
   }
   return cleanup

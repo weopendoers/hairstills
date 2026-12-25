@@ -134,6 +134,14 @@ export function createJournalSync({
       }
       await ready;
       checkChoice();
+      let publisherId;
+      if (enabled) {
+        if (state && state.accountId !== current.accountId) {
+          throw new JournalSyncError('ACCOUNT', 'Reconnect the Google account this journal used before.');
+        }
+        publisherId = await connect(current.token, pending).prepareParent(state?.publisherId);
+        checkChoice();
+      }
       await withSyncSettings(storageId, pending, async () => {
         const previous = await persistence.read();
         checkChoice();
@@ -141,8 +149,12 @@ export function createJournalSync({
           throw new JournalSyncError('ACCOUNT', 'Reconnect the Google account this journal used before.');
         }
         if (previous || enabled) {
-          state = await persistence.write(previous, previous ? { ...previous, enabled } :
-            initialCheckpoint(current.accountId), pending, checkChoice);
+          if (enabled && previous?.publisherId && previous.publisherId !== publisherId) {
+            throw new JournalSyncError('PARENT_CHANGED', 'The OpenDoers folder changed. Reconnect to the original folder.');
+          }
+          const next = previous ? { ...previous, enabled } : initialCheckpoint(current.accountId);
+          if (enabled) next.publisherId = publisherId;
+          state = await persistence.write(previous, next, pending, checkChoice);
         }
       });
       pauseError = false;
@@ -196,7 +208,7 @@ export function createJournalSync({
     }
   }
   if (channel) channel.onmessage = () => { void reloadConsent(); };
-  async function runNow(resolution) {
+  async function runNow(resolution, interactive = false) {
     if (stale) return;
     await ready;
     if (active.aborted || configuring || stale || pauseError) return;
@@ -222,7 +234,7 @@ export function createJournalSync({
         set({ kind: 'busy', text: 'Checking for journal changes…' });
         const step = await reconcileJournal({
           vault, store, api: connect(account.token, operation), persistence, state, signal: operation,
-          progress: text => set({ kind: 'busy', text }), onRemoteChange, resolve: resolution, checkRemote: true,
+          progress: text => set({ kind: 'busy', text }), onRemoteChange, resolve: resolution, checkRemote: true, interactive,
           onInventory: summary => { inventory = summary; emit(); },
         });
         operation.throwIfAborted();
@@ -289,7 +301,7 @@ export function createJournalSync({
 
   function run(resolution) {
     if (!job) resetRetries();
-    return runNow(resolution);
+    return runNow(resolution, true);
   }
 
   function photoTransfer(label, transfer) {
@@ -311,6 +323,7 @@ export function createJournalSync({
     }
     const context = {
       get: store.get,
+      publisherId: state?.accountId === account.accountId ? state?.publisherId : undefined,
       assertCurrent: verify,
       async reservePhoto(photoId, generate) {
         const saved = checkpoint('photo:' + storageId + ':' + account.accountId + ':' + photoId);
