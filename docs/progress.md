@@ -17,7 +17,7 @@ Update a row with the reviewed revision, observed result and next action at each
 | A1. Access | Access and lead | Google first, same-account resume, offline unlock, validated recovery copy, device unlock, distinct lock and sign-out, switch accounts safely. | Independent review passed on aa77699, including interrupted restore, canceled selection, lock, account isolation, device revocation and old passwords. Hardware and provider checks open. |
 | A2. Account continuity | Lead | Evaluate same-tab authorization, trusted renewal, key rotation and interrupted migration. Keep the manual path and credentials out of exports. | Optional [renewal](renewal.md) cac2fbe passed simulated concurrent rotation. Disabled and unconnected. Requires service configuration, consent and live testing. No key rotation. |
 | D1. Photo storage | Objects | Existing full snapshots cap sync at 256 MiB. Store encrypted photos independently, verify before publishing the index, reuse on metadata edits and preserve offline backups. | [Adapter](objects.md) isolated. Dependency checks and dual discovery passed. Keep inactive pending recovery, mixed clients, consent and migration evidence. |
-| D2. Longer histories | Objects and lead | New devices need fast previews and full-resolution retrieval. Local cache eviction must preserve the durable copy. | Open. Rehearse migration, storage limits, 1/5/10 years and interruption before rollout. |
+| D2. Longer histories | Objects and lead | New devices need fast previews and full-resolution retrieval. Local cache eviction must preserve the durable copy. | Settings estimates snapshot and backup sizes. Synthetic 1/5/10-year checks passed. Rehearse migration, real capacity and recovery before rollout. |
 | U1. Application shell | Lead | Google-first entry, shared status, consistent navigation and settings, compact journal, latest comparison, editable layout and quick return. | Local reminders passed independent account-switch and lock checks on f604aac. See browser evidence below. A configured public client ID is required for Google sign-in. |
 | U2. Capture | Capture | At 390 × 844 in the sample the camera began at y=907 and Save at y=1617. Bring capture and save into reach, support timers, imports, reference, retake, skip and draft recovery. | Independent review passed on ad19c2d including cancellation, retries, decoding and duplicate labels. Hardware checks open. |
 | U3. Compare and insights | Compare | First comparison started at y=904. Lead with photos, support date shortcuts, alignment, playback, export, changes and report sources. Preserve missing angles and exact versions. | Selection identity, report numbering, tie ordering and [offline report export](comparison.md) passed on ad19c2d. Missing and changed report sources passed independent recheck at 7ef6a3f. |
@@ -34,12 +34,21 @@ Update a row with the reviewed revision, observed result and next action at each
 
 | Check | Owner | Evidence and next step |
 | --- | --- | --- |
-| Google authorization | Lead and access reviewer | The live site reached Google but failed with 400 origin_mismatch before account selection. Confirmed only the pilot origin was registered on the matching web client. With owner approval added the canonical HTTPS origin and two loopback origins on ports 47639 and 47640. Saved and read back all four. Recheck both live and local login. |
-| Real photo export and journal restore | Lead and Drive reviewer | Prepared isolated clients for 19a06b4, configured build `f7c8ceaaea00`. Verify account selection, a fictional JPEG, a fresh read and both directions of journal sync. |
-| Local and offline recovery | Access and reconcile | a66edae isolates damaged original headers. Independent review passed for offline restart and an overlapping save on 0decf69. A simulated remote held each reply and the client waited for both confirmations. |
+| Google authorization | Lead and access reviewer | The live site reached Google but failed with 400 origin_mismatch before account selection. Confirmed only the pilot origin was registered on the matching web client. With owner approval added the canonical HTTPS origin and two loopback origins on ports 47639 and 47640. Saved and read back all four. The lead then verified the designated QA account reached Drive discovery on the canonical site and both loopback origins. The Google consent screen still uses the pilot name. No app was deployed. |
+| Real photo export and journal restore | Lead and Drive reviewer | Passed real upload and bidirectional journal exchange with two isolated clients at 19a06b4, configured build `f7c8ceaaea00`. See direct observations below. A separate JPEG readback remains to be checked. |
+| Local and offline recovery | Access and reconcile | a66edae passed independent review for damaged original headers. Independent review passed for offline restart and an overlapping save on 0decf69. A simulated remote held each reply and the client waited for both confirmations. |
 | Batch import | Capture | Independent review passed on 1b3df96. Date confirmation, skip, duplicate warnings and draft recovery covered. |
-| Export folder and size | Photos and objects | Review of 19fff4b found a stale grant after a folder check returned 401. Correction requested. Verify 2e9cb7e against real backup sizes. |
-| Previously installed pilot | Lead | The old pilot origin offered an update but reported it could not finish. Reload showed the pilot. No journal was opened there. |
+| Export folder and size | Photos and objects | Review of 19fff4b found a stale grant after a folder check returned 401. Correction 934c667 passed independent recheck. Estimates at 2e9cb7e passed independent comparison to encrypted test backups. |
+| Previously installed pilot | Lead | The old pilot origin offered an update but reported it could not finish. Reload showed the pilot. No journal was opened there. 1cfe5d6 passed a simulated first activation from the pilot. No pilot data migration. |
+
+### Direct provider observations
+
+The lead used only the in-app browser and the designated QA account. Both local clients ran the same 0.1.0 build on one computer with separate site storage and independent Google authorization. The operator approved temporary handling of the disposable test key. Only a project icon and fictional notes were used.
+
+1. The first client on port 47640 created an encrypted journal, saved one Front image and showed Pending, then Synced. Drive listed two encrypted snapshots. The 512 × 512 image was separately selected for readable export. The receipt confirmed one of one JPEGs, 27 KiB. The link to the photo then synced in a third encrypted version.
+2. The other client on port 47639 restored the latest version using the test key. The browser decoded the 512 × 512 image and displayed the original note. It found one matching JPEG and no pending export. Editing the note created a fourth encrypted version. The first client received a remote-change notice and showed the new note after Refresh view. No manual sync was needed. The published site separately discovered the latest version at the same timestamp. No restore or write was requested from the published site.
+3. Opening the folder on the Drive website initially selected a different Google account. Switching to the QA account required phone verification. No access request was sent. The app's Drive API grant remained separate.
+4. The local 47639 client upgraded from an unconfigured Hair Stills installation to the configured build. The old pilot origin is a separate unresolved upgrade case. Idle history refresh in 98a29f8 passed independent simulated checks including focus, drafts, selection and lock.
 
 ## Browser evidence
 
@@ -55,7 +64,7 @@ The standalone PWA is at 0.1.0. Run `npm run verify` from this repository with N
 
 ## Remaining product decisions
 
-Prioritize long-term storage management, a verified folder link, event summaries, batch date confirmation and duplicate warnings. Evaluate photo grouping, household profiles and consent for any scheduled AI separately. Keep manual capture, comparison, recovery and local summaries useful with no provider.
+Prioritize long-term storage management and event summaries. Evaluate photo grouping, household profiles and consent for any scheduled AI separately. Keep manual capture, comparison, recovery and local summaries useful with no provider.
 
 ## Cross-feature checks
 
