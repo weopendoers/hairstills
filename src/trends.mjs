@@ -117,9 +117,17 @@ const steps = (n, noun) => number(Math.abs(n)) + ' ' + noun + (Math.abs(n) === 1
 const moved = (n, noun) => n ? steps(n, noun) + (n > 0 ? ' up' : ' down') : 'No change'
 const capital = text => text[0].toUpperCase() + text.slice(1)
 
+// Name both ends. For scalp visibility a step up is less hair, so a bare
+// direction would mislead under a title such as "Change in coverage".
+function betweenRatings({ unit, metric, before, after }, value) {
+  if (!value) return 'No change'
+  const text = unit === 'pp' ? item => number(measuredPercent(metric, item.measure)) + '%' : item => reading(item)
+  return text(before) + ' → ' + text(after)
+}
+
 // Name a comparison by what changed. A bare "More" would not say more of what.
 export function pairedLabel(entry, value) {
-  if (entry.unit) return METRIC_BY_ID[entry.metric].name + ' · ' + moved(value, entry.unit === 'pp' ? 'point' : 'step')
+  if (entry.unit) return METRIC_BY_ID[entry.metric].name + ' · ' + betweenRatings(entry, value)
   return comparedFeature(entry) + ' · ' + reading(entry, true)
 }
 
@@ -216,7 +224,7 @@ export function chartSummary(series) {
     return summary
   }
   if (kind === 'change') {
-    summary.latest = entry.unit ? moved(value, entry.unit === 'pp' ? 'point' : 'step') : reading(entry, true)
+    summary.latest = entry.unit ? betweenRatings(entry, value) : reading(entry, true)
     summary.meaning = comparedFeature(entry)
     summary.dates = entry.frames.map(frame => frame.date)
     summary.around = event?.session.date

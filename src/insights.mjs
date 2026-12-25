@@ -398,7 +398,7 @@ export function mountInsights(root, ctx) {
     return 'metric-detail'
   }
 
-  function editObservation(metric, chosenView, { fixedSession, requireMeasure, pick } = {}) {
+  function editObservation(metric, chosenView, { fixedSession, requireMeasure, pick, update } = {}) {
     const personal = metric.source !== 'photo'
     const angles = recordViews(metric)
     if (!fixedSession && !angles.includes(chosenView)) {
@@ -449,10 +449,11 @@ export function mountInsights(root, ctx) {
       popup(title, content)
       return
     }
-    // Adding must not open an older rating by default, or it could be replaced by mistake.
-    const rated = !personal && !fixedSession &&
+    // Adding must not open an existing reading by default, or it could be replaced by mistake.
+    const rated = !fixedSession && !update && !blocked &&
       eligible[0].observations?.some(item => item.metric === metric.id && item.view === chosenView)
-    if (rated) {
+    if (rated && personal) content.append(node('p', 'Today already has this reading. Choose a check-in to add or change one.'))
+    else if (rated) {
       content.append(node('p', 'Your latest ' + viewName(chosenView).toLowerCase() + ' photo already has this rating. Add a new photo, or choose a check-in to rate or change.'),
         button(journal.draft ? 'Resume check-in' : 'Add a photo', () =>
           ctx.go('capture', journal.draft ? {} : { view: chosenView })))
@@ -466,7 +467,7 @@ export function mountInsights(root, ctx) {
     const inputLabel = node('label', undefined, 'hm-insights-field')
     const photoNote = node('p', 'Today has no photo yet. Your reading is kept here as a note and joins your charts once you add one.', 'hint')
     const existing = node('p', 'This check-in already has a reading. Saving replaces it.', 'hint')
-    const hair = selectField('Hair in this photo (optional)', hairChoices)
+    const hair = selectField('Was hair dry or wet in this photo?', hairChoices)
     const conditionField = control(hair)
     const conditionNote = node('p', '', 'hint')
     const error = node('p', '', 'problem')
@@ -541,13 +542,14 @@ export function mountInsights(root, ctx) {
       const results = node('strong')
       results.setAttribute('role', 'status')
       const help = node('p', grid
-        ? 'Tap each white dot that sits on ' + grid + '. Judge the dot itself, not the square around it. Each dot counts for 4%. Turn this off if the center is unclear.'
+        ? 'Tap each white dot that sits on ' + grid + '. Judge the dot itself, not the square around it. Each dot counts for 4%. Turn this off if the center is unclear or a narrow line runs between the dots.'
         : 'Measure both distances on this photo with the same ruler or pixel scale. Use the same landmarks each time. Skip if either landmark is hidden.', 'hint')
       if (!ctx.demo) details.append(node('p', 'If you open this journal on other devices, update Hair Stills there first.', 'hint'))
       let overlay, current
       function recalculate() {
         const value = measuredPercent(id, current())
         results.textContent = value === null ? 'Enter both distances.' :
+          grid && !value ? '0% · No dots marked. If ' + grid + ' shows between the dots, turn the grid off.' :
           value + '% · ' + (grid ? current().points.length + ' of 25 dots' : 'Relative to reference')
       }
       if (grid) {
@@ -1103,7 +1105,7 @@ export function mountInsights(root, ctx) {
       render('metric-detail')
     }))
     const shown = chartSeries(range, metric.id).find(item => item.usable && item.view === view)
-    if (shown) {
+    if (shown && charted) {
       const help = details('How to read this chart')
       help.append(node('p', explain(detailGroup?.id === metric.id && detailGroup.view === view ? detailGroup : shown), 'hint'))
       if (shown.kind !== 'category') help.append(node('p', 'Swipe or drag long charts. Select a reading for details. A dash marks a gap.', 'hint'))
@@ -1294,7 +1296,7 @@ export function mountInsights(root, ctx) {
       row.append(node('p', metric.name + (item.view ? ' · ' + viewName(item.view) : '')), node('strong', reading(item)))
       // An older draft belongs to Capture, where its date can change too.
       if (draft.date === today() && !data.sessions.some(({ date }) => date === draft.date)) {
-        const edit = button('Edit', () => editObservation(metric, item.view), 'quiet')
+        const edit = button('Edit', () => editObservation(metric, item.view, { update: true }), 'quiet')
         edit.setAttribute('aria-label', 'Edit · ' + metric.name)
         row.append(edit)
       }

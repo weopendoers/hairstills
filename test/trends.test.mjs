@@ -45,7 +45,9 @@ test('all 33 metrics yield auditable quantitative summaries without an AI accoun
       assert.equal(s.change, '1 of 3 readings')
       assert.deepEqual(s.points, [])
     } else if (metric.kind === 'change') {
-      assert.equal(s.latest, metric.id === '33' ? '2 steps up' : '1 step up')
+      // Both ratings, never a bare direction.
+      const { labels } = METRICS.find(({ name }) => name === s.meaning)
+      assert.equal(s.latest, labels[metric.id === '33' ? 0 : 1] + ' → ' + labels[2])
       assert.equal(s.points.length, 0)
     } else if (metric.kind === 'length') {
       assert.equal(s.latest, '14 cm')
@@ -153,7 +155,7 @@ test('ratio differences and routine comparisons skip category-only rows while pr
   assert.equal(chartSummary(base).change, '20 points up')
   for (const id of ['30', '33']) {
     const series = chartSeries(data, id).find(group => group.unit === 'pp' && group.view === 'front')
-    assert.equal(chartSummary(series).latest, '20 points up')
+    assert.equal(chartSummary(series).latest, '50% → 70%')
     assert.deepEqual(series.points[0].entry.frames.map(frame => frame.sessionId), [first.id, last.id])
   }
 })

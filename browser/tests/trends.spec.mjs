@@ -24,6 +24,9 @@ test('the sample answers how length changed without opening anything', async ({ 
   // The change matches the first and last bars, and every bar is visible at once.
   await expect(length.getByRole('button', { name: 'Jul 8, 2025 · 10.2 cm' })).toBeInViewport({ ratio: 1 });
   await expect(length.getByRole('button', { name: 'Jul 8, 2026 · 13.1 cm' })).toBeInViewport({ ratio: 1 });
+  // Values stay on one line.
+  const heights = await length.locator('.tr-area strong').evaluateAll(items => items.map(item => item.getBoundingClientRect().height));
+  expect(Math.max(...heights)).toBeLessThan(26);
   expect(await page.locator('#main').innerText()).not.toMatch(internals);
   await noOverflow(page);
 });
@@ -111,6 +114,11 @@ test('a reading for a saved photo appears at once and no empty charts are drawn'
   await expect(card(page, 'Hair length').getByText('9 cm', { exact: true })).toBeInViewport();
   await expect(page.locator('.tr-card')).toHaveCount(1);
   await expect(page.locator('.tr-starter')).toHaveCount(4);
+  // A second Add never replaces today's value by default.
+  await card(page, 'Hair length').getByRole('button', { name: 'Add a reading · Hair length' }).click();
+  await expect(page.getByText('Today already has this reading.', { exact: false })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: /^Check-in/ })).toHaveValue('');
+  await expect(page.getByLabel('Length in centimeters')).toBeDisabled();
 });
 
 test('a rating for a new photo shows at once and a second Add cannot replace it by default', async ({ page }) => {

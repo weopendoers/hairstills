@@ -762,7 +762,7 @@ test('adding a rating picks the newest unrated photo and shows it even under ano
   assert.equal(picker.value, 'date-2')
   assert.doesNotMatch(picker.options[0].textContent, /condition/)
   assert.match(picker.options[1].textContent, /Dry hair/)
-  assert.equal(labeled(form, 'span', 'Hair in this photo (optional)').parentElement.hidden, false)
+  assert.equal(labeled(form, 'span', 'Was hair dry or wet in this photo?').parentElement.hidden, false)
   value.value = '4'
   await submitForm(form)
   assert.deepEqual(current().sessions.map(item => item.observations[0].value), [0, 1, 4])
@@ -803,7 +803,7 @@ test('hair condition is added to every rating at once, except under a saved revi
   openCard(root, 'Change in coverage')
   const row = root.querySelector('.hm-insights-detail').querySelectorAll('.hm-insights-point')
   assert.equal(row.length, 1)
-  assert.equal(row[0].children[1].textContent, 'Scalp visibility · 1 step down')
+  assert.equal(row[0].children[1].textContent, 'Scalp visibility · Much scalp visible → Some scalp visible')
 })
 
 test('choosing a shorter period stays with the dates being viewed', t => {
