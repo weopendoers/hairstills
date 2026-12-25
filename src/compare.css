@@ -89,6 +89,15 @@
   font-size: .91rem;
   width: fit-content;
   overflow-wrap: anywhere;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding-inline: .8rem;
+  background: var(--white);
+}
+
+.compare-alignment {
+  margin-block-start: .4rem;
+  scroll-margin-block-end: 6rem;
 }
 
 .compare-alignment[open] {
@@ -195,15 +204,19 @@
   cursor: pointer;
 }
 
-.compare-page .compare-range input:disabled {
-  cursor: default;
-}
-
 .compare-range > span {
   display: flex;
   flex-wrap: wrap;
   gap: .25rem .65rem;
   justify-content: space-between;
+}
+
+.compare-split-control {
+  max-width: 38rem;
+}
+
+.compare-split-control:not([hidden]) + .compare-split-help {
+  margin-block-start: -.9rem;
 }
 
 .compare-value {
@@ -261,6 +274,11 @@
   font-size: .95rem;
 }
 
+/* In the split view the two dates name the sides, wherever the divider is. */
+figcaption.compare-pair > .compare-caption:last-child {
+  justify-content: flex-end;
+}
+
 .compare-baseline {
   border-radius: .35rem;
   padding: .05rem .3rem;
@@ -294,8 +312,8 @@
   width: 100%;
   height: 100%;
   object-fit: contain;
-  transform: translate(var(--compare-pan-x, 0%), var(--compare-pan-y, 0%))
-    scale(var(--compare-zoom, 1))
+  transform: translate(var(--zoom-x, 0%), var(--zoom-y, 0%))
+    scale(var(--zoom, 1))
     translate(var(--compare-shift-x, 0%), var(--compare-shift-y, 0%))
     scale(var(--compare-scale, 1));
 }
@@ -336,11 +354,129 @@
   position: absolute;
   inset-block: 0;
   inset-inline-start: var(--compare-split, 50%);
+  width: 44px;
+  transform: translateX(-50%);
+  cursor: ew-resize;
+}
+
+.compare-split-divider::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc(50% - 1px);
   width: 2px;
   background: var(--white);
   box-shadow: 0 0 0 1px var(--ink);
-  transform: translateX(-50%);
-  pointer-events: none;
+}
+
+.compare-split-divider::after {
+  content: "‹ ›";
+  position: absolute;
+  /* Low enough to leave the middle of the photo clear. */
+  inset-block-end: 10%;
+  inset-inline-start: calc(50% - 18px);
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--ink);
+  border-radius: 50%;
+  background: var(--white);
+  color: var(--ink);
+  font-size: 1.1rem;
+  line-height: 1;
+}
+
+.compare-split-stage {
+  overflow: hidden;
+  border-radius: .75rem;
+  cursor: ew-resize;
+}
+
+/* Photo zoom shared by Compare and the enlarged journal photo. An unzoomed
+   photo leaves vertical drags to the page. A zoomed one takes every drag. */
+:is(.compare-viewport, .compare-split-stage):has(img),
+.gallery-stage {
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.compare-results[data-zoomed="true"] :is(.compare-viewport, .compare-split-stage):has(img),
+.compare-results[data-zoomed="true"] .compare-split-divider,
+.gallery-stage[data-zoomed="true"] {
+  touch-action: none;
+}
+
+.compare-results[data-zoomed="true"] .compare-viewport:has(img),
+.gallery-stage[data-zoomed="true"] {
+  cursor: grab;
+}
+
+.compare-results[data-zoomed="true"] .compare-viewport:has(img):active,
+.gallery-stage[data-zoomed="true"]:active {
+  cursor: grabbing;
+}
+
+.gallery-stage {
+  overflow: hidden;
+}
+
+.gallery-stage img {
+  transform: translate(var(--zoom-x, 0%), var(--zoom-y, 0%)) scale(var(--zoom, 1));
+}
+
+.compare-results[data-eased="true"] .compare-viewport img,
+.gallery-stage[data-eased="true"] img {
+  transition: transform .18s ease-out;
+}
+
+.zoom-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .4rem;
+}
+
+.zoom-bar button {
+  min-width: 44px;
+  padding-inline: .8rem;
+}
+
+.zoom-bar button[aria-disabled="true"] {
+  opacity: .52;
+  cursor: default;
+}
+
+.zoom-level {
+  min-width: 3.2rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Same box at every zoom, so the photos do not shift when it changes. */
+.compare-viewer > .zoom-bar {
+  padding: .3rem;
+  border: 1px solid transparent;
+  margin-inline-start: calc(-.3rem - 1px);
+}
+
+/* Keep the way back to the full photo in view while moving down the page. */
+.compare-viewer > .zoom-bar[data-zoomed="true"] {
+  position: sticky;
+  inset-block-start: .5rem;
+  z-index: 2;
+  width: fit-content;
+  max-width: 100%;
+  border-color: var(--line);
+  border-radius: 14px;
+  background: var(--paper);
+  box-shadow: 0 2px 10px #16382926;
+}
+
+.hm-gallery .zoom-bar {
+  justify-content: center;
+  padding-top: 10px;
 }
 
 .compare-export {
@@ -430,6 +566,17 @@
   .compare-page > :not(.compare-heading,.compare-filters) { grid-column:1 / -1; }
   .compare-filters { justify-self:start; }
   .compare-filters button { padding-inline:clamp(10px,1.45vw,20px); }
+}
+/* One photo per row leaves room for its controls beside it. */
+@media(min-width:850px) {
+  .compare-viewer:not([data-mode="pairs"]) {
+    grid-template-columns:minmax(0,38rem) minmax(0,1fr);
+    grid-template-rows:repeat(5,auto) 1fr;
+    gap:0 2rem;
+  }
+  .compare-viewer:not([data-mode="pairs"]) > * { grid-column:2; margin-block-end:1rem; }
+  .compare-viewer:not([data-mode="pairs"]) > .zoom-bar { grid-row:6; align-self:start; }
+  .compare-viewer:not([data-mode="pairs"]) > .compare-results { grid-area:1 / 1 / -1; align-content:start; }
 }
 .compare-angle-title { justify-content:space-between; }
 .compare-angle { gap:.3rem; }

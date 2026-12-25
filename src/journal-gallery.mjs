@@ -1,3 +1,5 @@
+import { photoZoom } from './compare-zoom.mjs'
+
 // The journal owns the thumbnail URLs. The viewer borrows them only while
 // the originating record is on screen and never loads a remote original.
 export function showGallery(root, ctx, title, photos, start) {
@@ -23,9 +25,18 @@ export function showGallery(root, ctx, title, photos, start) {
   find('button').onclick = close
   dialog.onclose = () => {
     ctx.signal.removeEventListener('abort', close)
+    life.abort()
     dialog.remove()
   }
   ctx.signal.addEventListener('abort', close, {once:true})
+  const life = new AbortController()
+  const zoom = photoZoom(stage, {
+    frameOf: () => stage.querySelector('img') && stage,
+    swipe: step => show(index + step),
+    wheel: true,
+    signal: life.signal,
+  })
+  stage.after(zoom.bar)
   let index
   function show(i) {
     if (!photos[i] || ctx.signal.aborted) return
@@ -33,11 +44,16 @@ export function showGallery(root, ctx, title, photos, start) {
     const {url, name, remote} = photos[i]
     const image = document.createElement('img')
     image.alt = name
+    image.draggable = false
     image.onerror = () => {
-      if (image.parentNode === stage) stage.textContent = 'Could not display this photo. Check your backup.'
+      if (image.parentNode !== stage) return
+      stage.textContent = 'Could not display this photo. Check your backup.'
+      zoom.bar.hidden = true
     }
     image.src = url
     stage.replaceChildren(image)
+    zoom.bar.hidden = false
+    zoom.reset()
     caption.textContent = name + (photos.length > 1 ? ' · '+(i+1)+' of '+photos.length : '')
     previous.hidden = next.hidden = photos.length === 1
     previous.disabled = i === 0
@@ -51,21 +67,11 @@ export function showGallery(root, ctx, title, photos, start) {
   previous.onclick = () => show(index-1)
   next.onclick = () => show(index+1)
   dialog.onkeydown = event => {
-    if (event.altKey || event.ctrlKey || event.metaKey) return
+    if (event.altKey || event.ctrlKey || event.metaKey || !zoom.bar.hidden && zoom.key(event)) return
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
       event.preventDefault()
       show(index + (event.key === 'ArrowLeft' ? -1 : 1))
     }
-  }
-  let origin
-  stage.ontouchstart = event => { origin = event.touches.length === 1 ? event.touches[0] : null }
-  stage.ontouchcancel = () => { origin = null }
-  stage.ontouchend = event => {
-    if (!origin) return
-    const end = event.changedTouches[0]
-    const dx = end.clientX - origin.clientX, dy = end.clientY - origin.clientY
-    origin = null
-    if (Math.abs(dx) > Math.max(48, 2*Math.abs(dy))) show(index + (dx < 0 ? 1 : -1))
   }
   show(start)
   root.append(dialog)
