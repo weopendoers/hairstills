@@ -1,5 +1,6 @@
 import { previewComparison } from './compare-export.mjs';
-import { adjustments, alignPhoto } from './compare-adjust.mjs';
+import { alignPhoto } from './compare-adjust.mjs';
+import { photoZoom } from './compare-zoom.mjs';
 import { startOfRange } from './insights-data.mjs';
 import { chronologicalSessions, openSelection, selectionSource, sessionLabels } from './compare-selection.mjs';
 import { comparison } from './shared.mjs';
@@ -259,17 +260,6 @@ export function mountCompare(root, ctx) {
   viewGroup.append(el('legend', '', 'Angles'), viewAllLabel, viewChoices);
   const viewButton = tool('angles', 'Angles', viewGroup);
   const photos = el('div', 'stack compare-results');
-  const zoom = {};
-  const zoomTools = el('div');
-  const zoomButton = tool('zoom', 'Zoom', el('p', 'hint', 'Zoom in to move all photos together. Reset clears zoom and movement.'), zoomTools);
-  zoomTools.append(adjustments(photos, zoom, [
-    ['zoom', 'Zoom photos together', 100, 300, 100, 10],
-    ['pan-x', 'Left / right', -100, 100, 0, 1],
-    ['pan-y', 'Up / down', -100, 100, 0, 1],
-  ], () => {
-    if (timer !== undefined) pause();
-    zoomButton.textContent = zoom.zoom ? 'Zoom · ' + zoom.zoom + '%' : 'Zoom';
-  }));
   const ai = button('Review with AI');
   const chat = button('Ask in chat');
   const scope = el('p');
@@ -287,7 +277,7 @@ export function mountCompare(root, ctx) {
   const againstControl = labeledControl('Compare baseline with', againstSelect);
   const splitSlider = slider(0, 100, 50);
   splitSlider.setAttribute('aria-describedby', 'compare-split-help');
-  const splitControl = labeledControl('Move the split', splitSlider, 'compare-control compare-range');
+  const splitControl = labeledControl('Divider', splitSlider, 'compare-control compare-range compare-split-control');
   const timelineSlider = slider(1, 1, 1);
   const timelineValue = el('span', 'compare-value');
   timelineValue.setAttribute('aria-live', 'polite');
@@ -297,10 +287,25 @@ export function mountCompare(root, ctx) {
   const playback = el('div', 'compare-playback');
   const play = button('Play');
   playback.append(play, timelineControl);
-  const splitHelp = el('p', 'hint');
+  const splitHelp = el('p', 'hint compare-split-help');
   splitHelp.id = 'compare-split-help';
   const wetness = el('p', 'compare-wetness', 'Hair conditions differ. Damp or wet hair can clump together and make more scalp visible.');
-  viewer.append(againstControl, playback, splitControl, splitHelp, wetness, photos);
+  const zoom = photoZoom(photos, {
+    frameOf(target) {
+      const frame = target.closest('.compare-split-stage') ?? target.closest('.compare-viewport');
+      return frame?.querySelector('img') ? frame : null;
+    },
+    drag(frame, position) {
+      if (frame.className === 'compare-split-stage') moveSplit(Math.max(0, Math.min(100, Math.round(position * 1000) / 10)));
+    },
+    onUse: pause,
+    signal,
+  });
+  viewer.append(againstControl, playback, splitControl, splitHelp, wetness, zoom.bar, photos);
+  viewer.addEventListener('keydown', event => {
+    // Sliders, menus and disclosure buttons keep their own keys.
+    if (!['INPUT', 'SELECT', 'SUMMARY'].includes(event.target.tagName)) zoom.key(event);
+  }, { signal });
   page.append(viewer);
 
   const angleLabel = (view) => Object.hasOwn(viewLabels, view) ? viewLabels[view] : 'Custom angle';
@@ -467,6 +472,7 @@ export function mountCompare(root, ctx) {
         target = picture(other, view, usedUrls);
         stage.append(target, picture(base, view, usedUrls));
         const divider = el('span', 'compare-split-divider');
+        divider.dataset.divider = '';
         divider.setAttribute('aria-hidden', 'true');
         stage.append(divider);
         figure.append(label, stage);
@@ -523,9 +529,9 @@ export function mountCompare(root, ctx) {
     splitControl.hidden = !hasSplit;
     splitHelp.hidden = mode !== 'split' || !views.length;
     splitHelp.textContent = hasSplit
-      ? 'The baseline is on the left. Move the split to reveal more of either photo.'
+      ? 'Drag across the photo. The baseline is on the left.'
       : 'The split view needs a photo from each check-in at the same angle.';
-    zoomButton.disabled = !photoCount;
+    zoom.bar.hidden = !photoCount;
     playback.hidden = mode !== 'timeline';
     wetness.hidden = !mixedWetness;
     if (reviewButton) reviewButton.disabled = !photoCount;
@@ -635,9 +641,13 @@ export function mountCompare(root, ctx) {
     if (document.hidden) pause();
   }, { signal });
   ctx.signal?.addEventListener('abort', pause, { once: true, signal });
-  splitSlider.addEventListener('input', () => {
-    photos.style.setProperty('--compare-split', `${splitSlider.valueAsNumber}%`);
-  }, { signal });
+  function moveSplit(percent) {
+    splitSlider.value = percent;
+    photos.style.setProperty('--compare-split', percent + '%');
+    splitSlider.setAttribute('aria-valuetext', Math.round(percent) + '% baseline');
+  }
+  moveSplit(50);
+  splitSlider.addEventListener('input', () => moveSplit(splitSlider.valueAsNumber), { signal });
   exportButton.addEventListener('click', () => {
     pause();
     const { sessions, views } = selection();

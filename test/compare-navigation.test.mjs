@@ -135,10 +135,8 @@ test('alignment follows only the exact pair across split mode and resets separat
   const original = structuredClone(journal);
   assert.ok(root.button('Ask in chat'));
   assert.equal(root.one('.compare-wetness').hidden, false);
-  root.button('Zoom').click();
-  root.one('.compare-toolbar').one('input').change(150, 'input');
-  assert.equal(root.one('.compare-results').style['--compare-zoom'], '1.5');
-  root.button('Zoom · 150%').click();
+  root.button('+').click();
+  assert.equal(root.one('.compare-results').style['--zoom'], '1.5');
   const alignments = root.querySelectorAll('.compare-alignment');
   assert.equal(alignments[0].one('input'), undefined);
   alignments[0].dispatchEvent(new Event('toggle'));
@@ -153,7 +151,7 @@ test('alignment follows only the exact pair across split mode and resets separat
   assert.equal(target.style['--compare-shift-x'], '17%');
   root.one('.compare-alignment').button('Reset').click();
   assert.equal(target.style['--compare-shift-x'], '0%');
-  assert.equal(root.one('.compare-results').style['--compare-zoom'], '1.5');
+  assert.equal(root.one('.compare-results').style['--zoom'], '1.5');
   assert.deepEqual(journal, original);
 });
 
@@ -452,26 +450,29 @@ test('full width retains a missing photo and per-date conditions for mixed selec
   assert.equal(root.querySelectorAll('.compare-pair').length, 2);
 })
 
-test('zoom bounds pan to the extra half-frame and recenters at original size without reopening photos', t => {
+test('zoom keeps movement within the photo and returns to the full photo without reopening it', t => {
   const { root } = fixture(t);
-  root.button('Zoom').click();
-  const [zoom, x, y] = root.one('.compare-toolbar').querySelectorAll('input');
+  const bar = root.one('.zoom-bar');
   const results = root.one('.compare-results');
   const original = root.one('img');
-  assert.ok(x.disabled && y.disabled);
-  zoom.change(300, 'input');
-  x.change(-100, 'input');
-  y.change(80, 'input');
-  assert.equal(results.style['--compare-pan-x'], '-100%');
-  zoom.change(150, 'input');
-  assert.deepEqual([Number(x.min), Number(y.max)], [-25, 25]);
-  assert.deepEqual([x.valueAsNumber, y.valueAsNumber], [-25, 25]);
-  assert.equal(results.style['--compare-pan-y'], '25%');
-  zoom.change(100, 'input');
-  assert.equal(results.style['--compare-pan-x'], '0%');
-  assert.equal(results.style['--compare-pan-y'], '0%');
-  assert.ok(x.disabled && y.disabled);
-  assert.ok(root.button('Zoom'));
+  const press = key => {
+    const event = Object.assign(new Event('keydown', { cancelable: true }), { key });
+    Object.defineProperty(event, 'target', { value: { tagName: 'BUTTON' } });
+    root.one('.compare-viewer').dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  assert.equal(press('ArrowRight'), false);
+  assert.ok(bar.button('Full photo').hidden);
+  for (let i = 0; i < 9; i++) bar.button('+').click();
+  assert.equal(results.style['--zoom'], '5');
+  assert.equal(bar.button('+')['aria-disabled'], 'true');
+  for (let i = 0; i < 9; i++) press('ArrowRight');
+  assert.equal(results.style['--zoom-x'], '-200%');
+  bar.button('−').click();
+  assert.ok(parseFloat(results.style['--zoom-x']) > -120);
+  bar.button('Full photo').click();
+  assert.deepEqual([results.style['--zoom'], results.style['--zoom-x']], ['1', '0%']);
+  assert.equal(document.activeElement, bar.button('+'));
   assert.equal(root.one('img'), original);
 });
 
@@ -590,19 +591,17 @@ test('download rechecks the visible photo choice after the journal check, even w
   assert.doesNotMatch(await blobs.get(downloads[0]).text(), /<img|data:image/);
 });
 
-test('timeline pauses for zoom and reset even if the controls were already open', t => {
+test('timeline pauses for zoom and for returning to the full photo', t => {
   t.mock.timers.enable({ apis: ['setInterval'] });
   const { root } = fixture(t);
   root.one('select').change('timeline');
-  root.button('Zoom').click();
-  const zoomTools = root.one('.compare-toolbar');
   const date = root.one('.compare-playback').one('input');
   root.button('Play').click();
-  zoomTools.one('input').change(170, 'input');
+  root.button('+').click();
   t.mock.timers.tick(1500);
   assert.equal(date.valueAsNumber, 1);
   root.button('Play').click();
-  zoomTools.button('Reset').click();
+  root.button('Full photo').click();
   t.mock.timers.tick(1500);
   assert.equal(date.valueAsNumber, 1);
   assert.ok(root.button('Play'));

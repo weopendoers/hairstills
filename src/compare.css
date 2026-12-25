@@ -195,15 +195,19 @@
   cursor: pointer;
 }
 
-.compare-page .compare-range input:disabled {
-  cursor: default;
-}
-
 .compare-range > span {
   display: flex;
   flex-wrap: wrap;
   gap: .25rem .65rem;
   justify-content: space-between;
+}
+
+.compare-split-control {
+  max-width: 38rem;
+}
+
+.compare-split-control:not([hidden]) + .compare-split-help {
+  margin-block-start: -.9rem;
 }
 
 .compare-value {
@@ -294,8 +298,8 @@
   width: 100%;
   height: 100%;
   object-fit: contain;
-  transform: translate(var(--compare-pan-x, 0%), var(--compare-pan-y, 0%))
-    scale(var(--compare-zoom, 1))
+  transform: translate(var(--zoom-x, 0%), var(--zoom-y, 0%))
+    scale(var(--zoom, 1))
     translate(var(--compare-shift-x, 0%), var(--compare-shift-y, 0%))
     scale(var(--compare-scale, 1));
 }
@@ -336,11 +340,122 @@
   position: absolute;
   inset-block: 0;
   inset-inline-start: var(--compare-split, 50%);
+  width: 44px;
+  transform: translateX(-50%);
+  cursor: ew-resize;
+}
+
+.compare-split-divider::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc(50% - 1px);
   width: 2px;
   background: var(--white);
   box-shadow: 0 0 0 1px var(--ink);
-  transform: translateX(-50%);
-  pointer-events: none;
+}
+
+.compare-split-divider::after {
+  content: "‹ ›";
+  position: absolute;
+  inset-block-start: calc(50% - 18px);
+  inset-inline-start: calc(50% - 18px);
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--ink);
+  border-radius: 50%;
+  background: var(--white);
+  color: var(--ink);
+  font-size: 1.1rem;
+  line-height: 1;
+}
+
+.compare-split-stage {
+  overflow: hidden;
+  border-radius: .75rem;
+  cursor: ew-resize;
+}
+
+/* Photo zoom shared by Compare and the enlarged journal photo. An unzoomed
+   photo leaves vertical drags to the page. A zoomed one takes every drag. */
+:is(.compare-viewport, .compare-split-stage):has(img),
+.gallery-stage {
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.compare-results[data-zoomed="true"] :is(.compare-viewport, .compare-split-stage):has(img),
+.compare-results[data-zoomed="true"] .compare-split-divider,
+.gallery-stage[data-zoomed="true"] {
+  touch-action: none;
+}
+
+.compare-results[data-zoomed="true"] .compare-viewport:has(img),
+.gallery-stage[data-zoomed="true"] {
+  cursor: grab;
+}
+
+.compare-results[data-zoomed="true"] .compare-viewport:has(img):active,
+.gallery-stage[data-zoomed="true"]:active {
+  cursor: grabbing;
+}
+
+.gallery-stage {
+  overflow: hidden;
+}
+
+.gallery-stage img {
+  transform: translate(var(--zoom-x, 0%), var(--zoom-y, 0%)) scale(var(--zoom, 1));
+}
+
+.compare-results[data-eased="true"] .compare-viewport img,
+.gallery-stage[data-eased="true"] img {
+  transition: transform .18s ease-out;
+}
+
+.zoom-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .4rem;
+}
+
+.zoom-bar button {
+  min-width: 44px;
+  padding-inline: .8rem;
+}
+
+.zoom-bar button[aria-disabled="true"] {
+  opacity: .52;
+  cursor: default;
+}
+
+.zoom-level {
+  min-width: 3.2rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Keep the way back to the full photo in view while moving down the page. */
+.compare-viewer > .zoom-bar[data-zoomed="true"] {
+  position: sticky;
+  inset-block-start: .5rem;
+  z-index: 2;
+  width: fit-content;
+  max-width: 100%;
+  padding: .3rem;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper);
+  box-shadow: 0 2px 10px #16382926;
+}
+
+.hm-gallery .zoom-bar {
+  justify-content: center;
+  padding-top: 10px;
 }
 
 .compare-export {
