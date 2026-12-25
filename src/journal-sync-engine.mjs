@@ -377,7 +377,11 @@ export async function reconcileJournal({
           });
           if (!confirmed) throw tooManyWrites();
           mergeParents = [confirmed.id];
-          superseded = superseded.filter(item => item.id !== confirmed.id);
+          // The required parent already lists these reservations, including
+          // any that might arrive later. Repeating them here could prevent
+          // recovery if this replacement also loses its reply.
+          const covered = new Set([confirmed.id, ...replacementIds(confirmed)]);
+          superseded = superseded.filter(item => !covered.has(item.id));
         }
         await save({ pending: null, mergeParents, superseded: [...superseded, record] });
       }

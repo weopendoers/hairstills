@@ -1607,7 +1607,7 @@ for (const confirmed of [1, 12]) {
     const { heads } = await journalGraph(cloud.api(), reopened.vault.journalId);
     assert.equal(heads.length, 1);
     assert.deepEqual(heads[0].parents, [ids[confirmed - 1]]);
-    assert.deepEqual(new Set([...heads[0].parents, heads[0].supersedes, ...heads[0].supersededIds]), new Set(ids));
+    assert.deepEqual([heads[0].supersedes, ...(heads[0].supersededIds ?? [])], ids.slice(confirmed));
     cloud.recover();
     assert.equal((await reopened.sync()).kind, 'synced');
     assert.deepEqual(reopened.store.get().sessions, []);
@@ -1615,6 +1615,34 @@ for (const confirmed of [1, 12]) {
     reopened.vault.close();
   });
 }
+
+test('a second interrupted recovery keeps room for deletion after twelve receipts', async () => {
+  const cloud = simulatedDrive();
+  const db = globalThis.indexedDB = memoryDatabase();
+  const sender = await device(await create(password, emptyJournal()), db, cloud, null);
+  await sender.sync();
+  const ids = await interruptEdits(cloud, sender, 13);
+  for (const id of ids.slice(0, 12)) cloud.recover(id);
+  await sender.store.update(next => { next.sessions[0].notes = 'Retry after receipt'; });
+  cloud.interrupt();
+  await assert.rejects(sender.sync(), { code: 'REQUEST_FAILED' });
+  const retry = (await sender.persistence.read()).pending.record;
+  assert.deepEqual(retry.parents, [ids[11]]);
+  assert.equal(retry.supersedes, ids[12]);
+  assert.equal(retry.supersededIds, undefined);
+  await sender.store.update(next => { next.sessions = []; });
+  sender.vault.close();
+  const reopened = await device(await unlock(password), db, cloud);
+  assert.equal((await reopened.sync()).kind, 'again');
+  assert.equal((await reopened.sync()).kind, 'synced');
+  cloud.recover();
+  const { heads } = await journalGraph(cloud.api(), reopened.vault.journalId);
+  assert.equal(heads.length, 1);
+  assert.deepEqual([heads[0].supersedes, ...heads[0].supersededIds], [ids[12], retry.id]);
+  assert.equal((await reopened.sync()).kind, 'synced');
+  assert.deepEqual(reopened.store.get().sessions, []);
+  reopened.vault.close();
+});
 
 test('pause survives view cleanup and a failed pause cannot automatically resume uploading',async()=>{
   const cloud=simulatedDrive()
