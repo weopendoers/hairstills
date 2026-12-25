@@ -59,6 +59,28 @@ export function backgroundLock(lock, isOpen, now=Date.now, schedule=setTimeout, 
     else if(hidden)timer=schedule(lock,remaining)
   }
 }
+// Lock a page that stays on screen without use. Activity only moves the deadline,
+// so frequent events never reset a timer. A sleeping device can wake with an
+// event before its timer, which must not extend an expired session.
+export function idleLock(lock, isOpen, duration, busy=()=>false, now=Date.now, schedule=setTimeout, cancel=clearTimeout){
+  let last=now(), timer
+  function check(){
+    cancel(timer)
+    if(!isOpen())return
+    const remaining=duration()-(now()-last)
+    if(remaining>0)timer=schedule(check,remaining)
+    else if(busy())timer=schedule(check,15000)
+    else lock()
+  }
+  return {
+    start(){last=now();check()},
+    active(){
+      if(!isOpen())return
+      if(now()-last>=duration()&&!busy())lock()
+      else last=now()
+    },
+  }
+}
 export const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]))
 export function emptyJournal(){
   return {sessions:[], prefs:{views:[...TEMPLATES.Standard], custom:[], baseline:null}, draft:null, reports:[]}

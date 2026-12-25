@@ -12,7 +12,7 @@ import {knownSlots,signedOut,signOut,lockMinutes,setLockMinutes,chooseProfile,dr
 import {checkpoint} from './journal-sync-state.mjs'
 import * as vaultStore from './vault.mjs'
 import {customizeJournal,syncBadge,journalReminder,settingsReturn,reviewReturns,comparisonReturn} from './journal-home.mjs'
-import {emptyJournal,writer,removeSession,checkInPair,esc,newestFirst,today,backgroundLock} from './shared.mjs'
+import {emptyJournal,writer,removeSession,checkInPair,esc,newestFirst,today,backgroundLock,idleLock} from './shared.mjs'
 import {create,exists,unlock,restore} from './vault.mjs'
 import {mountCapture} from './capture.mjs'
 import {mountCompare} from './compare.mjs'
@@ -57,6 +57,14 @@ const dateLabel=date=>new Date(date+'T12:00:00').toLocaleDateString('en-US',{mon
 let profile=previousProfile()
 let account,controller,cleanup,existing=false,toastTimer,loginBusy=false
 const checkVisibility=backgroundLock(lock,()=>account&&!account.demo,Date.now,setTimeout,clearTimeout,()=>lockMinutes()*60000)
+const idle=idleLock(()=>{
+  lock()
+  // Whoever comes back later should still see why the journal closed.
+  const info=byId('unlock-info')
+  if(info)info.textContent='Locked after a while without use. '+info.textContent
+},()=>account&&!account.demo,()=>lockMinutes()*60000,()=>pendingJobs>0,Date.now,(check,ms)=>window.setTimeout(check,ms))
+for(const type of ['pointerdown','pointermove','keydown','wheel','touchmove'])
+  window.addEventListener(type,idle.active,{capture:true,passive:true})
 const changes=typeof BroadcastChannel==='function'?new BroadcastChannel('hair-stills-change'):null
 let refreshBadge=()=>{}
 let priorGoogleSelection
@@ -632,6 +640,7 @@ function enter(vault,journal,connection,resumeSync=false,next=null){
     if(!resumeSync)void current.access.start(connection,ticket)
   }
   checkVisibility(document.hidden)
+  idle.start()
   const destination=()=>go('settings',next)
   if(!resumeSync)return next?destination():go('overview')
   clearView()
@@ -660,15 +669,16 @@ function enter(vault,journal,connection,resumeSync=false,next=null){
   })
 }
 function accessPanel(root,ctx){
-  root.innerHTML='<div class="stack"><label>Lock after time in the background<select id="lock-delay">'+
+  root.innerHTML='<div class="stack"><label>Lock when not in use for<select id="lock-delay">'+
     [1,5,15].map(n=>'<option value="'+n+'">'+n+' minute'+(n===1?'':'s')+'</option>').join('')+
-    '</select></label><p class="hint">Applies to all journals in this browser. Closing the page locks immediately.</p>'+
+    '</select></label><p class="hint">This counts whether the page is open on screen or in the background. It applies to all journals in this browser. Closing the page locks immediately.</p>'+
     '<div id="device-panel"></div><p class="hint">Lock keeps your passkey shortcut. Log out also pauses that shortcut until you enter your password. Lock stops Google access until unlock. Log out forgets saved Drive access for this journal here. Saved journals and your Google sign-in outside Hair Stills stay in place.</p></div>'
   const delay=root.querySelector('#lock-delay')
   delay.value=String(lockMinutes())
   delay.onchange=()=>{
     if(!setLockMinutes(Number(delay.value)))ctx.notify('Could not change the lock time on this browser.')
     delay.value=String(lockMinutes())
+    idle.start()
   }
   return mountDeviceSettings(root.querySelector('#device-panel'),{...ctx,
     async changePassword(options){
