@@ -31,7 +31,7 @@ When at least two angles are empty you can select up to 16 files together.
 
 ## Storage and review
 
-Capture saves valid details as you edit. If a date is incomplete or a length is invalid, the draft keeps the last valid value. Correct the highlighted field before leaving Capture, or clear the optional length. **Discard changes** cancels the whole edit.
+Capture saves valid details as you edit. If a date is incomplete or a length is invalid, the draft keeps the last valid value. Correct the highlighted field before leaving Capture, or clear the optional length. Locking keeps the last valid draft and drops incomplete field values. **Discard changes** cancels the whole edit.
 
 The sample journal uses fictional photos in memory. It never opens the library or requests a camera. In a personal journal the app prepares photos locally, respecting the source orientation and the quality preset under **Capture settings**. Each stored JPEG is limited to 4 MiB. The review uses temporary thumbnails. Only confirmed batch photos enter the draft. Keep original files separately if you need them.
 

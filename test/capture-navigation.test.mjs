@@ -98,7 +98,7 @@ function fixture(context, initial = emptyJournal(), demo = false, options = {}) 
   return {
     updates, destinations, navigation, root, document,
     journal: () => journal,
-    leave: () => beforeLeave(),
+    leave: options => beforeLeave(options),
     enterNotes(value) {
       const notes = root.querySelector("textarea")
       notes.value = value
@@ -1870,4 +1870,21 @@ test("restoring a saved angle respects the photo limit and replaces stale readin
   assert.equal(Object.keys(app.journal().draft.photos).length, 16)
   assert.deepEqual(app.journal().draft.photos.top, original.photos.top)
   assert.deepEqual(app.journal().draft.observations, original.observations)
+})
+
+test("an invalid optional measurement cannot trap a user trying to lock a saved draft", async context => {
+  const journal = emptyJournal()
+  journal.draft = checkIn()
+  const app = fixture(context, journal)
+  app.enterNotes("Keep the valid details")
+  const field = app.root.querySelectorAll("input").find(node => node.type === "number")
+  field.value = "-1"
+  field.validity.valid = false
+  field.reportValidity = () => false
+  field.dispatchEvent(new Event("input"))
+  const locking = app.leave({ locking: true })
+  app.updates[0].commit()
+  assert.equal(await locking, true)
+  assert.equal(app.journal().draft.notes, "Keep the valid details")
+  assert.equal(app.journal().draft.observations, undefined)
 })

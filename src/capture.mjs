@@ -936,7 +936,7 @@ export function mountCapture(root, ctx) {
     return promise
   }
 
-  async function beforeLeave() {
+  async function beforeLeave({ locking = false } = {}) {
     cancelCountdown?.()
     const initialPicker = filePicker
     const initialCamera = cameraVersion
@@ -960,7 +960,8 @@ export function mountCapture(root, ctx) {
       }
       // Invalid fields stay in the form. Only the last valid values can be
       // written, so check the live inputs again after pending writes settle.
-      if (persisted >= revision) return validateDetails()
+      // Locking takes priority once the valid parts of the draft are safe.
+      if (persisted >= revision) return locking || validateDetails()
       const version = revision
       await (writeTimer || draftWrite?.version !== version ? persistDraft() : draftWrite.promise)
       if (version === revision && persisted < version) {

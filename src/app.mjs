@@ -617,7 +617,7 @@ function conflict(){
 async function leave(action){
   const signal=controller.signal
   if(beforeLeave&&!stale){
-    try {if(!await beforeLeave())return}
+    try {if(!await beforeLeave({locking:action===lock}))return}
     catch {if(!signal.aborted)notify('Unable to save changes. Please retry.');return}
   }
   if(!signal.aborted)action()
@@ -634,25 +634,26 @@ function showPage(page,options){
   activeView={page,revision,options,returns}
   const changedHere=()=>revision!==current.remoteRevision
   const outdated=()=>Object.assign(new Error('Refresh this view to load the latest synced check-ins.'),{code:'VIEW_STALE'})
-  async function assertCurrent(){
-    signal.throwIfAborted()
+  async function assertCurrent({finishOnNavigation=false}={}){
+    const guard=finishOnNavigation?current.lifetime.signal:signal
+    guard.throwIfAborted()
     if(current.demo)return
     for(;;){
       await current.store.settled()
-      signal.throwIfAborted()
+      guard.throwIfAborted()
       const revisionBeforeCheck=current.vault.revision
       try{
         await current.vault.assertCurrent()
       }catch(error){
-        if(error.code!=='CONFLICT'||signal.aborted)throw error
+        if(error.code!=='CONFLICT'||guard.aborted)throw error
         await current.store.settled()
-        signal.throwIfAborted()
+        guard.throwIfAborted()
         // This tab can finish applying a sync while the vault verifies the snapshot.
         if(current.vault.revision!==revisionBeforeCheck)continue
         conflict()
         throw error
       }
-      signal.throwIfAborted()
+      guard.throwIfAborted()
       if(changedHere()&&['ai','chat','settings','drive'].includes(page))throw outdated()
       return
     }

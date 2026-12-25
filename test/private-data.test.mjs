@@ -537,7 +537,10 @@ for (const fail of [false, true]) test('confirmed stop survives leaving the pane
   const { db, first, second } = await setup(t)
   await first.setActivity(true, null)
   const gate = Promise.withResolvers(), notices = []
-  const ui = page(t, first, false, { assertCurrent: () => gate.promise, sessionNotice: text => notices.push(text) })
+  const ui = page(t, first, false, {
+    assertCurrent: options => options?.finishOnNavigation ? gate.promise : Promise.reject(new Error('View closed')),
+    sessionNotice: text => notices.push(text),
+  })
   await t.waitFor(() => assert.ok(ui.root.find('Stop recording')))
   const stopping = ui.root.click('Stop recording')
   ui.closePanel()
@@ -574,7 +577,10 @@ for (const lock of [false, true]) test('leaving during a confirmed clear respect
   await save(first, 1)
   const pending = await start(first)
   const gate = Promise.withResolvers(), notices = []
-  const ui = page(t, first, false, { assertCurrent: () => gate.promise, sessionNotice: text => notices.push(text) })
+  const ui = page(t, first, false, {
+    assertCurrent: options => options?.finishOnNavigation ? gate.promise : Promise.reject(new Error('View closed')),
+    sessionNotice: text => notices.push(text),
+  })
   ui.accept = true
   await t.waitFor(() => assert.ok(ui.root.find('Clear chat history')))
   const clearing = ui.root.click('Clear chat history')

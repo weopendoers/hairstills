@@ -12,7 +12,7 @@ The [vault](../src/vault.mjs) owns `sealPrivate` and `openPrivate`. Both use the
 
 The [shell](../src/app.mjs) calls `createPrivateData(vault, lifetime.signal)` once per real unlock and primes activity with a read. Lock aborts the account lifetime before closing the vault. The demo stays disconnected. [Settings](../src/settings.mjs) mounts `mountPrivateData(root, ctx)` under Privacy center and runs its cleanup on navigation.
 
-Once a user applies a choice or confirms a deletion, switching Settings panels lets it finish if the journal check passes. A session notice reports the result after the panel closes. Leaving Settings during that check can interrupt it. Reopen Privacy center to check the current choice after a failure. Lock cancels pending work and suppresses notices for the previous unlock. Leaving the panel cancels any readable download that has yet to start.
+Once a user applies a choice or confirms a deletion, leaving Settings lets it finish if the journal check passes. A session notice reports the result after the panel closes. Reopen Privacy center to check the current choice after a failure. Lock cancels pending work and suppresses notices for the previous unlock. Leaving the panel cancels any readable download that has yet to start.
 
 Consent must already be known when an event occurs. Until the first successful read or setting change, each list skips recording. A skipped attempt can refresh the choice for future events. Never replay skipped events. If the shell prepares the session before completing unlock, it can record `unlock` at completion when the initial read has already succeeded. An immediate `record('unlock')` on a new session always skips that unlock. Keep unlocking independent of storage availability.
 

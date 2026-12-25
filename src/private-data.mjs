@@ -181,7 +181,7 @@ export function mountPrivateData(root, ctx) {
       status.textContent = 'Working…'
       body.replaceChildren()
       try {
-        await ctx.assertCurrent?.()
+        await ctx.assertCurrent?.({ finishOnNavigation: !download })
         // Confirmed changes belong to the unlock. Readable files require this view.
         if (download) signal.throwIfAborted()
         data.signal.throwIfAborted()
