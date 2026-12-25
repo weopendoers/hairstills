@@ -35,7 +35,7 @@ function validState(kind, state) {
 const usageRows = 50, usageMonths = 240
 const count = value => Number.isSafeInteger(value) && value >= 0
 const spend = item => count(item.input) && count(item.output) && count(item.cost)
-export const usageFeatures = Object.freeze(['Chat', 'Analysis'])
+const usageFeatures = Object.freeze(['Chat', 'Analysis'])
 const validEntry = row => uuid(row.id) && validTime(row.at) && usageFeatures.includes(row.feature) &&
   typeof row.model === 'string' && /^[\w.-]{1,60}$/.test(row.model) &&
   (Object.keys(row).length === 4 || (Object.keys(row).length === 7 && spend(row)))
@@ -43,7 +43,7 @@ const validMonth = item => /^\d{4}-\d{2}$/.test(item.month) && count(item.reques
   item.priced <= item.requests && spend(item)
 const validUsage = state => Array.isArray(state?.rows) && state.rows.length <= usageRows && state.rows.every(validEntry) &&
   Array.isArray(state.months) && state.months.length <= usageMonths && state.months.every(validMonth)
-export function usageMonth(at = Date.now()) {
+export function usageMonth(at) {
   const date = new Date(at)
   return date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0')
 }
@@ -307,8 +307,8 @@ export function createPrivateData(vault, signal) {
     // Record the attempt first. A lock or lost reply then leaves an unknown cost.
     begin(feature, model) {
       const row = { id: crypto.randomUUID(), at: minute(), feature, model }
-      if (!validEntry(row)) throw unavailable()
-      const month = usageMonth()
+      if (!validEntry(row)) return void queueUsage(() => { throw unavailable() })
+      const month = usageMonth(row.at)
       void queueUsage(state => {
         state.rows = [row, ...state.rows].slice(0, usageRows)
         let total = state.months.find(item => item.month === month)

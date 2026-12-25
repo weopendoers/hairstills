@@ -301,7 +301,7 @@ function usageTotal(title, sum) {
 }
 
 export function usageLabel({ months }) {
-  const sum = total(months.filter(item => item.month === usageMonth()))
+  const sum = total(months.filter(item => item.month === usageMonth(Date.now())))
   return sum.requests ? sum.requests + ' this month' : ''
 }
 
@@ -357,7 +357,7 @@ export function mountAIUsage(root, ctx) {
     }
     if (!live() || request !== version) return
     const { rows, months, revision, missed } = saved
-    const month = usageMonth()
+    const month = usageMonth(Date.now())
     body.replaceChildren(usageTotal('This month', total(months.filter(item => item.month === month))),
       usageTotal('All time', total(months)))
     if (missed) body.append(element('p', 'Some requests could not be saved here. Check OpenAI billing for the full amount.', 'problem'))

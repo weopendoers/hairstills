@@ -916,6 +916,7 @@ test('unsaved or damaged usage is reported instead of shown as zero', async t =>
   await first.usage.settled()
   assert.equal((await first.usage.read()).missed, true)
   db.fail = false
+  assert.equal(first.usage.begin('Unlisted', 'gpt-6-luna'), undefined)
   first.usage.begin('Chat', 'gpt-6-luna')
   await first.usage.settled()
   const row = stored().get('ai-usage')
