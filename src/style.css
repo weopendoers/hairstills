@@ -31,9 +31,8 @@ button.danger,.problem{color:#982d1c}
    Keep the two keyboard targets separate and let the link scale with the artwork. */
 .hm-lockup{position:relative;flex:none}
 .hm-brand{padding:0;border:0;background:transparent;min-height:48px}
-.hm-byline{position:absolute;left:29%;right:6%;bottom:0;height:24px;border-radius:4px}
-.hm-byline::after{content:"";position:absolute;left:22%;right:2%;bottom:2px;border-bottom:1px solid currentColor}
-.hm-byline:hover::after,.hm-byline:focus-visible::after{border-width:2px}
+.hm-byline{text-decoration:none}
+.hm-lockup .hm-byline{position:absolute;left:29%;right:6%;bottom:0;height:24px;border-radius:4px}
 .hm-brand img{display:block;width:157px;max-width:100%;height:auto}
 .hm-nav,.hm-tools{gap:4px}
 .hm-nav button,.hm-tools button{padding:8px 12px;border:none;background:none;min-height:42px}

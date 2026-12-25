@@ -76,7 +76,7 @@ At 14b333b the working checkout and clean Git archive each passed 495 tests, zer
 
 The Google Auth Platform brand now uses Hair Stills, the canonical home page and its privacy policy. Google verified and published the new name. The lead observed Hair Stills in the Google account chooser, then verified that the QA account could discover the existing encrypted journal. The same web client is now labeled Hair Stills PWA. Its authorized origins were read back after retiring the pilot sign-in origin. Only the canonical HTTPS host and the two approved loopback ports remain. The existing hosting project still serves the canonical site. No credentials, file permissions or journal contents were replaced.
 
-The header credit opens the [OpenDoers homepage](https://weopendoers.org/) separately. The Hair Stills control retains journal navigation. The footer, sign-in helper and privacy page offer the same external credit. Record actual deployment and browser checks separately in private release evidence.
+The header credit opens the [OpenDoers homepage](https://weopendoers.org/) separately. The Hair Stills control retains journal navigation. The footer, sign-in helper and privacy page offer the same external credit. All four credits omit underlines and retain keyboard focus outlines. The first deployment at 3cfe0c2 passed the file checks and sample save. The earlier installed client reported other windows during activation. Track cached upgrades separately from fresh visits in private release evidence.
 
 ## Remaining product decisions
 

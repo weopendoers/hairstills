@@ -133,9 +133,12 @@ test('publisher credits open the OpenDoers homepage independently of the journal
   app.get('google').onclick()
   app.openFromGoogle({email:'test@example.invalid',accountId:'fixture'})
   assertCredit()
+  const css=await readFile(new URL('../src/style.css',import.meta.url),'utf8')
+  assert.match(css,/\.hm-byline\s*\{\s*text-decoration:\s*none/)
+  assert.doesNotMatch(css,/\.hm-byline[^{}]*::after/)
   for(const file of ['index.html','signin.html','privacy.html']){
     const html=await readFile(new URL('../src/'+file,import.meta.url),'utf8')
-    assert.ok(html.includes('<a href="https://weopendoers.org/" target="_blank" rel="noopener noreferrer">by OpenDoers</a>'))
+    assert.ok(html.includes('<a class="hm-byline" href="https://weopendoers.org/" target="_blank" rel="noopener noreferrer">by OpenDoers</a>'))
   }
 })
 
