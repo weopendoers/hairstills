@@ -212,7 +212,7 @@ export function mountCompare(root, ctx) {
   const filters = el('div', 'compare-filters');
   const modeSelect = el('select');
   modeSelect.setAttribute('aria-label', 'View mode');
-  modeSelect.append(option('pairs', 'Side by side'), option('stacked', 'Full width'), option('split', 'Split slider'), option('timeline', 'Timeline'));
+  modeSelect.append(option('pairs', 'Side by side'), option('stacked', 'Stacked'), option('split', 'Split slider'), option('timeline', 'Timeline'));
   heading.append(modeSelect);
   page.append(filters);
 
@@ -266,7 +266,7 @@ export function mountCompare(root, ctx) {
   const actions = el('div', 'row');
   actions.append(ai, chat);
   const reviewButton = evidence ? null : tool('review', 'Review', scope, actions,
-    el('p', 'hint', 'You can preview what to share before sending. Zoom and alignment stay here.'));
+    el('p', 'hint', 'An AI review uses only the photos its topics need. You can preview what to share before sending. Zoom and alignment stay here.'));
 
   const exportButton = button('Export');
   exportButton.setAttribute('aria-label', 'Export comparison');
@@ -333,8 +333,12 @@ export function mountCompare(root, ctx) {
     if (shortcuts.hidden) return;
     const row = el('div', 'compare-shortcut-grid');
     shortcuts.replaceChildren(el('strong', '', 'Compare ' + dateLabels.get(anchor.id) + ' with'), row);
+    const offered = new Set();
     for (const months of [0, 3, 6, 12]) {
       const earlier = previousCheckIn(allSessions, anchor, months);
+      // The check-in before this one can also be the one from 3 months ago.
+      if (offered.has(earlier)) continue;
+      if (earlier) offered.add(earlier);
       const pick = button(months ? months + ' months ago' : 'Previous');
       pick.append(el('small', '', earlier ? dateLabels.get(earlier.id) : 'No check-in'));
       pick.disabled = !earlier;

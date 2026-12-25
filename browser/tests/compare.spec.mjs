@@ -184,7 +184,7 @@ test('manual alignment and export still work with zoom', async ({ page }) => {
   await page.getByLabel('Include reduced photo copies').check();
   await expect(page.locator('.compare-sheet img').first()).toBeVisible();
   const download = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Download report' }).click();
+  await page.getByRole('button', { name: 'Download with photos' }).click();
   expect((await download).suggestedFilename()).toBe('Hair-Stills-comparison.html');
 });
 
@@ -217,4 +217,18 @@ test('an enlarged journal photo zooms, pans and swipes without mixing them up', 
   expect(await zoomLevel(stage), 'each photo opens in full').toBe(1);
   await gallery.getByRole('button', { name: 'Close' }).click();
   await expect(gallery).toBeHidden();
+});
+
+test('zooming keeps the first pair on screen and the slider lines up with the photo', async ({ page }) => {
+  await openPair(page);
+  const first = page.locator('.compare-viewport').first();
+  const before = await first.boundingBox();
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  await expect(first).toBeInViewport({ ratio: .95 });
+  expect(Math.abs((await first.boundingBox()).y - before.y), 'photos stay in place').toBeLessThan(20);
+  await page.getByLabel('View mode').selectOption('split');
+  const stage = await page.locator('.compare-split-stage').first().boundingBox();
+  const slider = await page.getByRole('slider', { name: 'Divider' }).boundingBox();
+  expect(Math.abs(stage.x - slider.x)).toBeLessThan(2);
+  expect(Math.abs(stage.width - slider.width)).toBeLessThan(2);
 });

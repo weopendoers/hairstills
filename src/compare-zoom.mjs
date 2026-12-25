@@ -29,7 +29,7 @@ export function photoZoom(surface, { frameOf, drag, swipe, wheel = false, onUse 
   bar.setAttribute('aria-label', 'Zoom');
   const out = element('button', '', '−');
   const level = element('span', 'zoom-level');
-  level.setAttribute('role', 'status');
+  level.setAttribute('aria-live', 'polite');
   const into = element('button', '', '+');
   const full = element('button', '', 'Full photo');
   const hint = element('span', 'hint');
