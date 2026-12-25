@@ -224,6 +224,7 @@ function backupDetails(root, ctx, signal, summaries) {
       const data = backup ? await vault.backup() : readableFile(snapshot, format, includeText)
       await checkSnapshot()
       download(data, format, signal)
+      void ctx.privateData?.record(backup ? 'backup' : 'export')
       const scope = backup ? 'Encrypted backup' : format.toUpperCase() + (includeText ? ' with text' : ' without notes or review text')
       return receipt(vault, backup ? 'backup' : 'readable', scope + ' · ' + size(data.size) +
         ' · Download requested. Check your saved file.')

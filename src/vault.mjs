@@ -689,6 +689,21 @@ function vault(db, key, journal, header, refs) {
 
     // Project only committed records out of the authenticated local manifest.
     // Reuse their ciphertext, never a draft-only object or the full manifest.
+    async sealPrivate(slot, value) {
+      checkOpen()
+      const scope = this.storageId + '/' + slot
+      const blob = await seal(key, 'private', scope, encoder.encode(JSON.stringify(value)))
+      checkOpen()
+      return blob
+    },
+
+    async openPrivate(slot, blob) {
+      checkOpen()
+      const bytes = await unseal(key, 'private', this.storageId + '/' + slot, blob)
+      checkOpen()
+      return JSON.parse(decoder.decode(bytes))
+    },
+
     async committedBackup() {
       checkOpen()
       const expected = header.revision

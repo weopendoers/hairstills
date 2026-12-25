@@ -46,12 +46,12 @@ function open(name) {
 // The session holds no decrypted history between calls. Each list has an
 // independent revision for transactions and a consent generation for late work.
 export function createPrivateData(vault, signal) {
-  const id = vault.journalId
+  const id = vault.storageId ?? vault.journalId
   const name = 'hair-stills-private-v1-' + id
   const events = new EventTarget()
   let connection, channel
   function check() {
-    if (signal.aborted || !id || vault.journalId !== id) throw new DOMException('Journal locked.', 'AbortError')
+    if (signal.aborted || !id || (vault.storageId ?? vault.journalId) !== id) throw new DOMException('Journal locked.', 'AbortError')
   }
   check()
   try {

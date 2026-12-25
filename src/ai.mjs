@@ -794,6 +794,7 @@ export function mountAI(root, ctx) {
         ensureCurrent(ctx.get(), plan)
         if (!controls.current() || review.prepared !== prepared) throw Error('Review the AI settings again.')
         const complete = trackRequest(ctx, 'Analysis', model)
+        void ctx.privateData?.record('ai')
         const result = await requestAnalysis(prepared, plan, credential, signal)
         signal.throwIfAborted()
         await ctx.assertCurrent()

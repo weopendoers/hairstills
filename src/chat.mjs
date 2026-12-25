@@ -151,7 +151,7 @@ export function mountChat(root, ctx) {
     }, 'quiet')
     clear.addEventListener('blur', () => { clear.textContent = 'Clear chat' })
     const footer = element('div', '', 'hm-heading')
-    footer.append(element('p', 'Kept in memory until you clear, lock or reload. Each new question starts with no context.', 'hint'), clear)
+    footer.append(element('p', 'Temporary by default. Each question starts with no context. Manage saved text separately in Settings under Privacy.', 'hint'), clear)
     composer.append(label, choices, status, actions)
     page.replaceChildren(header, conversation, composer, footer)
     update()
@@ -186,6 +186,15 @@ export function mountChat(root, ctx) {
       (photos.length ? ' and these JPEG crops with dates and angles. Custom names become temporary angle codes.' : '. No photos or journal data added.'))
     const controls = stage.controls = reviewControls(ctx, settings, MAX_OUTPUT, refresh, refreshAction)
     outgoing.append(controls.node, details, element('p', 'Sending authorizes one request and any API charges. Stopping may still incur a charge.'))
+    let keep = false
+    if (ctx.privateData && !ctx.demo) {
+      const choice = checkbox('Save this question and answer as encrypted text on this browser. No photos.', false,
+        checked => { keep = checked })
+      ctx.privateData.history().then(state => {
+        if (live() && !stage.waiting && state.limit) outgoing.append(choice.label)
+      }).catch(() => {})
+      stage.saveChoice = choice.input
+    }
     const send = button(ctx.demo ? 'View sample reply' : 'Send to OpenAI', dispatch, 'primary')
     const back = button('Cancel', () => { if (live()) cancel() })
     const actions = element('div', '', 'row ai-actions')
@@ -257,6 +266,8 @@ export function mountChat(root, ctx) {
         verify()
         status.textContent = 'Waiting for OpenAI…'
         const complete = trackRequest(ctx, 'Chat', model)
+        if (stage.saveChoice) stage.saveChoice.disabled = true
+        const saveText = keep ? ctx.privateData.beginChat({ temporary: false }).catch(() => null) : null
         stage.dispatched = true
         const reply = await postOpenAI(prepared, key, signal)
         verify()
@@ -264,7 +275,13 @@ export function mountChat(root, ctx) {
         verify()
         const usage = usageSummary(reply?.usage, model, MAX_OUTPUT)
         complete(usage)
-        finish(readChat(reply, photos), usage || 'Usage unavailable. Check OpenAI billing.')
+        const answer = readChat(reply, photos)
+        finish(answer, usage || 'Usage unavailable. Check OpenAI billing.')
+        if (saveText) void saveText.then(async save => {
+          if (!current()) return
+          if (!save || !await save({ question, answer })) ctx.notify('Reply received. Text was not saved.')
+          else ctx.notify('Text saved in this browser. Manage it in Privacy.')
+        }).catch(() => ctx.notify('Reply received. Could not save text.'))
       } catch {
         if (!live()) return
         cancel(stage.dispatched

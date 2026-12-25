@@ -10,6 +10,7 @@ import {emptyJournal,writer,removeSession,comparison,esc,sorted,labels,backgroun
 import {create,exists,unlock,restore} from './vault.mjs'
 import {mountCapture} from './capture.mjs'
 import {mountCompare} from './compare.mjs'
+import {createPrivateData,mountPrivateData} from './private-data.mjs'
 import {mountChat} from './chat.mjs'
 import {mountAISettings,clearAISession} from './ai-settings.mjs'
 import {mountSettings,settingsBusy} from './settings.mjs'
@@ -335,6 +336,10 @@ function enter(vault,journal,connection){
   current.store=writer(vault,journal,()=>account===current&&!stale)
   if(vault){
     rememberProfile(profile)
+    if(vault.sealPrivate){
+      current.privateData=createPrivateData(vault,lifetime.signal)
+      void current.privateData.record('unlock')
+    }
     current.sync=createJournalSync({
       persistence:checkpoint(vault.storageId??vault.journalId),
       vault,store:current.store,drive:current.drive,signal:lifetime.signal,
@@ -346,6 +351,14 @@ function enter(vault,journal,connection){
         renderJournalNotice()
       },
     })
+    if(current.privateData){
+      let last
+      current.sync.subscribe(()=>{
+        const {result}=current.sync.read()
+        if(result.kind==='synced'&&last==='busy')void current.privateData.record('sync')
+        last=result.kind
+      },lifetime.signal)
+    }
   }
   checkVisibility(document.hidden)
   go('journal')
@@ -440,6 +453,7 @@ function showPage(page,options){
     lock:()=>leave(lock),logOut:()=>leave(()=>{signOut(profile);lock()}),
     switchAccount:GOOGLE_CLIENT_ID?()=>leave(()=>{lock();googleStart()}):null,
     openAccess:root=>accessPanel(root,ctx),openAISettings:root=>mountAISettings(root,ctx),
+    privateData:current.privateData,openPrivateData:root=>mountPrivateData(root,ctx),
     openBackupImport:root=>mountBackupImport(root,ctx),
     checkUpdate:()=>updates.check({manual:true}),updateNow:updates.updateNow,whatsNew,
     getUpdates:()=>updateState,refreshUpdates:renderUpdates,

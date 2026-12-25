@@ -399,7 +399,7 @@ function mountJournalControls(root,sync,drive,signal,run){
   let lastConflict
   const connected=el('strong')
   root.append(el('h2','Encrypted journal sync'),connected,
-    hint('Sync saved check-ins, photos, preferences and reports. Finish or discard a draft to resume. Keep your recovery key or password to unlock the files.'),
+    hint('Sync saved check-ins, photos, preferences and reports. Drafts stay here. Changes to a draft’s source wait until you finish or discard it. Keep your recovery key or password to unlock the files.'),
     hint('Hair Stills Journals in My Drive holds a full encrypted copy per version, including saved photos. All versions count toward your Drive storage. Earlier copies can include photos you later delete.'),
     status,storage,check,actions,review)
   actions.append(enable,retry,pause)
