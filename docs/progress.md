@@ -6,6 +6,19 @@ The owner requested a standalone application with familiar Menumoir workflows. T
 
 Update a row with the reviewed revision, observed result and next action at each handoff. A change needs a separate reviewer, corrections and a recheck, then an integrated check. Track local review, provider tests, publication and live verification separately. No rollout or conversion of existing data is implied. Use fictional records. The build, tests, offline app, OAuth configuration, storage and releases belong to Hair Stills alone. Read the [development background](development.md) for design history.
 
+## Mobile improvements · round 1
+
+Base `28764aa` on December 24, 2026. Track implementation, independent review, phone-size browser checks and physical device checks separately. Publication is outside this round.
+
+| Work | Acceptance criteria | Status |
+| --- | --- | --- |
+| Camera | Switch lenses, remember direction, mirror only the selfie preview and its reference, recover on failure and release tracks on exit. | In progress |
+| Capture and review | Keep the viewfinder open between angles, retain guidance and timer, review before saving, avoid empty drafts from template changes. | In progress |
+| AI preferences | Support one-time, session and optional encrypted device-only credentials. Remember model defaults. Exclude keys from backups and sync. | In progress |
+| AI recovery | Preserve unsent work through short interruptions. Give specific recovery actions without retrying paid requests. | In progress |
+
+Later rounds cover navigation, Overview, Journal, Compare and general visual design. Keep physical iPhone and Android checks open until performed on those devices.
+
 ## 0.2.0 production candidate
 
 After `f963203`, consolidated Google entry and reconnect on the official [same-tab return](access.md#google-selection). The fixed [production release](release.md) checks route ownership, privacy headers, the Google runtime bindings, unpublished credentials and the public asset inventory. Independent review covered the browser return, upload isolation, password-only interface and Drive recovery. Keep production verification in dated private evidence.
