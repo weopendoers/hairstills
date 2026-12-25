@@ -14,7 +14,7 @@ export function customizeJournal(root, ctx) {
   if (!ctx.demo) {
     try { storage = globalThis.localStorage } catch {}
   }
-  const layout = displayChoices(storage)
+  const layout = ctx.options?.display ?? displayChoices(storage)
   const compact = root.querySelector('#home-compact')
   const notes = root.querySelector('#home-notes')
   function apply() {
@@ -27,9 +27,13 @@ export function customizeJournal(root, ctx) {
   compact.onchange = notes.onchange = () => {
     if(ctx.signal?.aborted)return
     apply()
+    const choices = { compact: compact.checked, notes: notes.checked }
+    // Keep view-local choices through a pin, deletion or incremental refresh,
+    // including the sample and browsers with preference storage disabled.
+    if (ctx.options) ctx.options.display = choices
     if (ctx.demo) return
     try {
-      storage.setItem(layoutKey, JSON.stringify({ compact: compact.checked, notes: notes.checked }))
+      storage.setItem(layoutKey, JSON.stringify(choices))
     } catch {
       ctx.notify('Layout changed for this view. Browser storage is unavailable.')
     }

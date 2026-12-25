@@ -43,8 +43,10 @@ test('default, single and exact multi-date selections preserve chronological ord
   assert.deepEqual(comparisonSessions(journal), []);
   journal.sessions = [january];
   assert.deepEqual(comparisonSessions(journal), [january]);
-  journal.sessions = [july, january, julyLater, april];
+  journal.sessions = [january, julyLater, april];
   assert.deepEqual(comparisonSessions(journal), [april, julyLater]);
+  journal.sessions = [july, january, julyLater, april];
+  assert.deepEqual(comparisonSessions(journal), [july, julyLater]);
   journal.prefs.baseline = january.id;
   assert.deepEqual(comparisonSessions(journal), [january, julyLater]);
   assert.deepEqual(comparisonSessions(journal, [july.id]), [july]);

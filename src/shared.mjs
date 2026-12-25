@@ -31,6 +31,15 @@ export function angleNames(journal) {
 
 export const labels = journal => ({...VIEWS, ...Object.fromEntries(journal.prefs.custom.map(({id,label})=>[id,label]))})
 export const sorted = journal => [...journal.sessions].sort((a,b)=>b.date.localeCompare(a.date)||b.created-a.created)
+// Like the review picker, retain journal order for equal creation times.
+// Reversing a newest-first list would also reverse those ties.
+export function chronologicalSessions(journal) {
+  return journal.sessions.toSorted((a, b) => a.date.localeCompare(b.date) || a.created - b.created);
+}
+
+// The newest check-in is the last one in the chronological picker, even
+// for restored sessions with identical creation times.
+export const newestFirst = journal => chronologicalSessions(journal).reverse()
 export function today(now=new Date()) {
   return [now.getFullYear(), String(now.getMonth()+1).padStart(2,'0'), String(now.getDate()).padStart(2,'0')].join('-')
 }
@@ -86,10 +95,19 @@ export function removeHistoryPhoto(journal, sessionId, photoId) {
   journal.reports = journal.reports.filter(report => !report.photoIds.includes(photoId))
   return true
 }
+export function checkInPair(sessions,index,baseline) {
+  const current = sessions[index]
+  if (!current) return
+  const prior = sessions[index+1]
+  const reference = baseline && baseline !== current ? baseline : prior
+  return {current, prior, reference, pinned: !!reference && reference === baseline}
+}
 export function comparison(j,id){
-  const others = sorted(j).filter(s=>s.id!==id)
-  const older = others.find(s=>s.id===j.prefs.baseline) || others.find(s=>s.date < j.sessions.find(row=>row.id===id)?.date) || others[0]
-  return sorted(j).filter(s=>s.id===id || s.id===older?.id).reverse().map(s=>s.id)
+  const sessions = newestFirst(j)
+  const index = sessions.findIndex(row=>row.id===id)
+  const pair = checkInPair(sessions,index,sessions.find(row=>row.id===j.prefs.baseline))
+  if (!pair) return []
+  return sessions.filter(row=>row===pair.current || row===pair.reference).reverse().map(row=>row.id)
 }
 
 // Blobs are immutable. Sharing them across snapshots lets the vault verify

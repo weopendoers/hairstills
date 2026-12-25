@@ -1,10 +1,4 @@
-import { angleNames, labels } from './shared.mjs';
-
-// Like the review picker, retain journal order for equal creation times.
-// Reversing a newest-first list would also reverse those ties.
-export function chronologicalSessions(journal) {
-  return journal.sessions.toSorted((a, b) => a.date.localeCompare(b.date) || a.created - b.created);
-}
+import { angleNames, chronologicalSessions, labels } from './shared.mjs';
 
 const dateFormat = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' });
 
@@ -21,7 +15,7 @@ export function sessionLabels(journal) {
   }));
 }
 
-export { angleNames };
+export { angleNames, chronologicalSessions };
 
 // Remember the labels and exact immutable image objects behind the rendered
 // selection, including gaps. Evidence snapshots can have earlier source dates.

@@ -11,7 +11,7 @@ import {knownSlots,signedOut,signOut,lockMinutes,setLockMinutes,chooseProfile,dr
 import {checkpoint} from './journal-sync-state.mjs'
 import * as vaultStore from './vault.mjs'
 import {customizeJournal,syncBadge,journalReminder} from './journal-home.mjs'
-import {emptyJournal,writer,removeSession,comparison,esc,sorted,angleNames,today,backgroundLock} from './shared.mjs'
+import {emptyJournal,writer,removeSession,checkInPair,esc,newestFirst,today,backgroundLock} from './shared.mjs'
 import {create,exists,unlock,restore} from './vault.mjs'
 import {mountCapture} from './capture.mjs'
 import {mountCompare} from './compare.mjs'
@@ -20,9 +20,13 @@ import {mountChat} from './chat.mjs'
 import {mountAISettings,clearAISession,prepareAI} from './ai-settings.mjs'
 import {mountSettings,settingsBusy} from './settings.mjs'
 import {mountBackupImport} from './backup-import.mjs'
+import {bindSelection} from './ai-selection.mjs'
 import {mountAI} from './ai.mjs'
 import {mountDrive} from './drive.mjs'
 import {createJournalSync,mountGoogleStart,mountSync} from './sync.mjs'
+import {showGallery} from './journal-gallery.mjs'
+import {EVENT_NAMES} from './insights-data.mjs'
+import {selectionSource,openSelection} from './compare-selection.mjs'
 import {mountOverview,filterCheckIns} from './overview.mjs'
 import {mountInsights} from './insights.mjs'
 import {sample,study} from './sample.mjs'
@@ -71,7 +75,7 @@ const updates=createAppUpdates({
     activeTask:activeView?.page==='settings'&&Array.from(main.querySelectorAll('input')).some(input=>
       (input.type==='file'&&input.files?.length)||(input.type==='password'&&input.value)),
     signingIn:loginBusy||activeView?.prompt?.busy||['google','create'].includes(activeView?.gate),
-    dialogOpen:dialog.open,
+    dialogOpen:!!(dialog.open||main.querySelectorAll('dialog[open]').length),
     syncing:account?.sync?.busy(),
     demo:account?.demo,
     entering:!!(byId('password')?.value||byId('repeat')?.value||byId('file')?.files?.length||byId('repair-file')?.files?.length),
@@ -129,7 +133,6 @@ function message(title,html,action,fn){
   accept.hidden=!action
   accept.textContent=action||''
   accept.onclick=()=>{dialog.close(); fn?.()}
-  dialog.classList.toggle('hm-photo',!!byId('msg-body').querySelector('img'))
   dialog.showModal()
 }
 byId('dismiss').onclick=()=>dialog.close()
@@ -724,6 +727,18 @@ function showPage(page,options){
   main.append(outlet)
   const mount={overview:current.store.get().sessions.length?(root,context)=>mountOverview(root,context,icon):mountJournal,journal:mountJournal,capture:mountCapture,compare:mountCompare,chat:mountChat,ai:mountAI,drive:mountDrive,sync:mountSync,settings:mountSettings,insights:mountInsights}[page]
   if(!ctx.demo&&['settings','chat','ai'].includes(page)){
+    // Bind before async setup so a background edit cannot change the
+    // selected photo between a tap and the review screen.
+    if(page==='ai'&&options.views&&options.sessionIds){
+      try{bindSelection(ctx.get(),options)}
+      catch(error){
+        outlet.textContent=error.message
+        renderJournalNotice()
+        renderUpdates()
+        main.focus()
+        return
+      }
+    }
     outlet.textContent='Opening…'
     void prepareAI(ctx).then(()=>{
       if(signal.aborted)return
@@ -740,7 +755,7 @@ function showPage(page,options){
 // check-in under a Synced badge. Preserve open controls and reading position.
 function refreshIdleJournal(){
   if(!account||!['overview','journal'].includes(activeView?.page)||activeView.revision===account.remoteRevision||
-      stale||document.hidden||beforeLeave||pendingJobs||dialog.open||updateState.applying||
+      stale||document.hidden||beforeLeave||pendingJobs||dialog.open||main.querySelectorAll('dialog[open]').length||updateState.applying||
       window.scrollY!==0||byId('journal-query')?.value||byId('angle')?.selectedIndex>0||
       byId('from')?.value||byId('to')?.value||main.querySelectorAll('details[open]').length||
       (document.activeElement!==main&&document.activeElement!==document.body)||
@@ -760,9 +775,7 @@ function renderJournalNotice(){
   if(description.textContent!==text)description.textContent=text
   notice.lastElementChild.hidden=stale||activeView.page==='capture'
 }
-function mutate(ctx,fn,next){
-  ctx.update(fn).then(()=>ctx.go(next)).catch(error=>ctx.notify(error.code==='VIEW_STALE'?error.message:'Could not save. Check your storage or reopen the journal.'))
-}
+
 function mountStorageStatus(ctx,mode,status,action){
   if(!GOOGLE_CLIENT_ID){
     mode.textContent='This browser only'
@@ -794,10 +807,31 @@ function mountStorageStatus(ctx,mode,status,action){
   },ctx.signal)
 }
 function mountJournal(root,ctx){
-  const j=ctx.get(),sessions=sorted(j),names=angleNames(j)
+  const j=ctx.get(),sessions=newestFirst(j),source=selectionSource(j)
+  const {viewNames:names,sessionNames:titles}=source
+  const baseline=sessions.find(row=>row.id===j.prefs.baseline)
   const urls=[]
   let limit=8, matches=sessions
   const resume=!!j.draft
+  let saving=false
+  async function change(fn,notice,focusId){
+    if(saving||ctx.signal.aborted)return
+    saving=true
+    root.setAttribute('aria-busy','true')
+    try{
+      await ctx.update(fn)
+      if(ctx.signal.aborted)return
+      ctx.notify(notice)
+      const options={...ctx.options,focusId,limit}
+      if(!ctx.get().sessions.some(row=>row.id===options.sessionId))delete options.sessionId
+      ctx.go('journal',options)
+    }catch(error){
+      ctx.notify(error.code==='VIEW_STALE'?error.message:'Could not save. Check your storage or reopen the journal.')
+    }finally{
+      root.removeAttribute('aria-busy')
+      saving=false
+    }
+  }
   root.className='stack hm-history'
   root.innerHTML='<div class="hm-heading"><div><h1>Photo journal</h1><p class="hint">'+(sessions.length?
     sessions.length+' check-in'+(sessions.length===1?'':'s')+' · '+(ctx.demo?'Sample data':'Saved in this browser'):'Start with one photo or a full set.')+'</p></div>'+
@@ -834,59 +868,92 @@ function mountJournal(root,ctx){
     if(byId('copies'))byId('copies').onclick=()=>ctx.go('drive')
     byId('backup').onclick=()=>ctx.go('settings',{section:'backups'})
   }
-  if(resume)byId('discard').onclick=()=>message('Discard draft?','<p>Unsaved changes and draft photos will be lost. Your saved check-ins will stay.</p>','Discard',()=>mutate(ctx,next=>{next.draft=null},'journal'))
+  if(resume)byId('discard').onclick=()=>message('Discard draft?','<p>Unsaved changes and draft photos will be lost. Your saved check-ins will stay.</p>','Discard',()=>change(next=>{next.draft=null},'Draft discarded.'))
   function add(s){
     const el=document.createElement('article')
     el.className='stack hm-record'
     const pinned=s.id===j.prefs.baseline
-    const pair=comparison(j,s.id)
-    const reference=sessions.find(row=>row.id!==s.id&&pair.includes(row.id))
-    const prior=sessions[sessions.indexOf(s)+1]
-    const showPrior=prior&&reference&&prior!==reference
-    const compareLabel=reference?'Compare with '+(reference.id===j.prefs.baseline?'baseline':dateLabel(reference.date)):'View photos'
-    const stamp=new Date(s.created).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})
-    el.innerHTML='<div class="hm-heading"><div class="row"><h2>'+dateLabel(s.date)+'</h2><small>'+stamp+'</small>'+(pinned?'<span class="hm-tag">Baseline</span>':'')+'</div>'+
+    const {prior,reference}=checkInPair(sessions,sessions.indexOf(s),baseline)
+    const showPrior=prior&&prior!==reference
+    const compareLabel=reference?'Compare with '+(reference===baseline?'baseline':titles.get(reference.id)):'View photos'
+    const title=esc(titles.get(s.id))
+    const events=(s.events??[]).map(event=>'<p class="hm-event"><strong>'+esc(EVENT_NAMES[event.type])+'</strong>'+
+      (event.note?'<span class="hm-text">'+esc(event.note)+'</span>':'')+'</p>').join('')
+    el.innerHTML='<div class="hm-heading"><div class="row"><h2>'+title+'</h2>'+(pinned?'<span class="hm-tag">Baseline</span>':'')+'</div>'+
       '<small>'+esc(s.condition==='unknown'?'':s.condition[0].toUpperCase()+s.condition.slice(1)+' hair')+'</small></div><div class="hm-strip"></div>'+
-      (s.notes?'<p class="hm-text">'+esc(s.notes)+'</p>':'')+
+      events+(s.notes?'<p class="hm-text">'+esc(s.notes)+'</p>':'')+
       '<div class="hm-bottom"><div class="row"><button class="primary" data-action="compare">'+icon('compare')+compareLabel+'</button>'+
       (showPrior?'<button data-action="prior">Compare with previous</button>':'')+'</div>'+
       '<details class="hm-record-tools"><summary>More</summary><div class="row"><button data-action="ai">AI review</button>'+
       (!ctx.demo?'<button class="quiet" data-action="edit">Edit</button>':'')+
       '<button class="quiet" data-action="pin">'+(pinned?'Unpin':'Set baseline')+'</button>'+
       (!ctx.demo?'<button class="quiet danger" data-action="remove">Delete</button>':'')+'</div></details></div>'
+    const gallery=[]
     for(const [view,photo] of Object.entries(s.photos)){
       const url=URL.createObjectURL(photo.blob);urls.push(url)
       const b=document.createElement('button')
       b.className='hm-thumb'
       const light=photo.remote?.preview
       b.innerHTML='<figure><img loading="lazy" alt="" src="'+url+'"><figcaption>'+esc(names[view])+(light?' · Preview':'')+'</figcaption></figure>'
-      b.onclick=()=>message(names[view]+' · '+dateLabel(s.date),'<img src="'+url+'" alt="'+esc(names[view])+'">'+(light?'<p>Local preview. Get the full photo from the Drive account used for this check-in.</p>':''),light?'Get HD from Drive':null,()=>ctx.go('sync',{fileId:photo.remote.fileId}))
+      const index=gallery.length
+      gallery.push({url,name:names[view],remote:photo.remote})
+      b.onclick=()=>showGallery(root,ctx,titles.get(s.id),gallery,index)
       el.querySelector('.hm-strip').append(b)
     }
+    function compare(other){
+      // Keep All angles following later date changes in Compare.
+      if(ctx.get()!==j)return ctx.notify('The journal changed. Refresh this view before comparing.')
+      ctx.go('compare',{sessionIds:other?[other.id,s.id]:[s.id]})
+    }
     const actions={
-      compare:()=>ctx.go('compare',{sessionIds:pair}),
-      prior:()=>ctx.go('compare',{sessionIds:[prior.id,s.id]}),
-      ai:()=>ctx.go('ai',{sessionIds:[s.id]}),
+      compare:()=>compare(reference),
+      prior:()=>compare(prior),
+      ai:()=>openSelection(ctx,source,'ai',[s],Object.keys(s.photos)),
       edit:()=>resume&&s.id!==j.draft.id?notify('Finish or discard your current draft before editing another date.'):ctx.go('capture',{editId:s.id}),
-      pin:()=>mutate(ctx,next=>{next.prefs.baseline=pinned?null:s.id},'journal'),
-      remove:()=>message('Delete this check-in?','<p>This removes the photos, earlier versions, notes and linked reviews for '+dateLabel(s.date)+'. If journal sync is enabled, the deletion syncs to your other devices.</p><p>Older Drive versions, exported photos and downloaded backups can still contain this check-in. This cannot be undone in the journal.</p>','Delete',()=>mutate(ctx,next=>removeSession(next,s.id),'journal'))
+      pin:()=>change(next=>{next.prefs.baseline=pinned?null:s.id},pinned?'Baseline removed.':'Baseline set.',s.id),
+      remove:()=>message('Delete this check-in?','<p>This removes the photos, earlier versions, notes and linked reviews for <strong>'+title+'</strong>.'+(j.draft?.id===s.id?' This also deletes your unfinished edits to this check-in.':'')+' If journal sync is enabled, the deletion syncs to your other devices.</p><p>Older Drive versions, exported photos and downloaded backups can still contain this check-in. This cannot be undone in the journal.</p>','Delete',()=>change(next=>removeSession(next,s.id),'Check-in deleted.'))
     }
     el.querySelectorAll('[data-action]').forEach(b=>b.onclick=actions[b.dataset.action])
     byId('records').append(el)
+    if(ctx.options.focusId===s.id){
+      delete ctx.options.focusId
+      queueMicrotask(()=>{
+        if(!el.isConnected)return
+        const heading=el.querySelector('h2')
+        heading.tabIndex=-1
+        heading.focus({preventScroll:true})
+        heading.scrollIntoView({block:'nearest'})
+      })
+    }
   }
   const more=byId('more')
   const release=()=>urls.splice(0).forEach(url=>URL.revokeObjectURL(url))
   function display(){
     release()
     byId('records').replaceChildren()
-    limit=8
+    limit=ctx.options.limit??8
+    delete ctx.options.limit
     matches.slice(0,limit).forEach(add)
     more.hidden=limit>=matches.length
   }
-  more.onclick=()=>{matches.slice(limit,limit+8).forEach(add);limit+=8;more.hidden=limit>=matches.length}
+  more.onclick=()=>{
+    const first=limit
+    matches.slice(limit,limit+8).forEach(add)
+    limit+=8
+    more.hidden=limit>=matches.length
+    const heading=byId('records').children[first]?.querySelector('h2')
+    if(heading){heading.tabIndex=-1;heading.focus()}
+  }
   if(sessions.length){
     const search=byId('journal-query'),from=byId('from'),to=byId('to')
     const count=byId('match-count'), reset=byId('reset-search')
+    if(ctx.options.filters){
+      const saved=ctx.options.filters
+      search.value=saved.query
+      from.value=saved.from
+      to.value=saved.to
+      search.closest('details').open=saved.open
+    }
     function filter(){
       const exact=ctx.options.sessionId
       const includeNotes=byId('home-notes').checked
@@ -903,7 +970,11 @@ function mountJournal(root,ctx){
     function changeFilters(){
       // A later sync refresh reuses these options. Retire the single-date link too.
       delete ctx.options.sessionId
+      ctx.options.filters={query:search.value,from:from.value,to:to.value,open:search.closest('details').open}
       filter()
+    }
+    search.closest('details').ontoggle=()=>{
+      if(ctx.options.filters)ctx.options.filters.open=search.closest('details').open
     }
     for(const control of [search,from,to])control.oninput=changeFilters
     reset.onclick=()=>{
@@ -913,7 +984,9 @@ function mountJournal(root,ctx){
       if(tools.open)search.focus()
       else tools.querySelector('summary').focus()
     }
-    if(ctx.options.layout)byId('home-compact').closest('details').open=true
+    const layout=byId('home-compact').closest('details')
+    layout.open=!!ctx.options.layout
+    layout.ontoggle=()=>{ctx.options.layout=layout.open}
     filter()
   }else display()
   return release

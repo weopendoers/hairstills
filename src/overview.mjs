@@ -1,19 +1,18 @@
-import {angleNames, esc, sorted, today, VIEWS} from './shared.mjs'
-import {sessionLabels, selectionSource, openSelection} from './compare-selection.mjs'
+import {angleNames, checkInPair, esc, newestFirst, today, VIEWS} from './shared.mjs'
+import {selectionSource, openSelection} from './compare-selection.mjs'
 import {trendSummaries} from './trends.mjs'
 import {EVENT_NAMES} from './insights-data.mjs'
 import {nextCheckIn} from './journal-home.mjs'
 
 export function overviewPair(journal, selectedId, requested) {
-  const sessions = sorted(journal)
+  const sessions = newestFirst(journal)
   const index = selectedId === undefined ? 0 : sessions.findIndex(row => row.id === selectedId)
-  const current = sessions[index]
-  if (!current) return
-  const baseline = sessions.find(row => row.id === journal.prefs.baseline)
-  const reference = baseline && baseline !== current ? baseline : sessions[index + 1]
+  const pair = checkInPair(sessions,index,sessions.find(row => row.id === journal.prefs.baseline))
+  if (!pair) return
+  const {current,reference,pinned} = pair
   const views = [...new Set([...Object.keys(current.photos), ...Object.keys(reference?.photos ?? {})])]
   if (requested && !views.includes(requested) && Object.hasOwn(angleNames(journal),requested)) views.push(requested)
-  return {sessions, current, index, reference, pinned: !!reference && baseline === reference, views}
+  return {sessions, current, index, reference, pinned, views}
 }
 
 export function filterCheckIns(sessions, names, {query='', from='', to='', includeNotes=true} = {}) {
@@ -59,8 +58,8 @@ export function mountOverview(root, ctx, icon) {
     return
   }
   const {sessions, current, index, reference, pinned, views} = pair
-  const names = angleNames(journal), labels = sessionLabels(journal)
   const source = selectionSource(journal)
+  const {viewNames:names, sessionNames:labels} = source
   const trends = overviewTrends(journal)
   const due = reminder(ctx, sessions[0].date)
   const go = (page, options) => () => ctx.go(page, options)
@@ -100,7 +99,13 @@ export function mountOverview(root, ctx, icon) {
       </section>
     </div>`
   const select = find('.day-switch select')
-  const step = i => ctx.go('overview',{sessionId:sessions[i].id,view:views[Number(find('#angle').value)]})
+  function step(i) {
+    ctx.go('overview',{sessionId:sessions[i].id,view:views[Number(find('#angle').value)],focusDate:true})
+  }
+  if (ctx.options.focusDate) {
+    delete ctx.options.focusDate
+    queueMicrotask(() => { if (!ctx.signal.aborted) select.focus({preventScroll:true}) })
+  }
   select.onchange = () => step(Number(select.value))
   find('.day-switch button').onclick = () => step(index+1)
   find('.day-switch button:last-child').onclick = () => step(index-1)
@@ -128,6 +133,7 @@ export function mountOverview(root, ctx, icon) {
   function showPhotos() {
     clear()
     const view = views[Number(angle.value)]
+    ctx.options.view = view
     const rows = reference ? [reference, current] : [current]
     const open = () => openSelection(ctx,source,'compare',rows,[view])
     const missing = rows.every(row=>!row.photos[view])
@@ -166,7 +172,9 @@ export function mountOverview(root, ctx, icon) {
     }
     find('#pair-open').disabled = missing
     find('#pair-open').onclick = open
-    find('#review').disabled = !current.photos[view]
+    const review = find('#review')
+    review.setAttribute('aria-label','AI review · '+names[view]+' · '+labels.get(current.id))
+    review.disabled = !current.photos[view]
     find('#review').onclick = () => openSelection(ctx,source,'ai',[current],[view])
     const note = missing ? 'No photos for this angle. Choose another angle or date.' :
       !reference ? 'Repeat this angle at your next check-in.' :

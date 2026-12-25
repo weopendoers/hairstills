@@ -70,3 +70,19 @@ test('a detached reminder control cannot change the saved interval after lock',a
   control.onchange()
   assert.deepEqual(writes,['7'])
 })
+
+test('remounting after a sample pin preserves compact layout and hidden notes only for this view',()=>{
+  const ctx={demo:true,options:{}}
+  const inputs={}
+  const root={querySelector:id=>inputs[id]={}}
+  customizeJournal(root,ctx)
+  inputs['#home-compact'].checked=true
+  inputs['#home-notes'].checked=false
+  inputs['#home-notes'].onchange()
+  customizeJournal(root,ctx)
+  assert.equal(inputs['#home-notes'].checked,false)
+  assert.equal(inputs['#home-compact'].checked,true)
+  customizeJournal(root,{demo:true,options:{}})
+  assert.equal(inputs['#home-notes'].checked,true)
+  assert.equal(inputs['#home-compact'].checked,false)
+})

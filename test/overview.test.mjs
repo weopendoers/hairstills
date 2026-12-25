@@ -71,3 +71,25 @@ test('Overview skips empty favorites before limiting readings and retains same-d
   assert.deepEqual(result[0].points, [])
   assert.equal(result[0].change, '—')
 })
+
+test('journal, Overview and the default comparison agree on the previous check-in, including exact ties',async()=>{
+  const {comparison,newestFirst,sorted,checkInPair}=await import('../src/shared.mjs')
+  const {sessionLabels}=await import('../src/compare-selection.mjs')
+  const j=example()
+  for(const tied of [false,true]){
+    if(tied)j.sessions[2].created=j.sessions[1].created
+    const sessions=newestFirst(j)
+    const labels=sessionLabels(j)
+    assert.match(labels.get(sessions[0].id),/Check-in 2$/)
+    assert.equal(checkInPair(sessions,0).prior.id,'1')
+    assert.equal(overviewPair(j).reference.id,'1')
+    assert.deepEqual(comparison(j,'2'),['1','2'])
+    assert.deepEqual(comparison(j,'0'),['0'])
+    assert.deepEqual(comparison(j,'deleted'),[])
+  }
+  assert.deepEqual(sorted(j).map(row=>row.id),['1','2','0'],'preserve established tie order for backup import')
+  j.prefs.baseline='2'
+  assert.equal(overviewPair(j,'0').reference.id,'2')
+  assert.deepEqual(comparison(j,'0'),['0','2'])
+  assert.equal(overviewPair(j,'2').reference.id,'1')
+})

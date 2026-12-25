@@ -1,0 +1,73 @@
+// The journal owns the thumbnail URLs. The viewer borrows them only while
+// the originating record is on screen and never loads a remote original.
+export function showGallery(root, ctx, title, photos, start) {
+  if (ctx.signal.aborted || !photos[start]) return
+  const dialog = document.createElement('dialog')
+  dialog.className = 'hm-gallery'
+  dialog.setAttribute('aria-labelledby','gallery-title')
+  dialog.innerHTML = `
+    <div class="hm-heading"><h2 id="gallery-title"></h2><button autofocus>Close</button></div>
+    <div class="gallery-stage"></div>
+    <div class="gallery-nav">
+      <button aria-label="Previous photo">‹</button>
+      <div role="status"></div>
+      <button aria-label="Next photo">›</button>
+    </div>
+    <div class="gallery-preview"><p>Local preview</p><button>Get HD from Drive</button></div>`
+  const find = selector => dialog.querySelector(selector)
+  find('h2').textContent = title
+  const stage = find('.gallery-stage'), caption = find('[role=status]')
+  const previous = find('.gallery-nav button'), next = find('.gallery-nav button:last-child')
+  const preview = find('.gallery-preview')
+  const close = () => dialog.close()
+  find('button').onclick = close
+  dialog.onclose = () => {
+    ctx.signal.removeEventListener('abort', close)
+    dialog.remove()
+  }
+  ctx.signal.addEventListener('abort', close, {once:true})
+  let index
+  function show(i) {
+    if (!photos[i] || ctx.signal.aborted) return
+    index = i
+    const {url, name, remote} = photos[i]
+    const image = document.createElement('img')
+    image.alt = name
+    image.onerror = () => {
+      if (image.parentNode === stage) stage.textContent = 'Could not display this photo. Check your backup.'
+    }
+    image.src = url
+    stage.replaceChildren(image)
+    caption.textContent = name + (photos.length > 1 ? ' · '+(i+1)+' of '+photos.length : '')
+    previous.hidden = next.hidden = photos.length === 1
+    previous.disabled = i === 0
+    next.disabled = i === photos.length-1
+    preview.hidden = !remote?.preview
+    find('.gallery-preview button').onclick = preview.hidden ? null : () => {
+      close()
+      ctx.go('sync',{fileId:remote.fileId})
+    }
+  }
+  previous.onclick = () => show(index-1)
+  next.onclick = () => show(index+1)
+  dialog.onkeydown = event => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      event.preventDefault()
+      show(index + (event.key === 'ArrowLeft' ? -1 : 1))
+    }
+  }
+  let origin
+  stage.ontouchstart = event => { origin = event.touches.length === 1 ? event.touches[0] : null }
+  stage.ontouchcancel = () => { origin = null }
+  stage.ontouchend = event => {
+    if (!origin) return
+    const end = event.changedTouches[0]
+    const dx = end.clientX - origin.clientX, dy = end.clientY - origin.clientY
+    origin = null
+    if (Math.abs(dx) > Math.max(48, 2*Math.abs(dy))) show(index + (dx < 0 ? 1 : -1))
+  }
+  show(start)
+  root.append(dialog)
+  dialog.showModal()
+}
