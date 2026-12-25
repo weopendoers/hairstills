@@ -196,6 +196,37 @@ Describe only what you saw. Do not guess about the cause.
 | 2A | Ask why your part looks wider, then ask a follow-up that relies on the first answer. Find that conversation later. Have one that is not kept. Use a mocked reply service that returns varied, relevant text. |
 | 2B | Start a journal with a password you would normally choose. Change it, then get back in. |
 
+## Resume here
+
+Updated 2026-12-25. Keep this section current so that anyone can continue after an interruption. The owner's usage allowance can run out without warning, so commit and record after every step.
+
+**Owner decisions.** Release tested work first, then release the rest when it is tested. Pushing, merging and deploying that work is authorized. Still ask before deleting branches or worktrees, sending paid AI requests or changing Google permissions.
+
+**Release 0.11.0** contains wave one. It is prepared on `release/0.11.0`, which was cut from `fix/real-features` at `d3ea8de`. Chat is hidden through `CHAT` in `src/app.mjs`, passed on as `ctx.chat`. When 2A merges, undo that: restore Chat in `navNames`, the six-column phone navigation in `src/style.css`, the Settings review rows and text, the shell and smoke tests, and the skipped Chat test in `browser/tests/settings.spec.mjs`.
+
+**Unfinished work.** Each branch is a worktree of the same name under `.work/`. Reports come from its session. Read `git log` and `git status` there first.
+
+| Branch | Work | State when this was written | Next |
+| --- | --- | --- | --- |
+| `fix/compare-touch` | Save or share a picture with the current zoom and alignment. Keep alignment across a lock | Merged for 0.12.0 at `c6636b6`, reviewed by the lead | None |
+| `fix/capture-angles` | Visible date, labeled examples, Save bar, add a missed angle to the same day's check-in | Partly built, `dedd319`, uncommitted edits | The same-day rule, tests, user testers |
+| `fix/trends-focus` | Events with their own date, stored in the note behind U+2060 because released versions reject new event fields | Built, `4fa62f3` | User testers, lead review |
+| `fix/chat-conversations` | 2A. Lead read the request, storage, review and rendering code. No problem found | Built, `a489784`, uncommitted edits | User testers, merge, live check only with owner approval |
+| `fix/password-strength` | 2B. New passwords need 15 characters. Old ones still open | Merged for 0.12.0 at `46daba4`, reviewed by the lead | None |
+
+`fix/real-features` holds 0.11.0 plus both merged branches as 0.12.0. That build passes 838 unit and 118 browser tests. New user testers on it are still needed.
+
+Each session keeps its state in `.work/briefs/STATUS-*.md`, next to the full briefs for 2A and 2B. That folder is outside Git.
+
+**Then, in order:**
+
+1. Merge `main` into `fix/real-features`. Merge the three follow-ups, then 2A and 2B. Run both suites and `npm run check:release` after each group.
+2. Send one new phone and one new desktop tester through every goal. Fix blockers and majors, then retest with new people. Synthetic photos are in `.work/testkit/`.
+3. Release that as the next 0.x version by the same steps as 0.11.0 in [release.md](docs/release.md).
+4. Wave 3: code structure, leftovers and the deletion list for the owner.
+
+**Known small items.** Drop-down arrows touch the right edge. AI pages show ISO dates. Delete dialogs say “Close” where “Cancel” is clearer. Drive wording appears when Drive is unavailable. `docs/access.md` still says “Available offline”. Lengths are in centimeters only.
+
 ## Working record
 
 Update this after each step. Put evidence in [docs/progress.md](docs/progress.md) and keep this table short.
@@ -208,7 +239,7 @@ Update this after each step. Put evidence in [docs/progress.md](docs/progress.md
 | 1C Trends | Done | `fix/trends-focus` `2f55ccd`, merged | 822 unit, 82 browser on branch | 12 testers in 6 rounds. Part width on Top photos fixed by lead | Past lengths need a photo |
 | 1D Settings and sample | Done | `fix/settings-groups` `31164cd`, merged | 801 unit, 28 browser on branch | 7 testers, no blocker left | Last three wording changes in combined round |
 | 1E Release checks | Done | `fix/release-checks` `ac3446e`, merged | 791 unit, 4 browser on branch | Not user-facing. 4 reviewers | No real CI run yet. `main` must require the `browser` job |
-| 1 Lead items and integration | In progress | `fix/real-features` | 822 unit, 86 browser pass | Combined round running | Version and release notes wait for the last wave |
+| 1 Lead items and integration | Done, releasing as 0.11.0 | `fix/real-features` `d3ea8de` | 822 unit, 88 browser pass | Phone and desktop testers reached all goals, no blocker, would keep using it | Four majors remain in the follow-ups above |
 | 2A Chat | In progress | `fix/chat-conversations` | | |  |
 | 2B Passwords | In progress | `fix/password-strength` | | |  |
 | 2 Integration | Not started | | | | |

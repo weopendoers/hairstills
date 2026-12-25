@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { mountCompare } from '../src/compare.mjs';
+import { forgetAlignments } from '../src/compare-adjust.mjs';
 import { emptyJournal } from '../src/shared.mjs';
 
 class Element extends EventTarget {
@@ -26,6 +27,8 @@ class Element extends EventTarget {
   replaceChildren(...items) { this.children = items; }
   setAttribute(name, value) { this[name] = value; }
   focus() { document.activeElement = this; }
+  scrollIntoView() {}
+  getBoundingClientRect() { return { width: 400, height: 500 }; }
   click() { if (!this.disabled) this.dispatchEvent(new Event('click')); }
   change(value, event = 'change') { this.value = value; this.dispatchEvent(new Event(event)); }
   querySelectorAll(selector) {
@@ -65,6 +68,7 @@ function fixture(t, options = { sessionIds: ids, views: [custom] }, setup) {
   const cleanup = mountCompare(root, ctx);
   t.after(() => {
     cleanup();
+    forgetAlignments();
     if (prior === undefined) delete globalThis.document;
     else globalThis.document = prior;
   });
@@ -176,6 +180,39 @@ test('alignment carries into the timeline and a later visit, and the split warns
   release();
 });
 
+test('alignment survives a lock by photo ID and is forgotten on log out, page close or another journal', t => {
+  const { root, ctx, journal, cleanup } = fixture(t, { sessionIds: ids, views: ['crown'] });
+  ctx.vault = { journalId: 'first' };
+  cleanup();
+  let release = mountCompare(root, ctx);
+  const summary = () => root.one('.compare-alignment').one('summary').textContent;
+  const reopen = () => { release(); release = mountCompare(root, ctx); };
+  const align = () => {
+    root.one('.compare-alignment').dispatchEvent(new Event('toggle'));
+    root.one('.compare-alignment').one('input').change(17, 'input');
+    reopen();
+    assert.match(summary(), /^Adjusted/);
+  };
+  align();
+  // Unlocking decrypts new image objects under the same photo IDs.
+  for (const session of journal.sessions) session.photos.crown.blob = photo(session.id).blob;
+  const reader = ctx.get;
+  ctx.get = () => reader();
+  reopen();
+  assert.match(summary(), /^Adjusted/);
+  forgetAlignments();
+  reopen();
+  assert.match(summary(), /^Not lined up/);
+  align();
+  ctx.vault = { journalId: 'second' };
+  reopen();
+  assert.match(summary(), /^Not lined up/);
+  ctx.vault = { journalId: 'first' };
+  reopen();
+  assert.match(summary(), /^Not lined up/, 'the first journal was forgotten');
+  release();
+});
+
 test('saved evidence has no history shortcuts or review actions and uses the archived source', t => {
   const { root } = fixture(t, { sessionIds: ids, views: [custom], photoIds: ['archived', 'jul-custom'] });
   assert.equal(root.button('Previous'), undefined);
@@ -224,6 +261,22 @@ test('manual sources never acquire report numbers or report copy', t => {
   assert.equal(root.querySelectorAll('p').some(node => /report|request/.test(node.textContent)), false);
 });
 
+// Opens the page of all selected dates, below the picture.
+async function openReport(root) {
+  root.button('Share').click();
+  await flush();
+  const report = root.one('.compare-report');
+  report.open = true;
+  report.dispatchEvent(new Event('toggle'));
+  return report;
+}
+const savePage = report => report.querySelectorAll('button').at(-1);
+function setPhotos(report, on) {
+  const include = report.one('input');
+  include.checked = on;
+  include.change('on');
+}
+
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
 function reportFixture(t, options, setup) {
@@ -244,7 +297,8 @@ function reportFixture(t, options, setup) {
   document.createElement = tag => {
     const node = create(tag);
     if (tag === 'canvas') {
-      node.getContext = () => ({ drawImage() {} });
+      node.getContext = () => new Proxy({}, { get: (target, key) => target[key] ?? (() => {}) });
+      node.toBlob = done => done(new Blob(['picture'], { type: 'image/jpeg' }));
       node.toDataURL = type => {
         assert.equal(type, 'image/jpeg');
         assert.deepEqual([node.width, node.height], [800, 600]);
@@ -267,61 +321,101 @@ function reportFixture(t, options, setup) {
   return { ...app, downloads, inputs, copies, blobs };
 }
 
-test('export defaults to a reviewed text-only sheet with the selected gap, pin and no identifiers', async t => {
-  const { root, downloads, blobs, inputs, journal } = reportFixture(t);
-  journal.sessions[0].notes = 'private-text';
-  root.button('Export').click();
-  const dialog = root.one('dialog');
+test('Share opens the picture, and nothing is saved before a tap', async t => {
+  const { root, downloads, blobs } = reportFixture(t);
+  root.button('Share').click();
   await flush();
-  assert.ok(dialog.open);
-  assert.ok(!dialog.one('input').checked);
-  assert.deepEqual(inputs, []);
+  const dialog = root.one('dialog');
+  assert.equal(dialog.one('.primary').textContent, 'Save picture');
+  assert.match(dialog.one('.compare-picture').one('img').alt, /Jul 8, 2026 and Jan 8, 2026/);
+  assert.ok(dialog.querySelectorAll('p').some(node => /password does not protect it/.test(node.textContent)));
+  assert.doesNotMatch(dialog.one('.compare-report').outerHTML, /<img/);
+  assert.equal(dialog.button('Share picture…').hidden, true, 'no share sheet here');
   assert.deepEqual(downloads, []);
-  assert.equal(dialog.one('.primary').textContent, 'Download without photos');
-  assert.deepEqual(dialog.querySelectorAll('figcaption').map(node => node.textContent), [
-    'Jan 8, 2026 · dry · Current photo', 'Apr 9, 2026 · wet · No photo', 'Jul 8, 2026 · Baseline · dry · Current photo',
-  ]);
-  const preview = dialog.one('article').outerHTML;
   dialog.one('.primary').click();
+  await flush();
+  assert.equal(blobs.get(downloads[0]).type, 'image/jpeg');
+  dialog.button('Close').click();
+  assert.equal(blobs.size, 0);
+});
+
+test('a picture can be handed to the share sheet, and cancelling says so', async t => {
+  const shared = [];
+  const prior = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
+    canShare: ({ files }) => files[0].type === 'image/jpeg',
+    share: async data => {
+      shared.push(data);
+      if (shared.length > 1) throw new DOMException('', 'AbortError');
+    },
+  } });
+  t.after(() => Object.defineProperty(globalThis, 'navigator', prior));
+  const { root, downloads } = reportFixture(t);
+  root.button('Share').click();
+  await flush();
+  const dialog = root.one('dialog');
+  const status = dialog.querySelectorAll('p').find(node => node.role === 'status');
+  const share = dialog.button('Share picture…');
+  assert.equal(share.hidden, false);
+  assert.deepEqual(shared, []);
+  share.click();
+  await flush();
+  assert.deepEqual(Object.keys(shared[0]), ['files']);
+  assert.equal(shared[0].files[0].name, 'Hair-Stills-2026-07-08-2026-01-08.jpg');
+  share.click();
+  await flush();
+  assert.equal(status.textContent, 'Not shared.');
+  assert.equal(share.disabled, false);
+  assert.deepEqual(downloads, []);
+});
+
+test('the page without photos keeps the gap, pin and no identifiers', async t => {
+  const { root, downloads, blobs, journal } = reportFixture(t);
+  journal.sessions[0].notes = 'private-text';
+  const report = await openReport(root);
+  setPhotos(report, false);
+  await flush();
+  assert.deepEqual(downloads, []);
+  assert.equal(savePage(report).textContent, 'Save page without photos');
+  assert.deepEqual(report.querySelectorAll('figcaption').map(node => node.textContent), [
+    'Jan 8, 2026 · Dry', 'Apr 9, 2026 · Wet · No photo', 'Jul 8, 2026 · Baseline · Dry',
+  ]);
+  const preview = report.one('article').outerHTML;
+  savePage(report).click();
   await flush();
   const html = await blobs.get(downloads[0]).text();
   assert.ok(html.includes(preview));
   assert.match(html, /Custom angle 1/);
   assert.doesNotMatch(html, /jan-custom|11111111|private-text|Crown|<script|<img|blob:|https?:/);
-  dialog.button('Close').click();
-  assert.equal(blobs.size, 0);
 });
 
-test('photo opt-in re-encodes only cited versions, with original report numbers and dates', async t => {
+test('the page re-encodes only cited versions, with original report numbers and dates', async t => {
   const { root, downloads, copies, blobs, inputs } = reportFixture(t, {
     sessionIds: ['jul', 'jan'], views: [custom], photoIds: ['archived', 'jul-custom'],
     photoNumbers: { archived: 3, 'jul-custom': 4 },
   });
-  root.button('Export').click();
-  const dialog = root.one('dialog');
-  const include = dialog.one('input');
-  include.checked = true;
-  include.change('on');
-  assert.ok(dialog.one('.primary').disabled);
+  const report = await openReport(root);
+  inputs.length = 0;
+  assert.ok(savePage(report).disabled);
   await flush();
-  assert.deepEqual(inputs, ['archived', 'jul-custom']);
-  assert.deepEqual(dialog.querySelectorAll('img').map(img => img.src), copies);
-  assert.equal(dialog.one('.primary').textContent, 'Download with photos');
+  assert.deepEqual(new Set(inputs), new Set(['archived', 'jul-custom']));
+  assert.deepEqual(report.querySelectorAll('img').map(img => img.src), copies);
+  assert.equal(savePage(report).textContent, 'Save page with photos');
   assert.deepEqual(downloads, []);
-  dialog.one('.primary').click();
+  savePage(report).click();
   await flush();
   const html = await blobs.get(downloads[0]).text();
-  assert.match(html, /Dec 23, 2025 · damp · P3 · Earlier photo version/);
-  assert.match(html, /Jul 8, 2026 · Baseline · dry · P4 · Current photo/);
+  assert.match(html, /Dec 23, 2025 · Damp · P3 · Earlier photo version/);
+  assert.match(html, /Jul 8, 2026 · Baseline · Dry · P4/);
   assert.doesNotMatch(html, /Jan 8|Apr 9|archived|jul-custom|Crown/);
   for (const copy of copies) assert.ok(html.includes(copy));
 });
 
-test('a changed gap blocks export after review even while confirming the current vault', async t => {
+test('a changed gap blocks saving even while confirming the current vault', async t => {
   const { root, downloads, ctx, journal } = reportFixture(t);
   const gate = Promise.withResolvers();
   ctx.assertCurrent = () => gate.promise;
-  root.button('Export').click();
+  root.button('Share').click();
   await flush();
   const dialog = root.one('dialog');
   dialog.one('.primary').click();
@@ -329,66 +423,58 @@ test('a changed gap blocks export after review even while confirming the current
   gate.resolve();
   await flush();
   assert.deepEqual(downloads, []);
-  assert.equal(dialog.one('article'), undefined);
+  assert.equal(dialog.one('img'), undefined);
   assert.ok(dialog.one('.primary').disabled);
 });
 
-test('closing a preview cancels a pending download and supports a fresh review', async t => {
+test('closing cancels a pending save and supports a fresh one', async t => {
   const { root, ctx, downloads, controller } = reportFixture(t);
   const gate = Promise.withResolvers();
   ctx.assertCurrent = () => gate.promise;
-  root.button('Export').click();
+  root.button('Share').click();
   await flush();
-  root.one('.primary').click();
+  root.one('dialog').one('.primary').click();
   root.button('Close').click();
   gate.resolve();
   await flush();
   assert.deepEqual(downloads, []);
-  root.button('Export').click();
+  root.button('Share').click();
   await flush();
-  root.one('.primary').click();
+  root.one('dialog').one('.primary').click();
   controller.abort();
   await flush();
   assert.deepEqual(downloads, []);
 });
 
-test('unchecking photos discards a late bitmap and downloads only the new preview', async t => {
+test('unchecking photos discards a late bitmap and saves only the new preview', async t => {
   const { root, downloads, blobs } = reportFixture(t);
+  const report = await openReport(root);
   const gate = Promise.withResolvers();
   let released = false;
   globalThis.createImageBitmap = () => gate.promise;
-  root.button('Export').click();
-  const dialog = root.one('dialog');
-  const include = dialog.one('input');
-  include.checked = true;
-  include.change('on');
-  include.checked = false;
-  include.change('off');
+  setPhotos(report, true);
+  setPhotos(report, false);
   gate.resolve({ close() { released = true; } });
   await flush();
   assert.ok(released);
-  dialog.one('.primary').click();
+  savePage(report).click();
   await flush();
   assert.doesNotMatch(await blobs.get(downloads[0]).text(), /<img|data:image/);
 });
 
-test('a decode failure cannot download a partial report and unchecking photos restores the text preview', async t => {
+test('a decode failure cannot save a partial file and leaving photos out still works', async t => {
   const { root, downloads } = reportFixture(t);
   globalThis.createImageBitmap = async () => { throw Error('private decode details'); };
-  root.button('Export').click();
-  const dialog = root.one('dialog');
-  const include = dialog.one('input');
-  include.checked = true;
-  include.change('on');
+  const report = await openReport(root);
   await flush();
-  assert.equal(dialog.one('article'), undefined);
-  assert.ok(dialog.one('.primary').disabled);
-  assert.doesNotMatch(dialog.outerHTML, /private decode details/);
-  include.checked = false;
-  include.change('off');
+  assert.equal(report.one('article'), undefined);
+  assert.ok(savePage(report).disabled);
+  assert.ok(root.one('dialog').one('.primary').disabled);
+  assert.doesNotMatch(root.one('dialog').outerHTML, /private decode details/);
+  setPhotos(report, false);
   await flush();
-  assert.ok(dialog.one('article'));
-  assert.equal(dialog.one('.primary').disabled, false);
+  assert.ok(report.one('article'));
+  assert.equal(savePage(report).disabled, false);
   assert.deepEqual(downloads, []);
 });
 
@@ -405,7 +491,7 @@ for (const [name, change] of [
     root.button('Review').click();
     root.button('Review with AI').click();
     root.button('Ask in chat').click();
-    root.button('Export').click();
+    root.button('Share').click();
     assert.equal(root.one('dialog'), undefined);
     assert.deepEqual(navigation, []);
     assert.equal(notices.length, 3);
@@ -425,24 +511,24 @@ test('a changed same-ID archived Blob blocks export even after a successful prev
   const { root, journal, downloads } = reportFixture(t, {
     sessionIds: ['jan'], views: [custom], photoIds: ['archived'], photoNumbers: { archived: 3 },
   });
-  root.button('Export').click();
+  const report = await openReport(root);
   await flush();
   assert.ok(root.one('article'));
   journal.sessions[0].history[0].photo.blob = photo('archived').blob;
-  root.one('.primary').click();
+  savePage(report).click();
   await flush();
   assert.deepEqual(downloads, []);
   assert.equal(root.one('article'), undefined);
-  assert.ok(root.one('.primary').disabled);
+  assert.ok(savePage(report).disabled);
 });
 
 test('a rendered label change blocks export even when the selected raw name did not change', async t => {
   const { root, journal, downloads } = reportFixture(t);
-  root.button('Export').click();
+  const report = await openReport(root);
   await flush();
   assert.ok(root.one('article'));
   journal.prefs.custom.unshift({ id: 'custom-22222222-2222-4222-8222-222222222222', label: 'Crown' });
-  root.one('.primary').click();
+  savePage(report).click();
   await flush();
   assert.deepEqual(downloads, []);
   assert.equal(root.one('article'), undefined);
@@ -534,7 +620,7 @@ test('temporarily clearing angles or dates keeps the chosen mode and split posit
   root.button('+').click();
   angle.checked = false;
   choices.dispatchEvent(new Event('change'));
-  assert.ok(mode.hidden && root.button('Export').disabled);
+  assert.ok(mode.hidden && root.button('Share').disabled);
   assert.equal(root.one('.compare-results').style['--zoom'], '1');
   angle.checked = true;
   choices.dispatchEvent(new Event('change'));
@@ -558,13 +644,13 @@ test('a missing cited version cannot silently turn a saved comparison into a par
   assert.ok(root.one('.compare-empty'));
   assert.ok(root.button('Back to Trends'));
   assert.equal(root.one('img'), undefined);
-  assert.equal(root.button('Export'), undefined);
+  assert.equal(root.button('Share'), undefined);
 });
 
 test('a changed pin blocks an export that would label the old reference as current', t => {
   const { root, journal, notices } = fixture(t);
   journal.prefs.baseline = 'jan';
-  root.button('Export').click();
+  root.button('Share').click();
   assert.equal(root.one('dialog'), undefined);
   assert.match(notices.at(-1), /Refresh/);
 });
@@ -582,12 +668,13 @@ test('same-day archived versions stay distinguishable in the picker, split, prev
   root.one('select').change('split');
   assert.deepEqual(root.querySelectorAll('strong').map(n => n.textContent), labels.toReversed());
   assert.equal(journal.prefs.baseline, 'jul');
-  root.button('Export').click();
+  const report = await openReport(root);
+  setPhotos(report, false);
   await flush();
   assert.deepEqual(root.one('article').querySelectorAll('figcaption').map(n => n.textContent), [
-    labels[0] + ' · damp · Earlier photo version', labels[1] + ' · Baseline · damp · Earlier photo version',
+    labels[0] + ' · Damp · Earlier photo version', labels[1] + ' · Baseline · Damp · Earlier photo version',
   ]);
-  root.one('.primary').click();
+  savePage(report).click();
   await flush();
   const html = await blobs.get(downloads[0]).text();
   for (const label of labels) assert.ok(html.includes(label));
@@ -598,20 +685,16 @@ test('download rechecks the visible photo choice after the journal check, even w
   const { root, downloads, ctx, blobs } = reportFixture(t);
   const gate = Promise.withResolvers();
   ctx.assertCurrent = () => gate.promise;
-  root.button('Export').click();
-  const dialog = root.one('dialog');
-  const include = dialog.one('input');
-  include.checked = true;
-  include.change('on');
+  const report = await openReport(root);
   await flush();
-  assert.equal(dialog.querySelectorAll('img').length, 2);
-  dialog.one('.primary').click();
-  include.checked = false;
+  assert.equal(report.querySelectorAll('img').length, 2);
+  savePage(report).click();
+  report.one('input').checked = false;
   gate.resolve();
   await flush();
   assert.deepEqual(downloads, []);
-  assert.equal(dialog.querySelectorAll('img').length, 0);
-  dialog.one('.primary').click();
+  assert.equal(report.querySelectorAll('img').length, 0);
+  savePage(report).click();
   await flush();
   assert.doesNotMatch(await blobs.get(downloads[0]).text(), /<img|data:image/);
 });
@@ -630,18 +713,6 @@ test('timeline pauses for zoom and for returning to the full photo', t => {
   t.mock.timers.tick(1500);
   assert.equal(date.valueAsNumber, 1);
   assert.ok(root.button('Play'));
-});
-
-test('a checkbox restored without explicit opt-in cannot add photo copies to a report', async t => {
-  const { root, downloads, inputs } = reportFixture(t);
-  root.button('Export').click();
-  const dialog = root.one('dialog');
-  dialog.one('input').checked = true;
-  await flush();
-  assert.deepEqual(inputs, []);
-  assert.ok(!dialog.one('input').checked);
-  assert.deepEqual(downloads, []);
-  assert.equal(dialog.querySelectorAll('img').length, 0);
 });
 
 test('a review detour restores the chosen dates, angle and paused timeline without retaining photo data', t => {
@@ -678,7 +749,7 @@ test('a changed journal does not silently restore a different photo or a survivi
   const release = mountCompare(root, ctx);
   assert.ok(root.button('Dates · 0'));
   assert.equal(root.one('img'), undefined);
-  assert.ok(root.button('Export').disabled);
+  assert.ok(root.button('Share').disabled);
   assert.ok(root.querySelectorAll('p').some(n => /changed/.test(n.textContent)));
   release();
 });
@@ -715,7 +786,7 @@ test('manual sync refresh uses the live comparison and its old revision, never t
   ctx.revision = 4;
   const release = mountCompare(root, ctx);
   assert.ok(root.button('Dates · 0'));
-  assert.ok(root.button('Export').disabled);
+  assert.ok(root.button('Share').disabled);
   assert.ok(root.button('Review').disabled);
   assert.equal(root.one('img'), undefined);
   release();
