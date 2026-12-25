@@ -1,0 +1,308 @@
+import { button, checkbox, element, panel } from './ai-ui.mjs'
+import { photoCaption, photoReview } from './ai-photos.mjs'
+import { OPENAI_ENDPOINT, postOpenAI, usageSummary } from './ai-provider.mjs'
+import { isCurrent, reviewControls, sessionFor, trackRequest } from './ai-settings.mjs'
+import {
+  MAX_IMAGES, MAX_OUTPUT, MAX_PRIOR, MAX_QUESTION, checkPhotos, photoChoices, prepareChat, readChat,
+} from './chat-request.mjs'
+
+const emptyChat = () => ({ draft: '', turns: [], notice: '' })
+const count = (n, noun) => n + ' ' + noun + (n === 1 ? '' : 's')
+
+function exchange(turn) {
+  const item = element('article', '', 'chat-exchange')
+  item.append(element('p', turn.question, 'chat-question'))
+  if (turn.sources.length) item.append(element('p', turn.sources.join('\n'), 'hint chat-text'))
+  item.append(element('h3', turn.demo ? 'Sample reply' : 'Hair Stills · OpenAI'),
+    element('p', turn.answer, 'chat-text'), element('p', turn.usage, 'hint'))
+  return item
+}
+
+export function mountChat(root, ctx) {
+  if (ctx.signal?.aborted) return () => {}
+  const session = sessionFor(ctx)
+  let chat = session.chat ??= emptyChat()
+  const page = element('div', '', 'stack chat-page')
+  root.append(page)
+  const selected = new Set()
+  const previous = new Set()
+  const framing = new Map()
+  const settings = { model: session.model, effort: session.effort }
+  let active = true
+  let review
+  const current = () => active && isCurrent(ctx, session) && session.chat === chat
+
+  function resetContext() {
+    selected.clear()
+    previous.clear()
+    framing.clear()
+  }
+
+  function closeReview() {
+    if (!review) return
+    review.controller.abort()
+    review.controls.clear()
+    review.copies.clear()
+    review.prepared = null
+    review = null
+  }
+
+  function compose(focus) {
+    closeReview()
+    if (!current()) {
+      resetContext()
+      page.replaceChildren(element('p', 'Your account changed. Reopen Chat.'))
+      return
+    }
+    const header = element('header', '', 'ai-heading')
+    header.append(element('h1', 'Temporary chat'), element('p', ctx.demo
+      ? 'Try a fictional reply offline. Nothing leaves this device.'
+      : 'Ask about photo quality, matching angles or preparing for a visit. Replies use a set of photo tips and cannot diagnose or recommend treatment.'))
+    const conversation = element('div', '', 'stack chat-thread')
+    for (const turn of chat.turns) conversation.append(exchange(turn))
+    conversation.hidden = !chat.turns.length
+
+    const composer = element('section', '', 'panel ai-panel')
+    const label = element('label', '', 'ai-field')
+    const input = element('textarea')
+    Object.assign(input, { rows: 3, value: chat.draft, maxLength: MAX_QUESTION, autocomplete: 'off', spellcheck: false,
+      placeholder: 'How can I repeat a crown photo?' })
+    label.append(element('span', 'Your question'), input)
+    const choices = element('details', '', 'ai-details')
+    const summary = element('summary')
+    const status = element('p', chat.notice, 'ai-status')
+    status.setAttribute('role', 'status')
+    const next = button('Review before sending', () => {
+      if (!page.contains(next)) return
+      if (!current()) return compose()
+      if (!input.value.trim()) { input.focus(); return }
+      if (/sk-[a-zA-Z0-9_-]{20,}/.test(input.value)) {
+        status.textContent = 'Remove the project key from your question. Key entry is separate.'
+        return
+      }
+      chat.draft = input.value
+      const photos = [...selected].map((photo, index) => ({ ...photo, ref: 'p' + (index + 1) }))
+      try { checkPhotos(ctx.get(), photos) } catch {
+        resetContext()
+        chat.notice = 'A photo changed. Select your context again.'
+        compose('question')
+        return
+      }
+      openReview(chat.draft, chat.turns.filter(turn => previous.has(turn)), photos)
+    }, 'primary')
+    const reset = button('Remove context', () => {
+      resetContext()
+      compose('question')
+    })
+    function update() {
+      summary.textContent = selected.size || previous.size
+        ? 'Context · ' + count(selected.size, 'photo') + ' · ' + count(previous.size, 'exchange')
+        : 'Add context · No photos or earlier messages'
+      reset.hidden = !selected.size && !previous.size
+      next.disabled = !input.value.trim()
+    }
+    input.addEventListener('input', () => {
+      if (!current() || !page.contains(input)) return
+      chat.draft = input.value
+      update()
+    })
+    choices.append(summary)
+    function option(text, item, set, limit) {
+      const field = checkbox(text, set.has(item), checked => {
+        if (checked && set.size >= limit) {
+          field.input.checked = false
+          status.textContent = 'Choose up to ' + limit + (set === selected ? ' photos.' : ' earlier exchanges.')
+          return
+        }
+        if (checked) set.add(item)
+        else set.delete(item)
+        update()
+      })
+      return field.label
+    }
+    if (chat.turns.length) {
+      choices.append(element('h3', 'Earlier exchanges'), element('p',
+        'Choose up to three. Each includes your question and reply text only. The text may mention earlier photos.', 'hint'))
+      const list = element('div', '', 'chat-list')
+      for (const [index, turn] of chat.turns.entries())
+        list.append(option((index + 1) + ' · ' + turn.question, turn, previous, MAX_PRIOR))
+      choices.append(list)
+    }
+    choices.append(element('h3', 'Journal photos'), element('p', 'Choose up to eight versions. You can adjust each crop before sending.', 'hint'))
+    const list = element('div', '', 'ai-choices chat-list')
+    const photos = photoChoices(ctx.get())
+    for (const photo of photos) {
+      const item = [...selected].find(chosen => chosen.id === photo.id) ?? photo
+      list.append(option(item.title + ' · ' + item.viewName, item, selected, MAX_IMAGES))
+    }
+    if (!photos.length) list.append(element('p', 'No saved check-ins. You can ask without photos.', 'hint'))
+    choices.append(list)
+    const actions = element('div', '', 'row ai-actions')
+    actions.append(next, reset)
+    const clear = button('Clear chat', () => {
+      if (!current() || !page.contains(clear)) return
+      if (clear.textContent === 'Clear chat') {
+        clear.textContent = 'Confirm clear chat and draft'
+        return
+      }
+      chat = session.chat = emptyChat()
+      resetContext()
+      compose('question')
+    }, 'quiet')
+    clear.addEventListener('blur', () => { clear.textContent = 'Clear chat' })
+    const footer = element('div', '', 'hm-heading')
+    footer.append(element('p', 'Kept in memory until you clear, lock or reload. Each new question starts with no context.', 'hint'), clear)
+    composer.append(label, choices, status, actions)
+    page.replaceChildren(header, conversation, composer, footer)
+    update()
+    if (focus === 'answer') {
+      const answer = conversation.children[chat.turns.length - 1]
+      answer.tabIndex = -1
+      answer.focus()
+    } else if (focus === 'question') input.focus()
+  }
+
+  function openReview(question, prior, photos) {
+    const stage = review = { controller: new AbortController(), prepared: null, waiting: false }
+    const live = () => active && review === stage
+    const title = element('h1', ctx.demo ? 'Review sample' : 'Review before sending')
+    title.tabIndex = -1
+    const context = panel('Your question')
+    context.append(element('p', question, 'chat-question'))
+    if (prior.length) {
+      context.append(element('h3', 'Earlier text included'))
+      for (const turn of prior) context.append(element('p', turn.question, 'chat-question'), element('p', turn.answer, 'chat-text'))
+    } else context.append(element('p', 'No earlier messages.', 'hint'))
+    const images = panel('Cropped copies', 'Check for faces and identifying details. Adjust the edges to keep only the area you want to share. The original stays in your journal.')
+    const grid = element('div', '', 'ai-grid')
+    images.append(grid)
+    const status = element('p', '', 'ai-status')
+    status.setAttribute('role', 'status')
+    const details = element('details', '', 'ai-details')
+    const protocol = element('pre')
+    details.append(element('summary', 'Exact request text and format'), protocol)
+    const outgoing = panel('Send directly to OpenAI', 'Includes your question' +
+      (prior.length ? ', the earlier text shown here' : '') +
+      (photos.length ? ' and these JPEG crops with dates and angles. Custom names become temporary angle codes.' : '. No photos or journal data added.'))
+    const controls = stage.controls = reviewControls(ctx, settings, MAX_OUTPUT, refresh, refreshAction)
+    outgoing.append(controls.node, details, element('p', 'Sending authorizes one request and any API charges. Stopping may still incur a charge.'))
+    const send = button(ctx.demo ? 'View sample reply' : 'Send to OpenAI', dispatch, 'primary')
+    const back = button('Cancel', () => { if (live()) cancel() })
+    const actions = element('div', '', 'row ai-actions')
+    actions.append(back, send)
+    const preparePhoto = photoReview(stage, live, refresh)
+    for (const photo of photos) grid.append(preparePhoto(photo, framing, undefined, true))
+    page.replaceChildren(title, context)
+    if (photos.length) page.append(images)
+    if (!ctx.demo) page.append(outgoing)
+    page.append(status, actions)
+    refresh()
+    title.focus()
+
+    function refresh() {
+      if (!live()) return
+      stage.prepared = null
+      send.disabled = true
+      if (stage.copies.size !== photos.length) {
+        protocol.textContent = 'Waiting for your crops.'
+        return
+      }
+      if (!ctx.demo) {
+        try { stage.prepared = prepareChat(question, prior, photos, stage.copies, settings) } catch {
+          status.textContent = 'Check your question, settings and photos.'
+          return
+        }
+        protocol.textContent = OPENAI_ENDPOINT + '\n' + stage.prepared.preview
+      }
+      refreshAction()
+    }
+
+    function refreshAction() {
+      send.disabled = stage.waiting || stage.copies.size !== photos.length ||
+        (!ctx.demo && (!stage.prepared || !controls.ready()))
+    }
+
+    function finish(answer, usage) {
+      chat.turns.push({ question, answer, usage, sources: photos.map(photoCaption), demo: ctx.demo })
+      chat.notice = chat.draft = ''
+      resetContext()
+      compose('answer')
+    }
+
+    async function dispatch() {
+      if (!live() || send.disabled || stage.waiting) return
+      if (document.hidden) return cancel()
+      if (!current() || !controls.current()) return cancel('Your settings or account changed. Reopen Chat.')
+      if (ctx.demo) {
+        finish('Try repeating the same angle in soft light. Center the area and match the camera distance and head tilt.', 'Fictional example · No API request')
+        return
+      }
+      if (!controls.ready() || !stage.prepared) return
+      const prepared = stage.prepared
+      const model = settings.model
+      const key = controls.take()
+      const signal = AbortSignal.any([stage.controller.signal, AbortSignal.timeout(100_000)])
+      stage.waiting = send.disabled = images.inert = true
+      controls.disable(true)
+      back.textContent = 'Stop waiting'
+      back.focus()
+      status.textContent = 'Checking your selection…'
+      function verify() {
+        signal.throwIfAborted()
+        if (!live() || !current() || !controls.current() || stage.prepared !== prepared) throw Error()
+        checkPhotos(ctx.get(), photos)
+      }
+      try {
+        await ctx.assertCurrent()
+        verify()
+        status.textContent = 'Waiting for OpenAI…'
+        const complete = trackRequest(ctx, 'Chat', model)
+        stage.dispatched = true
+        const reply = await postOpenAI(prepared, key, signal)
+        verify()
+        await ctx.assertCurrent()
+        verify()
+        const usage = usageSummary(reply?.usage, model, MAX_OUTPUT)
+        complete(usage)
+        finish(readChat(reply, photos), usage || 'Usage unavailable. Check OpenAI billing.')
+      } catch {
+        if (!live()) return
+        cancel(stage.dispatched
+          ? 'No usable reply. Check your connection, key, model access and OpenAI usage before sending again.'
+          : 'Nothing sent. Reopen Chat and check your account and photo selection.')
+      }
+    }
+  }
+
+  function cancel(message) {
+    if (!review) return
+    chat.notice = message ?? (review.dispatched
+      ? 'Stopped waiting. Check OpenAI usage before sending again.' : 'Nothing sent. Your draft is here.')
+    compose('question')
+  }
+  function escape(event) {
+    if (event.key === 'Escape' && review) {
+      event.preventDefault()
+      cancel()
+    }
+  }
+  function hidden() {
+    if (document.hidden && review && !review.dispatched) cancel()
+  }
+  function cleanup() {
+    if (!active) return
+    active = false
+    if (review?.dispatched) chat.notice = 'Request interrupted. Check OpenAI usage before sending again.'
+    closeReview()
+    resetContext()
+    document.removeEventListener('keydown', escape)
+    document.removeEventListener('visibilitychange', hidden)
+    ctx.signal?.removeEventListener('abort', cleanup)
+    page.remove()
+  }
+  ctx.signal?.addEventListener('abort', cleanup, { once: true })
+  document.addEventListener('keydown', escape)
+  document.addEventListener('visibilitychange', hidden)
+  compose()
+  return cleanup
+}

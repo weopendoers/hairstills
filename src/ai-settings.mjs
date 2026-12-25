@@ -141,7 +141,7 @@ export function mountAISettings(root, ctx) {
   return cleanup
 }
 
-export function reviewControls(ctx, values, limit, change) {
+export function reviewControls(ctx, values, limit, change, keyChanged) {
   const node = element('div', '', 'ai-panel')
   const state = sessionFor(ctx)
   const { keyRevision } = state
@@ -152,7 +152,7 @@ export function reviewControls(ctx, values, limit, change) {
     cost.textContent = pricing(values.model, limit)
     change(values)
   }
-  key.addEventListener('input', refresh)
+  key.addEventListener('input', keyChanged)
   if (!ctx.demo) {
     node.append(modelFields(values, refresh), cost,
       element('p', 'Hair Stills requests store: false. OpenAI may retain data under its API policies. Rates can change. Check billing even after a failed or stopped request.', 'hint'),

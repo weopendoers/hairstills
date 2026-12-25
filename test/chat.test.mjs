@@ -1,0 +1,323 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { all, mountScreen, tick, withText } from './ai-fixture.mjs'
+import { emptyJournal } from '../src/shared.mjs'
+import { mountChat } from '../src/chat.mjs'
+import { clearAISession, mountAISettings } from '../src/ai-settings.mjs'
+import { OPENAI_ENDPOINT } from '../src/ai-provider.mjs'
+import { checkPhotos, photoChoices, prepareChat, readChat } from '../src/chat-request.mjs'
+
+const key = 'sk-fictional-chat-key-000000'
+const jpeg = marker => 'data:image/jpeg;base64,/9j/' + Buffer.from(marker).toString('base64')
+const custom = 'custom-PRIVATE'
+const photo = marker => ({ id: 'PRIVATE-' + marker, blob: Object.assign(
+  new Blob(['SOURCE_PRIVATE_' + marker], { type: 'image/jpeg' }), { marker, name: 'PRIVATE_NAME.jpg' }) })
+
+function fixture() {
+  const journal = emptyJournal()
+  journal.prefs.custom = [{ id: custom, label: 'PRIVATE_LABEL' }]
+  journal.sessions = [
+    { id: 'PRIVATE_1', date: '2026-03-12', created: 11, condition: 'wet', notes: 'PRIVATE_NOTE',
+      photos: { crown: photo('NEW'), [custom]: photo('ZOOM') },
+      history: [{ view: 'crown', date: '2026-01-05', photo: photo('OLD'), condition: 'dry' }] },
+    { id: 'PRIVATE_2', date: '2026-03-12', created: 22, photos: { crown: photo('OTHER') } },
+    { id: 'PRIVATE_3', date: '2026-01-04', created: 1, photos: { front: photo('BEFORE') } },
+    { id: 'PRIVATE_4', date: '2026-01-06', created: 2, photos: { crown: photo('AFTER') } },
+  ]
+  journal.draft = { notes: 'PRIVATE_DRAFT' }
+  journal.reports = [{ text: 'PRIVATE_REPORT' }]
+  return journal
+}
+const envelope = text => ({
+  status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text }] }],
+  usage: { input_tokens: 345, output_tokens: 22, total_tokens: 367 },
+})
+const reply = (fields = {}) => Response.json(envelope(JSON.stringify({ tips: ['framing'], ...fields })))
+const mount = (t, options) => mountScreen(t, mountChat, { initial: fixture(), ...options })
+const find = (root, tag) => all(root, node => node.tag === tag)[0]
+const action = (root, name) => withText(root, 'button', name)
+const text = root => all(root, node => !!node.textContent).map(node => node.textContent).join('\n')
+function type(node, value) {
+  node.value = value
+  node.dispatchEvent(new Event('input'))
+}
+function toggle(root, label, checked = true) {
+  const option = all(root, node => node.tag === 'label' && node.children.some(child => child.textContent.includes(label)))[0]
+  assert.ok(option, 'Missing option ' + label)
+  const input = option.children[0]
+  input.checked = checked
+  input.dispatchEvent(new Event('change'))
+}
+function review(root, question = 'QUESTION_ONE') {
+  type(find(root, 'textarea'), question)
+  action(root, 'Review before sending').click()
+}
+function authorize(root) {
+  type(all(root, node => node.type === 'password')[0], key)
+  const send = action(root, 'Send to OpenAI')
+  assert.equal(send.disabled, false)
+  send.click()
+  return send
+}
+
+test('each reviewed send discloses exactly the selected versions, message and optional prior text', async t => {
+  const requests = []
+  const aiSession = {}
+  const { root, drawing, saves } = mount(t, { aiSession, fetchMock: async (url, options) => {
+    requests.push({ url, options })
+    return requests.length === 1 ? reply({ p1: 'glare', p2: 'partial' }) : reply()
+  } })
+  toggle(root, 'Earlier 1')
+  toggle(root, 'PRIVATE_LABEL')
+  toggle(root, 'check-in 2')
+  toggle(root, 'check-in 2', false)
+  review(root)
+  assert.ok(action(root, 'Send to OpenAI').disabled)
+  await tick()
+  assert.equal(requests.length, 0)
+  assert.deepEqual(drawing.map(row => row.slice(0, 4)), [[0, 0, 1000, 563], [0, 0, 1000, 563]])
+  const images = all(root, node => node.tag === 'img').map(node => node.src)
+  assert.deepEqual(images, [jpeg('OLD'), jpeg('ZOOM')])
+  const preview = JSON.parse(find(root, 'pre').textContent.slice(OPENAI_ENDPOINT.length))
+  const send = authorize(root)
+  send.click()
+  await tick()
+  assert.equal(requests.length, 1)
+  const { url, options } = requests[0]
+  assert.equal(url, OPENAI_ENDPOINT)
+  assert.deepEqual(options.headers, { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' })
+  assert.deepEqual([options.credentials, options.cache, options.referrerPolicy, options.redirect],
+    ['omit', 'no-store', 'no-referrer', 'error'])
+  const body = JSON.parse(options.body)
+  assert.equal(body.store, false)
+  assert.deepEqual(Object.keys(body).sort(), ['input', 'instructions', 'max_output_tokens', 'model', 'reasoning', 'store', 'text'])
+  assert.equal(body.input.length, 1)
+  const [context, ...parts] = body.input[0].content
+  assert.deepEqual(JSON.parse(context.text), { question: 'QUESTION_ONE', photos: [
+    { ref: 'p1', date: '2026-01-05', angle: 'crown' }, { ref: 'p2', date: '2026-03-12', angle: 'custom-1' },
+  ] })
+  assert.deepEqual(parts.filter(part => part.type === 'input_image').map(item => item.image_url), images)
+  for (const part of parts) if (part.image_url) part.image_url = '[JPEG shown above]'
+  assert.deepEqual(preview, body)
+  for (const marker of [key, 'PRIVATE', '2026-01-04', '2026-01-06', jpeg('NEW'), jpeg('OTHER')])
+    assert.equal(options.body.includes(marker), false)
+  assert.match(text(root), /P1 · Glare/)
+  assert.match(text(root), /345 input tokens/)
+  assert.equal(JSON.stringify(aiSession), '{}')
+
+  toggle(root, '1 · QUESTION_ONE')
+  review(root, 'QUESTION_TWO')
+  authorize(root)
+  await tick()
+  const second = JSON.parse(requests[1].options.body).input[0].content
+  assert.equal(second.length, 1)
+  const followup = JSON.parse(second[0].text)
+  assert.equal(followup.question, 'QUESTION_TWO')
+  assert.deepEqual(followup.exchanges.map(turn => turn.question), ['QUESTION_ONE'])
+  assert.match(followup.exchanges[0].answer, /Glare/)
+  assert.equal(followup.photos, undefined)
+  toggle(root, '1 · QUESTION_ONE')
+  toggle(root, 'Earlier 1')
+  action(root, 'Remove context').click()
+  review(root, 'ALONE')
+  authorize(root)
+  await tick()
+  assert.deepEqual(JSON.parse(requests[2].options.body).input,
+    [{ role: 'user', content: [{ type: 'input_text', text: '{"question":"ALONE"}' }] }])
+  assert.equal(saves(), 0)
+  assert.equal(aiSession.readAI().usage.length, 3)
+  action(root, 'Clear chat').click()
+  action(root, 'Confirm clear chat and draft').click()
+  assert.doesNotMatch(text(root), /QUESTION|Glare/)
+})
+
+test('cancel, Escape and hidden review keep draft and crop, release the key and never send', async t => {
+  let calls = 0
+  const { root } = mount(t, { fetchMock: () => { calls++ } })
+  toggle(root, 'Earlier 1')
+  for (const how of ['click', 'escape', 'hide']) {
+    review(root)
+    await tick()
+    const trim = all(root, node => node['aria-label'] === 'Trim bottom')[0]
+    const password = all(root, node => node.type === 'password')[0]
+    type(password, key)
+    if (how === 'click') {
+      type(trim, '0')
+      await tick()
+      assert.equal(action(root, 'Send to OpenAI').disabled, true)
+      type(trim, '12')
+      assert.equal(action(root, 'Send to OpenAI').disabled, true)
+      await tick()
+      assert.equal(action(root, 'Send to OpenAI').disabled, false)
+      action(root, 'Cancel').click()
+    } else {
+      assert.equal(Number(trim.value), 12)
+      if (how === 'escape') document.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Escape' }))
+      else {
+        document.hidden = true
+        document.dispatchEvent(new Event('visibilitychange'))
+      }
+    }
+    assert.equal(password.value, '')
+    assert.equal(find(root, 'textarea').value, 'QUESTION_ONE')
+    assert.match(text(root), /1 photo · 0 exchanges/)
+  }
+  assert.equal(calls, 0)
+})
+
+test('exact version guards reject edited, archived, relabeled, substituted and missing evidence', () => {
+  for (const edit of [
+    row => { row.history[0].date = '2026-01-15' },
+    row => { row.history[0].photo = photo('OLD') },
+    row => { row.history[0].view = 'front' },
+    row => { row.history = [] },
+    row => { row.photos.crown = row.history.pop().photo },
+  ]) {
+    const journal = fixture()
+    const earlier = photoChoices(journal).find(item => item.id === 'PRIVATE-OLD')
+    edit(journal.sessions[0])
+    assert.throws(() => checkPhotos(journal, [earlier]), /changed/)
+  }
+})
+
+test('preflight, lock, account change and stop prevent stale dispatch or late replies without retry', async t => {
+  for (const actionName of ['stale', 'removed', 'switch', 'stop', 'lock', 'late-change', 'late-vault']) {
+    await t.test(actionName, async t => {
+      const drive = { connection: { accountId: 'one' } }
+      const aiSession = {}
+      const requests = []
+      const initial = fixture()
+      let checks = 0
+      const { root, controller } = mount(t, { drive, initial, aiSession,
+        assertCurrent: async () => {
+          checks++
+          if (actionName === 'stale' || actionName === 'late-vault' && checks === 2) throw Error('PRIVATE')
+          if (actionName === 'removed') initial.sessions[0].history = []
+          if (actionName === 'switch') drive.connection.accountId = 'two'
+        },
+        fetchMock: (_, options) => new Promise(resolve => requests.push({ resolve, options })),
+      })
+      toggle(root, 'Earlier 1')
+      review(root)
+      await tick()
+      authorize(root)
+      await tick()
+      if (['stale', 'removed', 'switch'].includes(actionName)) assert.equal(requests.length, 0)
+      else {
+        assert.equal(requests.length, 1)
+        if (actionName === 'stop') action(root, 'Stop waiting').click()
+        if (actionName === 'lock') {
+          controller.abort()
+          clearAISession(aiSession)
+          assert.equal(root.children.length, 0)
+        }
+        if (['lock', 'stop'].includes(actionName)) assert.equal(requests[0].options.signal.aborted, true)
+        if (actionName === 'late-change') initial.sessions[0].history = []
+        requests[0].resolve(reply({ p1: 'glare' }))
+        await tick()
+        assert.equal(requests.length, 1)
+      }
+      assert.doesNotMatch(text(root), /Glare|PRIVATE_ERROR/)
+      if (!['lock', 'switch'].includes(actionName)) assert.equal(find(root, 'textarea').value, 'QUESTION_ONE')
+    })
+  }
+})
+
+test('temporary conversation and session key survive navigation only inside one unlocked journal', async t => {
+  const aiSession = {}
+  const drive = { connection: { accountId: 'demo-account-1' } }
+  let calls = 0
+  const options = { aiSession, drive, fetchMock: async (_, init) => {
+    calls++
+    assert.equal(init.headers.Authorization, 'Bearer ' + key)
+    return calls === 1 ? Response.json(envelope('{"tips":["diagnosis"]}')) : reply()
+  } }
+  const settings = mountScreen(t, mountAISettings, options)
+  type(all(settings.root, node => node.type === 'password')[0], key)
+  action(settings.root, 'Use until lock').click()
+  settings.cleanup()
+  const chat = mount(t, options)
+  review(chat.root)
+  assert.equal(all(chat.root, node => node.type === 'password').length, 0)
+  action(chat.root, 'Send to OpenAI').click()
+  await tick()
+  assert.equal(calls, 1)
+  assert.match(text(chat.root), /No usable reply/)
+  assert.equal(find(chat.root, 'textarea').value, 'QUESTION_ONE')
+  action(chat.root, 'Review before sending').click()
+  action(chat.root, 'Send to OpenAI').click()
+  await tick()
+  assert.equal(calls, 2)
+  type(find(chat.root, 'textarea'), 'TEMPORARY')
+  chat.cleanup()
+  const reopened = mount(t, options)
+  assert.match(text(reopened.root), /QUESTION_ONE/)
+  assert.equal(find(reopened.root, 'textarea').value, 'TEMPORARY')
+  reopened.cleanup()
+  drive.connection.accountId = 'demo-account-2'
+  const next = mount(t, options)
+  assert.doesNotMatch(text(next.root), /QUESTION_ONE/)
+  assert.equal(find(next.root, 'textarea').value, '')
+  review(next.root)
+  assert.equal(all(next.root, node => node.type === 'password').length, 1)
+})
+
+test('chat rejects unsupported prose, references, duplicate keys and malformed replies', () => {
+  const photos = [{ ref: 'p1' }]
+  for (const body of [
+    '', 'null', '[]', '{"tips":[]}', '{"tips":["focus"]}', '{"tips":["focus"],"p1":"glare","p2":"clear"}',
+    '{"tips":["focus"],"p1":"diagnosis"}', '{"tips":["focus","focus"],"p1":"glare"}',
+    '{"tips":["__proto__"],"p1":"clear"}', '{"tips":["focus"],"p1":["clear"]}',
+    '{"tips":["focus"],"p1":"glare","p1":"clear"}', '{"tips":["focus"],"p1":"glare","p\\u0031":"clear"}',
+    '{"tips":["focus"],"p1":"glare","text":"PRIVATE"}',
+  ]) assert.throws(() => readChat(envelope(body), photos), /unsupported/)
+  assert.match(readChat(envelope('{"tips":["focus"],"p1":"clear"}'), photos), /P1/)
+  assert.throws(() => prepareChat('Question', [], photos, new Map(), { model: 'unknown', effort: 'low' }))
+})
+
+test('offline demo handles fictional crops without credentials, provider calls or journal writes', async t => {
+  let calls = 0
+  const { root, saves } = mount(t, { demo: true, fetchMock: () => { calls++ } })
+  toggle(root, 'Earlier 1')
+  review(root)
+  await tick()
+  assert.equal(all(root, node => node.type === 'password').length, 0)
+  assert.equal(action(root, 'Send to OpenAI'), undefined)
+  action(root, 'View sample reply').click()
+  assert.match(text(root), /Sample reply/)
+  assert.equal(calls, 0)
+  assert.equal(saves(), 0)
+})
+
+test('hiding the review during preflight cancels dispatch and retains the draft', async t => {
+  let calls = 0
+  const { root } = mount(t, {
+    assertCurrent: async () => {
+      document.hidden = true
+      document.dispatchEvent(new Event('visibilitychange'))
+    },
+    fetchMock: () => { calls++ },
+  })
+  review(root)
+  authorize(root)
+  await tick()
+  assert.equal(calls, 0)
+  assert.equal(find(root, 'textarea').value, 'QUESTION_ONE')
+  assert.match(text(root), /Nothing sent/)
+})
+
+test('clearing the shared session key invalidates an already open review', async t => {
+  const aiSession = {}
+  let calls = 0
+  const options = { aiSession, fetchMock: () => { calls++ } }
+  const settings = mountScreen(t, mountAISettings, options)
+  type(all(settings.root, node => node.type === 'password')[0], key)
+  action(settings.root, 'Use until lock').click()
+  const { root } = mount(t, options)
+  review(root)
+  action(settings.root, 'Clear key').click()
+  action(root, 'Send to OpenAI').click()
+  await tick()
+  assert.equal(calls, 0)
+  assert.equal(find(root, 'textarea').value, 'QUESTION_ONE')
+})

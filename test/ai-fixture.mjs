@@ -57,25 +57,27 @@ export function mountScreen(t, mount, {
   const root = new TestNode('main')
   const controller = new AbortController()
   const drawing = []
-  const document = {
+  const document = Object.assign(new EventTarget(), {
     activeElement: null,
     createElement(tag) {
       const node = new TestNode(tag)
       if (tag === 'canvas') {
-        let covered = false
+        let covered = false, marker
         node.getContext = () => ({
-          drawImage(_source, ...pixels) { drawing.push(pixels) },
+          drawImage(source, ...pixels) { marker = source.blob?.marker; drawing.push(pixels) },
           fillRect(...area) { covered = true; drawing.push(area) },
         })
-        node.toDataURL = () => jpeg(covered ? 'COVERED_COPY' : 'CLEAR_COPY')
+        node.toDataURL = () => jpeg(covered ? 'COVERED_COPY' : marker || 'CLEAR_COPY')
       }
       return node
     },
-  }
+  })
   const mocks = {
     document,
-    createImageBitmap: async () => ({ width: 1000, height: 750, close() {} }),
+    createImageBitmap: async blob => ({ blob, width: 1000, height: 750, close() {} }),
   }
+  let cleanup
+  t.after(() => cleanup?.())
   for (const [name, mock] of Object.entries(mocks)) {
     const descriptor = Object.getOwnPropertyDescriptor(globalThis, name)
     Object.defineProperty(globalThis, name, { configurable: true, value: mock })
@@ -85,7 +87,7 @@ export function mountScreen(t, mount, {
     })
   }
   t.mock.method(globalThis, 'fetch', fetchMock ?? (() => assert.fail('External transport called')))
-  const cleanup = mount(root, {
+  cleanup = mount(root, {
     aiSession, drive,
     get: () => journal, demo, signal: controller.signal, assertCurrent,
     options, go,
@@ -96,6 +98,5 @@ export function mountScreen(t, mount, {
       saves++
     },
   })
-  t.after(cleanup)
   return { root, drawing, controller, cleanup, journal: () => journal, saves: () => saves }
 }

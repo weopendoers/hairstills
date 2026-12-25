@@ -717,6 +717,9 @@ export function mountAI(root, ctx) {
       model = next.model
       effort = next.effort
       refreshReview(true)
+    }, () => {
+      consent.input.checked = false
+      refreshAction()
     })
     const finish = (findings, usage, demo) => showResult({
       plan, copies: new Map(review.copies), findings, usage, demo, previous, local: onlyLimits && !demo,

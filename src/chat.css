@@ -1,0 +1,13 @@
+.chat-page { max-width: 780px; margin-inline: auto; }
+.chat-page textarea { width: 100%; resize: vertical; font-size: max(16px, 1rem); font-weight: 400; }
+.chat-page .ai-panel { grid-template-columns: minmax(0, 1fr); }
+.chat-page .ai-details > summary { min-height: 44px; overflow-wrap: anywhere; }
+.chat-page .ai-details > h3 { margin-block: 12px 4px; }
+.chat-list { display: grid; gap: 8px; max-height: 265px; overflow: auto; padding: 5px; margin-top: 6px; }
+.chat-exchange { display: grid; min-width: 0; gap: 8px; scroll-margin-top: 16px; }
+.chat-exchange h3 { margin-top: 6px; font-size: .95rem; }
+.chat-text, .chat-question { white-space: pre-wrap; color: var(--ink); overflow-wrap: anywhere; }
+.chat-question { background: var(--mint); border-radius: 16px 16px 4px 16px; padding: 10px 16px; }
+.chat-thread .chat-question { max-width: 90%; justify-self: end; }
+.chat-thread .chat-text { max-width: 64ch; }
+.chat-page .ai-status { overflow-wrap: anywhere; }
