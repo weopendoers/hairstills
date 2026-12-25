@@ -270,6 +270,7 @@ function backupDetails(root, ctx, signal, summaries) {
       }
     } finally {
       working.delete(vault)
+      ctx.refreshUpdates()
       for (const control of controls) control.disabled = false
     }
   }

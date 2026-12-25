@@ -508,6 +508,7 @@ function enter(vault,journal,connection,resumeSync=false){
         if(!refreshIdleJournal())renderJournalNotice()
       },
     })
+    current.sync.subscribe(updates.refreshBlock,lifetime.signal)
     if(current.privateData){
       let last
       current.sync.subscribe(()=>{
@@ -691,7 +692,10 @@ function showPage(page,options){
     privateData:current.privateData,openPrivateData:root=>mountPrivateData(root,ctx),
     openBackupImport:root=>mountBackupImport(root,ctx),
     checkUpdate:()=>updates.check({manual:true}),updateNow:updates.updateNow,whatsNew,
-    getUpdates:()=>updateState,refreshUpdates:renderUpdates,
+    getUpdates:()=>updateState,refreshUpdates:()=>{
+      updates.refreshBlock()
+      renderUpdates()
+    },
     notify:text=>{if(!signal.aborted)notify(text)},
     go:(destination,options)=>{
       if(signal.aborted)return

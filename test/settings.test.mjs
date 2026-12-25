@@ -176,7 +176,10 @@ test('backup request, verified file and safe failures have distinct receipts, wi
 test('new writes and leaving during a download both prevent stale data from being released', async t => {
   const gate = Promise.withResolvers()
   const vault = { backup: () => gate.promise }
-  const { byId, ctx, link, button, root } = page(t, { section: 'backups', vault })
+  const busyAtRefresh = []
+  const { byId, ctx, link, button, root } = page(t, {
+    section: 'backups', vault, refreshUpdates: () => busyAtRefresh.push(settingsBusy(vault)),
+  })
   await ctx.update(journal => { journal.draft = null })
   await button('Download CSV').click()
   assert.match(plain(root), /journal changed/i)
@@ -186,9 +189,11 @@ test('new writes and leaving during a download both prevent stale data from bein
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(settingsBusy(vault), true)
   link('AI settings').click()
+  busyAtRefresh.length = 0
   gate.resolve(new Blob(['fixture']))
   await pending
   assert.equal(settingsBusy(vault), false)
+  assert.deepEqual(busyAtRefresh, [false])
   assert.equal(document.downloads.length, 0)
 })
 
