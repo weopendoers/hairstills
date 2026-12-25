@@ -2,6 +2,10 @@
 
 These are browser modules. The host owns navigation, Google account selection, update deferral and sync. Password and device verification run locally. Changing a linked journal password also checks Drive and syncs an encrypted version. Keep the sample in memory and skip all access controls there.
 
+## Entry screens
+
+The [entry view](../src/entry.mjs) shows a storage choice on first use. Returning users unlock the selected journal directly. **Google Drive & other options** gathers manual connection, other saved journals and the sample. After sign-in, **Drive options** opens automatically if the password does not match. The sample and storage controls stay out of the connected form. Builds without Google keep local setup, offline unlock and file recovery.
+
 ## New journals
 
 Mount [mountPassword](../src/access.mjs) in an empty element outside any form. Use a fresh view signal and provide a Back button. Abort on exit. The returned function also cleans up synchronously.
@@ -33,7 +37,7 @@ The optional offline exchange uses a separate sign-in proof. The service encrypt
 
 ## Repair saved photos
 
-Keep your site data. If a saved photo fails verification, sign in with the linked Google account, enter the journal password and choose **Repair from Drive**. Alternatively select an encrypted backup of this journal and choose **Repair from backup file**. Use the current journal password. A Drive repair reads the confirmed sync version or, after an interrupted restore, an exact version in the verified account slot. It makes no Drive changes. Normal sync resumes after unlock if enabled.
+Keep your site data. If a saved photo fails verification, sign in with the linked Google account, enter the journal password and choose **Repair from Drive**. Alternatively expand **Use a backup file** if shown, select an encrypted backup of this journal and choose **Repair from backup file**. **Back to unlock** returns to the existing password field. Use the current journal password. A Drive repair reads the confirmed sync version or, after an interrupted restore, an exact version in the verified account slot. It makes no Drive changes. Normal sync resumes after unlock if enabled.
 
 Hair Stills verifies both manifests and every source photo. It replaces only unreadable or invalid photos with matching authenticated objects in a single transaction. The original journal revision, local edits, photo history, drafts, device unlock and sync settings stay in place. If no single version contains all the required photos, keep this browser intact. Try another encrypted backup or **Restore a separate copy from Drive** to inspect a saved version with sync off. The separate copy may lack local edits.
 
@@ -54,7 +58,7 @@ Open your journal with its current password or a passkey you previously set up o
 
 1. Finish any pending changes. Use **Get HD** for photos you need at full quality.
 2. In **Settings → Journal access → Save a copy with a new password**, choose and confirm your new password. Download the encrypted copy. This creates a separate journal with a fresh identity. Your existing device, original backups and Drive journal keep their old credentials.
-3. In a fresh profile choose **Restore an encrypted backup** and enter the new password. Verify check-ins, earlier photos, drafts, notes and reports. Keep the original until you have checked every item you need.
+3. In a fresh profile choose **Restore a backup** and enter the new password. Verify check-ins, earlier photos, drafts, notes and reports. Keep the original until you have checked every item you need.
 
 The copy includes photos at the quality stored locally and preserves references to existing JPEG exports. It excludes device credentials, sync checkpoints, private chat history and API keys. Restoring the copy leaves sync off. It cannot be merged into the original with **Add from a backup**. Enabling sync later starts a separate history. Keep the password you used for earlier backups.
 

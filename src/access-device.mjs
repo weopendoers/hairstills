@@ -98,7 +98,7 @@ export function mountDeviceSettings(container, ctx) {
             operation.addEventListener('abort', release, { once: true })
             link.click()
             void privateData?.record('backup')
-            result.textContent = 'Download requested. In a fresh browser profile, choose Restore an encrypted backup and use the new password. Check all photos and notes before retiring your original journal.'
+            result.textContent = 'Download requested. In a fresh browser profile, choose Restore a backup and use the new password. Check all photos and notes before retiring your original journal.'
           } finally {
             finish?.()
           }

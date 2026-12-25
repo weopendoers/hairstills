@@ -2,7 +2,7 @@
 
 ## Sync your encrypted journal
 
-Choose **Continue with Google** on a new device. Check the Google account. Enter your password to open a saved journal. For a new journal, choose and confirm a password. Keep it somewhere safe. **Restore and sync journal** and **Create and sync journal** turn on sync for that account. **This browser only** and restoring a downloaded backup work without a Google account. To link an existing local journal, open **Drive sync**, connect your account and choose **Turn on journal sync**.
+On a new device, select **Google Drive** under **Storage** and choose **Continue with Google**. On the unlock screen, find it under **Google Drive & other options**. Check the Google account. Enter your password to open a saved journal. For a new journal, choose and confirm a password. Keep it somewhere safe. **Restore and sync journal** and **Create and sync journal** turn on sync for that account. **This browser only** and restoring a downloaded backup work without a Google account. To link an existing local journal, open **Drive sync**, connect your account and choose **Turn on journal sync**.
 
 Hair Stills saves changes in this browser first. Sync covers committed check-ins, saved photos at their local resolution, previous photo versions, preferences, notes and reports. Drafts and draft-only images stay local. Independent saved changes can sync while you edit. Finish or discard the draft before resolving a change to its source. Local encrypted backups still include drafts. Google sees the size, upload time and opaque journal and version identifiers for each encrypted file. Your password opens the data. Passwords, OAuth access tokens and AI provider keys stay out of synced files.
 

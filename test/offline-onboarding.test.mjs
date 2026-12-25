@@ -62,7 +62,7 @@ async function fixture(t,{configured,existing=false,linked=false,install,photoFa
     restore:async()=>{await install();existing=true;return {close(){},journal:emptyJournal()}},
     unlock:async()=>{
       unlockCount++
-      if(photoFailure)throw Object.assign(new Error("Photo failed."),{code:"CORRUPT",photoFailure:true})
+      if(photoFailure && !(wrongPassword && unlockCount>1))throw Object.assign(new Error("Photo failed."),{code:"CORRUPT",photoFailure:true})
       if(wrongPassword)throw Object.assign(new Error('Check your password.'),{code:'AUTH'})
       return {journal:emptyJournal()}
     },
@@ -168,16 +168,28 @@ test('configured onboarding offers Google first, with local, sample and backup r
   assert.match(index,/<title>Hair Stills · Photo journal<\/title>/)
   assert.match(index,/<link rel="icon" type="image\/svg\+xml" href="\.\/hair-stills-icon\.svg">/)
   assert.match(app.get('bar').markup,/<button class="hm-brand" data-page="overview"><img src="\.\/hair-stills-header\.svg"[^>]*alt="Hair Stills"><\/button>/)
-  assert.match(app.main(),/<button class="primary" id="google">Continue with Google<\/button><button id="start">This browser only/)
-  assert.match(app.main(),/Drive stores an encrypted copy/)
+  assert.match(app.main(),/<option value="drive">Google Drive<.*<option value="local">This browser only</s)
+  assert.match(app.main(),/sync an encrypted copy/)
+  assert.equal(app.get('drive-start').hidden,false)
+  assert.equal(app.get('local-start').hidden,true)
+  assert.equal(app.get('auth'),undefined)
   assert.ok(app.get('sample'))
   app.get('restore').onclick()
   assert.ok(app.get('file'))
   app.get('back').onclick()
+  app.get('storage').value='local'
+  app.get('storage').onchange()
+  assert.equal(app.get('drive-start').hidden,true)
+  assert.equal(app.get('local-start').hidden,false)
   app.get('start').onclick()
   assert.match(app.main(),/Your journal stays encrypted in this browser/)
   app.get('back').onclick()
   assert.equal(app.counts().openedGoogle,0)
+  assert.equal(app.get('storage').value,'local')
+  assert.equal(app.get('drive-start').hidden,true)
+  app.get('storage').value='drive'
+  app.get('storage').onchange()
+  assert.equal(app.get('local-start').hidden,true)
   app.get('google').onclick()
   assert.equal(app.counts().openedGoogle,1)
   assert.doesNotMatch(app.get('bar').markup,/Local journal/)
@@ -198,7 +210,7 @@ test('unconfigured onboarding explains Drive availability and opens local setup'
 
 test('returning browser-only users unlock locally and can opt in from Journal',async t=>{
   const app=await fixture(t,{configured:true,existing:true})
-  assert.match(app.main(),/unlock it offline/)
+  assert.match(app.main(),/Available offline/)
   await app.unlock()
   assert.equal(app.get('storage-mode').textContent,'This browser only')
   assert.equal(app.get('cloud').textContent,'Set up Drive sync')
@@ -375,9 +387,14 @@ test('a local password mismatch after Google sign-in offers Drive without anothe
   app.get('google').onclick()
   const signIn=app.google()
   assert.equal(await signIn.onAccount(connection,signIn.signal),true)
-  assert.match(app.main(),/Google sign-in is complete/)
+  assert.match(app.main(),/Google Drive · fixture@example.invalid/)
+  assert.equal(app.get('google'),undefined)
+  assert.equal(app.get('sample'),undefined)
+  assert.ok(!app.get('entry-options').open)
   await app.unlock()
-  assert.match(app.get('problem').textContent,/original password or choose a journal from Drive/)
+  assert.match(app.get('problem').textContent,/choose a journal from Drive/)
+  assert.equal(app.get('entry-options').open,true)
+  assert.equal(app.get('repair').hidden,true)
   app.get('drive-choose').onclick()
   assert.equal(app.google().returned,connection)
   assert.equal(app.google().browseOnly,true)
@@ -386,7 +403,7 @@ test('a local password mismatch after Google sign-in offers Drive without anothe
   assert.ok(app.get('drive-choose'))
   assert.equal(app.get('password').value,'')
   app.get('back').onclick()
-  assert.match(app.main(),/unlock it offline/)
+  assert.match(app.main(),/Available offline/)
   assert.equal(app.counts().changeCount,0)
   assert.equal(app.counts().unlockCount,1)
 })
@@ -407,6 +424,9 @@ test('a photo failure alone reveals recovery and keeps the password and original
   assert.equal(app.get('repair').hidden,false)
   assert.equal(app.get('password').value,'fictional password')
   assert.equal(app.get('repair-drive'),undefined)
+  assert.equal(app.get('unlock-step').hidden,true)
+  assert.ok(app.get('repair-choice'))
+  assert.match(app.main(),/Sign in with the same Google account/)
   const connection={accountId:'fixture',email:'fixture@example.invalid',expires:Date.now()+60000}
   app.get('google').onclick()
   const signIn=app.google()
@@ -432,4 +452,50 @@ test('a recovered copy can repair from the selected account without connecting o
   assert.equal(app.get('repair').hidden,false)
   assert.ok(app.get('repair-drive'))
   assert.equal(app.connection(),undefined)
+})
+
+test('back from photo repair preserves the form and clears errors before a password retry',async t=>{
+  const app=await fixture(t,{configured:false,existing:true,photoFailure:true,wrongPassword:true})
+  assert.equal(app.get('google'),undefined)
+  await app.unlock()
+  assert.equal(app.get('unlock-step').hidden,true)
+  assert.equal(app.get('repair').hidden,false)
+  await app.get('repair-local').onclick()
+  assert.match(app.get('repair-status').textContent,/Choose an encrypted backup/)
+  app.get('repair-back').onclick()
+  assert.equal(app.get('password').value,'fictional password')
+  assert.equal(app.get('unlock-step').hidden,false)
+  assert.equal(app.get('repair-status').textContent,'')
+  await app.unlock()
+  assert.equal(app.get('repair').hidden,true)
+  assert.match(app.get('problem').textContent,/Check your password/)
+  assert.equal(app.counts().openedGoogle,0)
+})
+
+test('returning users see one unlock form, with alternate paths inside collapsed options',async t=>{
+  const app=await fixture(t,{configured:true,existing:true})
+  const markup=app.main()
+  assert.doesNotMatch(markup,/hm-study|id="storage"/)
+  assert.match(markup,/<form id="auth"[^]*Unlock journal[^]*<details id="entry-options">[^]*id="remember-drive"[^]*Continue with Google[^]*Try a sample[^]*<\/details>/)
+  assert.equal(app.get('repair').hidden,true)
+  assert.equal(app.counts().openedGoogle,0)
+})
+
+test('opening alternate journals cancels pending device verification',async t=>{
+  const pending=Promise.withResolvers()
+  let request,closed=false
+  const app=await fixture(t,{configured:true,existing:true,device:{slots:[{}],unlock:({signal})=>{
+    request=signal
+    return pending.promise
+  }}})
+  assert.equal(request.aborted,false)
+  const options=app.get('entry-options')
+  options.open=true
+  options.dispatchEvent(new Event('toggle'))
+  assert.equal(request.aborted,true)
+  pending.resolve({journal:emptyJournal(),close(){closed=true}})
+  await setImmediate()
+  assert.ok(closed)
+  assert.ok(app.get('password'))
+  assert.equal(app.counts().openedGoogle,0)
 })

@@ -301,7 +301,7 @@ function backupDetails(root, ctx, signal, summaries) {
     hint('Includes earlier photos, drafts, notes and saved reviews at the quality available here. Keep the original password separately.'),
     ...(counts.previews ? [node('p', 'Some photos have only previews here. Get HD in Drive sync before backing up if you need the full saved photos.', 'problem')] : []),
     encrypted, progress, picker, hint('Choose a file from this journal. Verification checks its contents locally without replacing anything.'), verified,
-    disclosure('Restore on another device', node('p', 'Use a fresh browser profile or device. Choose Restore an encrypted backup and enter the original password. Check your photos and notes before removing the old copy.'))),
+    disclosure('Restore on another device', node('p', 'Use a fresh browser profile or device. Choose Restore a backup and enter the original password. Check your photos and notes before removing the old copy.'))),
   block('Readable copies', node('p', 'Anyone with these files can read them. Choose a private destination.'),
     disclosure('Export readable data', hint('JSON and CSV include all saved dates, observations, events, review findings and photo references. They omit images, drafts and settings. They cannot restore your journal.'),
       include, row(json, csv), readable),
