@@ -235,6 +235,8 @@ dialog.drive-destination{width:min(92vw,440px);max-height:90dvh;padding:clamp(18
 .gallery-nav [role=status] { flex:1; text-align:center; font-weight:550; }
 .gallery-preview { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:10px; margin-top:10px; }
 .hm-record h2 { scroll-margin-top:16px; }
+.hm-bottom > .primary { max-width:calc(100% - 76px); }
+.hm-history:not(.hm-compact) .hm-thumb:only-child { grid-column:1 / -1; width:100%; }
 .hm-event { border-left:3px solid #adc5ac; padding-left:10px; }
 .hm-event strong { color:var(--green); font-size:.92rem; }
 .hm-event .hm-text { display:block; margin-top:2px; }

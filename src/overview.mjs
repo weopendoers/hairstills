@@ -15,13 +15,19 @@ export function overviewPair(journal, selectedId, requested) {
   return {sessions, current, index, reference, pinned, views}
 }
 
-export function filterCheckIns(sessions, names, {query='', from='', to='', includeNotes=true} = {}) {
-  const terms = query.toLowerCase().trim().split(/\s+/)
+export function filterCheckIns(sessions, names, {query='', from='', to='', includeNotes=true, titles} = {}) {
+  const normalized = query.toLowerCase().trim()
+  const copiedTitle = titles && /^[a-z]{3} \d{1,2}, \d{4}( · check-in \d+)?$/.test(normalized)
+  const ordinal = titles && normalized.match(/\bcheck[- ]in\s+(\d+)\b/)
+  const terms = normalized.replace(ordinal?.[0] ?? '', '').trim().split(/\s+/)
   const calendar = new Intl.DateTimeFormat('en-US',{dateStyle:'long',timeZone:'UTC'})
   return sessions.filter(s => {
     if (from && s.date < from || to && s.date > to) return false
-    if (!query.trim()) return true
-    const text = [s.date, calendar.format(Date.parse(s.date)), s.condition, includeNotes ? s.notes : '', ...Object.keys(s.photos).map(view => names[view]),
+    if (!normalized) return true
+    const title = titles?.get(s.id)
+    if (copiedTitle) return (ordinal ? title : title?.split(' · ')[0])?.toLowerCase() === normalized
+    if (ordinal && !title?.endsWith(' · Check-in '+ordinal[1])) return false
+    const text = [s.date, title, calendar.format(Date.parse(s.date)), s.condition, includeNotes ? s.notes : '', ...Object.keys(s.photos).map(view => names[view]),
       ...(s.events || []).flatMap(event => [event.type, EVENT_NAMES[event.type], includeNotes ? event.note : ''])].join(' ').toLowerCase()
     return terms.every(term => text.includes(term))
   })

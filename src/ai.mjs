@@ -5,7 +5,7 @@ import { button, checkbox, element, panel, selectField } from './ai-ui.mjs'
 import { isCurrent, reviewControls, sessionFor, trackRequest } from './ai-settings.mjs'
 export { OPENAI_ENDPOINT } from './ai-provider.mjs'
 export { redactionGeometry } from './ai-photos.mjs'
-import { VIEWS, sorted, today, uid } from './shared.mjs'
+import { VIEWS, newestFirst, today, uid } from './shared.mjs'
 import { clarificationQuestions, comparisonBlocker, followUpPlan, requestAnswers, resolvedPairMoisture } from './ai-clarifications.mjs'
 import { METRIC_BY_ID } from './metrics.mjs'
 import { CHANGE_CODES, PHOTO_METRICS, directionFor, metricApplies, metricCoverage, outcomeCodes, requestObservation } from './ai-observations.mjs'
@@ -370,7 +370,7 @@ export function mountAI(root, ctx) {
   const page = element('div', '', 'ai-page stack')
   root.append(page)
   const opening = ctx.get()
-  const listed = sorted(opening)
+  const listed = newestFirst(opening)
   const options = ctx.options ?? {}
   let incoming
   if (options.views && options.sessionIds) {
@@ -486,7 +486,7 @@ export function mountAI(root, ctx) {
   function selectAnalysis(focus = true) {
     clearStage()
     const saved = ctx.get()
-    const sessions = sorted(saved)
+    const sessions = newestFirst(saved)
     heading('AI analysis', ctx.demo
       ? 'Explore a fictional example using the same photo selection and review.'
       : 'Describe one check-in or compare the same angles over time. You choose which photos OpenAI receives.', focus)

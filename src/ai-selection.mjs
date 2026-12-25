@@ -3,10 +3,14 @@ import { sessionTitles } from './ai-photos.mjs'
 
 export { reviewNames }
 
-// openSelection checks the source before navigation. Bind the destination to
-// those slots on arrival, including gaps, across refreshes of the same route.
+// Pin the slots before asynchronous navigation. The destination checks them
+// on arrival and again on refresh. Never replace a prior snapshot.
 const snapshots = new WeakMap()
 const changed = () => Error('The selected photos changed. Reopen the selection from Compare or Trends.')
+
+export function rememberSelection(journal, options) {
+  if (options?.views && options.sessionIds && !snapshots.has(options)) bindSelection(journal, options)
+}
 
 export function bindSelection(journal, options) {
   if (snapshots.has(options)) {

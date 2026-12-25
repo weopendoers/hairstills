@@ -1,4 +1,4 @@
-import { VIEWS, TEMPLATES, archiveRetakes, labels, sorted, today, uid } from "./shared.mjs"
+import { VIEWS, TEMPLATES, archiveRetakes, labels, newestFirst, today, uid } from "./shared.mjs"
 import { METRICS, METRIC_BY_ID, validObservationValue } from "./metrics.mjs"
 import { CAPTURE_TARGETS, MIN_CAPTURE_EDGE, angleNames, captureQualityHint, recommendedAngles } from "./capture-guidance.mjs"
 import { openLens, rememberLens, lensError, permissionDenied, stopTracks } from "./capture-lens.mjs"
@@ -178,9 +178,14 @@ export function commitCapture(journal, session, editSource, preferences) {
 }
 
 export function captureReferences(journal, session, view) {
-  const earlier = sorted(journal).find(item =>
-    item.id !== session.id && item.photos[view] &&
-    (item.date < session.date || (item.date === session.date && item.created < session.created)))
+  // An edit can change the date. Place the draft where it would sort
+  // after saving and preserve the original ordinal for exact ties.
+  const sessions = journal.sessions.slice()
+  const index = sessions.findIndex(row => row.id === session.id)
+  if (index < 0) sessions.push(session)
+  else sessions[index] = session
+  const ordered = newestFirst({ sessions })
+  const earlier = ordered.slice(ordered.indexOf(session) + 1).find(item => item.photos[view])
   const result = earlier ? [{ label: "Previous check-in", session: earlier }] : []
   const pinned = journal.sessions.find(item =>
     item.id === journal.prefs.baseline && item.id !== session.id && item.photos[view])
@@ -1188,7 +1193,7 @@ export function mountCapture(root, ctx) {
   }
 
   function sampleFor(view) {
-    return sorted(journal).find(session => session.photos[view])?.photos[view]
+    return newestFirst(journal).find(session => session.photos[view])?.photos[view]
   }
 
   function nextUnfilledAngle() {
@@ -1806,9 +1811,15 @@ export function mountCapture(root, ctx) {
         if (!departureWaitingForFinalization) {
           if (returnToAI) {
             const sessionIds = [...new Set([...(returnToAI.sessionIds ?? []), draft.id])]
-            ctx.go("ai", { ...returnToAI, sessionIds })
+            const saved = ctx.get().sessions
+            if (sessionIds.every(id => saved.some(row => row.id === id && row.photos[target]))) {
+              ctx.go("ai", { ...returnToAI, sessionIds })
+            } else {
+              ctx.notify("Check-in saved. Choose matching photos again to start an AI review.")
+              ctx.go("journal", { sessionId: draft.id })
+            }
           } else if (reviewAfterSave) {
-            ctx.go("ai", { sessionIds: [draft.id] })
+            ctx.go("ai", { sessionIds: [draft.id], views: Object.keys(draft.photos) })
           } else {
             ctx.go("journal")
           }

@@ -93,3 +93,52 @@ test('journal, Overview and the default comparison agree on the previous check-i
   assert.deepEqual(comparison(j,'0'),['0','2'])
   assert.equal(overviewPair(j,'2').reference.id,'1')
 })
+
+test('capture and chat use the same latest visit as Overview on a restored timestamp tie',async()=>{
+  const {captureReferences}=await import('../src/capture.mjs')
+  const {photoChoices}=await import('../src/chat-request.mjs')
+  const j=example()
+  const [first,a,b]=j.sessions
+  b.created=a.created
+  b.photos.front=b.photos.crown
+  delete b.photos.crown
+  const reference=session=>captureReferences(j,session,'front')[0]?.session
+  assert.equal(reference({...b}),a)
+  assert.equal(reference({...a}),first)
+  assert.equal(reference({...a,id:'new'}),b)
+  assert.equal(reference({...b,date:'2026-01-01'}),undefined)
+  assert.equal(photoChoices(j)[0].sessionId,overviewPair(j).current.id)
+})
+
+test('provider setup cannot replace the AI or Chat photo selected before navigation',async()=>{
+  const {rememberSelection,bindSelection}=await import('../src/ai-selection.mjs')
+  const j=example(), options={sessionIds:['2'],views:['crown']}
+  rememberSelection(j,options)
+  assert.deepEqual(bindSelection(j,options).photoIds,['shot2'])
+  j.sessions[2].photos.crown={id:'replacement',blob:new Blob(['retake'])}
+  rememberSelection(j,options)
+  assert.throws(()=>bindSelection(j,options),/changed/)
+  const fresh={...options}
+  rememberSelection(j,fresh)
+  assert.deepEqual(bindSelection(j,fresh).photoIds,['replacement'])
+})
+
+test('search accepts a copied visit label and matches a same-day number separately from the year',async()=>{
+  const {sessionLabels}=await import('../src/compare-selection.mjs')
+  const j=example(),titles=sessionLabels(j)
+  for(const query of ['Check-in 2','check in 2',titles.get('2')]){
+    assert.deepEqual(filterCheckIns(j.sessions,angleNames(j),{query,titles}).map(row=>row.id),['2'])
+  }
+})
+
+test('a pasted visit on April 1 never selects April 11 or 21, and date bounds still apply',async()=>{
+  const {sessionLabels}=await import('../src/compare-selection.mjs')
+  const j=example()
+  j.sessions=[1,11,21].flatMap(day=>[1,2].map(created=>({
+    ...j.sessions[0],id:day+'-'+created,created,date:'2026-04-'+String(day).padStart(2,'0'),
+  })))
+  const titles=sessionLabels(j),query=titles.get('1-2')
+  assert.deepEqual(filterCheckIns(j.sessions,angleNames(j),{query,titles}).map(row=>row.id),['1-2'])
+  assert.deepEqual(filterCheckIns(j.sessions,angleNames(j),{query,titles,from:'2026-04-11'}),[])
+  assert.deepEqual(filterCheckIns(j.sessions,angleNames(j),{query:'Apr 1, 2026',titles}).map(row=>row.id),['1-1','1-2'])
+})

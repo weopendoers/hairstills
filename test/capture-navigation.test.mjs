@@ -1231,7 +1231,7 @@ test("Save and review opens only the committed draft without sending a request",
   app.updates[0].commit()
   await tick()
   assert.equal(app.journal().draft, null)
-  assert.deepEqual(app.navigation, [{page:"ai",options:{sessionIds:[id]}}])
+  assert.deepEqual(app.navigation, [{page:"ai",options:{sessionIds:[id],views:["front","top"]}}])
 })
 
 test("switching templates saves only angles and cannot block a later edit", async context => {
@@ -1672,4 +1672,26 @@ test("camera access failures preserve the retake and let the user switch to the 
       assert.deepEqual(app.journal().draft, journal.draft)
     })
   }
+})
+
+test("a targeted retake saved at a different angle leaves Capture for the saved record", async context => {
+  const journal = emptyJournal()
+  journal.sessions.push(checkIn())
+  const app = fixture(context, journal, true, {
+    view: "top", returnToAI: { sessionIds: [], views: ["top"], metrics: ["01"] }
+  })
+  mockLibraryCodec(context, app, async () => ({ width: 720, height: 540, close() {} }))
+  app.button("Show template angles").click()
+  app.button("Front").click()
+  app.button("Add sample photo").click()
+  await tick()
+  app.updates[0].commit()
+  await tick()
+  const id = app.journal().draft.id
+  app.root.querySelector("form").dispatchEvent(new Event("submit", { cancelable: true }))
+  app.updates[1].commit()
+  await tick()
+  assert.equal(app.journal().draft, null)
+  assert.deepEqual(Object.keys(app.journal().sessions.at(-1).photos), ["front"])
+  assert.deepEqual(app.navigation, [{page:"journal", options:{sessionId:id}}])
 })

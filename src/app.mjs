@@ -20,7 +20,7 @@ import {mountChat} from './chat.mjs'
 import {mountAISettings,clearAISession,prepareAI} from './ai-settings.mjs'
 import {mountSettings,settingsBusy} from './settings.mjs'
 import {mountBackupImport} from './backup-import.mjs'
-import {bindSelection} from './ai-selection.mjs'
+import {rememberSelection} from './ai-selection.mjs'
 import {mountAI} from './ai.mjs'
 import {mountDrive} from './drive.mjs'
 import {createJournalSync,mountGoogleStart,mountSync} from './sync.mjs'
@@ -690,7 +690,21 @@ function showPage(page,options){
     checkUpdate:()=>updates.check({manual:true}),updateNow:updates.updateNow,whatsNew,
     getUpdates:()=>updateState,refreshUpdates:renderUpdates,
     notify:text=>{if(!signal.aborted)notify(text)},
-    go:(page,options)=>{if(!signal.aborted)go(page,options)},
+    go:(destination,options)=>{
+      if(signal.aborted)return
+      // Capture the exact slots before navigation or provider setup can yield.
+      if(destination==='ai'||destination==='chat'){
+        try{rememberSelection(current.store.get(),options)}
+        catch(error){
+          if(page==='capture'){
+            notify('Check-in saved. Choose the photos again to start a review.')
+            go('journal')
+          }else notify(error.message)
+          return
+        }
+      }
+      go(destination,options)
+    },
     beforeLeave:fn=>{
       if(!signal.aborted)beforeLeave=fn
       return ()=>{if(beforeLeave===fn)beforeLeave=null}
@@ -727,18 +741,6 @@ function showPage(page,options){
   main.append(outlet)
   const mount={overview:current.store.get().sessions.length?(root,context)=>mountOverview(root,context,icon):mountJournal,journal:mountJournal,capture:mountCapture,compare:mountCompare,chat:mountChat,ai:mountAI,drive:mountDrive,sync:mountSync,settings:mountSettings,insights:mountInsights}[page]
   if(!ctx.demo&&['settings','chat','ai'].includes(page)){
-    // Bind before async setup so a background edit cannot change the
-    // selected photo between a tap and the review screen.
-    if(page==='ai'&&options.views&&options.sessionIds){
-      try{bindSelection(ctx.get(),options)}
-      catch(error){
-        outlet.textContent=error.message
-        renderJournalNotice()
-        renderUpdates()
-        main.focus()
-        return
-      }
-    }
     outlet.textContent='Opening…'
     void prepareAI(ctx).then(()=>{
       if(signal.aborted)return
@@ -882,9 +884,10 @@ function mountJournal(root,ctx){
     el.innerHTML='<div class="hm-heading"><div class="row"><h2>'+title+'</h2>'+(pinned?'<span class="hm-tag">Baseline</span>':'')+'</div>'+
       '<small>'+esc(s.condition==='unknown'?'':s.condition[0].toUpperCase()+s.condition.slice(1)+' hair')+'</small></div><div class="hm-strip"></div>'+
       events+(s.notes?'<p class="hm-text">'+esc(s.notes)+'</p>':'')+
-      '<div class="hm-bottom"><div class="row"><button class="primary" data-action="compare">'+icon('compare')+compareLabel+'</button>'+
-      (showPrior?'<button data-action="prior">Compare with previous</button>':'')+'</div>'+
-      '<details class="hm-record-tools"><summary>More</summary><div class="row"><button data-action="ai">AI review</button>'+
+      '<div class="hm-bottom"><button class="primary" data-action="compare">'+icon('compare')+compareLabel+'</button>'+
+      '<details class="hm-record-tools"><summary>More</summary><div class="row">'+
+      (showPrior?'<button data-action="prior">Compare with previous</button>':'')+
+      '<button data-action="ai">AI review</button>'+
       (!ctx.demo?'<button class="quiet" data-action="edit">Edit</button>':'')+
       '<button class="quiet" data-action="pin">'+(pinned?'Unpin':'Set baseline')+'</button>'+
       (!ctx.demo?'<button class="quiet danger" data-action="remove">Delete</button>':'')+'</div></details></div>'
@@ -922,7 +925,7 @@ function mountJournal(root,ctx){
         const heading=el.querySelector('h2')
         heading.tabIndex=-1
         heading.focus({preventScroll:true})
-        heading.scrollIntoView({block:'nearest'})
+        heading.scrollIntoView({block:'center'})
       })
     }
   }
@@ -958,7 +961,7 @@ function mountJournal(root,ctx){
       const exact=ctx.options.sessionId
       const includeNotes=byId('home-notes').checked
       search.placeholder=includeNotes?'Notes, angles, events, dates':'Angles, events, dates'
-      matches=exact?sessions.filter(row=>row.id===exact):filterCheckIns(sessions,names,{query:search.value,from:from.value,to:to.value,includeNotes})
+      matches=exact?sessions.filter(row=>row.id===exact):filterCheckIns(sessions,names,{query:search.value,from:from.value,to:to.value,includeNotes,titles})
       reset.hidden=!(exact||search.value.trim()||from.value||to.value)
       count.textContent=reset.hidden?'':exact&&matches.length?'Selected check-in':
         from.value&&to.value&&from.value>to.value?'Choose an end date on or after the start date.':

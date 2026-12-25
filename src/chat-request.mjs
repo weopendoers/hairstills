@@ -1,5 +1,5 @@
 import { reviewNames } from './ai-selection.mjs'
-import { sorted, VIEWS } from './shared.mjs'
+import { newestFirst, VIEWS } from './shared.mjs'
 import { MAX_JPEG_CHARS, PHOTO_URL, sessionTitles } from './ai-photos.mjs'
 import { EFFORTS, MODELS, hasKeys, invalidReply, structuredOutput } from './ai-provider.mjs'
 
@@ -12,7 +12,7 @@ export const MAX_OUTPUT = 2000
 export function photoChoices(journal) {
   const names = reviewNames(journal)
   const titles = sessionTitles(journal.sessions)
-  return sorted(journal).flatMap(session => {
+  return newestFirst(journal).flatMap(session => {
     const versions = new Map()
     function choice(view, date, photo, current) {
       const version = (versions.get(view) ?? 0) + 1
