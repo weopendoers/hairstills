@@ -6,6 +6,7 @@ import {
 import { emptyJournal, VIEWS } from '../src/shared.mjs'
 import { comparisonBlocker, followUpPlan } from '../src/ai-clarifications.mjs'
 import { metricCoverage, PHOTO_METRICS } from '../src/ai-observations.mjs'
+import { insightsData, reading } from '../src/insights-data.mjs'
 import { validate } from '../src/vault.mjs'
 
 const key = 'sk-mock-key-never-network-123'
@@ -729,4 +730,85 @@ test('default scope includes every matching topic when it fits and respects a fo
     await preview(root)
     assert.ok(withText(root, 'li', 'Crown · ' + expected.map(metric => metric.name).join(', ') + ' · P1'))
   })
+})
+
+test('a saved dry clarification keeps the same finding in the report, Insights and coverage', async t => {
+  const initial = journalFixture()
+  const april = initial.sessions.find(session => session.id === 'APR')
+  april.events = [{ type: 'routine', note: 'Kept local' }]
+  initial.sessions.find(session => session.id === 'JUL').condition = 'unknown'
+  const ids = new Map()
+  for (const [index, session] of initial.sessions.entries()) {
+    const suffix = String(index + 1).padStart(12, '0')
+    const id = '10000000-0000-4000-8000-' + suffix
+    ids.set(session.id, id)
+    session.id = id
+    for (const [photoIndex, photo] of Object.values(session.photos).entries())
+      photo.id = '2000000' + photoIndex + '-0000-4000-8000-' + suffix
+  }
+  const options = { ...selection, sessionIds: selection.sessionIds.map(id => ids.get(id)) }
+  const requests = []
+  const { root, journal } = mountFixture(t, {
+    initial, options,
+    fetchMock: async (_url, options) => {
+      const payload = JSON.parse(options.body)
+      const context = JSON.parse(payload.input[0].content[0].text)
+      requests.push(context)
+      const [{ ref, evidence }] = context.checks
+      return Response.json(envelope({ findings: [{
+        check: ref, evidence, outcome: 'more', comparability: 'matched', uncertainty: 'low', issues: [],
+      }] }))
+    },
+  })
+  await preview(root)
+  choose(root, 'Photo framing', 'cover')
+  await tick()
+  withText(root, 'button', 'See comparison limits').click()
+  choose(root, 'Was the hair dry, damp or wet in P2 · 2026-07-12?', 'dry')
+  withText(root, 'button', 'Prepare follow-up preview').click()
+  enterKey(root)
+  consent(root)
+  withText(root, 'button', 'Send follow-up for analysis').click()
+  await tick()
+  assert.equal(requests.length, 1)
+  assert.equal(requests[0].photos[1].condition, 'unknown')
+  assert.deepEqual(requests[0].clarificationAnswers, [{ question: 'condition', photo: 'p2', answer: 'dry' }])
+  withText(root, 'button', 'Save report').click()
+  await tick()
+  validate(journal())
+  const [report] = journal().reports
+  assert.match(report.text, /More visible crown coverage in the later photo/)
+  assert.equal(report.findings[0].clarifiedCondition, 'dry')
+  assert.equal(report.findings[0].value, 4)
+  const insights = insightsData(journal())
+  assert.equal(reading(insights.changes[0], true), 'More')
+  assert.deepEqual(insights.changes[0].frames.map(frame => frame.condition), ['dry', 'dry'])
+  assert.equal(insights.photos.get(report.findings[0].photoIds[1]).condition, 'unknown')
+  assert.equal(journal().sessions.find(session => session.id === ids.get('JUL')).condition, 'unknown')
+  const plan = planAnalysis(journal(), options)
+  const coverage = metricCoverage(journal(), plan)
+  for (const id of ['10', '29', '33']) assert.equal(coverage.find(row => row.metric.id === id).status, 'available')
+  const legacy = structuredClone(journal())
+  delete legacy.reports[0].findings[0].clarifiedCondition
+  validate(legacy)
+  assert.equal(insightsData(legacy).changes[0].value, null)
+  assert.equal(metricCoverage(legacy, plan).find(row => row.metric.id === '29').status, 'gap')
+})
+
+test('makeReport saves moisture only for usable pairs with matching explicit answers to every unknown', () => {
+  const base = journalFixture()
+  const known = planAnalysis(base, selection)
+  assert.equal(makeReport(known, result(known).findings, model, 'medium', '').findings[0].clarifiedCondition, undefined)
+  for (const id of ['JAN', 'JUL']) base.sessions.find(session => session.id === id).condition = 'unknown'
+  const original = planAnalysis(base, selection)
+  const [check] = original.checks
+  const both = followUpPlan(original, check, ['unclear'], new Map([['condition-p1', 'damp'], ['condition-p2', 'damp']]))
+  const finding = { ...result(both).findings[0], comparability: 'limited', uncertainty: 'moderate', issues: ['lighting'] }
+  assert.equal(makeReport(both, [finding], model, 'medium', '').findings[0].clarifiedCondition, 'damp')
+  const unavailable = { ...finding, outcome: 'cannot_assess', comparability: 'unusable', uncertainty: 'high' }
+  assert.equal(makeReport(both, [unavailable], model, 'medium', '').findings[0].clarifiedCondition, undefined)
+  for (const values of [new Map([['condition-p1', 'damp']]), new Map([['condition-p1', 'damp'], ['condition-p2', 'wet']])]) {
+    const unresolved = followUpPlan(original, check, ['unclear'], values)
+    assert.equal(comparisonBlocker(unresolved, check), 'unclear')
+  }
 })

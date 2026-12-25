@@ -66,15 +66,25 @@ export function requestAnswers(plan) {
   })
 }
 
+export function matchingMoisture(first, second) {
+  return first === second && conditionChoices.some(([code]) => code === first) ? first : undefined
+}
+
+export function resolvedPairMoisture(plan, check) {
+  if (plan.mode !== 'comparison' || check.evidence.length !== 2) return undefined
+  const answers = plan.answers ?? []
+  const [first, second] = referencedPhotos(plan, check).map(photo => {
+    if (photo.condition !== 'unknown') return photo.condition
+    const matches = answers.filter(answer => answer.question === 'condition' && answer.photo === photo.ref)
+    return matches.length === 1 ? matches[0].answer : undefined
+  })
+  return matchingMoisture(first, second)
+}
+
 export function comparisonBlocker(plan, check) {
   if (check.differentConditions) return 'condition'
-  const answers = plan.answers ?? []
-  if (plan.mode === 'comparison') {
-    const conditions = referencedPhotos(plan, check).map(photo => photo.condition === 'unknown'
-      ? answers.find(answer => answer.question === 'condition' && answer.photo === photo.ref)?.answer : photo.condition)
-    if (conditions.some(condition => !condition) || new Set(conditions).size !== 1) return 'unclear'
-  }
-  return answers.map(({ question, answer }) => adverseIssues[question]?.[answer]).find(Boolean)
+  if (plan.mode === 'comparison' && !resolvedPairMoisture(plan, check)) return 'unclear'
+  return (plan.answers ?? []).map(({ question, answer }) => adverseIssues[question]?.[answer]).find(Boolean)
 }
 
 export function followUpPlan(plan, check, issues, values) {

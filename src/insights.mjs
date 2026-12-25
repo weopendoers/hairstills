@@ -1,6 +1,6 @@
 import { METRICS, METRIC_BY_ID, validObservationValue } from './metrics.mjs'
 import { today, labels, removeHistoryPhoto } from './shared.mjs'
-import { directionFor } from './ai-observations.mjs'
+import { directionFor, metricApplies } from './ai-observations.mjs'
 import {
   CHANGE_TOPICS, EVENT_NAMES, contextBetween, insightsData, insightsRange,
   latestLengthInterval, manualDifference, reading,
@@ -23,6 +23,7 @@ const issues = {
 }
 const aiHistoryTopics = { '29': [...CHANGE_TOPICS['29'], '10'], '30': ['07', '08', '09'], '31': ['16'] }
 const hasValue = item => item.value !== null
+const clarificationLabel = entry => 'Hair condition clarified for this review · ' + conditions[entry.clarifiedCondition]
 const sameEvent = (a, b) => a?.type === b?.type && a?.note === b?.note
 
 function node(tag, text, classes) {
@@ -237,6 +238,7 @@ export function mountInsights(root, ctx) {
       const quality = [comparabilityLabels[entry.comparability], entry.uncertainty + ' uncertainty',
         ...entry.issues.map(issue => issues[issue] ?? issue)]
       content.append(node('p', quality.filter(Boolean).join(' · '), 'hint'))
+      if (entry.clarifiedCondition) content.append(node('p', clarificationLabel(entry), 'hint'))
       if (entry.report.model) content.append(node('p', entry.report.model, 'hint'))
     }
     if (entry.frames.length) content.append(node('div', undefined, 'hm-insights-photos'))
@@ -468,7 +470,7 @@ export function mountInsights(root, ctx) {
     const eventField = routine ? selectField('Routine event', routines.map((event, i) =>
       [String(i), sessionName(event.session) + (event.note ? ' · ' + event.note : '')]), '', 'Choose an event') : null
     const metrics = routine ? METRICS.filter(item => item.source === 'photo')
-      : matchingTopics(metric).map(id => METRIC_BY_ID[id]).filter(item => item.views.includes(fixedView))
+      : matchingTopics(metric).map(id => METRIC_BY_ID[id]).filter(item => metricApplies(item, fixedView))
     if (!metrics.length) {
       section.append(node('p', 'Choose an angle with matching coverage, hairline or gray-hair evidence.'))
       return section
@@ -537,7 +539,9 @@ export function mountInsights(root, ctx) {
       const ai = range.changes.find(item => item.metric === topicId && matchesPair(item))
       const savedRoutine = routine ? range.changes.find(item => item.metric === '33' && matchesPair(item)) : null
       const context = contextBetween(data.events, first.date, second.date, ['cut', 'color', 'routine', 'other'])
-      if (!comparable) result.append(node('p',
+      const clarifiedReview = [ai, savedRoutine].find(entry => entry?.clarifiedCondition)
+      if (clarifiedReview) result.append(node('p', clarificationLabel(clarifiedReview), 'hint'))
+      else if (!comparable) result.append(node('p',
         'Recorded hair conditions differ or are missing. Check the photos before interpreting a difference.', 'hint'))
       if (manual) result.append(node('p', 'Manual observations · ' + reading(manual.first) + ' → ' + reading(manual.second)))
       if (ai) result.append(button('AI estimate · ' + reading(ai, true), () => showEntry(ai)))
@@ -555,7 +559,7 @@ export function mountInsights(root, ctx) {
 
     function resetAngle() {
       if (angle) {
-        const options = METRIC_BY_ID[topic.select.value].views
+        const options = availableViews(METRIC_BY_ID[topic.select.value])
         const previous = angle.select.value
         const selected = options.includes(previous) ? previous : options[0]
         const next = selectField(angle.name, options.map(id => [id, viewName(id)]), selected)
@@ -583,7 +587,8 @@ export function mountInsights(root, ctx) {
       const description = node('span', reading(entry, paired), 'hm-insights-point-value')
       const condition = !paired && topic.source === 'photo' && entry.frames[0] ? ' · ' + conditions[entry.frames[0].condition] : ''
       const direction = paired && topic.source === 'photo' && hasValue(entry) ? ' · ' + directionFor(topic.id) : ''
-      const source = node('span', entry.source + condition + direction, 'hm-insights-point-source')
+      const clarification = entry.clarifiedCondition ? ' · ' + conditions[entry.clarifiedCondition] + ' clarified' : ''
+      const source = node('span', entry.source + condition + direction + clarification, 'hm-insights-point-source')
       const tile = button('', () => showEntry(entry), 'hm-insights-point')
       tile.append(title, description, source)
       if (hasValue(entry) && !paired && (metric.kind === 'ordinal' || metric.kind === 'length')) {
@@ -668,7 +673,8 @@ export function mountInsights(root, ctx) {
 
   function availableViews(metric) {
     if (metric.source === 'self' || metric.kind === 'length') return ['', ...metric.views]
-    return metric.views
+    const custom = Object.keys(viewNames).filter(id => id.startsWith('custom-'))
+    return [...metric.views, ...custom]
   }
 
   function detailPanel(metric, favorite) {
@@ -727,12 +733,17 @@ export function mountInsights(root, ctx) {
           actions.append(button('Review ' + dateLabel(latest.date) + ' with AI', () => ctx.go('ai', {
             sessionIds: [latest.id], views: [view], metrics: [metric.id],
           })))
-          if (!journal.draft) actions.append(button('Retake ' + dateLabel(latest.date), () => ctx.go('capture', { editId: latest.id, view }), 'quiet'))
+          if (!journal.draft && latest.date === today()) {
+            actions.append(button('Retake ' + viewName(view), () => ctx.go('capture',
+              latest.date === today() ? { editId: latest.id, view } : { view }), 'quiet'))
+          }
         }
       }
       if (!manualAvailable || metric.source === 'photo') {
-        actions.append(button(journal.draft ? 'Resume check-in' : 'Capture a check-in', () =>
-          ctx.go('capture', !journal.draft && metric.source === 'photo' ? { view } : {})))
+        const focused = metric.source === 'photo' && !journal.draft
+        const label = journal.draft ? 'Resume check-in' :
+          focused ? 'Capture ' + viewName(view) + ' in a new check-in' : 'Capture a check-in'
+        actions.append(button(label, () => ctx.go('capture', focused ? { view } : {})))
       }
       section.append(actions)
     }

@@ -1,5 +1,5 @@
 import { VIEWS, labels, sorted, today, uid } from './shared.mjs'
-import { clarificationQuestions, comparisonBlocker, followUpPlan, requestAnswers } from './ai-clarifications.mjs'
+import { clarificationQuestions, comparisonBlocker, followUpPlan, requestAnswers, resolvedPairMoisture } from './ai-clarifications.mjs'
 import { METRIC_BY_ID } from './metrics.mjs'
 import { CHANGE_CODES, PHOTO_METRICS, directionFor, metricApplies, metricCoverage, outcomeCodes, requestObservation } from './ai-observations.mjs'
 
@@ -463,7 +463,7 @@ export function makeReport(plan, findings, model, effort, usage) {
       ' · OpenAI ' + MODELS[model][0] + ' · ' + effort + ' reasoning',
     'Use the photos to judge each AI estimate.',
   ]
-  for (const { question, photo, answer } of plan.answers ?? []) {
+  for (const { question, photo, answer } of requestAnswers(plan)) {
     const subject = { condition: 'Hair condition', lighting: 'Lighting', framing: 'Framing',
       styling: 'Styling', color: 'Hair color', focus: 'Focus', hidden: 'Area visibility' }[question]
     lines.push('Clarification · ' + subject + (photo ? ' ' + photo.toUpperCase() : '') + ' · ' + answer)
@@ -491,11 +491,16 @@ export function makeReport(plan, findings, model, effort, usage) {
     photoIds: plan.photos.map(photo => photo.id),
     findings: plan.checks.map((check, index) => {
       const { outcome, comparability, uncertainty, issues } = findings[index]
+      const value = outcome === abstain ? null : plan.mode === 'baseline' ? Number(outcome.slice(6)) : CHANGE_CODES.indexOf(outcome)
+      const hasUnknown = check.evidence.some(ref => photos.get(ref).condition === 'unknown')
+      const clarifiedCondition = value !== null && value >= 0 && uncertainty !== 'high' &&
+        ['matched', 'limited'].includes(comparability) && hasUnknown && !comparisonBlocker(plan, check)
+        ? resolvedPairMoisture(plan, check) : undefined
       return {
-        metric: check.metric, view: check.view,
-        value: outcome === abstain ? null : plan.mode === 'baseline' ? Number(outcome.slice(6)) : CHANGE_CODES.indexOf(outcome),
+        metric: check.metric, view: check.view, value,
         photoIds: check.evidence.map(ref => photos.get(ref).id),
         comparability, uncertainty, issues: [...issues],
+        ...(clarifiedCondition ? { clarifiedCondition } : {}),
       }
     }),
     text,

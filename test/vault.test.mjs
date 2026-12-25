@@ -252,6 +252,44 @@ test('validates optional fields, historical evidence and missing values', () => 
   }
 })
 
+test('validates clarified conditions against the exact paired photo evidence', () => {
+  const state = journalWithObservations()
+  const [earlier, later] = state.sessions
+  const [single, pair] = state.reports[0].findings
+  later.condition = 'unknown'
+  Object.assign(pair, { value: 4, comparability: 'matched', uncertainty: 'low', issues: [] })
+  validate(state) // Legacy findings may have unknown evidence and no clarification field.
+  pair.clarifiedCondition = 'dry'
+  validate(state)
+
+  const invalid = [
+    () => { single.clarifiedCondition = 'dry' },
+    () => { pair.clarifiedCondition = 'unknown' },
+    () => { pair.clarifiedCondition = 'damp' },
+    () => { pair.clarifiedCondition = ['dry', 'dry'] },
+    () => { pair.clarifiedCondition = undefined },
+    () => { later.condition = 'dry' },
+    () => { Object.assign(pair, { value: null, comparability: 'unusable', uncertainty: 'high', issues: ['focus'] }) },
+  ]
+  const originalPair = { ...pair }
+  for (const invalidate of invalid) {
+    invalidate()
+    assert.throws(() => validate(state), { code: 'INVALID_JOURNAL' })
+    delete single.clarifiedCondition
+    Object.assign(pair, originalPair)
+    later.condition = 'unknown'
+  }
+
+  earlier.history[0].condition = 'unknown'
+  state.draft.history[0].condition = 'unknown'
+  Object.assign(pair, { value: 2, comparability: 'limited', uncertainty: 'moderate', issues: ['lighting'], clarifiedCondition: 'wet' })
+  validate(state)
+  later.condition = 'wet'
+  validate(state)
+  later.condition = 'damp'
+  assert.throws(() => validate(state), { code: 'INVALID_JOURNAL' })
+})
+
 test('rejects malformed data, dangling references, and unsupported photo types', () => {
   const invalid = [
     state => { state.prefs.providerKey = 'fictional' },
@@ -430,6 +468,27 @@ test('round trips retakes and observations and reads an earlier same-journal bac
   assert.equal(reopened.journalId, journalId)
   await assertJournal(reopened.journal, state)
   assert.equal(destination.stores.get('photos').size, 4)
+  reopened.close()
+})
+
+test('saves and reopens clarified conditions without updating the original photo conditions', async () => {
+  const state = journalWithObservations()
+  state.sessions[1].condition = 'unknown'
+  Object.assign(state.reports[0].findings[1], {
+    value: null, comparability: 'unusable', uncertainty: 'high', issues: ['unclear'],
+  })
+  const owner = await create(PASSWORD, state)
+  const next = structuredClone(state)
+  Object.assign(next.reports[0].findings[1], {
+    value: 4, comparability: 'matched', uncertainty: 'low', issues: [], clarifiedCondition: 'dry',
+  })
+  await owner.save(next)
+  const backup = await owner.backup()
+  owner.close()
+  const reopened = await unlock(PASSWORD)
+  await assertJournal(reopened.journal, next)
+  await assertJournal(await reopened.readBackup(backup), next)
+  assert.deepEqual(reopened.journal.sessions, state.sessions)
   reopened.close()
 })
 

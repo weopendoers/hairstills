@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { planAnalysis } from '../src/ai.mjs'
+import { metricCoverage } from '../src/ai-observations.mjs'
 import { validate } from '../src/vault.mjs'
 import { comparisonPlan, evidenceJournal } from '../src/compare.mjs'
 import { emptyJournal, removeHistoryPhoto } from '../src/shared.mjs'
@@ -52,6 +54,52 @@ test('latest repeat of the same evidence replaces its trend point and does not m
   assert.equal(data.changes.length, 1)
   assert.equal(data.changes[0].report.id, 'second-report')
   assert.equal(reading(data.changes[0], true), 'Could not assess')
+})
+
+test('matching moisture clarification resolves only the exact saved pair and enables coverage', () => {
+  const journal = emptyJournal()
+  const first = session('first', '2026-01-01')
+  const second = session('second', '2026-02-01', 'unknown')
+  const ids = [first.photos.crown.id, second.photos.crown.id]
+  const saved = finding('10', 'crown', 4, ids)
+  journal.sessions = [first, second]
+  journal.reports = [report('review', 1, [first.id, second.id], [saved])]
+  const plan = planAnalysis(journal, { sessionIds: [first.id, second.id], views: ['crown'], metrics: ['10'] })
+  const coverage = metric => metricCoverage(journal, plan).find(item => item.metric.id === metric).status
+
+  let data = insightsData(journal)
+  assert.equal(reading(data.changes[0], true), 'Could not assess')
+  assert.equal(coverage('29'), 'gap')
+  assert.equal(coverage('10'), 'gap')
+  first.condition = 'unknown'
+  assert.equal(reading(insightsData(journal).changes[0], true), 'Could not assess')
+
+  first.condition = 'dry'
+  saved.clarifiedCondition = 'wet'
+  assert.equal(reading(insightsData(journal).changes[0], true), 'Could not assess')
+  saved.clarifiedCondition = 'dry'
+  data = insightsData(journal)
+  assert.equal(reading(data.changes[0], true), 'More')
+  assert.equal(coverage('29'), 'available')
+  assert.equal(coverage('10'), 'available')
+  assert.deepEqual(data.changes[0].frames.map(frame => frame.condition), ['dry', 'dry'])
+  assert.equal(data.changes[0].clarifiedCondition, 'dry')
+  assert.equal(data.photos.get(ids[1]).condition, 'unknown')
+  assert.equal(second.condition, 'unknown')
+  assert.deepEqual(data.changes[0].photoIds, ids)
+
+  // Clarification also applies when both conditions were unrecorded and the user confirmed both.
+  first.condition = 'unknown'
+  assert.equal(reading(insightsData(journal).changes[0], true), 'More')
+  saved.value = 3
+  saved.comparability = 'limited'
+  saved.uncertainty = 'moderate'
+  saved.issues = ['framing']
+  assert.equal(reading(insightsData(journal).changes[0], true), 'Possibly more')
+  saved.value = null
+  saved.comparability = 'unusable'
+  saved.uncertainty = 'high'
+  assert.equal(insightsData(journal).changes[0].clarifiedCondition, undefined)
 })
 
 test('a different angle, an unknown condition or a same-day comparison cannot imply a manual change', () => {

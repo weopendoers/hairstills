@@ -28,7 +28,7 @@ The model returns bounded observation codes with exact evidence references, comp
 
 Use **Answer optional questions** on a finding to clarify unrecorded moisture, lighting, framing, styling, or color, as applicable. Choose an answer or skip a question. An answer that confirms unsuitable evidence keeps that finding unassessed. Answers about focus and visibility still need support from the images.
 
-**Prepare follow-up preview** shows the affected observation, its source photos with their existing crop or cover, and the answers selected for this request. Review the prepared JPEGs and answers. Enter your API key again and confirm before sending. You can go back to the earlier findings, then save either result separately. A saved follow-up records the answers alongside the finding.
+**Prepare follow-up preview** shows the affected observation, its source photos with their existing crop or cover, and the answers selected for this request. Review the prepared JPEGs and answers. Enter your API key again and confirm before sending. You can go back to the earlier findings, then save either result separately. A saved follow-up records the answers alongside the finding. When explicit answers establish the same wetness for both photos, that condition can support the saved comparison in Insights. The original photo and check-in conditions stay as recorded.
 
 A guided retake opens the affected view. For a check-in dated today, it opens that check-in. A new check-in can supply a photo for a future comparison when the original date has passed. Saving in Capture returns to the affected observations and angles. Sending another request requires its own preview and confirmation.
 

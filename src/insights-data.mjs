@@ -3,6 +3,7 @@ import { METRIC_BY_ID, validObservationValue } from './metrics.mjs'
 export const EVENT_NAMES = { cut: 'Haircut', color: 'Color change', routine: 'Routine change', other: 'Other event' }
 export const CHANGE_TOPICS = { '29': ['01', '02', '03', '04', '05', '06'], '30': ['08'], '31': ['16'] }
 
+const knownConditions = new Set(['dry', 'damp', 'wet'])
 const chronological = (a, b) => a.date.localeCompare(b.date) || a.created - b.created
 
 export function startOfRange(end, months) {
@@ -70,17 +71,24 @@ export function insightsData(journal) {
       if (second && (first.date >= second.date || first.sessionId === second.sessionId)) continue
       if (!second && (definition.kind === 'change' || comparability !== 'single')) continue
       if (second && !['matched', 'limited', 'unusable'].includes(comparability)) continue
-      if (definition.views.length && !definition.views.includes(view)) continue
+      if (definition.views.length && !definition.views.includes(view) && !view.startsWith('custom-')) continue
 
       const key = [metric, view, ...photoIds].join(':')
       if (seen.has(key)) continue
       seen.add(key)
-      const usable = value !== null && uncertainty !== 'high' && (!second ||
-        (comparability !== 'unusable' && first.condition === second.condition))
       const valid = second ? Number.isInteger(value) && value >= 0 && value <= 4 :
         validObservationValue(definition, value)
+      const assessed = valid && uncertainty !== 'high' && comparability !== 'unusable'
+      const clarification = finding.clarifiedCondition
+      const clarified = second && assessed && knownConditions.has(clarification) &&
+        frames.some(frame => frame.condition === 'unknown') &&
+        frames.every(frame => frame.condition === 'unknown' || frame.condition === clarification)
+      const evidence = clarified ? frames.map(frame => ({ ...frame, condition: clarification })) : frames
+      const comparable = !second || (knownConditions.has(evidence[0].condition) &&
+        evidence[0].condition === evidence[1].condition)
       const entry = {
-        ...finding, value: usable && valid ? value : null, frames, source: 'AI estimate',
+        ...finding, value: assessed && comparable ? value : null, frames: evidence, source: 'AI estimate',
+        clarifiedCondition: clarified ? clarification : undefined,
         session: bySession.get((second ?? first).sessionId), report,
       }
       const collection = second ? changes : entries

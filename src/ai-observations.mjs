@@ -1,4 +1,4 @@
-import { comparisonBlocker } from './ai-clarifications.mjs'
+import { comparisonBlocker, matchingMoisture } from './ai-clarifications.mjs'
 import { contextBetween, insightsData, latestLengthInterval } from './insights-data.mjs'
 import { METRICS, METRIC_BY_ID } from './metrics.mjs'
 import { VIEWS } from './shared.mjs'
@@ -54,11 +54,13 @@ const historyInputs = {
 
 function comparableHistory(journal, sessions) {
   const { changes, entries } = insightsData({ ...journal, sessions })
+  const clarified = new Set()
   const pairs = changes.flatMap(entry => {
     const [before, after] = entry.frames
-    return entry.value !== null && entry.comparability === 'matched' && before.condition !== 'unknown'
-      && before.condition === after.condition
-      ? [{ metric: entry.metric, before: before.date, after: after.date }] : []
+    if (entry.value === null || !matchingMoisture(before.condition, after.condition)) return []
+    if (entry.clarifiedCondition && ['matched', 'limited'].includes(entry.comparability))
+      clarified.add([entry.metric, entry.view, ...entry.photoIds].join(':'))
+    return entry.comparability === 'matched' ? [{ metric: entry.metric, before: before.date, after: after.date }] : []
   })
   const earlier = new Map()
   for (const { metric, view, session, source } of entries) {
@@ -69,13 +71,16 @@ function comparableHistory(journal, sessions) {
     else if (!first) earlier.set(key, session)
   }
   const events = journal.sessions.flatMap(session => (session.events ?? []).map(event => ({ ...event, session })))
-  return { pairs, events, entries }
+  return { pairs, events, entries, clarified }
 }
 
 export function metricCoverage(journal, plan, findings) {
   const checks = plan?.checks ?? []
   const sessions = journal.sessions.filter(session => plan?.dates.some(date => date.id === session.id))
-  const { pairs, events, entries } = comparableHistory(journal, sessions)
+  const { pairs, events, entries, clarified } = comparableHistory(journal, sessions)
+  const photoIds = new Map(plan?.photos?.map(photo => [photo.ref, photo.id]))
+  const hasClarifiedEvidence = check => clarified.has([check.metric, check.view,
+    ...check.evidence.map(ref => photoIds.get(ref))].join(':'))
   return METRICS.map(metric => {
     const { id, source } = metric
     if (source === 'photo') {
@@ -90,11 +95,13 @@ export function metricCoverage(journal, plan, findings) {
       const usable = rows.filter(({ check, finding }) =>
         !comparisonBlocker(plan, check) && (!finding || finding.outcome !== 'cannot_assess' &&
           (plan.mode === 'baseline' || finding.comparability === 'matched'))).length
+      const hasSavedEvidence = !findings && rows.some(({ check }) => hasClarifiedEvidence(check))
       return {
-        metric, status: usable ? 'available' : 'gap',
+        metric, status: usable || hasSavedEvidence ? 'available' : 'gap',
         detail: usable
           ? usable + ' of ' + rows.length + (findings ? ' assessed' : ' photo checks ready')
-          : rows.some(({ check }) => comparisonBlocker(plan, check) === 'unclear')
+          : hasSavedEvidence ? 'A saved review clarified the matching hair conditions for this pair.'
+            : rows.some(({ check }) => comparisonBlocker(plan, check) === 'unclear')
             ? 'Both hair conditions need to be known and match.'
             : 'A matching photo or more consistent conditions may help.',
       }

@@ -122,8 +122,9 @@ function inspectFindings(report, evidence) {
   const reportPhotos = new Set(report.photoIds)
   const entries = new Set()
   for (const finding of report.findings) {
-    record(finding, ['metric', 'view', 'value', 'photoIds', 'comparability', 'uncertainty', 'issues'], message)
-    const { metric, view, value, photoIds, comparability, uncertainty, issues } = finding
+    record(finding, ['metric', 'view', 'value', 'photoIds', 'comparability', 'uncertainty', 'issues'], message,
+      ['clarifiedCondition'])
+    const { metric, view, value, photoIds, comparability, uncertainty, issues, clarifiedCondition } = finding
     const definition = metricDefinition(metric)
     requireValue(typeof view === 'string' && selection(photoIds, id => reportPhotos.has(id) && evidence.get(id).view === view)
       && (photoIds.length === 1 || photoIds.length === 2), 'A finding refers to invalid photo evidence.')
@@ -151,6 +152,14 @@ function inspectFindings(report, evidence) {
       : uncertainty !== 'high' && comparability !== 'unusable', message)
     requireValue(comparability !== 'matched' || issues.length === 0, message)
     requireValue(comparability !== 'limited' || issues.length > 0, message)
+    if (Object.hasOwn(finding, 'clarifiedCondition')) {
+      const conditions = photoIds.map(id => evidence.get(id).condition)
+      requireValue(!single && value !== null && ['matched', 'limited'].includes(comparability)
+        && clarifiedCondition !== 'unknown' && CONDITIONS.has(clarifiedCondition)
+        && conditions.includes('unknown')
+        && conditions.every(condition => condition === 'unknown' || condition === clarifiedCondition),
+      'A finding has an invalid clarified hair condition.')
+    }
     const slot = [metric, ...photoIds].join(':')
     requireValue(!entries.has(slot), 'A report contains a duplicate finding.')
     entries.add(slot)
