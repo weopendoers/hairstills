@@ -1695,3 +1695,17 @@ test("a targeted retake saved at a different angle leaves Capture for the saved 
   assert.deepEqual(Object.keys(app.journal().sessions.at(-1).photos), ["front"])
   assert.deepEqual(app.navigation, [{page:"journal", options:{sessionId:id}}])
 })
+
+test("saving a backdated draft opens the exact committed record for inline confirmation",async context=>{
+  const journal=emptyJournal()
+  journal.sessions=Array.from({length:12},()=>checkIn())
+  journal.draft={...checkIn(),date:"2023-03-14"}
+  const app=fixture(context,journal)
+  app.root.querySelector("form").dispatchEvent(new Event("submit",{cancelable:true}))
+  assert.deepEqual(app.navigation,[])
+  app.updates[0].commit()
+  await tick()
+  assert.equal(app.journal().draft,null)
+  assert.equal(app.journal().sessions.at(-1).date,"2023-03-14")
+  assert.deepEqual(app.navigation,[{page:"journal",options:{savedId:journal.draft.id}}])
+})

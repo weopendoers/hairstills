@@ -813,6 +813,11 @@ function mountJournal(root,ctx){
   const {viewNames:names,sessionNames:titles}=source
   const baseline=sessions.find(row=>row.id===j.prefs.baseline)
   const urls=[]
+  const savedId=ctx.options.savedId
+  delete ctx.options.savedId
+  // A backdated import can be many pages down. Show that exact visit with
+  // the normal Clear filters escape, and never fall back to a different one.
+  if(savedId&&sessions[0]?.id!==savedId)ctx.options.sessionId=savedId
   let limit=8, matches=sessions
   const resume=!!j.draft
   let saving=false
@@ -879,9 +884,10 @@ function mountJournal(root,ctx){
     const showPrior=prior&&prior!==reference
     const compareLabel=reference?'Compare with '+(reference===baseline?'baseline':titles.get(reference.id)):'View photos'
     const title=esc(titles.get(s.id))
+    const receipt=savedId===s.id?'<span class="hm-tag" role="status">'+(ctx.demo?'Sample saved':'Saved in this browser')+'</span>':''
     const events=(s.events??[]).map(event=>'<p class="hm-event"><strong>'+esc(EVENT_NAMES[event.type])+'</strong>'+
       (event.note?'<span class="hm-text">'+esc(event.note)+'</span>':'')+'</p>').join('')
-    el.innerHTML='<div class="hm-heading"><div class="row"><h2>'+title+'</h2>'+(pinned?'<span class="hm-tag">Baseline</span>':'')+'</div>'+
+    el.innerHTML='<div class="hm-heading"><div class="row"><h2>'+title+'</h2>'+receipt+(pinned?'<span class="hm-tag">Baseline</span>':'')+'</div>'+
       '<small>'+esc(s.condition==='unknown'?'':s.condition[0].toUpperCase()+s.condition.slice(1)+' hair')+'</small></div><div class="hm-strip"></div>'+
       events+(s.notes?'<p class="hm-text">'+esc(s.notes)+'</p>':'')+
       '<div class="hm-bottom"><button class="primary" data-action="compare">'+icon('compare')+compareLabel+'</button>'+
@@ -964,6 +970,7 @@ function mountJournal(root,ctx){
       matches=exact?sessions.filter(row=>row.id===exact):filterCheckIns(sessions,names,{query:search.value,from:from.value,to:to.value,includeNotes,titles})
       reset.hidden=!(exact||search.value.trim()||from.value||to.value)
       count.textContent=reset.hidden?'':exact&&matches.length?'Selected check-in':
+        exact?'This check-in is no longer available.':
         from.value&&to.value&&from.value>to.value?'Choose an end date on or after the start date.':
         !matches.length?'No matching check-ins. Try another date or clear filters.':
         matches.length+' of '+sessions.length+' check-ins'

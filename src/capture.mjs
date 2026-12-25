@@ -1807,6 +1807,10 @@ export function mountCapture(root, ctx) {
       persisted = revision
       finished = true
       if (working()) {
+        if (!departureWaitingForFinalization && !returnToAI && !reviewAfterSave) {
+          ctx.go("journal", { savedId: draft.id })
+          return true
+        }
         ctx.notify(ctx.demo ? "Sample check-in saved." : original ? "Changes saved." : "Check-in saved.")
         if (!departureWaitingForFinalization) {
           if (returnToAI) {
@@ -1818,10 +1822,8 @@ export function mountCapture(root, ctx) {
               ctx.notify("Check-in saved. Choose matching photos again to start an AI review.")
               ctx.go("journal", { sessionId: draft.id })
             }
-          } else if (reviewAfterSave) {
-            ctx.go("ai", { sessionIds: [draft.id], views: Object.keys(draft.photos) })
           } else {
-            ctx.go("journal")
+            ctx.go("ai", { sessionIds: [draft.id], views: Object.keys(draft.photos) })
           }
         }
       }
