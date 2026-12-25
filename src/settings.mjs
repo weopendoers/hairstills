@@ -344,7 +344,8 @@ function backupDetails(root, ctx, signal, summaries) {
       void ctx.privateData?.record(backup ? 'backup' : 'export')
       const scope = backup ? 'Encrypted backup' : format.toUpperCase() + (includeText ? ' with text' : ' without notes or review text')
       return receipt(vault, backup ? 'backup' : 'readable', scope + ' · ' + size(data.size) +
-        ' · Download requested. Look in your downloads for the file that starts with Hair-Stills.')
+        ' · Download requested. Look in your downloads for the file that starts with Hair-Stills.' +
+        (backup ? ' Then choose it under Verify a downloaded backup to check that the copy is complete.' : ''))
     })
   }
 

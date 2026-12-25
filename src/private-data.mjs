@@ -92,7 +92,7 @@ function historyControls(body, data, { limit, rows, revision }, run, download) {
 const lists = {
   activity: {
     title: 'Activity log', read: data => data.activity(), render: activityControls,
-    description: 'See when this journal was unlocked here, plus Drive syncs, backups, exports and requests to OpenAI. It starts when you turn it on and cannot show anything earlier. It keeps the latest 50 with their time to the minute, and no names, photos or message text. A request can still fail after sending.',
+    description: 'See when this journal was unlocked here, plus Drive syncs, backups, exports and requests to OpenAI. It starts when you turn it on and cannot show anything earlier or wrong password attempts. It keeps the latest 50 with their time to the minute, and no names, photos or message text. A request can still fail after sending.',
   },
   chats: {
     title: 'Chat history', read: data => data.history(), render: historyControls,

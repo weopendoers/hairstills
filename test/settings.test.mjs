@@ -319,7 +319,7 @@ test('backup request, verified file and safe failures have distinct receipts, wi
   await byId('download').click()
   assert.equal(document.downloads.length, 1)
   assert.match(document.downloads[0].download, /^Hair-Stills-\d{4}-\d\d-\d\d\.enc$/)
-  assert.match(byId('backup-status').textContent, /Download requested/)
+  assert.match(byId('backup-status').textContent, /Download requested.*Verify a downloaded backup/)
   assert.doesNotMatch(plain(root), /File verified/)
   const picker = find(item => item.type === 'file')
   picker.files = [new File([], 'personal-name.enc')]
