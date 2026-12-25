@@ -1,9 +1,10 @@
+import { reviewChoice } from '../src/ai-review.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { all, mountScreen, tick, withText } from './ai-fixture.mjs'
+import { all, mountScreen, reviewStorage, tick, withText } from './ai-fixture.mjs'
 import { emptyJournal } from '../src/shared.mjs'
 import { mountChat } from '../src/chat.mjs'
-import { clearAISession, mountAISettings } from '../src/ai-settings.mjs'
+import { sessionFor, clearAISession, mountAISettings } from '../src/ai-settings.mjs'
 import { OPENAI_ENDPOINT } from '../src/ai-provider.mjs'
 import { checkPhotos, photoChoices, prepareChat, readChat } from '../src/chat-request.mjs'
 
@@ -803,4 +804,94 @@ test('composer choices apply to the reviewed request only and New chat clears co
   await tick()
   assert.equal(requests.length, 2)
   assert.deepEqual(requests[1].input[0].content, [{ type: 'input_text', text: '{"question":"Clean turn"}' }])
+})
+
+test('Chat asks by default, remembers only at dispatch and offers a one-off preview without changing the shortcut', async t => {
+  const { vault, values } = reviewStorage(t)
+  const ctx = { vault, aiSession: {}, demo: false }
+  sessionFor(ctx).key = key
+  const requests = []
+  const { root } = mount(t, { ...ctx, fetchMock: async (_, options) => {
+    requests.push(options.body)
+    return reply()
+  } })
+  review(root)
+  toggle(root, 'Don’t ask again for text chat')
+  action(root, 'Cancel').click()
+  assert.equal(find(root, 'textarea').value, 'QUESTION_ONE')
+  assert.equal(values.size, 0)
+  review(root)
+  action(root, 'Send to OpenAI').click()
+  await tick()
+  assert.equal(values.size, 0)
+  review(root, 'SECOND')
+  toggle(root, 'Don’t ask again')
+  action(root, 'Send to OpenAI').click()
+  await tick()
+  assert.equal(values.size, 1)
+  assert.doesNotMatch(JSON.stringify([...values]), /SECOND|QUESTION_ONE|sk-/)
+  type(find(root, 'textarea'), 'THIRD')
+  action(root, 'Preview').click()
+  action(root, 'Cancel').click()
+  assert.equal(requests.length, 2)
+  toggle(root, 'Earlier 1')
+  assert.ok(action(root, 'Review before sending'))
+  toggle(root, 'Earlier 1', false)
+  const direct = action(root, 'Send to OpenAI')
+  direct.click()
+  direct.click()
+  await tick()
+  assert.equal(requests.length, 3)
+  assert.match(requests[2], /THIRD/)
+  assert.doesNotMatch(requests[2], /QUESTION_ONE|SECOND|image_url/)
+  assert.equal(reviewChoice(ctx, 'analysis').skip, false)
+  assert.equal(reviewChoice({vault: { storageId: 'another' }}, 'text').skip, false)
+  assert.equal(reviewChoice({vault, demo: true}, 'text').skip, false)
+})
+
+test('direct photo Chat crops the selected version and blocks a revoked send during preflight', async t => {
+  const { vault } = reviewStorage(t)
+  const ctx = { vault, aiSession: {}, demo: false }
+  sessionFor(ctx).key = key
+  reviewChoice(ctx, 'photos').remember()
+  let calls = 0
+  const check = Promise.withResolvers()
+  const { root, drawing } = mount(t, { ...ctx, assertCurrent: () => check.promise, fetchMock: async (_, options) => {
+    calls++
+    assert.ok(options.body.includes(jpeg('OLD')))
+    assert.doesNotMatch(options.body, /PRIVATE|SOURCE/)
+    return reply({p1: 'glare'})
+  } })
+  toggle(root, 'Earlier 1')
+  type(find(root, 'textarea'), 'Selected only')
+  action(root, 'Send to OpenAI').click()
+  await tick()
+  assert.deepEqual(drawing[0].slice(0, 4), [0, 0, 1000, 563])
+  reviewChoice(ctx, 'photos').restore()
+  check.resolve()
+  await tick()
+  assert.equal(calls, 0)
+  assert.match(text(root), /Nothing sent. Review settings changed/)
+  action(root, 'Send to OpenAI').click()
+  await tick()
+  assert.equal(calls, 1)
+  assert.ok(action(root, 'Review before sending'))
+})
+
+test('a failed preference write preserves the reviewed Chat question and allows sending once', async t => {
+  const { vault, storage } = reviewStorage(t)
+  storage.setItem = () => { throw Error('PRIVATE_STORAGE_ERROR') }
+  let calls = 0
+  const { root } = mount(t, { vault, fetchMock: async () => { calls++; return reply() } })
+  review(root)
+  toggle(root, 'Don’t ask again')
+  authorize(root)
+  await tick()
+  assert.equal(calls, 0)
+  assert.match(text(root), /Could not save your choice/)
+  assert.doesNotMatch(text(root), /PRIVATE_STORAGE_ERROR/)
+  authorize(root)
+  await tick()
+  assert.equal(calls, 1)
+  assert.ok(action(root, 'Review before sending'))
 })

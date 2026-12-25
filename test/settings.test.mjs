@@ -1,3 +1,5 @@
+import { reviewStorage } from './ai-fixture.mjs'
+import { reviewChoice } from '../src/ai-review.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { mountSettings, settingsBusy } from '../src/settings.mjs'
@@ -456,7 +458,7 @@ test('returning to Backups after import refreshes the inventory and reviewed dow
   assert.equal(document.downloads.length, 2)
 })
 
-test('grouped index remembers scroll and exposes close, privacy, release notes and mandatory review', t => {
+test('grouped index remembers scroll and exposes close, privacy, release notes and review choices', t => {
   const { root, nav, link, byId, button, calls, find } = page(t, { phone: true })
   assert.deepEqual(nav.children.map(group => group.children[0].textContent), ['Journal', 'AI', 'App'])
   assert.equal(find(el => el.type === 'search'), undefined)
@@ -471,7 +473,7 @@ test('grouped index remembers scroll and exposes close, privacy, release notes a
   assert.equal(nav.scrollTop, 120)
   assert.equal(document.activeElement, link('About Hair Stills'))
   link('Review before sending').click()
-  assert.match(plain(root), /Always on/)
+  assert.equal(plain(root).match(/Ask every time/g).length, 3)
   assert.equal(find(el => el.type === 'checkbox'), undefined)
   byId('settings-close').click()
   root.dispatchEvent(key('Escape'))
@@ -521,4 +523,25 @@ test('storage quality choices keep the local ceiling separate from journal captu
   assert.equal(ctx.get().prefs.quality,'detail')
   assert.equal(values.get('hair-stills-local-edge-fictional-device'),'1600')
   assert.ok(!JSON.stringify(ctx.get()).includes('1600'))
+})
+
+test('Ask again restores only the chosen group and reports storage failures without claiming success', t => {
+  const { vault, storage, values } = reviewStorage(t)
+  reviewChoice({ vault }, 'analysis').remember()
+  reviewChoice({ vault }, 'text').remember()
+  const { root, find, link } = page(t, { vault, section: 'review' })
+  assert.match(plain(link('Review before sending')), /Custom/)
+  const reset = name => find(el => el.attributes['aria-label'] === 'Ask again for ' + name)
+  reset('Text chat').click()
+  assert.equal(document.activeElement.textContent, 'Text chat')
+  assert.equal(reviewChoice({ vault }, 'text').skip, false)
+  assert.equal(reviewChoice({ vault }, 'analysis').skip, true)
+  storage.removeItem = () => { throw Error('Private error') }
+  reset('Photo analysis and follow-ups').click()
+  assert.match(plain(root), /Could not restore review/)
+  assert.equal(values.size, 1)
+  storage.removeItem = id => values.delete(id)
+  reset('Photo analysis and follow-ups').click()
+  assert.equal(values.size, 0)
+  assert.match(plain(link('Review before sending')), /Ask first/)
 })

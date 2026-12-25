@@ -51,7 +51,7 @@ const withText = (node, tag, text) => all(node, item => item.tag === tag && item
 const tick = () => new Promise(resolve => setImmediate(resolve))
 
 export function mountScreen(t, mount, {
-  demo = false, fetchMock, assertCurrent = async () => {}, options, go, initial, aiSession = {}, drive = {}, beforeUpdate, privateData, sessionNotice,
+  demo = false, fetchMock, assertCurrent = async () => {}, options, go, initial, aiSession = {}, drive = {}, beforeUpdate, privateData, sessionNotice, vault,
 } = {}) {
   let journal = initial
   let saves = 0
@@ -89,7 +89,7 @@ export function mountScreen(t, mount, {
   }
   t.mock.method(globalThis, 'fetch', fetchMock ?? (() => assert.fail('External transport called')))
   cleanup = mount(root, {
-    aiSession, drive, privateData, sessionNotice,
+    aiSession, drive, privateData, sessionNotice, vault,
     get: () => journal, demo, signal: controller.signal, assertCurrent,
     options, go,
     async update(mutator) {
@@ -101,4 +101,20 @@ export function mountScreen(t, mount, {
     },
   })
   return { root, drawing, controller, cleanup, journal: () => journal, saves: () => saves }
+}
+
+export function reviewStorage(t) {
+  const values = new Map()
+  const storage = {
+    getItem: id => values.get(id) ?? null,
+    setItem: (id, value) => values.set(id, value),
+    removeItem: id => values.delete(id),
+  }
+  const prior = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: storage })
+  t.after(() => {
+    if (prior) Object.defineProperty(globalThis, 'localStorage', prior)
+    else delete globalThis.localStorage
+  })
+  return { values, storage, vault: { storageId: 'fictional-browser-journal' } }
 }

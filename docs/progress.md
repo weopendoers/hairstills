@@ -2,6 +2,12 @@
 
 The owner requested a standalone application with familiar Menumoir workflows. The baseline is 9dc6f32. Keep app versions in the 0.x series until the owner declares the formal launch. Existing data identifiers, including internal format revisions, are compatibility contracts.
 
+## Optional reviews for manual AI requests · 2026-12-25
+
+Prepared for 0.10.0 from the independently reviewed local change. Replaced “Always on” and the extra analysis agreement with an explicit send action, optional **Don’t ask again** and [per-action reset](settings.md#review-before-sending). The three choices apply separately to text chat, chat with photos and analysis including follow-ups. A one-time key still requires entry. Existing journals default to review. No migration, key storage change or new network destination.
+
+Independent review caught a possible change of selected photo before direct analysis. Check the displayed selection before preparing the request and again at dispatch. Direct sends also recheck the browser preference after pending checks. Independent verification passed 148 focused tests and simulated changed photos, rate limits, follow-up image reuse and reset from a second tab. The integrated suite passed 765 tests, build and checksums. In-app browser checks used an isolated fixture with synthetic photos and simulated OpenAI replies at widths of 320, 360, 390, 779, 781 and 1084 CSS pixels. Checked keyboard reset, draft recovery, optional preview and direct sending. No physical phone or live provider was used in these checks.
+
 ## Readable photo sync in 0.9.0
 
 Integrated with the entry redesign from `7d0f5a5`. Keep cross-version activation exclusive while other clients are open. Older clients cannot interpret linked indexes.

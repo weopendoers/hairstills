@@ -1,3 +1,4 @@
+import { ReviewError, rememberReview, reviewChoice, sendDirect } from './ai-review.mjs'
 import { bindSelection } from './ai-selection.mjs'
 import { button, checkbox, element, panel } from './ai-ui.mjs'
 import { photoCaption, photoReview } from './ai-photos.mjs'
@@ -178,7 +179,12 @@ export function mountChat(root, ctx) {
       next.disabled = true
       return true
     }
-    const next = tool('review', 'Review before sending', () => {
+    let direct
+    const next = tool('review', 'Review before sending', () => submit(direct), 'primary chat-icon chat-review')
+    const preview = button('Preview', () => submit(), 'quiet')
+    const destination = element('span')
+    const contextLink = button('Context', () => choices.showModal(), 'quiet')
+    function submit(approval) {
       if (!page.contains(next) || blocked) return
       if (!current()) return compose()
       if (!input.value.trim()) { input.focus(); return }
@@ -195,13 +201,22 @@ export function mountChat(root, ctx) {
         compose('question')
         return
       }
-      openReview(chat.draft, chat.turns.filter(turn => previous.has(turn)), photos)
-    }, 'primary chat-icon chat-review')
+      openReview(chat.draft, chat.turns.filter(turn => previous.has(turn)), photos, approval)
+    }
     const reset = button('Remove context', () => {
       resetContext()
       compose('question')
     }, 'quiet')
     function showSelection() {
+      const choice = reviewChoice(ctx, selected.size ? 'photos' : 'text')
+      direct = choice.skip && session.key && !session.stale ? choice : null
+      next.title = direct ? 'Send to OpenAI' : 'Review before sending'
+      next.setAttribute('aria-label', next.title)
+      destination.textContent = ctx.demo ? 'Offline sample. Nothing is sent.' : direct
+        ? 'Sends to OpenAI · Fees may apply.' : 'Chat goes to OpenAI.'
+      preview.hidden = !direct
+      contextLink.hidden = !!direct
+
       summary.hidden = !selected.size && !previous.size
       summary.textContent = count(selected.size, 'photo') + ' · ' + count(previous.size, 'exchange')
       reset.textContent = blocked ? 'Choose new context' : 'Remove context'
@@ -282,8 +297,8 @@ export function mountChat(root, ctx) {
     attachments.append(summary, reset)
     composer.append(attachments, chosen, input, controls)
     const footer = element('div', '', 'chat-note')
-    footer.append(element('span', ctx.demo ? 'Offline sample. Nothing is sent.' : 'Chat goes to OpenAI.'))
-    if (!blocked) footer.append(button('Context', () => choices.showModal(), 'quiet'))
+    footer.append(destination)
+    if (!blocked) footer.append(preview, contextLink)
     page.replaceChildren(header, conversation, status, composer, footer, ...dialogs)
     showSelection()
     next.disabled = !!blocked || !input.value.trim()
@@ -294,7 +309,7 @@ export function mountChat(root, ctx) {
     }
   }
 
-  function openReview(question, prior, photos) {
+  function openReview(question, prior, photos, approval) {
     page.className = 'stack chat-page'
     const stage = review = { controller: new AbortController(), prepared: null, waiting: false }
     const live = () => active && review === stage
@@ -309,7 +324,7 @@ export function mountChat(root, ctx) {
     const images = panel('Cropped copies', 'Check for faces and identifying details. Adjust the edges to keep only the area you want to share. The original stays in your journal.')
     const grid = element('div', '', 'ai-grid')
     images.append(grid)
-    const status = element('p', '', 'ai-status')
+    const status = stage.status = element('p', '', 'ai-status')
     status.setAttribute('role', 'status')
     const details = element('details', '', 'ai-details')
     const protocol = element('pre')
@@ -335,7 +350,11 @@ export function mountChat(root, ctx) {
       }).catch(() => {})
       stage.saveChoice = choice.input
     }
-    const send = button(ctx.demo ? 'View sample reply' : 'Send to OpenAI', dispatch, 'primary')
+    const choice = reviewChoice(ctx, photos.length ? 'photos' : 'text')
+    const remember = rememberReview(outgoing, choice, (photos.length
+      ? 'Send selected crops and text directly to OpenAI. Use Preview to adjust crops.'
+      : 'Send your question and any selected text directly to OpenAI.') + (session.key ? '' : ' Direct send requires a session or saved key.'))
+    const send = button(ctx.demo ? 'View sample reply' : 'Send to OpenAI', () => dispatch(), 'primary')
     const back = button('Cancel', () => { if (live()) cancel() })
     const actions = element('div', '', 'row ai-actions')
     actions.append(back, send)
@@ -348,7 +367,8 @@ export function mountChat(root, ctx) {
     if (!ctx.demo) page.append(retry.label)
     page.append(actions)
     refresh()
-    title.focus()
+    if (approval?.current()) void sendDirect(page, stage, live, () => dispatch(approval), () => { if (live()) cancel() })
+    else title.focus()
 
     function refresh() {
       if (!live()) return
@@ -392,7 +412,7 @@ export function mountChat(root, ctx) {
       compose('answer')
     }
 
-    async function dispatch() {
+    async function dispatch(direct) {
       if (!live() || send.disabled || stage.waiting) return
       if (document.hidden) return cancel()
       if (!current() || !controls.current()) return cancel('Your settings or account changed. Reopen Chat.')
@@ -405,6 +425,8 @@ export function mountChat(root, ctx) {
         return
       }
       if (!controls.ready() || !stage.prepared) return
+      const skip = remember?.checked
+      if (remember) remember.disabled = true
       if (stage.saveChoice) stage.saveChoice.disabled = true
       const saveText = keep ? ctx.privateData.beginChat({ temporary: false }).catch(() => null) : null
       const prepared = stage.prepared
@@ -440,6 +462,8 @@ export function mountChat(root, ctx) {
         const reply = await controls.dispatch(() => {
           verify()
           if (document.hidden) throw Error()
+          direct?.check()
+          if (skip) choice.remember()
           status.textContent = 'Waiting for OpenAI…'
           complete = trackRequest(ctx, 'Chat', model)
           stage.dispatched = true
@@ -469,21 +493,28 @@ export function mountChat(root, ctx) {
         }).finally(completed)
       } catch (error) {
         if (!live()) return
-        if (error instanceof ProviderError && current() && controls.current()) {
+        if ((error instanceof ProviderError || error instanceof ReviewError) && current() && controls.current()) {
           // Keep the exact reviewed selection. A fresh tap is required for every request.
+          stage.reveal?.()
           stage.waiting = stage.dispatched = images.inert = false
+          if (remember) {
+            remember.checked = false
+            remember.disabled = false
+            remember.parentNode.hidden = skip && !(error instanceof ReviewError)
+          }
           controls.disable(false)
           if (stage.saveChoice) {
             keep = stage.saveChoice.checked = false
             stage.saveChoice.disabled = false
           }
           back.textContent = 'Cancel'
-          status.textContent = stage.failure = error.message
+          status.textContent = stage.failure = (error instanceof ReviewError ? 'Nothing sent. ' : '') + error.message
           if (error.keyRejected) controls.changeKey()
           // With a retained key a second tap could immediately repeat a paid request.
-          retry.label.hidden = !controls.ready()
+          retry.label.hidden = error instanceof ReviewError || !controls.ready()
           refreshAction()
           if (!retry.label.hidden) retry.input.focus()
+          else if (controls.ready()) send.focus()
           else controls.focus()
           return
         }

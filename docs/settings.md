@@ -4,6 +4,12 @@ Settings groups the controls under **Journal**, **AI** and **App**. On a phone, 
 
 **Check-in reminders** sets the interval shown in Journal for this browser. Open **About Hair Stills** for the version, release notes and privacy links. **Provider & model**, **Usage & cost** and **Review before sending** explain how to [use AI](ai.md) and check possible charges.
 
+## Review before sending
+
+By default, Hair Stills asks every time. Select **Don’t ask again** during a review and send to skip future reviews for that action. Text chat, chat with photos and photo analysis (including follow-ups) have separate choices. Canceling leaves your choice unchanged. Under **Settings → AI → Review before sending**, choose **Ask again** beside any action to restore its prompt.
+
+Direct sending requires a session or saved key. With a one-time key you still need to enter it during review. An explicit send starts each request and API charges may apply. Choose **Preview** in Chat or **Prepare photo preview** in analysis to check or change one request. The browser stores a random preference ID per action and journal. It stays out of backups, sync and exports. Clearing browser data resets the choices.
+
 ## Keep a recoverable copy
 
 1. Open **Storage & sync**. Check for pending edits or a paused connection. The browser estimate covers site storage, including app files. The photo size counts each saved image once even if the draft reuses it. Persistent storage, when granted, still allows you to clear site data. See [Drive sync and readable photos](drive.md).

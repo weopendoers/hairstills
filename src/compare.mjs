@@ -276,7 +276,7 @@ export function mountCompare(root, ctx) {
   const actions = el('div', 'row');
   actions.append(ai, chat);
   const reviewButton = evidence ? null : tool('review', 'Review', scope, actions,
-    el('p', 'hint', 'You’ll review what to share before sending. Zoom and alignment stay here.'));
+    el('p', 'hint', 'You can preview what to share before sending. Zoom and alignment stay here.'));
 
   const exportButton = button('Export');
   exportButton.setAttribute('aria-label', 'Export comparison');

@@ -2,6 +2,7 @@ import { PHOTO_QUALITY } from './capture.mjs'
 import { localSizes, localEdge, setLocalEdge } from './linked-photos.mjs'
 import { GOOGLE_CLIENT_ID } from './config.mjs'
 import { reminderDays, setReminderDays } from './journal-home.mjs'
+import { reviewChoice, reviewGroups } from './ai-review.mjs'
 import { aiSummary, mountAIUsage, sessionFor } from './ai-settings.mjs'
 import { APP_VERSION } from './update.mjs'
 import { today } from './shared.mjs'
@@ -381,8 +382,8 @@ function privacyDetails(root, ctx, show, signal, summaries) {
       block('Google Drive', mode, hint('Journal sync encrypts saved data. With readable sync, anyone with access to the linked JPEGs can see current and earlier photos. Google can see file sizes, identifiers and upload times. Older versions can retain deleted entries. Drafts stay here until saved or discarded.'),
         button('Storage & sync', () => show('storage'))),
       block('Exports', hint('Exported JPEGs, JSON and CSV are readable outside the journal. Anyone with access to the destination can open them.')),
-      block('Optional AI', hint('Review the recipient, selected copies, context and possible charges before sending. Provider retention may apply. Manual use needs no AI account. Clear a saved key separately in Provider & model.'),
-        button('Provider & model', () => show('ai'))), policy),
+      block('Optional AI', hint('OpenAI receives what you choose to send. Charges and retention policies may apply. Manual use needs no AI account. Clear a saved key separately in Provider & model.'),
+        row(button('Provider & model', () => show('ai')), button('Review before sending', () => show('review')))), policy),
     disclosure('Recent Settings activity', hint('Latest download requests, verification and deletion in this unlocked session only.'), recent),
     block('Manage your data', hint('Delete individual check-ins in Journal. Review earlier photo versions in Trends.'), management,
       disclosure('Remove copies when leaving Hair Stills',
@@ -610,7 +611,7 @@ export function mountSettings(root, ctx) {
       reminders: sample ? '' : intervals.get(reminderDays(ctx)),
       ai: sample ? 'Sample' : ai.status === 'Check key' ? ai.status : 'OpenAI',
       usage: sample ? '' : ai.usage,
-      review: 'On',
+      review: sample ? 'Sample' : Object.keys(reviewGroups).some(id => reviewChoice(ctx, id).skip) ? 'Custom' : 'Ask first',
       updates: updates.ready ? 'Update available' : APP_VERSION,
     }
     for (const [id, { summary }] of rows) summary.textContent = labels[id] ?? ''
@@ -663,10 +664,46 @@ export function mountSettings(root, ctx) {
     } else if (id === 'about') {
       aboutDetails(content, ctx)
     } else if (id === 'review') {
-      content.append(node('strong', 'Always on'),
-        node('p', 'Before sending, check your question or analysis, the selected photos, model, provider and possible charges. You can go back and make changes.'),
-        hint('OpenAI may retain submitted data under its API policies.'))
+      content.append(node('p', 'Choose “Don’t ask again” when you send to skip that review for this journal in this browser.'))
       if (sample) content.append(hint('Sample replies run on this device. Nothing is sent.'))
+      else {
+        const message = status('review-status')
+        const list = group('hs-setting-list')
+        function render() {
+          list.replaceChildren()
+          for (const id of Object.keys(reviewGroups)) {
+            const choice = reviewChoice(ctx, id)
+            const name = node('strong', choice.label)
+            const info = hint(choice.skip ? 'Send directly' : 'Ask every time')
+            const row = group('hs-review-row', group('', name, info))
+            if (choice.skip) {
+              const reset = button('Ask again', () => {
+                if (detail.aborted) return
+                if (!choice.restore()) {
+                  message.textContent = 'Could not restore review. Check browser storage and try again.'
+                  return
+                }
+                reset.remove()
+                info.textContent = 'Ask every time'
+                message.textContent = 'Review restored for ' + choice.label + '.'
+                name.tabIndex = -1
+                name.focus()
+                summaries()
+              })
+              reset.setAttribute('aria-label', 'Ask again for ' + choice.label)
+              row.append(reset)
+            }
+            list.append(row)
+          }
+        }
+        render()
+        globalThis.addEventListener?.('storage', event => {
+          if (event.key && !event.key.startsWith('hair-stills-review-')) return
+          render()
+          summaries()
+        }, { signal: detail })
+        content.append(list, message, hint('Direct sending needs a session or saved key. You can still preview each request. OpenAI may charge for requests and retain data.'))
+      }
     } else if (sample) {
       content.append(node('p', 'This sample uses fictional check-ins in memory. Changes disappear when you exit. Personal storage, Google Drive and AI are unavailable.'))
       if (id === 'backups') content.append(button('Export sample photos', () => ctx.go('drive')))

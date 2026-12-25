@@ -1,3 +1,4 @@
+import { ReviewError, rememberReview, reviewChoice, sendDirect } from './ai-review.mjs'
 import { bindSelection, reviewNames } from './ai-selection.mjs'
 import { EFFORTS, MODELS, OPENAI_ENDPOINT, hasKeys, invalidReply, structuredOutput, postOpenAI, ProviderError, ReplyError, usageSummary } from './ai-provider.mjs'
 import { MAX_JPEG_CHARS, PHOTO_URL, photoCaption, photoReview, sessionTitles } from './ai-photos.mjs'
@@ -117,7 +118,7 @@ class SelectionChanged extends Error {}
 
 function analysisFailure(error, dispatched) {
   if (error instanceof ProviderError || error instanceof ReplyError) return error.message
-  const reason = error instanceof SelectionChanged ? error.message
+  const reason = error instanceof SelectionChanged || error instanceof ReviewError ? error.message
     : 'Could not verify the review. Refresh the journal and check your AI settings.'
   return dispatched ? reason + ' Check OpenAI usage before sending again.' : 'Nothing sent. ' + reason
 }
@@ -511,25 +512,31 @@ export function mountAI(root, ctx) {
     status.setAttribute('role', 'status')
     const coverage = element('div')
     const gaps = element('div')
-    const next = button('Prepare photo preview', () => {
+    const choice = reviewChoice(ctx, 'analysis')
+    const direct = choice.skip && session.key && !session.stale
+    const next = button('Prepare photo preview', () => proceed(), direct ? '' : 'primary')
+    const send = button('Send for analysis', () => proceed(choice), 'primary')
+    function proceed(approval) {
+      if (!active || !page.contains(next)) return
       let plan
       try {
         const journal = ctx.get()
         incoming?.check(journal)
-        plan = planAnalysis(journal, selection())
+        if (displayedPlan) ensureCurrent(journal, displayedPlan)
+        plan = planAnalysis(saved, selection())
       } catch (error) {
         status.textContent = error.message
         return
       }
-      reviewAnalysis(plan)
-    }, 'primary')
+      reviewAnalysis(plan, undefined, approval)
+    }
 
     const viewNames = reviewNames(saved)
     const titles = sessionTitles(saved.sessions)
     const baselineSlot = element('div', '', 'ai-settings')
     const metricInputs = new Map()
     const names = new Map()
-    let coverageDetails
+    let coverageDetails, displayedPlan
     const selection = () => ({
       sessionIds: [...selectedSessions], views: [...selectedViews], metrics: [...selectedMetrics], baselineId,
     })
@@ -542,10 +549,13 @@ export function mountAI(root, ctx) {
       } catch (error) {
         status.textContent = error.message
       }
+      displayedPlan = plan
       scope.textContent = plan
-        ? plan.photos.length + ' photos · ' + plan.checks.length + ' possible findings' +
+        ? plan.photos.length + (plan.photos.length === 1 ? ' photo' : ' photos') + ' · ' +
+          plan.checks.length + (plan.checks.length === 1 ? ' possible finding' : ' possible findings') +
           (plan.photos.length > MAX_PHOTOS || plan.checks.length > MAX_CHECKS ? ' · Narrow the selection to 12 photos and 64 findings.' : '')
         : ''
+      send.hidden = !plan?.checks.length || plan.checks.every(check => comparisonBlocker(plan, check))
       const coverageOpen = coverageDetails?.open ?? false
       coverageDetails = coveragePanel(plan)
       coverageDetails.open = coverageOpen
@@ -637,10 +647,15 @@ export function mountAI(root, ctx) {
     refreshAngles()
     const actions = element('div', '', 'row ai-actions')
     actions.append(next)
-    page.append(datesPanel, anglesPanel, metricPanel, scope, status, actions, gaps, coverage)
+    page.append(datesPanel, anglesPanel, metricPanel, scope)
+    if (direct) {
+      actions.append(send)
+      page.append(element('p', 'OpenAI · ' + MODELS[model][0] + ' · Charges may apply. Preview to crop or cover photos before sending. New photos use the full frame.', 'hint'))
+    }
+    page.append(status, actions, gaps, coverage)
   }
 
-  function reviewAnalysis(plan, previous) {
+  function reviewAnalysis(plan, previous, approval) {
     if (!active || !isCurrent(ctx, session)) {
       ctx.notify?.('Reopen analysis after an account change.')
       return
@@ -722,7 +737,7 @@ export function mountAI(root, ctx) {
     const back = previous ? button('Back to report', () => showResult(previous))
       : button('Edit selection', () => selectAnalysis())
     const actions = element('div', '', 'row ai-actions')
-    const status = element('p', '', 'ai-status')
+    const status = review.status = element('p', '', 'ai-status')
     status.setAttribute('role', 'status')
     if (!onlyLimits && session.analysisNotice) status.textContent = session.analysisNotice
     const outgoing = panel('Send to OpenAI')
@@ -732,15 +747,18 @@ export function mountAI(root, ctx) {
     const technical = element('details', '', 'ai-details')
     const protocol = element('pre')
     technical.append(element('summary', 'Exact text and response format'), protocol)
-    const consent = checkbox('I agree to send ' + plan.photos.length +
+    const disclosure = element('p', 'Sending shares ' + plan.photos.length +
       (plan.photos.length === 1 ? ' prepared photo' : ' prepared photos') +
-      ' and the selected context to OpenAI for one request and pay any API charges.', false, refreshAction)
+      ' and the selected context with OpenAI. API charges may apply.')
+    const retry = checkbox('I agree to another request and any additional API charges.', false, refreshAction)
+    retry.label.hidden = true
+    const choice = reviewChoice(ctx, 'analysis')
     const controls = review.controls = reviewControls(ctx, { model, effort }, outputLimit(plan), next => {
       model = next.model
       effort = next.effort
       refreshReview(true)
     }, () => {
-      consent.input.checked = false
+      retry.input.checked = false
       refreshAction()
     })
     const finish = (findings, usage, demo) => showResult({
@@ -763,21 +781,21 @@ export function mountAI(root, ctx) {
       if (!current()) return
       if (document.hidden) {
         if (!review.dispatched) review.attempt?.abort()
-        consent.input.checked = false
+        retry.input.checked = false
         controls.clear()
       }
       refreshAction()
     }, { signal: review.controller.signal })
 
     function refreshAction() {
-      consent.input.disabled = !!document.hidden || !!review.attempt || !review.prepared
-      if (consent.input.disabled) consent.input.checked = false
+      retry.input.disabled = !!document.hidden || !!review.attempt || !review.prepared
+      if (retry.input.disabled) retry.input.checked = false
       send.disabled = !!review.attempt || review.copies.size !== plan.photos.length ||
-        (!ctx.demo && !onlyLimits && (!review.prepared || !consent.input.checked || !controls.ready()))
+        (!ctx.demo && !onlyLimits && (document.hidden || !review.prepared || (!retry.label.hidden && !retry.input.checked) || !controls.ready()))
     }
 
     function refreshReview(resetConsent) {
-      if (resetConsent) consent.input.checked = false
+      if (resetConsent) retry.input.checked = false
       if (!ctx.demo && !onlyLimits) {
         review.prepared = review.copies.size === plan.photos.length ? prepareRequest(plan, review.copies, model, effort) : null
         protocol.textContent = review.prepared ? previewText(review.prepared) : 'Waiting for the prepared JPEGs.'
@@ -793,12 +811,13 @@ export function mountAI(root, ctx) {
         'Response format\n' + JSON.stringify(prepared.schema, null, 2)].join('\n\n')
     }
 
-    async function sendAnalysis() {
-      if (ctx.demo || document.hidden || !current() || send.disabled || !consent.input.checked) return
+    async function sendAnalysis(direct) {
+      if (ctx.demo || document.hidden || !current() || review.attempt || send.disabled || !controls.ready()) return
+      const skip = remember?.checked
       try {
         ensureCurrent(ctx.get(), plan)
       } catch (error) {
-        consent.input.checked = false
+        retry.input.checked = false
         status.textContent = analysisFailure(error, false)
         refreshAction()
         return
@@ -807,12 +826,13 @@ export function mountAI(root, ctx) {
       const timeout = AbortSignal.timeout(100_000)
       const signal = AbortSignal.any([attempt.signal, timeout, review.controller.signal])
       review.attempt = attempt
+      if (remember) remember.disabled = true
       let credential = controls.take()
       review.dispatched = false
       const prepared = review.prepared
       controls.disable(true)
-      consent.input.checked = false
-      back.disabled = consent.input.disabled = true
+      retry.input.checked = false
+      back.disabled = retry.input.disabled = true
       photosPanel.inert = true
       for (const retake of conditionGuides) retake.disabled = true
       cancel.hidden = false
@@ -822,7 +842,9 @@ export function mountAI(root, ctx) {
       const pending = () => current() && review.attempt === attempt
       function release() {
         if (!pending()) return
+        review.reveal?.()
         review.attempt = null
+        if (remember) remember.disabled = false
         credential = ''
         back.disabled = false
         controls.disable(false)
@@ -830,7 +852,7 @@ export function mountAI(root, ctx) {
         for (const retake of conditionGuides) retake.disabled = false
         refreshAction()
         if (document.activeElement === cancel) {
-          if (controls.ready()) consent.input.focus()
+          if (controls.ready()) (retry.label.hidden ? send : retry.input).focus()
           else controls.focus()
         }
         cancel.hidden = true
@@ -850,11 +872,18 @@ export function mountAI(root, ctx) {
           signal.throwIfAborted()
           ensureCurrent(ctx.get(), plan)
           if (document.hidden || !controls.current() || review.prepared !== prepared) throw Error('Review the AI settings again.')
+          direct?.check()
+          if (skip) {
+            choice.remember()
+            remember.checked = false
+            remember.parentNode.hidden = true
+          }
           status.textContent = 'Waiting for OpenAI…'
           const complete = trackRequest(ctx, 'Analysis', model)
           void ctx.privateData?.record('ai')
           delete session.analysisNotice
           review.dispatched = true
+          retry.label.hidden = false
           return requestAnalysis(prepared, plan, credential, signal, fetch, usage => {
             if (pending() && controls.current()) complete(usage)
           })
@@ -882,7 +911,9 @@ export function mountAI(root, ctx) {
 
     const preparePhoto = photoReview(review, current, refreshReview)
     for (const photo of plan.photos) grid.append(preparePhoto(photo, editSettings, previous?.copies.get(photo.ref)))
-    if (!ctx.demo) outgoing.append(fixed, controls.node, technical, consent.label)
+    if (!ctx.demo) outgoing.append(fixed, controls.node, technical, disclosure, retry.label)
+    const remember = onlyLimits ? undefined : rememberReview(outgoing, choice,
+      'New photos use the full frame unless you preview and edit.' + (session.key ? '' : ' Direct send requires a session or saved key.'))
     page.append(photosPanel, contextPanel)
     if (plan.gaps.length) page.append(gapPanel(plan))
     if (!ctx.demo && !onlyLimits) page.append(outgoing)
@@ -890,6 +921,11 @@ export function mountAI(root, ctx) {
       'These photos have comparison limits you can review on this device. OpenAI will not receive a request.', 'hint'))
     page.append(status, review.photoIssue, actions, coveragePanel(plan))
     refreshReview(false)
+    if (approval?.current() && !onlyLimits) void sendDirect(page, review, current, () => sendAnalysis(approval), () => {
+      if (!current()) return
+      if (review.attempt) review.attempt.abort()
+      else back.click()
+    })
   }
 
   function clarificationForm(result, check, finding, navigation) {
@@ -913,7 +949,11 @@ export function mountAI(root, ctx) {
       fields.append(field.label)
       return field.select
     })
-    const review = button('Prepare follow-up preview', () => {
+    const choice = reviewChoice(ctx, 'analysis')
+    const review = button('Prepare follow-up preview', () => proceed())
+    const send = button('Send follow-up for analysis', () => proceed(choice), 'primary')
+    function proceed(approval) {
+      if (!active || !page.contains(review)) return
       const followUp = followUpPlan(plan, check, finding.issues, selected)
       if (!followUp || comparisonBlocker(followUp, check)) return
       try {
@@ -922,8 +962,8 @@ export function mountAI(root, ctx) {
         status.textContent = error.message
         return
       }
-      reviewAnalysis(followUp, result)
-    })
+      reviewAnalysis(followUp, result, approval)
+    }
     const skip = button('Skip questions', () => {
       selected.clear()
       for (const input of inputs) input.value = ''
@@ -933,13 +973,18 @@ export function mountAI(root, ctx) {
     }, 'quiet')
     const actions = element('div', '', 'row ai-actions')
     actions.append(review, skip)
+    if (choice.skip && session.key && !session.stale) {
+      actions.append(send)
+      navigation.push(send)
+      actions.append(element('p', 'OpenAI · ' + MODELS[model][0] + ' · Sends the prepared photos and selected answers. Charges may apply.', 'hint'))
+    }
     details.append(element('summary', 'Answer optional questions'),
       element('p', 'Answer what you know. Your previous findings stay available.'), fields, status, actions)
     navigation.push(review, skip, ...inputs)
     function refresh() {
       const followUp = followUpPlan(plan, check, finding.issues, selected)
       const blocker = followUp && comparisonBlocker(followUp, check)
-      review.disabled = !followUp || !!blocker
+      send.disabled = review.disabled = !followUp || !!blocker
       status.textContent = blocker === 'unclear' ? 'This pair needs known, matching hair conditions. You can skip these questions or retake.'
         : blocker ? 'These answers indicate a comparison limit. Keep the current finding or retake the photo.'
           : ''

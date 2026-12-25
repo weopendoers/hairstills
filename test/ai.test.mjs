@@ -1,5 +1,6 @@
-import { all, mountScreen, tick, withText } from './ai-fixture.mjs'
-import { clearAISession, mountAIUsage, mountAISettings } from '../src/ai-settings.mjs'
+import { reviewChoice } from '../src/ai-review.mjs'
+import { all, mountScreen, reviewStorage, tick, withText } from './ai-fixture.mjs'
+import { sessionFor, clearAISession, mountAIUsage, mountAISettings } from '../src/ai-settings.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
@@ -223,11 +224,12 @@ function preview(root) {
   return tick()
 }
 
-function consent(root, checked = true) {
+function allowRetry(root) {
   const label = all(root, node => node.tag === 'label' &&
-    node.children.some(child => child.textContent.startsWith('I agree to send')))[0]
+    node.children.some(child => child.textContent.startsWith('I agree to another request')))[0]
   const checkbox = label.children[0]
-  checkbox.checked = checked
+  assert.equal(label.hidden, false)
+  checkbox.checked = true
   checkbox.dispatchEvent(new Event('change'))
   return checkbox
 }
@@ -247,7 +249,7 @@ function providerResult(payload) {
   })) })
 }
 
-test('real AI entry point previews the modified copy, renews consent, saves once and keeps keys out of reports', async t => {
+test('real AI entry point previews the modified copy, waits for edits, saves once and keeps keys out of reports', async t => {
   const requests = []
   const { root, drawing, journal, saves } = mountFixture(t, {
     fetchMock: async (url, options) => {
@@ -261,17 +263,16 @@ test('real AI entry point previews the modified copy, renews consent, saves once
   await preview(root)
   const send = withText(root, 'button', 'Send for analysis')
   const input = enterKey(root)
-  assert.equal(send.disabled, true)
-  const agreed = consent(root)
   assert.equal(send.disabled, false)
   const framing = all(root, node => node.tag === 'select' && node.children.some(option => option.value === 'cover'))[0]
   framing.value = 'cover'
   framing.dispatchEvent(new Event('change'))
+  assert.equal(send.disabled, true)
+  send.click()
   await tick()
-  assert.equal(agreed.checked, false)
+  assert.equal(send.disabled, false)
   assert.ok(drawing.some(shape => shape.length === 4))
   assert.equal(all(root, node => node.tag === 'img')[0].src, jpeg('COVERED_COPY'))
-  send.click()
   assert.equal(requests.length, 0)
 
   withText(root, 'button', 'Edit selection').click()
@@ -279,7 +280,6 @@ test('real AI entry point previews the modified copy, renews consent, saves once
   await preview(root)
   assert.equal(all(root, node => node.tag === 'img')[0].src, jpeg('COVERED_COPY'))
   const currentKey = enterKey(root)
-  consent(root)
   const reviewedSend = withText(root, 'button', 'Send for analysis')
   reviewedSend.click()
   reviewedSend.click()
@@ -306,7 +306,6 @@ test('a stale vault cannot send a previously reviewed image', async t => {
   })
   await preview(root)
   enterKey(root)
-  consent(root)
   withText(root, 'button', 'Send for analysis').click()
   await tick()
   assert.equal(sent, 0)
@@ -322,7 +321,6 @@ test('failed, cancelled and stale replies preserve the journal and require fresh
   })
   await preview(root)
   enterKey(root)
-  consent(root)
   withText(root, 'button', 'Send for analysis').click()
   await tick()
   requests[0].resolve(Response.json(envelope({ findings: [] })))
@@ -331,7 +329,8 @@ test('failed, cancelled and stale replies preserve the journal and require fresh
   assert.equal(withText(root, 'button', 'Send for analysis').disabled, true)
 
   enterKey(root)
-  consent(root)
+  assert.equal(withText(root, 'button', 'Send for analysis').disabled, true)
+  allowRetry(root)
   withText(root, 'button', 'Send for analysis').click()
   await tick()
   withText(root, 'button', 'Stop waiting').click()
@@ -341,7 +340,8 @@ test('failed, cancelled and stale replies preserve the journal and require fresh
   assert.ok(!withText(root, 'button', 'Save report'))
 
   enterKey(root)
-  consent(root)
+  assert.equal(withText(root, 'button', 'Send for analysis').disabled, true)
+  allowRetry(root)
   withText(root, 'button', 'Send for analysis').click()
   await tick()
   requests[2].resolve(Response.json(providerResult(requests[2].payload)))
@@ -499,7 +499,6 @@ test('follow-up sends only answered choices and the original reviewed copies for
   choose(root, 'Photo framing', 'cover')
   await tick()
   enterKey(root)
-  consent(root)
   withText(root, 'button', 'Send for analysis').click()
   await tick()
   assert.equal(requests.length, 1)
@@ -520,11 +519,10 @@ test('follow-up sends only answered choices and the original reviewed copies for
   ])
   assert.equal(requests.length, 1)
   const outgoing = withText(root, 'button', 'Send follow-up for analysis')
-  enterKey(root)
   assert.equal(outgoing.disabled, true)
   outgoing.click()
   assert.equal(requests.length, 1)
-  consent(root)
+  enterKey(root)
   outgoing.click()
   outgoing.click()
   await tick()
@@ -679,7 +677,6 @@ test('a saved dry clarification keeps the same finding in the report, Insights a
   choose(root, 'Was the hair dry, damp or wet in P2 · 2026-07-12?', 'dry')
   withText(root, 'button', 'Prepare follow-up preview').click()
   enterKey(root)
-  consent(root)
   withText(root, 'button', 'Send follow-up for analysis').click()
   await tick()
   assert.equal(requests.length, 1)
@@ -749,7 +746,6 @@ test('session settings share defaults, one revocable credential and content-free
   const analysis = mountFixture(t, { aiSession, fetchMock })
   await preview(analysis.root)
   assert.equal(all(analysis.root, node => node.type === 'password').length, 0)
-  consent(analysis.root)
   withText(analysis.root, 'button', 'Send for analysis').click()
   await tick()
   assert.equal(requests, 1)
@@ -762,7 +758,6 @@ test('session settings share defaults, one revocable credential and content-free
   assert.equal(aiSession.readAI().key, undefined)
   const unkeyed = mountFixture(t, { aiSession, fetchMock })
   await preview(unkeyed.root)
-  consent(unkeyed.root)
   assert.equal(withText(unkeyed.root, 'button', 'Send for analysis').disabled, true)
   clearAISession(aiSession)
   assert.deepEqual(aiSession, {})
@@ -783,7 +778,6 @@ test('switching accounts or clearing the session during preflight blocks analysi
     })
     await preview(root)
     enterKey(root)
-    consent(root)
     withText(root, 'button', 'Send for analysis').click()
     await tick()
     assert.equal(calls, 0)
@@ -849,7 +843,6 @@ test('analysis save checks account and AI session before queueing and inside the
         })
         await preview(root)
         enterKey(root)
-        consent(root)
         withText(root, 'button', 'Send for analysis').click()
         await tick()
         if (timing === 'before') invalidate()
@@ -876,7 +869,7 @@ test('analysis denies contradictory message completion while retaining validated
   await preview(root)
   for (let index = 1; index <= 2; index++) {
     enterKey(root)
-    consent(root)
+    if (index > 1) allowRetry(root)
     withText(root, 'button', 'Send for analysis').click()
     await tick()
     assert.equal(calls, index)
@@ -896,25 +889,19 @@ test('consent must follow preparation and a stopped preflight releases controls 
   })
   withText(root, 'button', 'Prepare photo preview').click()
   enterKey(root)
-  const agreement = consent(root)
-  assert.equal(agreement.disabled, true)
-  assert.equal(agreement.checked, false)
+  assert.equal(withText(root, 'button', 'Send for analysis').disabled, true)
   await tick()
   const send = withText(root, 'button', 'Send for analysis')
   const back = withText(root, 'button', 'Edit selection')
   const stop = withText(root, 'button', 'Stop waiting')
-  assert.equal(agreement.disabled, false)
-  assert.equal(send.disabled, true)
-  consent(root)
+  assert.equal(send.disabled, false)
   send.click()
   assert.equal(back.disabled, true)
   stop.click()
   assert.equal(back.disabled, false)
-  assert.equal(agreement.disabled, false)
   assert.equal(stop.hidden, true)
   assert.equal(send.disabled, true)
   enterKey(root)
-  consent(root)
   send.click()
   checks[0]()
   await tick()
@@ -942,7 +929,6 @@ test('analysis rejects changed Blob identity and custom labels after preparation
     })
     await preview(root)
     enterKey(root)
-    consent(root)
     withText(root, 'button', 'Send for analysis').click()
     await tick()
     assert.equal(requests, 0)
@@ -970,11 +956,75 @@ test('analysis rejects a changed same-day check-in number before preview and bef
       assert.ok(all(root, item => item.textContent.includes('selected photos changed')).length)
     } else {
       enterKey(root)
-      consent(root)
       withText(root, 'button', 'Send for analysis').click()
       await tick()
       assert.equal(calls, 0)
       assert.ok(all(root, item => item.textContent.includes('Nothing sent')).length)
     }
   })
+})
+
+test('analysis remembers a sent review only, preserves preview and blocks replaced photos and stale approvals', async t => {
+  const { vault, values } = reviewStorage(t)
+  const ctx = { vault, aiSession: {}, demo: false, options: { sessionIds: ['JAN'], metrics: ['10'] } }
+  sessionFor(ctx).key = key
+  const requests = []
+  const initial = journalFixture()
+  delete initial.sessions.find(item => item.id === 'JAN').photos[custom]
+  const run = () => mountFixture(t, { ...ctx, initial: structuredClone(initial), fetchMock: async (_, options) => {
+    const payload = JSON.parse(options.body)
+    requests.push(payload)
+    return Response.json(providerResult(payload))
+  } })
+  const first = run()
+  assert.ok(withText(first.root, 'p', '1 photo · 1 possible finding'))
+  const remember = root => all(root, node => node.tag === 'label' &&
+    node.children.some(child => child.textContent.startsWith('Don’t ask again')))[0].children[0]
+  await preview(first.root)
+  remember(first.root).checked = true
+  withText(first.root, 'button', 'Edit selection').click()
+  assert.equal(values.size, 0)
+  await preview(first.root)
+  assert.equal(remember(first.root).checked, false)
+  remember(first.root).checked = true
+  withText(first.root, 'button', 'Send for analysis').click()
+  await tick()
+  assert.equal(requests.length, 1)
+  assert.equal(values.size, 1)
+  const next = run()
+  const send = withText(next.root, 'button', 'Send for analysis')
+  send.click()
+  send.click()
+  await tick()
+  assert.equal(requests.length, 2)
+  assert.deepEqual(requests[0], requests[1])
+  assert.ok(withText(next.root, 'button', 'Save report'))
+  const changed = run()
+  const current = changed.journal().sessions.find(item => item.id === 'JAN')
+  current.photos.crown = { id: 'replaced', blob: new Blob(['replaced']) }
+  withText(changed.root, 'button', 'Send for analysis').click()
+  await tick()
+  assert.equal(requests.length, 2)
+  assert.ok(all(changed.root, node => node.textContent.includes('photo changed')).length)
+  const stale = run()
+  reviewChoice(ctx, 'analysis').restore()
+  withText(stale.root, 'button', 'Send for analysis').click()
+  await tick()
+  assert.ok(withText(stale.root, 'h1', 'Review photos'))
+  assert.equal(requests.length, 2)
+  assert.equal(withText(run().root, 'button', 'Send for analysis'), undefined)
+})
+
+test('stopping direct analysis during JPEG preparation prevents any late send', async t => {
+  const { vault } = reviewStorage(t)
+  const ctx = { vault, aiSession: {}, demo: false }
+  sessionFor(ctx).key = key
+  reviewChoice(ctx, 'analysis').remember()
+  let calls = 0
+  const { root } = mountFixture(t, { ...ctx, fetchMock: () => { calls++ } })
+  withText(root, 'button', 'Send for analysis').click()
+  withText(root, 'button', 'Stop waiting').click()
+  await tick()
+  assert.equal(calls, 0)
+  assert.ok(withText(root, 'button', 'Prepare photo preview'))
 })

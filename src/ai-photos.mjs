@@ -180,7 +180,7 @@ export function photoReview(review, current, refreshReview) {
     review.copies.delete(photo.ref)
     refreshReview(true)
     const latest = () => current() && versions.get(photo.ref) === version
-    queue = queue.then(async () => {
+    review.ready = queue = queue.then(async () => {
       if (!latest()) return
       let copy
       try { copy = await encodePhoto(photo.blob, mode, values, review.controller.signal) } catch (error) {

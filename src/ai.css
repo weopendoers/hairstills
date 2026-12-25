@@ -121,3 +121,5 @@
   margin-block: 10px;
 }
 .ai-clarifications .ai-actions { margin-top: 8px; }
+
+.ai-check small { display: block; margin-top: 4px; }

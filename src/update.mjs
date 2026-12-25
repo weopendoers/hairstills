@@ -1,4 +1,4 @@
-export const APP_VERSION = '0.9.0'
+export const APP_VERSION = '0.10.0'
 
 export const RELEASE_NOTES = [
   'Choose readable photo sync in Drive sync to reuse matching JPEGs. Anyone with file access can see them.',
@@ -7,7 +7,7 @@ export const RELEASE_NOTES = [
   'Unlock offline, reconnect Drive or explore sample photos from the welcome screen. Forgot password? and Restore a local backup guide you through recovery.',
   'Tap photos in Journal to view them. Open the three dots next to a date for check-in options.',
   'Save a check-in with one photo. Use the date row to add notes and the sliders to change angles or photo quality.',
-  'Open Chat from the main navigation. Review selected context before sending.',
+  'Choose “Don’t ask again” when sending a chat or photo analysis. Restore each prompt in Settings → AI → Review before sending.',
   'Find reminders, photo exports, AI usage and updates in Settings.',
 ]
 

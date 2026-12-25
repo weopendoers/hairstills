@@ -17,13 +17,12 @@ async function preview(t, options) {
   await tick()
   const key = all(root, node => node.type === 'password')[0]
   const agreement = all(root, node => node.tag === 'label' &&
-    node.children.some(child => child.textContent.startsWith('I agree to send')))[0].children[0]
+    node.children.some(child => child.textContent.startsWith('I agree to another request')))[0].children[0]
   const send = withText(root, 'button', 'Send for analysis')
   function confirm() {
     key.value = 'sk-' + crypto.randomUUID()
     key.dispatchEvent(new Event('input'))
-    agreement.checked = true
-    agreement.dispatchEvent(new Event('change'))
+    assert.equal(agreement.checked, false)
     assert.equal(send.disabled, false)
   }
   confirm()
@@ -41,7 +40,7 @@ test('photo review survives an app switch with no one-time key or prior consent'
     requests++
     return Response.json({ error: { message: 'PRIVATE_PROVIDER_ERROR' } }, { status: 401 })
   } })
-  assert.ok(all(root, item => item.textContent.includes('I agree to send 1 prepared photo and the selected context')).length)
+  assert.ok(all(root, item => item.textContent.includes('Sending shares 1 prepared photo and the selected context')).length)
   const photo = all(root, item => item.tag === 'img')[0]
   hidden(true)
   hidden(false)
@@ -122,7 +121,7 @@ test('navigation after analysis dispatch warns on return and ignores a late resp
   assert.equal(first.root.children.length, 0)
   assert.ok(all(next.root, node => node.textContent.includes('Analysis interrupted. Check OpenAI usage')).length)
   assert.equal(aiSession.readAI().usage.length, 1)
-  assert.equal(next.agreement.checked, true)
+  assert.equal(next.agreement.checked, false)
 })
 
 test('a failed JPEG can be found and prepared again locally without reviving consent', async t => {
@@ -148,7 +147,7 @@ test('a failed JPEG can be found and prepared again locally without reviving con
   withText(root, 'button', 'Prepare again').click()
   await tick()
   assert.equal(jump.hidden, true)
-  assert.equal(send.disabled, true)
+  assert.equal(send.disabled, false)
   assert.equal(agreement.disabled, false)
   assert.equal(agreement.checked, false)
   assert.equal(frame.value, 'cover')
