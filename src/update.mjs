@@ -1,12 +1,8 @@
-export const APP_VERSION = '0.11.0'
+export const APP_VERSION = '0.12.0'
 
 export const RELEASE_NOTES = [
-  'Pinch, double-tap and drag to look closely at photos in Compare and your journal. Drag the divider on the photo itself.',
-  'Choose the areas you want to photograph from one short list with plain descriptions.',
-  'Trends focuses on five everyday topics, moves by the period you choose and explains each change in plain words.',
-  'Settings has four clear groups. Decide whether to check each AI request before it is sent, see saved AI usage and add check-in reminders to your calendar.',
-  'An open journal now locks after five minutes without use. Change the time in Settings → Journal access.',
-  'Your journal shows hair length with each check-in and finds photos by words such as “hairline”.',
+  'Save or share a picture of your comparison, with your zoom and alignment. Alignment now stays when your journal locks.',
+  'New and changed passwords now need at least 15 characters, and Hair Stills can suggest one. Your current password keeps working.',
   'Chat is being rebuilt and returns in a later update. Chats you saved earlier stay in Settings → Chat history.',
 ]
 

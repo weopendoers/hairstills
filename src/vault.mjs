@@ -2,6 +2,7 @@ import { cloneJournal, VIEWS } from './shared.mjs'
 import { METRIC_BY_ID, validMeasure, validObservationValue } from './metrics.mjs'
 import { openDevice, protectDevice } from './passkey.mjs'
 import { vaultDatabase } from './accounts.mjs'
+import { newPasswordProblem } from './new-password.mjs'
 
 const VAULT_STORE = 'vault'
 const PHOTO_STORE = 'photos'
@@ -288,12 +289,19 @@ export function validate(journal) {
   inspect(journal)
 }
 
+// Opening, restoring or adopting a journal. Earlier versions accepted these
+// passwords, so this limit must never rise.
 function requirePassword(password) {
   // Reject unpaired UTF-16 surrogates before TextEncoder can replace them.
   const unpairedSurrogate = /[\uD800-\uDFFF]/u
   if (typeof password !== 'string' || password.length < 6 || password.length > 256 || unpairedSurrogate.test(password)) {
     throw failure('PASSWORD', 'Enter your password (6 to 256 characters).')
   }
+}
+
+function requireNewPassword(password) {
+  const problem = newPasswordProblem(password)
+  if (problem) throw failure('PASSWORD', problem)
 }
 
 function derivation(salt) {
@@ -705,11 +713,14 @@ function vault(db, key, journal, header, refs, history) {
     // Only a fresh password check or fresh platform verification can authorize
     // a rotation. Re-seal every object and validate the new image set before
     // replacing the active vault and device shortcut in a single transaction.
-    async changePassword({ currentPassword, newPassword, useDevice = false, signal,
+    // adopt means newPassword already protects this journal in Drive. The
+    // caller verifies that in beforeCommit.
+    async changePassword({ currentPassword, newPassword, useDevice = false, adopt = false, signal,
       syncParent = null, beforeCommit, commitGuard }) {
       checkOpen()
-      requirePassword(newPassword)
-      if (!newPassword.trim()) throw failure('PASSWORD', 'Choose a password with a non-space character.')
+      if (adopt && !beforeCommit) throw new TypeError('Adopting a password needs a check against Drive.')
+      if (adopt) requirePassword(newPassword)
+      else requireNewPassword(newPassword)
       const operation = signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal
       const revision = header.revision
       const check = () => {
@@ -1001,7 +1012,7 @@ function vault(db, key, journal, header, refs, history) {
     // on the existing sync history. Authenticate and re-seal one photo
     // at a time so a large journal needs no second plaintext image set.
     async passwordCopy(password, { signal } = {}) {
-      requirePassword(password)
+      requireNewPassword(password)
       checkOpen()
       const expected = header.revision
       const check = () => {
@@ -1179,7 +1190,7 @@ export async function exists(options) {
 }
 
 export async function create(password, journal, options) {
-  requirePassword(password)
+  requireNewPassword(password)
   const initial = structuredClone(journal)
   validate(initial)
   const db = await openDatabase(options)

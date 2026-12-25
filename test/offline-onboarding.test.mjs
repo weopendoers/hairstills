@@ -505,8 +505,9 @@ test('returning users see read-only storage, offline unlock, sample and non-dest
   assert.equal(app.get('backup-intent').hidden,true)
   app.get('forgot').onclick()
   assert.match(app.get('msg-body').markup,/unlock with it there and choose Change password in Settings[^]*Nobody can reset it/)
-  app.get('backup-help').onclick()
-  assert.equal(app.get('restore-options').open,true)
+  // Nothing here may lead back to a step that needs the forgotten password.
+  assert.match(app.get('msg-body').markup,/different browser[^]*Restore a local backup[^]*start again/)
+  assert.doesNotMatch(app.get('msg-body').markup,/<button/)
   assert.equal(app.get('repair').hidden,true)
   assert.equal(app.counts().openedGoogle,0)
 })

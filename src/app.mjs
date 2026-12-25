@@ -1,5 +1,6 @@
 import {accountSlot,recoverySlot,vaultDatabase} from './accounts.mjs'
 import {mountPassword} from './access.mjs'
+import {bindReveal} from './password-reveal.mjs'
 import {returnGoogle,openSelection as openDriveSelection} from './google.mjs'
 import {createDriveAccess,hasDriveChoice,forgetDriveAccess} from './drive-access.mjs'
 import {bindEntryLinks} from './entry-links.mjs'
@@ -8,6 +9,7 @@ import {repairFromDrive} from './photo-repair.mjs'
 import {deviceAvailable} from './passkey.mjs'
 import {mountDevicePrompt} from './device-prompt.mjs'
 import {mountDeviceSettings} from './access-device.mjs'
+import {changedText,UNFINISHED} from './password-settings.mjs'
 import {knownSlots,signedOut,signOut,lockMinutes,setLockMinutes,chooseProfile,driveTarget,preferDriveTarget,previousProfile,rememberProfile} from './profiles.mjs'
 import {checkpoint} from './journal-sync-state.mjs'
 import * as vaultStore from './vault.mjs'
@@ -69,6 +71,8 @@ for(const type of ['pointerdown','pointermove','keydown','wheel','touchmove'])
 const changes=typeof BroadcastChannel==='function'?new BroadcastChannel('hair-stills-change'):null
 let refreshBadge=()=>{}
 let priorGoogleSelection
+// What the unlock page of each storage slot should say about its password.
+const passwordNotes=new Map()
 // Keep the optional return ticket out of the Drive client and discard it
 // after its first successful journal unlock, including picker detours.
 const tickets=new WeakMap()
@@ -249,6 +253,9 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
   }
   if(mode==='unlock'){
     const selected=profile
+    // Stays until this journal opens, even after a visit to another one.
+    const passwordNote=passwordNotes.get(profile.slot)
+    if(passwordNote)byId('unlock-info').textContent=passwordNote+' '+byId('unlock-info').textContent
     const logout=byId('logout-entry')
     // Resolve identity before offering logout. Confirmation must invalidate
     // saved access synchronously, even if the page closes on the next tick.
@@ -306,13 +313,10 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
         (device?'<p>Use this device to unlock and open Change password. Verify again when you save.</p>':
         '<p>If you set up Face ID or a passkey on this or another device, unlock with it there and choose Change password in Settings.</p>'+
         '<p>If not, only the password opens this journal. Nobody can reset it, including Google and OpenDoers.</p>')+
-        '<p>Keep this browser’s site data so you can try again if you remember it. An older backup opens with the password it was made with.</p>'+
-        '<button id="backup-help">View backup options</button>')
-      byId('backup-help').onclick=()=>{
-        dialog.close()
-        byId('restore-options').open=true
-        byId('add-backup').focus()
-      }
+        '<p><strong>What you can try</strong></p><ul>'+
+        '<li>Try other passwords you use. There is no limit. Capitals, spaces and dashes count.</li>'+
+        '<li>A backup opens with the password you had when you made it. If you remember that one, open Hair Stills in a different browser or on another device and choose Restore a local backup.</li>'+
+        '<li>To start again with a new journal, use a different browser. This one stays here in case you remember, as long as you keep this browser’s data.</li></ul>')
       if(device){
         const action=document.createElement('button')
         action.className='primary'
@@ -491,8 +495,17 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
   })
   if(byId('repair-drive'))byId('repair-drive').onclick=()=>repair(true)
   if(byId('repair-local'))byId('repair-local').onclick=()=>repair(false)
+  const reveal=byId('auth')&&bindReveal(byId('password'),byId('password-visible'),byId('show-password'))
+  if(reveal){
+    byId('password').addEventListener('input',()=>{
+      reveal.render()
+      byId('problem').hidden=true
+    })
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)reveal.hide()},{signal:viewSignal})
+  }
   if(byId('auth'))byId('auth').onsubmit=event=>{
     event.preventDefault()
+    reveal.hide()
     attempt(byId('submit-auth'),async()=>{
       byId('problem').hidden=true
       const password=byId('password').value
@@ -598,6 +611,7 @@ function enter(vault,journal,connection,resumeSync=false,next=null){
   priorGoogleSelection=null
   // Every way into a journal passes here: unlock, create, restore, merge and sample.
   openAlignments(vault?.journalId)
+  if(vault)passwordNotes.delete(profile.slot)
   const lifetime=new AbortController()
   const aiSession={}
   let grant=resumeSync?null:connection
@@ -677,6 +691,7 @@ function enter(vault,journal,connection,resumeSync=false,next=null){
   })
 }
 function accessPanel(root,ctx){
+  const owner=account
   root.innerHTML='<div class="stack"><label>Lock when not in use for<select id="lock-delay">'+
     [1,5,15].map(n=>'<option value="'+n+'">'+n+' minute'+(n===1?'':'s')+'</option>').join('')+
     '</select></label><p class="hint">This counts whether the page is open on screen or in the background. It applies to all journals in this browser. Closing the page locks immediately.</p>'+
@@ -689,10 +704,29 @@ function accessPanel(root,ctx){
     idle.start()
   }
   return mountDeviceSettings(root.querySelector('#device-panel'),{...ctx,
+    // The page is about to go. The unlock screen explains which password to use.
+    // A change may outlive its form while Drive catches up.
+    savingPassword:()=>owner.savingPassword,
+    passwordInterrupted(){
+      // A lock shows a note. Otherwise the person only left this section.
+      if(account!==owner)passwordNotes.set(profile.slot,UNFINISHED)
+      else setTimeout(()=>{if(account===owner)message('Password not changed','<p>'+UNFINISHED+'</p>')})
+    },
     async changePassword(options){
-      const result=await ctx.sync.changePassword(options)
-      changes?.postMessage('changed')
-      return result
+      // Settings may be closed by now. Which password works must still be clear.
+      const report=(title,text)=>{if(options.signal.aborted&&account===owner)message(title,'<p>'+text+'</p>')}
+      owner.savingPassword=true
+      try{
+        const result=await ctx.sync.changePassword(options)
+        changes?.postMessage('changed')
+        // A lock may close this message before anyone reads it.
+        if(account===owner)passwordNotes.set(profile.slot,'You changed this journal’s password. Use the new one, unless you changed it again in another tab.')
+        report('Password changed','Use your new password from now on. '+changedText(result))
+        return result
+      }catch(error){
+        report('Password not changed',UNFINISHED)
+        throw error
+      }finally{owner.savingPassword=false}
     },
   })
 }
@@ -718,6 +752,7 @@ function finishLogout(forgotten){
 }
 function lock(){
   if(!account)return
+  if(account.savingPassword)passwordNotes.set(profile.slot,'Your new password was still being saved. Try it first, then the one before it. If you changed it again in another tab, use that one.')
   closeSession()
   gate()
   // With a keyboard, typing can start at once. On a phone it would pop up over the page.

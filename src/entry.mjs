@@ -1,4 +1,5 @@
 import {esc,VIEWS} from './shared.mjs'
+import {revealStyle} from './password-reveal.mjs'
 import {rememberLabel,rememberHint} from './drive-choice.mjs'
 
 const sample = '<button id="sample">Explore with sample photos</button>'
@@ -52,7 +53,11 @@ function passwordForm(importing = false) {
     <label>${importing ? 'Backup password' : 'Password'}
       <input type="password" autocomplete="current-password" id="password" required minlength="6" maxlength="256" autocapitalize="off" spellcheck="false">
     </label>
-    ${importing ? '' : '<button type="button" class="quiet" id="forgot">Forgot password?</button>'}
+    <p id="password-visible" style="${revealStyle}" hidden></p>
+    <div class="row account-actions">
+      <button type="button" class="quiet" id="show-password" hidden>Show password</button>
+      ${importing ? '' : '<button type="button" class="quiet" id="forgot">Forgot password?</button>'}
+    </div>
     <button class="primary" id="submit-auth">${importing ? 'Restore backup' : 'Unlock <span aria-hidden="true">→</span>'}</button>
   </form>`
 }

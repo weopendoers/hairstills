@@ -32,6 +32,14 @@ class Element {
   replaceChildren(...children) { this.children = []; this.append(...children); }
   setAttribute() {}
   removeAttribute(attribute) { delete this[attribute]; }
+  focus() {}
+  scrollIntoView() {}
+  closest() { return this.parent; }
+  after(node) {
+    node.remove();
+    this.parent.children.splice(this.parent.children.indexOf(this) + 1, 0, node);
+    node.parent = this.parent;
+  }
   addEventListener(event, handler) { this.events.set(event, handler); }
   remove() {
     this.parent.children = this.parent.children.filter(child => child !== this);

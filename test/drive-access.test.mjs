@@ -15,7 +15,7 @@ import { checkpoint, initialCheckpoint } from '../src/journal-sync-state.mjs'
 const ticket = () => 'v1.' + crypto.randomUUID() + crypto.randomUUID()
 const accountId = 'fixture'
 const grant = () => ({ accountId, token: crypto.randomUUID(), email: 'test@example.invalid', expires: Date.now() + 3600000 })
-const secret = 'test fixture'
+const secret = 'fictional test fixture'
 const client = '123-test.apps.googleusercontent.com'
 
 function database() {
