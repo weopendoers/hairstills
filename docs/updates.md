@@ -6,6 +6,8 @@ A verified offline copy lets the manual journal open without a network connectio
 
 The browser installs service workers on its own schedule. After the first installation with version choices, closing the last window lets a new worker activate while the selected app files stay in use. A worker from before this mechanism can upgrade once when its windows close. Its cache lacks a manifest for verified rollback.
 
+A previously installed Hairmoir pilot can request its first upgrade with `hairmoir-activate` from the app entry page. The waiting worker verifies its own files and checks that the sender is the only window in scope. Once Hair Stills has a saved selection, this message cannot change it. This compatibility step only activates the app. It leaves pilot journals and caches untouched.
+
 - **Update now** and **Use previous build** require a single Hair Stills window. Finish active work first. The app checks again before reloading. A controller change by itself never requests a reload.
 - **Later** hides the banner for a day. **Skip this build** hides it until a different build arrives. A manual check brings back the choice. These preferences use only a build ID, skip flag and expiry under a scope-specific local storage key. If storage is unavailable, the choice lasts for the window.
 - **Verify offline files** checks the chosen copy, previous build and any offered update. Damaged choices stay hidden until verification succeeds. A repair contacts the app host for missing or altered files and accepts only matching bytes. A withdrawn build may be impossible to repair.

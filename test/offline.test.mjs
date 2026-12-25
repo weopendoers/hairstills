@@ -121,12 +121,12 @@ function workerEnvironment() {
     },
   };
 
-  function worker(code, scope) {
+  function worker(code, scope, registration = {}) {
     const handlers = new Map();
     let windows = [], activations = 0;
     runInNewContext(code, {
       self: {
-        registration: { scope },
+        registration: { scope, ...registration },
         clients: { async matchAll() { return windows; } },
         async skipWaiting() { activations++; },
         addEventListener: (name, handler) => handlers.set(name, handler),
@@ -136,13 +136,13 @@ function workerEnvironment() {
 
     return {
       get activations() { return activations; },
-      async activateFrom(source, clients, data = { type: 'hair-stills-activate' }) {
+      async activateFrom(source, clients, data = { type: 'hair-stills-activate' }, withPort = true) {
         windows = clients;
         const replies = [];
         let result;
         handlers.get('message')({
           data, source,
-          ports: [{ postMessage(message) { replies.push(message); } }],
+          ports: withPort ? [{ postMessage(message) { replies.push(message); } }] : [],
           waitUntil(promise) { result = promise; },
         });
         await result;
@@ -294,6 +294,63 @@ test('grants explicit activation to a sole window in scope', async t => {
   assert.equal(status.previous, undefined, 'The first upgrade has no verified predecessor');
 });
 
+test('the pilot can activate a verified first upgrade only from its sole app window', async t => {
+  const { deployment } = await fixture(t);
+  const release = await deployment();
+  const scope = 'https://fixture.invalid/pilot/';
+  const env = workerEnvironment();
+  env.deploy(scope, release);
+  const replacing = { active: { state: 'activated' }, waiting: { state: 'installed' } };
+  const waiting = env.worker(release.worker, scope, replacing);
+  await waiting.lifecycle('install');
+  env.goOffline();
+  const tab = { id: 'main', type: 'window', url: scope + 'index.html?installed=1#journal' };
+  const other = { ...tab, id: 'other', url: scope };
+  const outside = { ...other, url: 'https://fixture.invalid/pilot-other/' };
+  const pilot = { type: 'hairmoir-activate' };
+  const [shell] = env.stored.values();
+  const original = shell.get(scope + 'app.mjs');
+  shell.set(scope + 'app.mjs', new Response('damaged'));
+  assert.deepEqual(await waiting.activateFrom(tab, [tab], pilot), ['unavailable']);
+  shell.set(scope + 'app.mjs', original);
+  assert.deepEqual(await waiting.activateFrom(tab, [tab, other], pilot), ['other-tabs']);
+  assert.deepEqual(await waiting.activateFrom(tab, [other], pilot), ['other-tabs']);
+  assert.deepEqual(await waiting.activateFrom(tab, [tab], pilot, false), []);
+  assert.deepEqual(await waiting.activateFrom(outside, [outside], pilot), []);
+  assert.deepEqual(await waiting.activateFrom({ ...tab, type: 'worker' }, [tab], pilot), []);
+  assert.deepEqual(await waiting.activateFrom({ ...tab, url: scope + 'signin' }, [tab], pilot), ['unavailable']);
+  assert.deepEqual(await waiting.activateFrom(tab, [tab], { ...pilot, id: 'stale' }), ['unavailable']);
+  assert.deepEqual(await waiting.activateFrom(tab, [tab], { type: 'hairmoir-rollback' }), []);
+  for (const registration of [{}, { active: {} }, { waiting: {} }]) {
+    const fresh = env.worker(release.worker, scope, registration);
+    assert.deepEqual(await fresh.activateFrom(tab, [tab], pilot), ['unavailable']);
+    assert.equal(fresh.activations, 0);
+  }
+  assert.equal(waiting.activations, 0);
+  assert.deepEqual(await waiting.activateFrom(tab, [tab, outside], pilot), ['activating']);
+  assert.equal(waiting.activations, 1);
+  await waiting.lifecycle('activate');
+  assert.equal(await waiting.request('./', { mode: 'navigate' }), source['index.html']);
+  const [status] = await waiting.activateFrom(tab, [tab], { type: 'hair-stills-status' });
+  assert.equal(status.offlineReady, true);
+  assert.equal(status.previous, undefined);
+});
+
+test('pilot messages cannot override a stored selection or replace current switch confirmation', async t => {
+  const { scope, offered, current, message, second: candidate } = await pair(t);
+  const tab = { id: 'main', type: 'window', url: scope };
+  const pilot = { type: 'hairmoir-activate' };
+  assert.deepEqual(await candidate.activateFrom(tab, [tab], pilot), ['unavailable']);
+  assert.deepEqual(await candidate.activateFrom(tab, [tab], {
+    ...pilot, id: offered.id, attempt: crypto.randomUUID(),
+  }), ['unavailable']);
+  assert.deepEqual(await candidate.activateFrom(tab, [tab], { type: 'hair-stills-activate' }), ['unavailable']);
+  assert.equal(candidate.activations, 0);
+  assert.equal((await message(candidate, 'status')).current.id, current.id);
+  assert.equal(await message(candidate, 'activate', offered.id), 'activating');
+  assert.equal(candidate.activations, 1);
+});
+
 function previewRequest(server, url, method = 'GET') {
   return new Promise(resolve => {
     let status;
@@ -386,10 +443,10 @@ async function pair(t) {
   function message(worker, type, id, token = attempt) {
     return worker.activateFrom(tab, [tab], { type: 'hair-stills-' + type, id, attempt: token }).then(([value]) => value);
   }
-  async function install() {
+  async function install(registration) {
     const release = await deployment();
     env.deploy(scope, release);
-    const worker = env.worker(release.worker, scope);
+    const worker = env.worker(release.worker, scope, registration);
     await worker.lifecycle('install');
     return worker;
   }
@@ -400,7 +457,7 @@ async function pair(t) {
   await writeFile(join(src, 'app.mjs'), nextCode);
   await writeFile(join(src, 'parts/new.mjs'), 'export default 1;');
   await writeFile(join(src, 'parts/new.css'), 'p { color: green; }');
-  const second = await install();
+  const second = await install({ active: { state: 'activated' }, waiting: { state: 'installed' } });
   const { current, offered } = await message(second, 'status');
   const cache = id => env.stored.get('hair-stills-shell:' + encodeURIComponent(scope) + ':' + id);
   return {
