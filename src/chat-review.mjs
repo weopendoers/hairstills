@@ -73,7 +73,7 @@ export function openReview({ page, ctx, session, settings, request, framing, app
   const cost = element('p', '', 'hint chat-cost')
   const controls = reviewControls(ctx, settings, MAX_OUTPUT, refresh, refreshAction)
   // A key typed here is used once unless the person asks to keep it in memory.
-  const keep = session.key || session.stale || session.keyDamaged ? null : checkbox('Keep using this key until I lock', false, () => {})
+  const keep = session.key || session.stale || session.keyDamaged ? null : checkbox('Keep this key until I lock instead', false, () => {})
   outgoing.append(controls.node, ...(keep ? [keep.label] : []), details)
   const choice = reviewChoice(ctx, photos.length ? 'photos' : 'text')
   const remember = rememberReview(outgoing, choice, (photos.length

@@ -2,7 +2,7 @@ import { reviewChoice } from './ai-review.mjs'
 import { bindSelection } from './ai-selection.mjs'
 import { button, checkbox, element, selectField } from './ai-ui.mjs'
 import { photoCaption } from './ai-photos.mjs'
-import { MODELS, ProviderError, ReplyError, usageSummary } from './ai-provider.mjs'
+import { EFFORTS, MODELS, ProviderError, ReplyError, usageSummary } from './ai-provider.mjs'
 import { isCurrent, modelFields, sessionFor } from './ai-settings.mjs'
 import { answerNodes, safetyNotes } from './chat-answer.mjs'
 import {
@@ -106,11 +106,31 @@ export function mountChat(root, ctx) {
   let chat = session.chat ??= emptyChat()
   const page = element('div', '', 'stack chat-page')
   root.append(page)
-  // A model chosen here lasts until lock, or until the default changes.
+  // A model chosen here is kept for this journal until the default changes.
   const defaults = session.model + '/' + session.effort
   if (session.chatSettings?.defaults !== defaults) session.chatSettings = { defaults, model: session.model, effort: session.effort }
   const settings = session.chatSettings
   const data = ctx.privateData?.history ? ctx.privateData : null
+  const chosen = () => ({ defaults, model: settings.model, effort: settings.effort })
+  if (!settings.loaded) {
+    settings.saved = JSON.stringify(chosen())
+    if (!data?.chatModel) settings.loaded = true
+    else void data.chatModel.read().then(({ value }) => {
+      if (value?.defaults !== defaults || !Object.hasOwn(MODELS, value.model) || !EFFORTS.includes(value.effort)) return
+      if (settings.saved !== JSON.stringify(chosen())) return
+      Object.assign(settings, { model: value.model, effort: value.effort })
+      settings.saved = JSON.stringify(chosen())
+    }).catch(() => {}).then(() => {
+      settings.loaded = true
+      view?.refresh()
+    })
+  }
+  function keepModel() {
+    const value = chosen()
+    if (!data?.chatModel || settings.saved === JSON.stringify(value)) return
+    settings.saved = JSON.stringify(value)
+    void data.chatModel.read().then(({ revision }) => data.chatModel.save(revision, value)).catch(() => {})
+  }
   const urls = new Map()
   // The list of saved chats: undefined until read, null if it cannot be read.
   let history
@@ -432,7 +452,8 @@ export function mountChat(root, ctx) {
     const costs = element('p', '', 'hint chat-costs')
     function direct() {
       const choice = reviewChoice(ctx, chat.photos.length ? 'photos' : 'text')
-      return choice.skip && session.key && !session.stale ? choice : null
+      // Never send directly before the model chosen earlier is known.
+      return settings.loaded && choice.skip && session.key && !session.stale ? choice : null
     }
     function showNotice(text = chat.notice) {
       notice.textContent = chat.notice = text
@@ -493,9 +514,9 @@ export function mountChat(root, ctx) {
       action.disabled = !running && !input.value.trim()
       openHistory.disabled = fresh.disabled = running
       openHistory.title = fresh.title = running ? 'Stop the reply first' : ''
-      // Keep its place while typing, so the send button stays put.
-      preview.hidden = running || !sending
-      preview.disabled = !input.value.trim()
+      // Keep its place while typing and during a reply, so the send button stays put.
+      preview.hidden = !sending
+      preview.disabled = running || !input.value.trim()
       const limit = costLimit(estimateCost(buildRequest(input.value), settings.model))
       setup.hidden = !!session.key || kind > 0
       // With photos attached the card would push them away.
@@ -516,6 +537,7 @@ export function mountChat(root, ctx) {
         image.alt = ''
         const remove = button('×', () => {
           chat.photos = chat.photos.filter(row => row.id !== photo.id)
+          showNotice('')
           refresh()
           ;(strip.children[0]?.children[2] ?? input).focus()
         }, 'chat-remove')
@@ -592,8 +614,11 @@ export function mountChat(root, ctx) {
         body.replaceChildren(element('p', 'What goes to OpenAI with your question, besides the photos you attach. The review shows all of it.', 'hint'),
           earlier, element('p', answered ? count(answered, 'reply').replace('replys', 'replies') + ' in this chat so far. Follow-up questions need earlier messages to make sense.'
             : 'Follow-up questions need earlier messages to make sense.', 'hint'),
-          details.label, element('h3', 'Model for now'), modelFields(settings, refresh),
-          element('p', 'Applies to Chat until you lock. Change the default in Settings.', 'hint'))
+          details.label, element('h3', 'Model for Chat'), modelFields(settings, () => {
+            keepModel()
+            refresh()
+          }),
+          element('p', 'Kept for Chat on this device. Settings has the default for all AI features.', 'hint'))
         dialog.showModal()
       } }
     }
@@ -672,6 +697,7 @@ export function mountChat(root, ctx) {
       },
       onStart() {
         review = null
+        keepModel()
         target.run = run
         target.turns.push(turn)
         target.draft = target.notice = ''

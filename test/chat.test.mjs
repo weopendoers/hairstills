@@ -572,7 +572,7 @@ test('a key typed in a review is kept only when asked, and a model chosen in Cha
   await tick()
   assert.equal(aiSession.readAI().key, undefined)
   review(root, 'SECOND')
-  toggle(root, 'Keep using this key until I lock')
+  toggle(root, 'Keep this key until I lock instead')
   const [model] = all(root, node => node.tag === 'select')
   model.value = 'gpt-6-luna'
   model.dispatchEvent(new Event('change'))
@@ -592,6 +592,34 @@ test('a key typed in a review is kept only when asked, and a model chosen in Cha
   // A new default in Settings wins over the earlier choice here.
   aiSession.readAI().effort = 'high'
   assert.notEqual(mount(t, { aiSession }) && aiSession.readAI().chatSettings.model, 'gpt-6-luna')
+})
+
+test('the model chosen in Chat survives a lock, before anything can be sent directly', async t => {
+  const { vault } = reviewStorage(t)
+  let stored = { revision: null, value: null }
+  const gate = Promise.withResolvers()
+  const chatModel = { read: async () => stored, save: async (_, value) => { stored = { revision: 'next', value } } }
+  const ctx = { vault, aiSession: {}, demo: false }
+  sessionFor(ctx).key = key
+  reviewChoice(ctx, 'text').remember()
+  const first = mount(t, { ...ctx, privateData: { chatModel } })
+  await tick()
+  sheet(first.root, 'Context')
+  action(first.root, 'Context').click()
+  const [, model] = all(sheet(first.root, 'Context'), node => node.tag === 'select')
+  model.value = 'gpt-6-luna'
+  model.dispatchEvent(new Event('change'))
+  await tick()
+  assert.equal(stored.value.model, 'gpt-6-luna')
+  clearAISession(ctx.aiSession)
+  sessionFor(ctx).key = key
+  const later = mount(t, { ...ctx, privateData: { chatModel: { ...chatModel, read: () => gate.promise } } })
+  type(find(later.root, 'textarea'), 'QUESTION')
+  assert.ok(action(later.root, 'Review before sending'))
+  gate.resolve(stored)
+  await tick()
+  assert.ok(action(later.root, 'Send to OpenAI'))
+  assert.match(visible(later.root), /costs less than \$0\.01/)
 })
 
 test('a revoked device key blocks Chat before dispatch and preserves the question', async t => {

@@ -88,6 +88,8 @@ body:has(.chat-composing) { height:100dvh; }
 }
 .chat-review-bar > .ai-status { flex:1 1 100%; }
 .chat-review-bar > .ai-status:empty { display:none; }
+/* A photo that needs attention replaces the cost. */
+.chat-review-bar > button:not([hidden]) + .chat-cost { display:none; }
 .chat-cost { flex:1 1 230px; }
 html:has(.chat-review-bar) { scroll-padding-bottom:210px; }
 .chat-page summary small { display:block; margin-top:3px; font-weight:400; color:var(--muted); overflow-wrap:anywhere; }

@@ -173,7 +173,7 @@ export function createPrivateData(vault, signal) {
         const revision = crypto.randomUUID()
         const blob = await vault.sealPrivate(kind + '/' + revision, value)
         await compare(kind, expected, 'readwrite', store => store.put({ revision, blob }, kind))
-        if (kind !== 'ai-defaults') {
+        if (!['ai-defaults', 'chat-model'].includes(kind)) {
           try { channel?.postMessage(kind) } catch { /* Dispatch checks the revision too. */ }
         }
         return revision
@@ -444,6 +444,7 @@ export function createPrivateData(vault, signal) {
   return {
     signal, events, record, beginChat, exportHistory,
     aiDefaults: privateSetting('ai-defaults'),
+    chatModel: privateSetting('chat-model'),
     aiKey: privateSetting('ai-key'),
     usage,
     async dispatchWithKey(revision, start) {
