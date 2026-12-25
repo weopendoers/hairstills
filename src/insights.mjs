@@ -13,6 +13,8 @@ import {
   node, button, selectField, control, trendCard, customizeCharts, dateToolbar, explain, periodText, starterTopics,
 } from './trends-ui.mjs'
 
+// Catches slips such as a missing decimal point. Longer saved values stay readable.
+const MAX_LENGTH = 300
 const groups = [...new Set(METRICS.map(({ group }) => group))]
 const monthFormat = new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric', timeZone: 'UTC' })
 const countLabel = (n, noun) => n + ' ' + noun + (n === 1 ? '' : 's')
@@ -447,7 +449,7 @@ export function mountInsights(root, ctx) {
     const checkIn = selectField('Check-in', options, blocked ? '' : preferred.id, blocked ? 'Choose a check-in' : undefined)
     checkIn.select.required = true
     const inputLabel = node('label', undefined, 'hm-insights-field')
-    const photoNote = node('p', 'Today has no check-in yet. The reading joins your charts when you add a photo for today.', 'hint')
+    const photoNote = node('p', 'Today has no photo yet. Your reading is kept here as a note and joins your charts once you add one.', 'hint')
     const existing = node('p', 'This check-in already has a reading. Saving replaces it.', 'hint')
     const error = node('p', '', 'problem')
     error.setAttribute('role', 'alert')
@@ -575,7 +577,7 @@ export function mountInsights(root, ctx) {
       original = session?.observations?.find(item => item.metric === metric.id && item.view === chosenView)
       if (metric.kind === 'length') {
         input = node('input')
-        Object.assign(input, { type: 'number', min: '0', step: 'any', inputMode: 'decimal', value: original?.value ?? '' })
+        Object.assign(input, { type: 'number', min: '0', max: String(MAX_LENGTH), step: 'any', inputMode: 'decimal', value: original?.value ?? '' })
       } else {
         input = selectField('Observation', metric.labels.map((label, i) => [String(i),
           metric.kind === 'ordinal' ? (i + 1) + ' · ' + label : label]),
@@ -632,8 +634,8 @@ export function mountInsights(root, ctx) {
       event.preventDefault()
       if (input.disabled || !session) return
       const value = input.value === '' ? NaN : Number(input.value)
-      if (!validObservationValue(metric, value)) {
-        error.textContent = metric.kind === 'length' ? 'Enter a length of 0 cm or more.' : 'Choose a description.'
+      if (!validObservationValue(metric, value) || metric.kind === 'length' && value > MAX_LENGTH) {
+        error.textContent = metric.kind === 'length' ? 'Enter a length from 0 to ' + MAX_LENGTH + ' cm.' : 'Choose a description.'
         return
       }
       const measure = readMeasure()
@@ -648,7 +650,7 @@ export function mountInsights(root, ctx) {
       for (const field of [checkIn.select, input, submit, remove]) field.disabled = true
       measurement.inert = true
       const saved = metric.kind === 'length' ? number(value) + ' cm' : metric.labels[value]
-      await save(changeObservation(value, measure), metric.name + ' saved: ' + saved + '.', returnKey, text => { error.textContent = text })
+      await save(changeObservation(value, measure), metric.name + (session === newCheckIn ? ' noted: ' : ' saved: ') + saved + '.', returnKey, text => { error.textContent = text })
       measurement.inert = false
       checkIn.select.disabled = !!fixedSession
       input.disabled = submit.disabled = remove.disabled = false
@@ -1169,7 +1171,7 @@ export function mountInsights(root, ctx) {
     const offsets = new Map([...body.querySelectorAll('.tr-bars')].map(plot => [plot.dataset.series, plot.scrollLeft]))
     const actions = {
       offsets, start, end, viewNames, viewName, sessionName, frameName, canRecord,
-      detail: openTopic, close: closeDetail, showEntry, refresh: render, add: editObservation, edit: editObservation,
+      detail: openTopic, close: closeDetail, more: id => readingCount(range, id) < readings.get(id), showEntry, refresh: render, add: editObservation, edit: editObservation,
       openCategory(label, matches) {
         popup(label, list(matches.toReversed().map(point =>
           button(sessionName(point.entry.session), () => showEntry(point.entry), 'hm-insights-link'))))
@@ -1202,19 +1204,25 @@ export function mountInsights(root, ctx) {
       }
       section.append(row)
     }
-    section.append(node('p', 'Saved as a draft. Add a photo to finish this check-in and see the reading in your charts.', 'hint'),
+    section.append(node('p', 'Kept in your draft check-in. Add a photo and save to put it in your charts.', 'hint'),
       button(Object.keys(draft.photos).length ? 'Finish check-in' : 'Add a photo', () => ctx.go('capture'), 'primary'))
     return section
+  }
+
+  // Offer a topic that today's draft does not hold yet.
+  function nextNote() {
+    const noted = new Set(unsavedDraft()?.observations?.map(item => item.metric))
+    return METRIC_BY_ID[['32', '21', '25', '26', '23', '12'].find(id => !noted.has(id)) ?? '32']
   }
 
   function firstSteps(pending) {
     const section = node('section', undefined, 'panel tr-first')
     section.append(heading('See how your hair changes'),
-      node('p', 'Add a photo from the same angle every few weeks, or note your hair length. Your charts start here.'))
+      node('p', 'Your charts start with your first photo. Add one from the same angle every few weeks.'))
     const actions = node('div', undefined, 'row')
     if (!pending) actions.append(button(journal.draft ? 'Resume check-in' : 'Add a photo', () => ctx.go('capture'), 'primary'))
-    actions.append(button(pending ? 'Add another reading' : 'Note hair length', () =>
-      editObservation(METRIC_BY_ID['32'], '', { pick: !!pending }), undefined, 'add-reading'))
+    actions.append(button(pending ? 'Add another reading' : 'Note today’s length', () =>
+      editObservation(nextNote(), '', { pick: !!pending }), undefined, 'add-reading'))
     section.append(actions)
     return section
   }

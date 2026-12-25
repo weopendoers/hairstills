@@ -327,7 +327,8 @@ export function trendCard({ id, range, choices, opened, actions }) {
   if (change) headline.append(node('span', change))
   card.append(header, headline, node('p', readingLabel(summary, actions.viewNames), 'tr-caption'))
   if (!change && group.kind !== 'change') card.append(node('p', group.condition === 'unknown'
-    ? 'Hair condition was not recorded, so no change is shown.' : 'Add a reading on another date to see a change.', 'hint'))
+    ? 'Hair condition was not recorded, so no change is shown.' :
+    actions.more(id) ? 'One comparable reading in this period. Choose a longer period to see a change.' : 'Add a reading on another date to see a change.', 'hint'))
 
   const controls = node('div', undefined, 'tr-controls')
   function pick(name, key, options, value, choose) {

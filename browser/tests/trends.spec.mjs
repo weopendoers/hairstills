@@ -72,8 +72,8 @@ test('an empty journal starts in one screen and a length noted today reaches the
   await visit(page, 'Trends');
   expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(0);
   await expect(page.locator('#main button:visible')).toHaveCount(2);
-  await page.getByRole('button', { name: 'Note hair length' }).click();
-  await expect(page.getByText('Today has no check-in yet.', { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: 'Note today’s length' }).click();
+  await expect(page.getByText('Today has no photo yet.', { exact: false })).toBeVisible();
   await page.getByLabel('Length in centimeters').fill('14.5');
   await page.keyboard.press('Enter');
   await expect(page.getByText('14.5 cm', { exact: true })).toBeInViewport();

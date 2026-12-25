@@ -607,13 +607,17 @@ test('a reading for today waits in the draft, stays visible and never lands on a
   named(root, 'Add a reading · Hair length').dispatchEvent(new Event('click'))
   let form = root.querySelector('form')
   assert.match(find(form, item => item.tag === 'option' && item.value === 'today')[0].textContent, /^Today, /)
+  form.querySelector('input').value = '9999'
+  await submitForm(form)
+  assert.match(form.querySelector('.problem').textContent, /0 to 300 cm/)
+  assert.equal(current().draft, null)
   form.querySelector('input').value = '14.5'
   await submitForm(form)
   assert.deepEqual(current().draft.observations, [{ metric: '32', view: '', value: 14.5 }])
   assert.equal(current().draft.date, today())
   assert.deepEqual(current().draft.photos, {})
   assert.deepEqual(current().sessions.map(row => row.observations), before)
-  assert.deepEqual(messages, ['Hair length saved: 14.5 cm.'])
+  assert.deepEqual(messages, ['Hair length noted: 14.5 cm.'])
   assert.ok(labeled(root.querySelector('.tr-pending'), 'strong', '14.5 cm'))
   assert.equal(document.activeElement.textContent, 'Noted today')
 
