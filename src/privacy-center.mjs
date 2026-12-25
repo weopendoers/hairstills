@@ -32,6 +32,7 @@ export function describe({ sessions, photos, reviews, draft, previews }) {
 export function storageMode(ctx) {
   if (ctx.demo) return 'Sample in memory'
   const info = ctx.sync?.read()
+  if (info?.stale) return 'Reopen this journal before syncing'
   if (info?.result.kind === 'loading') return 'Checking sync…'
   if (info?.result.kind === 'error') return 'Check Drive sync'
   if (info?.paused && !info.enabled) return 'Drive sync paused'

@@ -19,6 +19,7 @@ export function createJournalSync({
   const lifetime = new AbortController();
   const active = signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal;
   const listeners = new Set();
+  let stale = false;
   let state, inventory, result = { kind: 'loading' }, job, photoJob, photoStatus = '', queued = false;
   let timer, expiry, editedAt = 0, configuring = false;
   let failures = 0, retryAt = 0, followUps = 0;
@@ -38,6 +39,7 @@ export function createJournalSync({
     return Boolean(state?.enabled && vault.revision !== state.revision);
   }
   function statusText() {
+    if (stale) return 'Journal changed. Lock and reopen before syncing.';
     const text = journalStatus(result);
     return result.kind === 'busy' && queued && hasLocalChanges() ?
       text + ' More local changes are pending.' : text;
@@ -67,7 +69,7 @@ export function createJournalSync({
   }
   function schedule(delay = 0) {
     clearTimeout(timer);
-    if (active.aborted || pausedAfterFailure()) return;
+    if (stale || active.aborted || pausedAfterFailure()) return;
     // Focus, online events and local saves share the same retry deadline.
     timer = setTimeout(() => { void runNow(); }, Math.max(delay, retryAt - Date.now()));
   }
@@ -91,6 +93,7 @@ export function createJournalSync({
     active.throwIfAborted();
     state = await persistence.read();
     active.throwIfAborted();
+    if (stale) throw new JournalSyncError('CONFLICT', statusText());
     if (state?.enabled && state.accountId !== account.accountId) {
       throw new JournalSyncError('ACCOUNT', 'Choose the Google account you originally used for journal sync.');
     }
@@ -175,6 +178,7 @@ export function createJournalSync({
   }
   if (channel) channel.onmessage = () => { void reloadConsent(); };
   async function runNow(resolution) {
+    if (stale) return;
     await ready;
     if (active.aborted || configuring) return;
     clearTimeout(timer);
@@ -369,10 +373,15 @@ export function createJournalSync({
   }
 
   return {
+    invalidate() {
+      if (stale) return;
+      stale = true;
+      disconnect();
+    },
     changed, close, mountStatus, connected, disconnect, configure, run, subscribe, photoTransfer,
     busy: () => Boolean(job || photoJob),
     stopPhoto: () => photoJob?.abort(),
-    read: () => ({ result, inventory, enabled: Boolean(state?.enabled), paused: Boolean(state && !state.enabled), photoStatus, statusText: statusText(), photoBusy: Boolean(photoJob), syncing: Boolean(job) }),
+    read: () => ({ stale, result, inventory, enabled: Boolean(state?.enabled), paused: Boolean(state && !state.enabled), photoStatus, statusText: statusText(), photoBusy: Boolean(photoJob), syncing: Boolean(job) }),
     async downloadVersion(file, pending) {
       const account = drive.connection;
       if (!account || account.accountId !== state?.accountId) throw new JournalSyncError('ACCOUNT', 'Reconnect the journal’s Google account.');

@@ -447,6 +447,7 @@ window.addEventListener('pagehide',()=>{
 window.addEventListener('online',()=>void updates.check())
 function conflict(){
   stale=true
+  account?.sync?.invalidate?.()
   refreshBadge()
   renderJournalNotice()
 }
@@ -576,7 +577,12 @@ function mountStorageStatus(ctx,mode,status,action){
   action.onclick=()=>ctx.go('sync')
   ctx.sync.mountStatus(status,ctx.signal)
   ctx.sync.subscribe(()=>{
-    const {enabled,result,paused}=ctx.sync.read()
+    const {enabled,result,paused,stale}=ctx.sync.read()
+    if(stale){
+      mode.textContent='Reopen before syncing'
+      action.hidden=true
+      return
+    }
     const connection=ctx.drive.connection
     if(result.kind==='loading'){
       mode.textContent='Checking storage…'

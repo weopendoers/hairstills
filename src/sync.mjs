@@ -2,7 +2,7 @@ import { GOOGLE_CLIENT_ID } from './config.mjs'
 import { connectWindow, ExportError } from './google.mjs'
 import { createCloud } from './cloud.mjs'
 import { inventory, verifyInventory, PREVIEW_MIN_EDGE, prepareUploads, rememberUploads, getHD, keepPreview, SyncError } from './photo-sync.mjs'
-import { emptyJournal, labels } from './shared.mjs'
+import { emptyJournal, angleNames } from './shared.mjs'
 import { create, restore } from './vault.mjs'
 import { driveError } from './journal-sync.mjs'
 import { journalFingerprint, journalGraph } from './journal-sync-engine.mjs'
@@ -188,7 +188,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=connectWin
     const j=ctx.get()
     const {pending,previews,full,available,conflicts}=inventory(j,rows,unavailable)
     const reviewedAccount=drive.connection
-    const names=labels(j)
+    const names=angleNames(j)
     const title=r=>[r.date,new Date(r.created).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}),names[r.viewId]||'Custom angle'].join(' · ')
     const choice=options.fileId
     const view=photoView(drive,options,pending)
@@ -394,7 +394,18 @@ function mountJournalControls(root,sync,drive,signal,run){
   check.append(choice,consent)
   choice.onchange=()=>{enable.disabled=!choice.checked}
   enable.disabled=true
-  const pause=button('Pause journal sync',()=>run('Pausing journal sync…',pending=>sync.configure(false,pending)))
+  // Pausing must not queue behind a folder scan or a photo list refresh.
+  const pause=button('Pause journal sync',async()=>{
+    if(pause.disabled||signal.aborted)return
+    pause.disabled=true
+    status.textContent='Pausing journal sync…'
+    try{
+      await sync.configure(false,signal)
+      if(!signal.aborted)status.textContent=sync.read().enabled?'Could not pause. Try again.':'Journal sync paused on this browser.'
+    }catch{
+      if(!signal.aborted)status.textContent='Could not pause. Check storage and try again.'
+    }finally{pause.disabled=false}
+  })
   const retry=button('Sync now',()=>sync.run(),'primary')
   let lastConflict
   const connected=el('strong')

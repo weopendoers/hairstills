@@ -751,3 +751,25 @@ test('Google restore discovers extended Drive histories and keeps the legacy wri
     }
   }
 });
+
+test('pause takes effect before a pending photo list returns',async t=>{
+  const { root }=rootAndHead()
+  mockGlobal(t,'document',{createElement:tag=>new Element(tag)})
+  const wait=Promise.withResolvers()
+  let enabled=true,listing=false
+  const sync={
+    read:()=>({enabled,result:{kind:'waiting'},statusText:'Pending'}),
+    configure:async choice=>{enabled=choice},
+    subscribe(listener){listener();return ()=>{}},
+  }
+  const journal=emptyJournal()
+  const cleanup=mountSync(root,{
+    drive:{connection:fictionalAccount()},signal:new AbortController().signal,get:()=>journal,sync,async assertCurrent(){},
+  },{client:'fictional',connect:()=>({list:()=>{listing=true;return wait.promise}})})
+  t.after(cleanup)
+  await t.waitFor(()=>assert.ok(listing))
+  await activate(button(root,'Pause journal sync'))
+  assert.equal(enabled,false)
+  assert.match(text(root),/sync paused/)
+  wait.resolve([])
+})

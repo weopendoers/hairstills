@@ -246,6 +246,9 @@ test('sync state separates connection, enabled sync and remote confirmation', as
   info = { enabled: false, paused: true, result: { kind: 'off' } }
   for (const refresh of listeners) refresh()
   assert.match(plain(storage), /sync paused/)
+  info = { enabled: true, stale: true, result: { kind: 'synced' } }
+  for (const refresh of listeners) refresh()
+  assert.match(plain(storage), /Reopen/)
   check('offline', /offline/)
   check('conflict', /Review Drive versions/)
   cleanup()

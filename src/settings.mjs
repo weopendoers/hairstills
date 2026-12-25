@@ -68,8 +68,8 @@ function storageDetails(root, ctx, show, signal) {
   function refresh() {
     mode.textContent = storageMode(ctx)
     if (!google) return
-    const { enabled, result } = ctx.sync.read()
-    cloud.disabled = result.kind === 'loading'
+    const { enabled, result, stale } = ctx.sync.read()
+    cloud.disabled = stale || result.kind === 'loading'
     cloud.textContent = result.kind === 'error' ? 'Review Drive sync' : !enabled ? 'Set up Drive sync' :
       ctx.drive?.connection ? 'Manage Drive sync' : 'Reconnect Google Drive'
   }
