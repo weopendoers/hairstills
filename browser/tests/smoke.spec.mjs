@@ -31,3 +31,10 @@ test('saves a photo, locks the journal and opens it again', async ({ page }) => 
   await visit(page, 'Journal');
   await expect(page.locator('#records img')).toHaveCount(1);
 });
+
+test('accepts a photo set directly on the file field', async ({ page }) => {
+  await createJournal(page);
+  await visit(page, 'Capture');
+  await page.locator('input[type=file][accept="image/*"]').setInputFiles(await syntheticPhoto(page));
+  await expect(page.getByRole('button', { name: 'Save check-in' })).toBeVisible();
+});
