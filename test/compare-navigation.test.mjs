@@ -103,7 +103,7 @@ test('photos start with tools collapsed and shortcuts preserve a later pin', t =
   assert.equal(notices.length, 2);
 });
 
-test('timeline includes missing slots, pauses on hide and scrub, stops at the end and cleans up', t => {
+test('timeline includes missing slots, pauses on hide and scrub, repeats until paused and cleans up', t => {
   t.mock.timers.enable({ apis: ['setInterval'] });
   const { root, controller, cleanup } = fixture(t);
   root.one('select').change('timeline');
@@ -121,9 +121,12 @@ test('timeline includes missing slots, pauses on hide and scrub, stops at the en
   root.button('Play').click();
   t.mock.timers.tick(1500);
   assert.equal(slider.valueAsNumber, 3);
-  assert.ok(root.button('Play'));
-  root.button('Play').click();
+  t.mock.timers.tick(1500);
   assert.equal(slider.valueAsNumber, 1);
+  root.button('Pause').click();
+  t.mock.timers.tick(3000);
+  assert.equal(slider.valueAsNumber, 1);
+  root.button('Play').click();
   slider.change(2, 'input');
   t.mock.timers.tick(3000);
   assert.equal(slider.valueAsNumber, 2);

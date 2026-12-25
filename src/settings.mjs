@@ -400,6 +400,7 @@ function privacyDetails(root, ctx, signal) {
 function deleteDetails(root, ctx, signal, summaries) {
   const management = group('stack'), drive = usesDrive(ctx)
   root.append(node('p', 'To remove one check-in, use the menu beside its date in Journal.'), management,
+    node('p', 'Saved chats, the activity log and AI usage are kept separately. Delete them in Chat history, Activity log and Usage & cost.', 'hint'),
     disclosure('Remove every copy when leaving Hair Stills',
       node('p', 'Keep and verify a backup first if you need one. ' + (drive ? 'Pause sync on each device. ' : '') + 'Lock the journal and clear site data for this address in every browser profile.'),
       node('p', (drive ? 'Remove Drive files and empty their Trash separately. Revoke access in your Google Account connections. ' : '') +

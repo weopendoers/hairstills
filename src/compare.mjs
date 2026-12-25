@@ -693,18 +693,12 @@ export function mountCompare(root, ctx) {
     const { sessions, views } = selection();
     const { angles, baseline } = comparisonPlan(sessions, views, savedBaseline);
     let index = sessions.findIndex(session => session.id === timelineSessionId);
-    function show(i) {
-      timelineSessionId = sessions[i].id;
-      renderPhotos(sessions, angles, baseline);
-    }
-    if (index === sessions.length - 1) {
-      index = 0;
-      show(index);
-    }
     play.textContent = 'Pause';
+    // Repeats until paused. Two dates played once would end after a single photo.
     timer = setInterval(() => {
-      show(++index);
-      if (index === sessions.length - 1) pause();
+      index = (index + 1) % sessions.length;
+      timelineSessionId = sessions[index].id;
+      renderPhotos(sessions, angles, baseline);
     }, 1500);
   }, { signal });
   document.addEventListener('visibilitychange', () => {

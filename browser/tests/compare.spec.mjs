@@ -392,13 +392,15 @@ test('zooming keeps the first pair on screen and in place', async ({ page }) => 
   expect(Math.abs((await first.boundingBox()).y - before.y), 'photos stay in place').toBeLessThan(1);
 });
 
-test('the timeline plays from the first date to the last', async ({ page }) => {
+test('the timeline plays every date and repeats until paused', async ({ page }) => {
   await openPair(page, 'timeline');
   const date = page.getByRole('slider', { name: 'Timeline date' });
   await expect(date).toHaveAttribute('aria-valuetext', 'Jan 8, 2026');
   await page.getByRole('button', { name: 'Play' }).click();
   await expect(date).toHaveAttribute('aria-valuetext', 'Jul 8, 2026', { timeout: 4000 });
   await expect(page.locator('.compare-results img').first()).toHaveAttribute('alt', /Jul 8, 2026/);
+  await expect(date).toHaveAttribute('aria-valuetext', 'Jan 8, 2026', { timeout: 4000 });
+  await page.getByRole('button', { name: 'Pause' }).click();
   await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
 });
 
