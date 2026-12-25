@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { beforeEach, test } from 'node:test'
 import { create, exists, restore, unlock, validate } from '../src/vault.mjs'
-import { emptyJournal } from '../src/shared.mjs'
+import { archiveRetakes, emptyJournal, removeHistoryPhoto } from '../src/shared.mjs'
 
 const PASSWORD = 'Fictional rehearsal only'
 const SHORT_PASSWORD = 'sample'
@@ -76,6 +76,30 @@ function journal() {
     sessionIds: [first.id, second.id],
     photoIds: [front.id, second.photos.front.id],
   })
+  return state
+}
+
+function journalWithObservations() {
+  const state = journal()
+  const [original, later] = state.sessions
+  const updated = {
+    ...original, date: '2024-03-01', condition: 'damp',
+    photos: { ...original.photos, front: { id: crypto.randomUUID(), blob: new Blob([SECOND_JPEG_BYTES], { type: 'image/jpeg' }) } },
+    observations: [{ metric: '12', view: '', value: 0 }, { metric: '32', view: '', value: 12.5 }],
+    events: [{ type: 'cut', note: 'Fictional trim' }],
+  }
+  later.date = '2024-04-01'
+  later.condition = 'wet'
+  archiveRetakes(original, updated)
+  state.sessions[0] = updated
+  state.draft = structuredClone(updated)
+  state.prefs.favorites = ['01', '32']
+  const report = state.reports[0]
+  report.model = 'fictional-model'
+  report.findings = [
+    { metric: '07', view: 'front', value: 0, photoIds: [original.photos.front.id], comparability: 'single', uncertainty: 'low', issues: [] },
+    { metric: '07', view: 'front', value: null, photoIds: [...report.photoIds], comparability: 'unusable', uncertainty: 'high', issues: ['condition'] },
+  ]
   return state
 }
 
@@ -177,7 +201,7 @@ beforeEach(() => {
 async function assertJournal(actual, expected) {
   assert.deepEqual(actual, expected)
   const slots = state => [...state.sessions, state.draft].filter(Boolean)
-    .flatMap(item => Object.values(item.photos))
+    .flatMap(item => [...Object.values(item.photos), ...(item.history ?? []).map(version => version.photo)])
   for (const [index, { blob }] of slots(actual).entries()) {
     assert.equal(blob.type, 'image/jpeg')
     assert.deepEqual(Buffer.from(await blob.arrayBuffer()), Buffer.from(await slots(expected)[index].blob.arrayBuffer()))
@@ -190,6 +214,42 @@ test('accepts the empty, saved, and edited-draft shapes', () => {
   const draftOnly = emptyJournal()
   draftOnly.draft = session({})
   validate(draftOnly)
+})
+
+test('validates optional fields, historical evidence and missing values', () => {
+  validate(journalWithObservations())
+  const invalid = [
+    state => { state.prefs.favorites = ['01', '01'] },
+    state => { state.prefs.favorites = [1] },
+    state => { state.sessions[0].observations[0].metric = '1' },
+    state => { state.sessions[0].observations[0].view = state.prefs.custom[0].id },
+    state => { state.sessions[0].observations[0].value = 1.5 },
+    state => { state.sessions[0].observations[1].value = -1 },
+    state => { state.sessions[0].observations.push(state.sessions[0].observations[0]) },
+    state => { state.sessions[0].events[0].type = 'diagnosis' },
+    state => { state.sessions[0].events[0].note = 'x'.repeat(201) },
+    state => { state.sessions[0].history[0].date = '2026-02-29' },
+    state => { state.sessions[0].history[0].condition = 'invalid' },
+    state => { state.sessions[0].history[0].photo = state.sessions[0].photos.front },
+    state => { state.sessions[0].history[0].photo.blob = new Blob([JPEG_BYTES], { type: 'image/png' }) },
+    state => { state.sessions[0].history = [] },
+    state => { state.reports[0].model = ' ' },
+    state => { state.reports[0].findings[0].metric = '32' },
+    state => { state.reports[0].findings[0].value = 5 },
+    state => { state.reports[0].findings[0].photoIds = [state.sessions[0].photos.front.id] },
+    state => { state.reports[0].findings[0].view = 'back' },
+    state => { state.reports[0].findings[1].photoIds.reverse() },
+    state => { state.reports[0].findings[1].value = 4 },
+    state => { state.reports[0].findings[1].issues = ['hidden'] },
+    state => { state.reports[0].findings[1].uncertainty = 'low' },
+    state => { state.reports[0].findings[1].comparability = 'limited' },
+    state => { state.reports[0].findings.push(state.reports[0].findings[0]) },
+  ]
+  for (const invalidate of invalid) {
+    const state = journalWithObservations()
+    invalidate(state)
+    assert.throws(() => validate(state), { code: 'INVALID_JOURNAL' })
+  }
 })
 
 test('rejects malformed data, dangling references, and unsupported photo types', () => {
@@ -318,6 +378,58 @@ test('restores a backup produced by the old vault with its original password', a
 
   const reopened = await unlock(PASSWORD)
   await assertJournal(reopened.journal, expected)
+  await assertJournal(await reopened.readBackup(new Blob([LEGACY_BACKUP])), expected)
+  reopened.close()
+})
+
+test('round trips retakes and observations and reads an earlier same-journal backup without installing', async () => {
+  const state = journalWithObservations()
+  const owner = await create(PASSWORD, state)
+  const journalId = owner.journalId
+  const initialRevision = owner.revision
+  assert.match(journalId, /^[0-9a-f]{32}$/)
+  const backup = await owner.backup()
+  const sourceStorage = storage
+  assert.equal(sourceStorage.stores.get('photos').size, 4)
+  assert.ok(!Buffer.from(await backup.arrayBuffer()).includes('Fictional trim'))
+
+  const next = structuredClone(state)
+  const archived = next.sessions[0].history[0].photo.id
+  assert.equal(removeHistoryPhoto(next, next.sessions[0].id, archived), true)
+  await owner.save(next)
+  assert.equal(owner.journalId, journalId)
+  assert.notEqual(owner.revision, initialRevision)
+  const savedRevision = owner.revision
+  const installed = sourceStorage.stores.get('vault').get('journal')
+  const photoKeys = [...sourceStorage.stores.get('photos').keys()]
+  assert.equal(photoKeys.length, 3)
+  const read = await owner.readBackup(backup)
+  await assertJournal(read, state)
+  read.prefs.favorites.pop()
+  await assertJournal(await owner.readBackup(backup), state)
+  await assertJournal(owner.journal, next)
+  assert.equal(owner.revision, savedRevision)
+  assert.equal(sourceStorage.stores.get('vault').get('journal'), installed)
+  assert.deepEqual([...sourceStorage.stores.get('photos').keys()], photoKeys)
+  await assert.rejects(owner.readBackup(new Blob([LEGACY_BACKUP])), { code: 'DIFFERENT_JOURNAL' })
+  await assert.rejects(owner.readBackup(backup.slice(0, -1)), { code: 'INVALID_BACKUP' })
+  const tampered = new Uint8Array(await backup.arrayBuffer())
+  tampered[tampered.length - 1] ^= 1
+  await assert.rejects(owner.readBackup(new Blob([tampered])), { code: 'CORRUPT' })
+  owner.close()
+  await assert.rejects(owner.readBackup(backup), { code: 'CLOSED' })
+
+  const destination = isolatedStorage()
+  const restored = await restore(backup, PASSWORD)
+  assert.equal(restored.journalId, journalId)
+  assert.equal(restored.revision, initialRevision)
+  await assertJournal(restored.journal, state)
+  restored.close()
+  await assert.rejects(restore(backup, PASSWORD), { code: 'EXISTS' })
+  const reopened = await unlock(PASSWORD)
+  assert.equal(reopened.journalId, journalId)
+  await assertJournal(reopened.journal, state)
+  assert.equal(destination.stores.get('photos').size, 4)
   reopened.close()
 })
 
@@ -375,6 +487,22 @@ test('only writing a new photo or removing the last reference changes the photo 
   const reopened = await unlock(PASSWORD)
   await assertJournal(reopened.journal, update)
   reopened.close()
+})
+
+test('rejects different bytes under the same archived ID even at the same size', async () => {
+  const state = journalWithObservations()
+  const owner = await create(PASSWORD, state)
+  const revision = owner.revision
+  const next = structuredClone(state)
+  const saved = next.sessions[0].history[0].photo
+  const changed = new Uint8Array(await saved.blob.arrayBuffer())
+  changed[changed.length - 1] ^= 1
+  saved.blob = new Blob([changed], { type: 'image/jpeg' })
+  next.draft.history[0].photo.blob = saved.blob
+  await assert.rejects(owner.save(next), { code: 'INVALID_JOURNAL' })
+  assert.equal(owner.revision, revision)
+  await assertJournal(await owner.readBackup(await owner.backup()), state)
+  owner.close()
 })
 
 test('two tabs cannot overwrite one another or bring back deleted photos', async () => {

@@ -1,6 +1,8 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {emptyJournal,removeSession,writer,TEMPLATES,comparison,esc,today,backgroundLock} from '../src/shared.mjs'
+import {
+  archiveRetakes, cloneJournal, removeHistoryPhoto, emptyJournal, removeSession, writer, TEMPLATES, comparison, esc, today, backgroundLock,
+} from '../src/shared.mjs'
 test('create, unlock and restore use the initial hide time even with suspended timers',()=>{
   for (const completed of [0,30000,301000]){
     let time=0, open=false, delay
@@ -33,6 +35,48 @@ test('deletion clears dependent draft, pin and reports only',()=>{
   assert.equal(j.prefs.baseline,null)
   assert.equal(j.reports.length,1)
   assert.deepEqual(comparison(j,'c'),['b','c'])
+})
+test('retakes archive the prior version with its context and explicit removal clears dependent reports', () => {
+  const original = {
+    id: 'check-in', date: '2026-03-01', condition: 'dry',
+    photos: { front: { id: 'first' }, top: { id: 'removed' }, back: { id: 'unchanged' } },
+  }
+  const updated = {
+    ...original, date: '2026-03-02', condition: 'wet',
+    photos: { front: { id: 'retake' }, back: original.photos.back },
+  }
+  const deletionOnly = { ...updated, photos: { back: original.photos.back } }
+  archiveRetakes(original, deletionOnly)
+  assert.equal(deletionOnly.history, undefined)
+  archiveRetakes(original, updated)
+  archiveRetakes(original, updated)
+  assert.deepEqual(updated.history, [
+    { view: 'front', photo: original.photos.front, date: '2026-03-01', condition: 'dry' },
+  ])
+  assert.equal(original.history, undefined)
+  const dependent = { photoIds: ['first'] }
+  const retained = { photoIds: ['retake'] }
+  const state = { sessions: [updated], draft: structuredClone(updated), reports: [dependent, retained] }
+  assert.equal(removeHistoryPhoto(state, updated.id, 'retake'), false)
+  assert.equal(removeHistoryPhoto(state, updated.id, 'first'), true)
+  assert.equal(removeHistoryPhoto(state, updated.id, 'first'), false)
+  assert.deepEqual(updated.history, [])
+  assert.deepEqual(state.draft.history, [])
+  assert.deepEqual(state.reports, [retained])
+  assert.equal(updated.photos.front.id, 'retake')
+})
+test('journal copies share immutable photos and keep editable history independent', () => {
+  const blob = new Blob(['Fictional bytes'], { type: 'image/jpeg' })
+  const state = emptyJournal()
+  const frame = { date: '2026-03-01', photo: { id: 'archive', blob } }
+  state.sessions.push({ photos: { front: { id: 'current', blob } }, history: [frame] })
+  const copy = cloneJournal(state)
+  assert.equal(copy.sessions[0].photos.front.blob, blob)
+  assert.equal(copy.sessions[0].history[0].photo.blob, blob)
+  copy.sessions[0].photos.front.id = 'retake'
+  copy.sessions[0].history[0].date = '2026-03-02'
+  assert.equal(state.sessions[0].photos.front.id, 'current')
+  assert.equal(frame.date, '2026-03-01')
 })
 test('failed and stale writes do not leak into the next edit',async()=>{
   let first=true, active=true

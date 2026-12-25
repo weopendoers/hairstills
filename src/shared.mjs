@@ -37,10 +37,57 @@ export function removeSession(j,id){
   j.reports=j.reports.filter(r=>!r.sessionIds.includes(id))
   j.sessions=j.sessions.filter(s=>s.id!==id)
 }
+export function archiveRetakes(original, updated) {
+  const history = updated.history ?? original.history ?? []
+  const archived = new Set(history.map(entry => entry.photo.id))
+  const retakes = []
+  for (const [view, photo] of Object.entries(original.photos)) {
+    const replacement = updated.photos[view]
+    if (replacement && replacement.id !== photo.id && !archived.has(photo.id)) {
+      retakes.push({ view, photo, date: original.date, condition: original.condition })
+    }
+  }
+  if (retakes.length) updated.history = [...history, ...retakes]
+}
+export function removeHistoryPhoto(journal, sessionId, photoId) {
+  const session = journal.sessions.find(item => item.id === sessionId)
+  if (!session?.history?.some(entry => entry.photo.id === photoId)) return false
+  session.history = session.history.filter(entry => entry.photo.id !== photoId)
+  const draft = journal.draft
+  if (draft?.id === sessionId) {
+    if (draft.history) draft.history = draft.history.filter(entry => entry.photo.id !== photoId)
+    for (const [view, photo] of Object.entries(draft.photos)) {
+      if (photo.id === photoId) delete draft.photos[view]
+    }
+  }
+  journal.reports = journal.reports.filter(report => !report.photoIds.includes(photoId))
+  return true
+}
 export function comparison(j,id){
   const others = sorted(j).filter(s=>s.id!==id)
   const older = others.find(s=>s.id===j.prefs.baseline) || others.find(s=>s.date < j.sessions.find(row=>row.id===id)?.date) || others[0]
   return sorted(j).filter(s=>s.id===id || s.id===older?.id).reverse().map(s=>s.id)
+}
+
+// Blobs are immutable. Sharing them across snapshots lets the vault verify
+// reused IDs without rereading every image on a metadata-only edit.
+export function cloneJournal(journal) {
+  const copy = structuredClone(journal)
+  if (!Array.isArray(copy?.sessions)) return copy
+  for (const [index, session] of journal.sessions.entries()) sharePhotos(session, copy.sessions[index])
+  sharePhotos(journal.draft, copy.draft)
+  return copy
+
+  function sharePhotos(source, target) {
+    for (const [view, photo] of Object.entries(target?.photos ?? {})) {
+      if (photo?.blob instanceof Blob) photo.blob = source.photos[view].blob
+    }
+    if (Array.isArray(target?.history)) {
+      for (const [index, entry] of target.history.entries()) {
+        if (entry?.photo?.blob instanceof Blob) entry.photo.blob = source.history[index].photo.blob
+      }
+    }
+  }
 }
 
 // Mutations queue behind durable writes. A stale screen cannot write into a new journal.
@@ -51,7 +98,7 @@ export function writer(vault,initial,valid){
     update(mutator,signal){
       const job=tail.then(async()=>{
         if(!valid()||signal?.aborted) throw new Error('This view has closed.')
-        const next=structuredClone(journal)
+        const next=cloneJournal(journal)
         const result=mutator(next)
         if(result?.then) throw new Error('A journal edit must finish synchronously.')
         if(vault) await vault.save(next)

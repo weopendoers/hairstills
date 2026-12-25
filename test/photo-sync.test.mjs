@@ -1,8 +1,8 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import { emptyJournal, uid } from '../src/shared.mjs'
+import { archiveRetakes, emptyJournal, uid } from '../src/shared.mjs'
 import { validate } from '../src/vault.mjs'
-import { inventory, getHD, keepPreview, prepareUploads, rememberUploads } from '../src/photo-sync.mjs'
+import { inventory, getHD, installPhoto, keepPreview, prepareUploads, rememberUploads } from '../src/photo-sync.mjs'
 import { sha256 } from '../src/cloud.mjs'
 
 const jpeg=s=>new Blob([s],{type:'image/jpeg'})
@@ -37,7 +37,10 @@ test('a verified preview remains offline and only its selected HD file is fetche
   const other={...row,photoId:uid(),sessionId:uid(),fileId:'file_2'}
   const list=[row,other]
   const calls=[]
-  journal.reports.push({id:uid(),sessionIds:[s.id],photoIds:[p.id],created:2,text:'Synthetic'})
+  journal.reports.push({
+    id:uid(), sessionIds:[s.id], photoIds:[p.id], created:2, text:'Synthetic',
+    findings:[{metric:'10', view:'crown', value:0, photoIds:[p.id], comparability:'single', uncertainty:'low', issues:[]}],
+  })
   const cloud={async verifyFile(r){calls.push('check '+r.fileId)},async download(r){calls.push('get '+r.fileId);return p.blob}}
   rememberUploads(journal,[row])
   assert.equal(await keepPreview(ctx,cloud,row,signal(),async()=>jpeg('preview')),true)
@@ -46,6 +49,7 @@ test('a verified preview remains offline and only its selected HD file is fetche
   assert.deepEqual(inventory(journal,list).available,[other])
   assert.equal(inventory(journal,list).pending.length,0)
   assert.equal(journal.reports[0].photoIds[0],s.photos.crown.id)
+  assert.deepEqual(journal.reports[0].findings[0].photoIds,[s.photos.crown.id])
   assert.deepEqual(calls,['check file_1'])
   s.date='2024-03-01'
   assert.deepEqual(inventory(journal,list).previews,[row])
@@ -53,8 +57,22 @@ test('a verified preview remains offline and only its selected HD file is fetche
   assert.equal(s.date,'2024-03-01')
   assert.deepEqual(calls,['check file_1','get file_1'])
   assert.deepEqual(journal.reports[0].photoIds,[p.id])
+  assert.deepEqual(journal.reports[0].findings[0].photoIds,[p.id])
   assert.equal(s.photos.crown.blob,p.blob)
   assert.equal(inventory(journal,list).full.length,1)
+})
+test('a Drive row for an archived version cannot fill a removed view', async () => {
+  const {journal,p,row,s}=await fixture()
+  rememberUploads(journal,[row])
+  const retake={...s, photos:{crown:{id:uid(), blob:jpeg('retake')}, top:{id:uid(), blob:jpeg('top')}}}
+  archiveRetakes(s, retake)
+  delete retake.photos.crown
+  journal.sessions=[retake]
+  assert.deepEqual(inventory(journal,[row]).available,[])
+  assert.throws(()=>installPhoto(journal,row,p.blob),/changed/)
+  assert.equal(retake.photos.crown,undefined)
+  assert.equal(retake.history[0].photo.id,p.id)
+  validate(journal)
 })
 test('checksum failure, private file change, stale view and small downloads leave the full photo intact',async()=>{
   const {ctx,s,row,p}=await fixture()
