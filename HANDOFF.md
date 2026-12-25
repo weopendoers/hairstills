@@ -225,7 +225,9 @@ Each session keeps its state in `.work/briefs/STATUS-*.md`, next to the full bri
 3. Release that as the next 0.x version by the same steps as 0.11.0 in [release.md](docs/release.md).
 4. Wave 3: code structure, leftovers and the deletion list for the owner.
 
-**Fixed by the lead after the testers started on `a88eb94`:** the timeline repeats until paused, Delete data names what is stored separately, recent check-ins show how many photos they have, and a new journal shows its example pictures again.
+**Fixed by the lead after the testers started on `a88eb94`:** the timeline repeats until paused, Delete data names what is stored separately, recent check-ins show how many photos they have, and a new journal shows its example pictures again. An older reading added later no longer leads as the current result in Trends.
+
+**0.12.0 phone tester:** reached every goal, no blocker, would keep using it. Both majors are fixed above. The backup file itself could not be checked. Minors left: no quick add under an older date for Part width, the lock and log out text is hard to read, the Capture tab does nothing while editing, “More topics” counts derived ratings, and Capture shows example heads instead of the last own photo.
 
 **2A.** Tester round 4 is running. Its branch keeps Chat hidden because it merged 0.11.0. `2a-show-chat.patch` in the notes folder of that session brings Chat back.
 

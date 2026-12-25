@@ -395,8 +395,11 @@ export function mountInsights(root, ctx) {
     }
     const next = ctx.get()
     const latest = insightsData(next)
-    // Ratings under another hair condition have their own series. Open the one just used.
-    const series = chartSeries(latest, id).filter(item => item.view === angle && !item.about.model &&
+    // Ratings under another hair condition have their own series. Open the one just
+    // used, unless a later reading exists. An older one must not lead as the result.
+    const own = chartSeries(latest, id).filter(item => item.view === angle && !item.about.model)
+    const newest = own.map(item => item.latestDate).sort().at(-1)
+    const series = own.filter(item => item.latestDate === newest &&
       item.points.some(({ entry, value }) => value !== null && !entry.report && entry.session.id === sessionId))
     const key = (series.find(item => item.kind !== 'percent') ?? series[0])?.key
     choices.set(id, { view: angle, key })

@@ -287,3 +287,31 @@ test('an event keeps the day it happened on the chart, in the journal and in Cap
   await page.locator('details[open]').getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(page.getByText('This also deletes Routine change (' + dates[1].text + ').')).toBeVisible();
 });
+
+test('an older reading added later never leads as the current result', async ({ page }) => {
+  await createJournal(page);
+  for (const [date, hair, rating] of [['', 'dry', 'Distinct scalp band'], ['2026-01-10', '', 'Narrow scalp line']]) {
+    await visit(page, 'Capture');
+    await page.getByRole('button', { name: 'Top', exact: true }).first().click();
+    await importPhotos(page, [await syntheticPhoto(page, { hue: hair ? 30 : 200 })]);
+    if (date) await page.getByLabel('Date', { exact: true }).fill(date);
+    if (hair) {
+      await page.getByText('Add length or notes').click();
+      await page.getByLabel('Hair condition').selectOption(hair);
+    }
+    await page.getByRole('button', { name: 'Save check-in' }).click();
+    await expect(page).toHaveTitle('Hair Stills · Journal');
+    await visit(page, 'Trends');
+    await page.getByRole('button', { name: 'Add a reading', exact: true }).click();
+    const form = page.getByRole('dialog');
+    await form.getByLabel('Topic').selectOption({ label: 'Part width' });
+    const checkIn = form.getByLabel('Check-in');
+    if (date) await checkIn.selectOption(await checkIn.locator('option', { hasText: 'Jan 10' }).getAttribute('value'));
+    const description = form.getByLabel('Description');
+    await description.selectOption(await description.locator('option', { hasText: rating }).getAttribute('value'));
+    await page.getByRole('button', { name: 'Save reading' }).click();
+    await expect(form).toBeHidden();
+  }
+  await expect(card(page, 'Part width').getByRole('button', { name: /Jan 10, 2026/ }).first()).toBeVisible();
+  await expect(card(page, 'Part width').locator('.tr-headline strong')).toHaveText('Distinct scalp band');
+});
