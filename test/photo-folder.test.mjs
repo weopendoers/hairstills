@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { CloudError, createCloud } from '../src/cloud.mjs'
+import { mockDrive } from './fixtures/photo-drive.mjs'
+import { CloudError, createCloud, sha256 } from '../src/cloud.mjs'
 import { createJournalSync, mountSync } from '../src/sync.mjs'
 import { emptyJournal } from '../src/shared.mjs'
 
@@ -120,6 +121,8 @@ test('refresh invalidates a verified link immediately and late results cannot cr
   await t.waitFor(()=>assert.ok(root.find('a')))
   const link=root.find('a')
   assert.equal(link.href,'https://drive.google.com/drive/folders/folder_A-1')
+  assert.ok(root.find('If Drive asks for access, switch to the account shown here. Keep the folder private.'))
+  assert.equal(root.find('Verify JPEG'),undefined)
   assert.equal(link.target,'_blank')
   assert.equal(link.rel,'noopener noreferrer')
   const refresh=()=>root.find('Refresh photo list').onclick()
@@ -148,4 +151,121 @@ test('refresh invalidates a verified link immediately and late results cannot cr
   await new Promise(setImmediate)
   assert.equal(root.find('a'),undefined)
   assert.equal(drive.connection,null)
+})
+
+async function matchingPhoto(t){
+  const bytes=Uint8Array.of(255,216,255,1,2,3)
+  const blob=new Blob([bytes],{type:'image/jpeg'})
+  const photo={id:crypto.randomUUID(),blob}
+  const session={id:crypto.randomUUID(),date:'2026-10-14',created:1,photos:{front:photo}}
+  const journal=emptyJournal()
+  journal.sessions.push(session)
+  const file={
+    id:'fictional-photo',mimeType:blob.type,ownedByMe:true,shared:false,trashed:false,
+    size:String(blob.size),sha256Checksum:await sha256(blob),bytes,
+    appProperties:{'hair-stills':'photo-sync-v1',photoId:photo.id,sessionId:session.id,
+      date:session.date,created:'1',viewId:'front',edge:'800'},
+  }
+  const {request,state}=mockDrive({initial:[file]})
+  const drive={connection:{accountId,token:'fictional-token',email:'fictional@example.invalid',expires:Date.now()+60000}}
+  const root=new Node('main'), lifetime=new AbortController()
+  const original=globalThis.document
+  const image=Object.assign(new Node('img'),{naturalWidth:600,naturalHeight:800,async decode(){}})
+  globalThis.document={createElement:tag=>tag==='img'?image:new Node(tag)}
+  const ctx={drive,request,signal:lifetime.signal,get:()=>journal,async assertCurrent(){},update:t.mock.fn()}
+  const cleanup=mountSync(root,ctx,{
+    client:'fictional',connect:(token,signal)=>createCloud(token,signal,(...args)=>ctx.request(...args)),
+  })
+  t.after(()=>{
+    lifetime.abort()
+    cleanup()
+    if(original)globalThis.document=original
+    else delete globalThis.document
+    assert.equal(ctx.update.mock.callCount(),0)
+    assert.ok(state.calls.every(call=>call.method==='GET'))
+  })
+  await t.waitFor(()=>assert.ok(root.find('Verify JPEG')))
+  const media=()=>state.calls.filter(call=>call.url.searchParams.get('alt')==='media').length
+  assert.equal(media(),0)
+  const verify=async()=>{
+    await root.find('Verify JPEG').onclick()
+    return root.children.find(node=>node.role==='status').textContent
+  }
+  return {ctx,drive,session,file,image,media,verify,request,root}
+}
+
+test('verification reads one matching JPEG on demand, validates bytes and reports decoded dimensions',async t=>{
+  const {ctx,verify,media,file,image,session}=await matchingPhoto(t)
+  let checks=0
+  ctx.assertCurrent=async()=>{checks++}
+  assert.match(await verify(),/JPEG verified .*600 × 800 px .*Drive copy matches/)
+  assert.equal(media(),1)
+  assert.equal(checks,2)
+  assert.equal(image.src,undefined)
+  assert.equal(session.photos.front.remote,undefined)
+  file.mediaBytes=file.bytes.slice(1)
+  assert.match(await verify(),/unexpected size/)
+  file.mediaBytes=file.bytes.slice().reverse()
+  assert.match(await verify(),/checksum/)
+  delete file.mediaBytes
+  image.naturalHeight=799
+  assert.match(await verify(),/Could not verify the JPEG dimensions/)
+  image.decode=async()=>{throw Error('sensitive decoder detail')}
+  assert.match(await verify(),/Could not decode the Drive JPEG/)
+  file.shared=true
+  assert.doesNotMatch(await verify(),/JPEG verified/)
+  assert.equal(media(),5)
+})
+
+test('verification refuses a stale journal before download and after decoding',async t=>{
+  const {ctx,verify,media}=await matchingPhoto(t)
+  const stale=()=>{throw Object.assign(Error('Stale journal'),{code:'CONFLICT'})}
+  ctx.assertCurrent=stale
+  assert.match(await verify(),/Stale journal/)
+  assert.equal(media(),0)
+  let checks=0
+  ctx.assertCurrent=()=>{if(++checks===2)stale()}
+  assert.match(await verify(),/Stale journal/)
+  assert.equal(media(),1)
+})
+
+test('verification rejects a replacement even with the original identifier and matching bytes',async t=>{
+  const {session,image,verify}=await matchingPhoto(t)
+  image.decode=async()=>{
+    const photo=session.photos.front
+    session.photos.front={...photo,blob:photo.blob.slice(0,photo.blob.size,'image/jpeg')}
+  }
+  assert.match(await verify(),/saved photo changed/)
+})
+
+test('verification disconnects expired access and ignores a late 401 for a previous grant',async t=>{
+  const {ctx,drive,verify,request,root}=await matchingPhoto(t)
+  const renewed={...drive.connection,token:'renewed-token'}
+  ctx.request=(target,options)=>{
+    if(new URL(target).searchParams.get('alt')!=='media')return request(target,options)
+    drive.connection=renewed
+    return new Response(null,{status:401})
+  }
+  assert.match(await verify(),/access changed/)
+  assert.equal(drive.connection,renewed)
+  ctx.request=async()=>new Response(null,{status:401})
+  assert.match(await verify(),/access expired/)
+  assert.equal(drive.connection,null)
+  assert.ok(root.find('Connect Google Drive'))
+  assert.equal(root.find('Verify JPEG'),undefined)
+})
+
+test('verification checks expiry again before showing the result',async t=>{
+  const {image,drive,verify}=await matchingPhoto(t)
+  image.decode=async()=>{drive.connection.expires=Date.now()-1}
+  assert.match(await verify(),/access expired/)
+  assert.equal(drive.connection,null)
+})
+
+test('stopping during JPEG decoding suppresses success and allows another check',async t=>{
+  const {root,image,verify}=await matchingPhoto(t)
+  image.decode=async()=>root.find('Stop').onclick()
+  assert.match(await verify(),/Stopped/)
+  image.decode=async()=>{}
+  assert.match(await verify(),/JPEG verified/)
 })

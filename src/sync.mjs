@@ -1,6 +1,6 @@
 import { GOOGLE_CLIENT_ID } from './config.mjs'
 import { connectWindow, ExportError } from './google.mjs'
-import { createCloud } from './cloud.mjs'
+import { createCloud, sha256 } from './cloud.mjs'
 import { inventory, verifyInventory, PREVIEW_MIN_EDGE, prepareUploads, rememberUploads, getHD, keepPreview, SyncError } from './photo-sync.mjs'
 import { emptyJournal, angleNames } from './shared.mjs'
 import { create, restore } from './vault.mjs'
@@ -36,6 +36,25 @@ const readableSize=bytes=>{
   return (bytes/(1024*1024*1024)).toFixed(1)+' GiB'
 }
 const newest=(a,b)=>b.date.localeCompare(a.date)||b.created-a.created
+
+async function jpegDimensions(blob,edge){
+  const [a,b,c]=new Uint8Array(await blob.slice(0,3).arrayBuffer())
+  if(a!==255 || b!==216 || c!==255)throw new SyncError('The Drive copy is not a JPEG.')
+  const url=URL.createObjectURL(blob)
+  const image=el('img')
+  try{
+    image.src=url
+    await image.decode().catch(()=>{throw new SyncError('Could not decode the Drive JPEG. Refresh the photo list and try again.')})
+    const {naturalWidth:width,naturalHeight:height}=image
+    if(!Number.isInteger(width)||!Number.isInteger(height)||Math.min(width,height)<1||Math.max(width,height)!==edge){
+      throw new SyncError('Could not verify the JPEG dimensions. Refresh the photo list and try again.')
+    }
+    return width+' × '+height+' px'
+  }finally{
+    image.removeAttribute('src')
+    URL.revokeObjectURL(url)
+  }
+}
 
 // One drive object belongs to one unlocked journal. Never persist a selection,
 // receipt or account address in the journal or in browser preferences.
@@ -120,7 +139,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=connectWin
       link.target='_blank'
       link.rel='noopener noreferrer'
       link.onclick=event=>{if(!current())event.preventDefault()}
-      folder.replaceChildren(link)
+      folder.replaceChildren(link,hint('If Drive asks for access, switch to the account shown here. Keep the folder private.'))
     }catch(error){
       if(!current(error))return
       folder.replaceChildren(hint('Could not verify the JPEG folder. Check its location and sharing, then refresh the photo list.'))
@@ -197,6 +216,64 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=connectWin
     }
     return ''
   }
+  let verificationOpen=false
+  function verificationList(full,journal,account,title){
+    const {token,accountId}=account
+    const details=el('details')
+    details.open=verificationOpen
+    details.ontoggle=()=>{verificationOpen=details.open}
+    const list=el('div','','stack hm-sync-list')
+    details.append(el('summary','Verify matching JPEGs'),
+      hint('Download one JPEG to check it against your saved photo. Nothing is saved or uploaded.'),list)
+    const sessions=new Map(journal.sessions.map(session=>[session.id,session]))
+    for(const row of full.sort(newest)){
+      const session=sessions.get(row.sessionId)
+      const {blob,id}=session.photos[row.viewId]
+      const name=title({...row,date:session.date})
+      const changed=()=>new SyncError('The saved photo changed. Refresh the photo list and try again.')
+      async function verify(pending){
+        function checkGrant(){
+          pending.throwIfAborted()
+          if(drive.connection!==account || account.token!==token || account.accountId!==accountId){
+            throw new SyncError('Google Drive access changed. Refresh the photo list and try again.')
+          }
+          if(!(account.expires>Date.now()))throw Object.assign(new SyncError('Google Drive access expired. Connect your account again.'),{reconnect:true})
+        }
+        function checkPhoto(){
+          checkGrant()
+          const current=ctx.get()
+          const photo=current.sessions.find(s=>s.id===row.sessionId)?.photos[row.viewId]
+          if(!rows || photo?.id!==id || photo.blob!==blob || !inventory(current,rows,unavailable).full.includes(row))throw changed()
+        }
+        checkGrant()
+        if(blob.size!==row.size || await sha256(blob)!==row.sha256)throw changed()
+        await ctx.assertCurrent()
+        checkPhoto()
+        // download rechecks private ownership, metadata, byte count and SHA-256.
+        let copy
+        try{
+          copy=await cloud(pending,account).download(row)
+        }finally{
+          // A late 401 must not disconnect a newer grant.
+          checkGrant()
+        }
+        const dimensions=await jpegDimensions(copy,row.edge)
+        await ctx.assertCurrent()
+        checkPhoto()
+        return 'JPEG verified · '+name+' · '+dimensions+' · '+readableSize(copy.size)+'. The Drive copy matches your saved photo.'
+      }
+      const line=el('div','','hm-heading')
+      const action=button('Verify JPEG',()=>{
+        const result=run('Verifying JPEG…',verify)
+        status.scrollIntoView?.({block:'nearest'})
+        return result
+      })
+      action.setAttribute('aria-label','Verify JPEG · '+name)
+      line.append(el('span',name+' · '+readableSize(row.size)),action)
+      list.append(line)
+    }
+    return details
+  }
   function render(){
     release()
     content.replaceChildren()
@@ -242,6 +319,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=connectWin
     const downloads=[...previews,...available].sort(newest)
     account.append(hint(full.length+' matching JPEGs · '+previews.length+' local previews · '+available.length+' only in Drive · '+pending.length+' ready to export'))
     if(conflicts.length)account.append(hint(conflicts.length+' unavailable or conflicting photos skipped. Check your account, dates and retakes. No files were overwritten.'))
+    if(full.length)account.append(verificationList(full,j,reviewedAccount,title))
     let downloadPanel
     if(downloads.length){
       const download=panel('Get photos from Drive')
