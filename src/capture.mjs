@@ -1,6 +1,6 @@
 import { VIEWS, TEMPLATES, archiveRetakes, labels, newestFirst, today, uid } from "./shared.mjs"
 import { METRICS, METRIC_BY_ID, validObservationValue } from "./metrics.mjs"
-import { CAPTURE_TARGETS, MIN_CAPTURE_EDGE, angleNames, captureQualityHint, recommendedAngles } from "./capture-guidance.mjs"
+import { MIN_CAPTURE_EDGE, angleNames, captureQualityHint } from "./capture-guidance.mjs"
 import { openLens, rememberLens, lensError, permissionDenied, stopTracks } from "./capture-lens.mjs"
 import { reviewImports } from "./capture-import.mjs"
 
@@ -19,6 +19,20 @@ export const PHOTO_QUALITY = {
 
 function captureQuality(value) {
   return Object.hasOwn(PHOTO_QUALITY, value) ? value : "balanced"
+}
+
+const areas = {
+  front: "Hairline",
+  top: "Seen from above",
+  crown: "Swirl at the back",
+  back: "Below the crown",
+  "left-temple": "Hairline corner",
+  "right-temple": "Hairline corner",
+  "left-side": "Around the ear",
+  "right-side": "Around the ear",
+  part: "Your usual part",
+  scalp: "Skin up close",
+  ends: "Tips of the hair"
 }
 
 const directions = {
@@ -400,7 +414,6 @@ export function mountCapture(root, ctx) {
   let delay = "0"
   let framing = "outline"
   let cancelCountdown
-  let customMode = false
   let focusedCapture = Boolean(target)
   let lastPhotoChange
   let pendingShot
@@ -453,69 +466,34 @@ export function mountCapture(root, ctx) {
   form.append(header, shotPanel, detailsPanel, firstShotHint, footer)
 
   const angleHeading = element("summary")
-  angleHeading.setAttribute("aria-label", "Capture settings")
-  angleHeading.title = "Capture settings"
+  angleHeading.title = "Choose angles and photo quality"
   angleHeading.innerHTML = '<svg class="hm-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h3m4 0h11M3 12h10m4 0h4M3 18h5m4 0h9"/><circle cx="8" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="10" cy="18" r="2"/></svg>'
-  const settingsValue = element("small")
-  const settingsHeader = element("div", "", "hm-heading")
-  settingsHeader.append(element("strong", "Capture settings"), settingsValue)
-  settingsBody.append(settingsHeader)
+  angleHeading.append(element("span", "Choose angles"))
   anglePanel.append(angleHeading, settingsBody)
   anglePanel.open = focusedCapture
-  const template = selectOptions([
-    ...Object.entries(TEMPLATES).map(([key, views]) => [key, key + " · " + views.length + " angles"]),
-    ["Custom", "Custom"]
-  ])
-  const templateField = field("Template", template)
-  const otherAngles = button("Show template angles", () => {
+  const angleChoices = element("fieldset", "", "capture-choices")
+  const choiceList = element("div", "", "capture-choice-list")
+  const choiceStatus = element("p", "", "capture-status")
+  choiceStatus.setAttribute("role", "status")
+  angleChoices.append(element("legend", "What do you want to photograph?"),
+    element("p", "Select the areas you want to follow. Your choice is kept for next time.", "hint"),
+    choiceList, choiceStatus)
+  const choices = new Map()
+  const otherAngles = button("Show all my angles", () => {
     focusedCapture = false
     if (!allAngles().includes(selected)) {
       stopCamera()
       selected = allAngles()[0]
     }
     refresh()
-    template.focus()
+    choices.get(preferences.views[0]).input.focus()
   }, "quiet")
   const templateEditor = element("details", "", "capture-template-editor")
   const templateContent = element("div", "", "capture-template-content")
   const angleList = element("ul", "", "capture-angle-list")
   angleList.setAttribute("aria-label", "Angles")
-  templateEditor.append(element("summary", "Customize angles"), templateContent)
-  const guided = element("details", "", "capture-guided")
-  const guidedFields = element("div", "", "capture-guided-fields")
-  guidedFields.append(element("p", "Choose what you want to track to get angle suggestions on this device.", "hint"))
-  const goalList = element("fieldset", "", "capture-goal-list")
-  goalList.append(element("legend", "Photo goals"))
-  const goals = new Set()
-  for (const metric of CAPTURE_TARGETS) {
-    const input = element("input")
-    input.type = "checkbox"
-    input.value = metric.id
-    input.addEventListener("change", () => {
-      if (input.checked) goals.add(metric.id)
-      else goals.delete(metric.id)
-      refreshGoals()
-    })
-    const label = element("label")
-    label.append(input, element("span", metric.name))
-    goalList.append(label)
-  }
-  const suggestions = element("p", "", "hint")
-  suggestions.setAttribute("aria-live", "polite")
-  const useSuggestions = button("Use angles as a template", () => {
-    const views = recommendedAngles(goals)
-    if (!views.length || new Set([...views, ...Object.keys(draft.photos)]).size > MAX_VIEWS) return
-    focusedCapture = false
-    customMode = false
-    setViews(views)
-    const nextView = views.find(view => !draft.photos[view]) ?? views[0]
-    chooseAngle(nextView)
-    guided.open = anglePanel.open = false
-    focusReview()
-  })
-  guidedFields.append(goalList, suggestions, useSuggestions)
-  guided.append(element("summary", "AI Guided Capture"), guidedFields)
-  settingsBody.append(templateField, templateEditor, guided, otherAngles)
+  templateEditor.append(element("summary", "Add your own angle or change the order"), templateContent)
+  settingsBody.append(angleChoices, templateEditor, otherAngles)
 
   const shotHeading = element("h2")
   function placementDiagram() {
@@ -566,8 +544,13 @@ export function mountCapture(root, ctx) {
   const qualityOptions = element("details", "", "capture-quality")
   const qualityFields = element("div", "", "capture-quality-fields")
   qualityFields.append(field("Size for new photos", quality), qualityHint)
-  qualityOptions.append(element("summary", "Photo quality"), qualityFields)
-  settingsBody.append(qualityOptions)
+  const qualitySummary = element("summary")
+  qualityOptions.append(qualitySummary, qualityFields)
+  const continueToPhotos = button("Continue to photos", () => {
+    anglePanel.open = false
+    focusReview()
+  })
+  settingsBody.append(qualityOptions, continueToPhotos)
   let filePicker
   let cancelImport
   const importDialog = element("dialog", "", "capture-import")
@@ -596,6 +579,7 @@ export function mountCapture(root, ctx) {
   }
 
   function refreshAfterCorrection(preferred) {
+    choiceStatus.textContent = ""
     const angles = allAngles()
     const nextView = cameraSource && angles.includes(selected) ? selected :
       angles.includes(preferred) ? preferred : angles[0]
@@ -1022,7 +1006,6 @@ export function mountCapture(root, ctx) {
   }
 
   function blockedControls() {
-    template.disabled = saving || processing
     for (const control of detailsPanel.querySelectorAll("button, input, select, textarea")) control.disabled = saving
     const busy = processing || saving
     retry.disabled = busy
@@ -1030,10 +1013,7 @@ export function mountCapture(root, ctx) {
     for (const control of restoreActions.querySelectorAll("button")) control.disabled = busy
     for (const control of angleList.querySelectorAll("button")) control.disabled = busy
     for (const control of anglePanel.querySelectorAll("button, input, select")) control.disabled = busy
-    if (!busy) {
-      renderTemplateEditor()
-      refreshGoals()
-    }
+    if (!busy) renderTemplateEditor()
     updateShotActions()
     refreshFooter()
   }
@@ -1058,26 +1038,63 @@ export function mountCapture(root, ctx) {
     if (focusLabel) focusTemplateControl(focusLabel)
   }
 
-  function refreshGoals() {
-    const views = recommendedAngles(goals)
-    const full = new Set([...views, ...Object.keys(draft.photos)]).size > MAX_VIEWS
-    suggestions.textContent = full ? "Remove a photo to make room for these angles." :
-      views.length ? views.map(name).join(", ") : "Select a goal to see its angles."
-    useSuggestions.disabled = processing || saving || !views.length || full
+  function angleCatalog() {
+    return Object.keys(labels({ prefs: preferences }))
   }
 
-  function updateSettingsValue() {
-    settingsValue.textContent = (focusedCapture ? "Single angle" : template.value) +
-      " · " + PHOTO_QUALITY[preferences.quality].label
+  function toggleAngle(view, input) {
+    if (processing || saving) return
+    const chosen = preferences.views
+    choiceStatus.textContent = ""
+    if (!input.checked) {
+      if (chosen.length === 1) {
+        input.checked = true
+        choiceStatus.textContent = "Keep at least one angle."
+        return
+      }
+      if (draft.photos[view]) {
+        choiceStatus.textContent = name(view) + " stays in this check-in because it has a photo."
+      }
+      setViews(chosen.filter(item => item !== view))
+      return
+    }
+    if (allAngles().length >= MAX_VIEWS && !draft.photos[view]) {
+      input.checked = false
+      choiceStatus.textContent = "You can have up to " + MAX_VIEWS + " angles. Clear one or remove a photo first."
+      return
+    }
+    // Return an angle to its usual place without disturbing a saved order.
+    const catalog = angleCatalog()
+    const following = chosen.findIndex(item => catalog.indexOf(item) > catalog.indexOf(view))
+    setViews(following < 0 ? [...chosen, view] : chosen.toSpliced(following, 0, view))
+  }
+
+  // Keep the inputs in place so selecting one never moves keyboard focus.
+  function refreshChoices() {
+    for (const view of angleCatalog()) {
+      if (!choices.has(view)) {
+        const input = element("input")
+        input.type = "checkbox"
+        input.addEventListener("change", () => toggleAngle(view, input))
+        const title = element("span")
+        const text = element("span")
+        text.append(title, element("small", areas[view] ?? "Your own angle"))
+        const label = element("label", "", "capture-choice")
+        label.append(input, text)
+        choiceList.append(label)
+        choices.set(view, { input, title })
+      }
+      const { input, title } = choices.get(view)
+      input.checked = preferences.views.includes(view)
+      title.textContent = name(view)
+    }
+  }
+
+  function refreshQuality() {
+    qualitySummary.textContent = "Photo quality · " + PHOTO_QUALITY[preferences.quality].label
   }
 
   function renderTemplateEditor() {
-    const matching = Object.entries(TEMPLATES).find(([, views]) =>
-      views.length === preferences.views.length &&
-      views.every((view, index) => view === preferences.views[index]))
-    template.value = customMode ? "Custom" : matching?.[0] ?? "Custom"
-
-    updateSettingsValue()
     const list = element("ol", "", "capture-template-list")
     preferences.views.forEach((view, index) => {
       const line = element("li")
@@ -1095,16 +1112,10 @@ export function mountCapture(root, ctx) {
       }
       const up = button("Up", () => move(-1), "quiet")
       const down = button("Down", () => move(1), "quiet")
-      const detach = button("Remove", () => {
-        setViews(preferences.views.filter(item => item !== view))
-        templateEditor.querySelector("summary").focus()
-      }, "quiet")
       up.setAttribute("aria-label", "Move up " + name(view))
       down.setAttribute("aria-label", "Move down " + name(view))
-      detach.setAttribute("aria-label", "Remove " + name(view) + " from template")
       up.disabled = index === 0
       down.disabled = index === preferences.views.length - 1
-      detach.disabled = preferences.views.length === 1
       controls.append(up, down)
       if (view.startsWith("custom-")) {
         const rename = button("Rename", () => {
@@ -1118,21 +1129,8 @@ export function mountCapture(root, ctx) {
         rename.setAttribute("aria-label", "Rename " + name(view))
         controls.append(rename)
       }
-      controls.append(detach)
       line.append(description, controls)
       list.append(line)
-    })
-
-    const addable = Object.keys(labels({ prefs: preferences })).filter(view => !preferences.views.includes(view))
-    const addList = selectOptions([["", "Choose an angle"], ...addable.map(view => [view, name(view)])])
-    const addExisting = button("Add angle", () => {
-      if (!addList.value || allAngles().length >= MAX_VIEWS && !draft.photos[addList.value]) return
-      setViews([...preferences.views, addList.value])
-      templateContent.querySelector("select")?.focus()
-    })
-    addExisting.disabled = true
-    addList.addEventListener("change", () => {
-      addExisting.disabled = !addList.value || allAngles().length >= MAX_VIEWS && !draft.photos[addList.value]
     })
 
     const nameInput = element("input")
@@ -1183,11 +1181,9 @@ export function mountCapture(root, ctx) {
         saveCustom()
       }
     })
-    const addRow = element("div", "", "capture-config-row")
-    addRow.append(field("Available angles", addList), addExisting)
     const customRow = element("div", "", "capture-config-row")
     customRow.append(customField, addCustom, cancelRename)
-    templateContent.replaceChildren(list, addRow, customRow, problem)
+    templateContent.replaceChildren(customRow, problem, list)
   }
 
   function refreshAngles() {
@@ -1331,12 +1327,12 @@ export function mountCapture(root, ctx) {
   }
 
   function refresh() {
-    templateField.hidden = focusedCapture
+    angleChoices.hidden = focusedCapture
     templateEditor.hidden = focusedCapture
-    guided.hidden = focusedCapture
     otherAngles.hidden = !focusedCapture
+    refreshChoices()
+    refreshQuality()
     renderTemplateEditor()
-    refreshGoals()
     refreshAngles()
     refreshShot()
     refreshRestores()
@@ -1921,24 +1917,6 @@ export function mountCapture(root, ctx) {
   }
 
   const listenerOptions = { signal: events.signal }
-  template.addEventListener("change", () => {
-    if (template.value === "Custom") {
-      customMode = true
-      templateEditor.open = true
-      templateEditor.querySelector("summary").focus()
-      renderTemplateEditor()
-      return
-    }
-    const views = TEMPLATES[template.value]
-    if (!views) return
-    if (new Set([...views, ...Object.keys(draft.photos)]).size > MAX_VIEWS) {
-      renderTemplateEditor()
-      shotStatus.textContent = "Remove a photo before switching to this template."
-      return
-    }
-    customMode = false
-    setViews([...views])
-  }, listenerOptions)
   fileInput.addEventListener("cancel", () => { filePicker = undefined }, listenerOptions)
   fileInput.addEventListener("change", () => {
     const files = Array.from(fileInput.files ?? [])
@@ -1968,7 +1946,7 @@ export function mountCapture(root, ctx) {
     if (processing || saving || !working() || !Object.hasOwn(PHOTO_QUALITY, quality.value)) return
     if (quality.value === preferences.quality) return
     preferences.quality = quality.value
-    updateSettingsValue()
+    refreshQuality()
     qualityRevision = ++revision
     void persistDraft()
   }, listenerOptions)

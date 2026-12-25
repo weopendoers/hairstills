@@ -1,0 +1,115 @@
+import { createJournal, expect, importPhotos, navigation, password, syntheticPhoto, test, visit } from './helpers.mjs';
+
+// Chrome's built-in test pattern stands in for a camera.
+test.use({
+  permissions: ['camera'],
+  launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] },
+});
+
+const angles = page => page.getByRole('list', { name: 'Angles' }).getByRole('button');
+const choice = (page, name) => page.getByRole('checkbox', { name: new RegExp('^' + name) });
+const openChoices = page => page.locator('summary', { hasText: 'Choose angles' }).click();
+
+async function followFrontAndCrown(page) {
+  await createJournal(page);
+  await visit(page, 'Capture');
+  await openChoices(page);
+  await choice(page, 'Top').uncheck();
+  await choice(page, 'Back').uncheck();
+  await page.getByRole('button', { name: 'Continue to photos' }).click();
+  await expect(angles(page)).toHaveText(['Front', 'Crown']);
+  await expect(page.getByRole('button', { name: 'Take photo', exact: true })).toBeInViewport();
+}
+
+async function addBoth(page) {
+  await importPhotos(page, [await syntheticPhoto(page, { hue: 20 }), await syntheticPhoto(page, { hue: 200 })]);
+  await page.getByLabel('Angle for photo 1').selectOption('Front');
+  await page.getByLabel('Angle for photo 2').selectOption('Crown');
+  await page.getByLabel('I confirm this date').check();
+  await page.getByRole('button', { name: 'Add to draft' }).click();
+  await expect(page.getByRole('button', { name: 'Crown, photo added' })).toBeVisible();
+}
+
+test('chooses two areas, adds both, replaces one and finds them again', async ({ page }) => {
+  await followFrontAndCrown(page);
+  await addBoth(page);
+
+  await page.getByRole('button', { name: 'Front, photo added' }).click();
+  const preview = page.getByAltText('Front photo');
+  const before = await preview.getAttribute('src');
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Replace from library' }).click();
+  await (await chooser).setFiles(await syntheticPhoto(page, { hue: 300 }));
+  await expect(preview).not.toHaveAttribute('src', before);
+  await expect(page.getByRole('button', { name: 'Undo change to Front' })).toBeVisible();
+  await page.getByRole('button', { name: 'Undo change to Front' }).click();
+  await expect(page.getByText('Front photo restored in draft.')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Save check-in' }).click();
+  await expect(page).toHaveTitle('Hair Stills · Journal');
+  await expect(page.locator('#records img')).toHaveCount(2);
+
+  // The choice returns after closing the journal.
+  await navigation(page).getByRole('button', { name: 'Lock journal' }).click();
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Unlock' }).click();
+  await visit(page, 'Capture');
+  await expect(angles(page)).toHaveText(['Front', 'Crown']);
+  await openChoices(page);
+  await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(2);
+});
+
+test('takes both photos with the camera, retakes one and resumes the draft', async ({ page }) => {
+  await followFrontAndCrown(page);
+  await page.getByRole('button', { name: 'Take photo', exact: true }).click();
+  const viewfinder = page.getByRole('dialog', { name: 'Take photos' });
+  const shutter = viewfinder.locator('.camera-shutter');
+  await expect(shutter).toBeEnabled();
+  await shutter.click();
+  await expect(viewfinder.getByRole('button', { name: 'Front, photo added' })).toBeVisible();
+  await expect(viewfinder.getByRole('button', { name: 'Crown', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await viewfinder.getByRole('button', { name: 'Retake Front' }).click();
+  await shutter.click();
+  await expect(viewfinder.getByRole('button', { name: 'Undo change to Front' })).toBeVisible();
+  await expect(viewfinder.getByRole('button', { name: 'Crown', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await shutter.click();
+  await expect(viewfinder).toBeHidden();
+  await expect(page.getByText('Draft saved on this device.')).toBeVisible();
+
+  await visit(page, 'Journal');
+  await visit(page, 'Capture');
+  await expect(page.getByText('Draft restored.')).toBeVisible();
+  await expect(page.getByRole('button', { name: /photo added/ })).toHaveCount(2);
+});
+
+test('keeps an own angle, its order and photographed angles', async ({ page }) => {
+  await followFrontAndCrown(page);
+  await openChoices(page);
+  await page.getByText('Add your own angle or change the order').click();
+  await page.getByLabel('New angle name').fill('Scar');
+  await page.getByRole('button', { name: 'Create angle' }).click();
+  await expect(angles(page)).toHaveText(['Front', 'Crown', 'Scar']);
+  await page.getByRole('button', { name: 'Move up Scar' }).click();
+  await expect(angles(page)).toHaveText(['Front', 'Scar', 'Crown']);
+  await page.getByRole('button', { name: 'Rename Scar' }).click();
+  await page.getByLabel('Angle name').fill('Left scar');
+  await page.getByRole('button', { name: 'Save name' }).click();
+  await expect(choice(page, 'Left scar')).toBeChecked();
+
+  // A keyboard user can toggle in place without losing focus.
+  await choice(page, 'Left scar').focus();
+  await page.keyboard.press('Space');
+  await expect(choice(page, 'Left scar')).toBeFocused();
+  await expect(angles(page)).toHaveText(['Front', 'Crown']);
+  await page.keyboard.press('Space');
+  await expect(angles(page)).toHaveText(['Front', 'Crown', 'Left scar']);
+
+  await page.getByRole('button', { name: 'Continue to photos' }).click();
+  await addBoth(page);
+  await openChoices(page);
+  await choice(page, 'Front').uncheck();
+  await expect(page.getByText('Front stays in this check-in because it has a photo.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Front, photo added' })).toBeVisible();
+  await page.getByRole('button', { name: 'Save check-in' }).click();
+  await expect(page.locator('#records img')).toHaveCount(2);
+});

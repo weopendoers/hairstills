@@ -160,15 +160,14 @@ test("both editions persist the photo quality alone and read the saved selection
       const control = app.root.querySelectorAll("select").find(node => node.getAttribute("aria-describedby") === "capture-quality-hint")
       const options = app.root.querySelector("form").firstElementChild.children[1]
       assert.equal(options.tag, "details")
-      assert.equal(options.firstElementChild.getAttribute("aria-label"), "Capture settings")
+      assert.equal(options.firstElementChild.querySelector("span").textContent, "Choose angles")
       assert.equal(options.open, false)
-      const summary = options.children[1].firstElementChild
-      assert.equal(summary.firstElementChild.textContent, "Capture settings")
-      assert.equal(summary.children[1].textContent, "Standard · Balanced")
+      const summary = options.querySelectorAll("summary").find(node => node.textContent.startsWith("Photo quality"))
+      assert.equal(summary.textContent, "Photo quality · Balanced")
       assert.equal(control.value, "balanced")
       control.value = "detail"
       control.dispatchEvent(new Event("change"))
-      assert.equal(summary.children[1].textContent, "Standard · Detail")
+      assert.equal(summary.textContent, "Photo quality · Detail")
       const leaving = app.leave()
       app.updates[0].commit()
       assert.equal(await leaving, true)
@@ -340,21 +339,73 @@ test("a failed import stays on its angle and shows the saved preview on retry", 
   assert.ok(app.journal().draft.photos.front)
 })
 
-test("guided capture applies the angles for the selected local metrics", async context => {
+function angleChoice(app, name) {
+  return app.root.querySelectorAll("label").find(label => label.className === "capture-choice" &&
+    label.querySelectorAll("span")[1].textContent === name).querySelector("input")
+}
+
+function chooseAngle(app, name, checked = true) {
+  const input = angleChoice(app, name)
+  input.checked = checked
+  input.dispatchEvent(new Event("change"))
+  return input
+}
+
+test("ticking areas sets the angles directly, in a steady order, without a draft", async context => {
   const app = fixture(context)
-  const goals = app.root.querySelectorAll("input").filter(input => input.type === "checkbox")
-  for (const id of ["04", "08"]) {
-    const goal = goals.find(input => input.value === id)
-    goal.checked = true
-    goal.dispatchEvent(new Event("change"))
-  }
-  app.button("Use angles as a template").click()
-  assert.equal(app.activeAngle(), "left-temple")
-  assert.equal(app.document.focused, app.button("Left temple"))
-  app.updates[0].commit()
+  assert.ok(!app.root.querySelectorAll("summary").some(node => /\bAI\b/.test(node.textContent)))
+  assert.deepEqual(["Front", "Top", "Crown", "Back", "Center part"].map(name => angleChoice(app, name).checked),
+    [true, true, true, true, false])
+  chooseAngle(app, "Top", false)
+  chooseAngle(app, "Back", false)
+  chooseAngle(app, "Front", false)
+  assert.equal(app.activeAngle(), "crown")
+  chooseAngle(app, "Left temple")
+  chooseAngle(app, "Front")
+  const last = app.updates.at(-1)
+  last.commit()
   assert.equal(await app.leave(), true)
-  assert.deepEqual(app.journal().prefs.views, ["left-temple", "right-temple", "part"])
+  assert.deepEqual(app.journal().prefs.views, ["front", "crown", "left-temple"])
   assert.equal(app.journal().draft, null)
+  app.button("Continue to photos").click()
+  assert.equal(app.document.focused, app.button("Crown"))
+})
+
+test("the last angle stays chosen, and a photographed angle stays in the check-in when unticked", async context => {
+  const journal = emptyJournal()
+  journal.prefs.views = ["front"]
+  journal.draft = checkIn()
+  const app = fixture(context, journal)
+  const front = chooseAngle(app, "Front", false)
+  assert.equal(front.checked, true)
+  assert.equal(app.updates.length, 0)
+  assert.ok(app.root.querySelectorAll("p").some(node => node.textContent === "Keep at least one angle."))
+  chooseAngle(app, "Crown")
+  chooseAngle(app, "Front", false)
+  assert.ok(app.button("Front"))
+  assert.ok(app.root.querySelectorAll("p").some(node => node.textContent.startsWith("Front stays in this check-in")))
+  app.updates.at(-1).commit()
+  assert.equal(await app.leave(), true)
+  assert.deepEqual(app.journal().prefs.views, ["crown"])
+  assert.deepEqual(Object.keys(app.journal().draft.photos), ["front", "top"])
+})
+
+test("saved custom angles and their order load, and an unticked custom angle can return", async context => {
+  const journal = emptyJournal()
+  const custom = { id: "custom-" + uid(), label: "Scar" }
+  journal.prefs.custom = [custom]
+  journal.prefs.views = ["back", custom.id, "front"]
+  validate(journal)
+  const app = fixture(context, journal)
+  const tabs = () => app.root.querySelectorAll("button").filter(node => node.dataset.view).map(node => node.textContent)
+  assert.deepEqual(tabs(), ["Back", "Scar", "Front"])
+  chooseAngle(app, "Scar", false)
+  assert.deepEqual(tabs(), ["Back", "Front"])
+  chooseAngle(app, "Scar")
+  app.updates.at(-1).commit()
+  assert.equal(await app.leave(), true)
+  assert.deepEqual(app.journal().prefs.views, ["back", "front", custom.id])
+  assert.deepEqual(app.journal().prefs.custom, [custom])
 })
 
 test("optional observations and events use the journal format and survive an interrupted capture", async context => {
@@ -1295,11 +1346,11 @@ test("Save and review opens only the committed draft without sending a request",
   assert.deepEqual(app.navigation, [{page:"ai",options:{sessionIds:[id],views:["front","top"]}}])
 })
 
-test("switching templates saves only angles and cannot block a later edit", async context => {
+test("changing angles saves only angles and cannot block a later edit", async context => {
   const journal = emptyJournal()
   journal.sessions.push(checkIn())
   const app = fixture(context, journal)
-  selectField(app, "Template", "Quick")
+  chooseAngle(app, "Back", false)
   app.updates[0].commit()
   assert.equal(await app.leave(), true)
   assert.equal(app.journal().draft, null)
@@ -1308,10 +1359,10 @@ test("switching templates saves only angles and cannot block a later edit", asyn
   assert.ok(edit.button("Save changes"))
 })
 
-test("changing a template during an unsaved note keeps draft and preferences together", async context => {
+test("changing angles during an unsaved note keeps draft and preferences together", async context => {
   const app = fixture(context)
   app.enterNotes("Fictional note")
-  selectField(app, "Template", "Quick")
+  chooseAngle(app, "Back", false)
   app.updates[0].commit()
   assert.equal(await app.leave(), true)
   assert.equal(app.journal().draft.notes, "Fictional note")
@@ -1742,7 +1793,7 @@ test("a targeted retake saved at a different angle leaves Capture for the saved 
     view: "top", returnToAI: { sessionIds: [], views: ["top"], metrics: ["01"] }
   })
   mockLibraryCodec(context, app, async () => ({ width: 720, height: 540, close() {} }))
-  app.button("Show template angles").click()
+  app.button("Show all my angles").click()
   app.button("Front").click()
   app.button("Add sample photo").click()
   await tick()
