@@ -215,7 +215,7 @@ test('monthly review scopes events, observations and missing angles to their ori
   picker.value = '2026-02'
   picker.dispatchEvent(new Event('change'))
   assert.ok(labeled(month(), 'p', '2 check-ins · 1 day · 2 photos · 1 event'))
-  assert.ok(labeled(month(), 'strong', 'Feb 12, 2026 · Check-in 2'))
+  assert.ok(labeled(month(), 'strong', 'Haircut · Feb 12, 2026'))
   assert.equal(labeled(root, 'button', 'Ask in chat'), undefined)
   click(month(), 'Compare month')
   click(month(), 'Crown · Custom 1 · 1 of 2')
@@ -232,12 +232,11 @@ test('monthly review scopes events, observations and missing angles to their ori
   ])
   click(month(), 'Add event')
   const form = root.querySelector('form')
-  assert.deepEqual(form.querySelector('select').options.map(item => item.value), ['second', 'first'])
-  choose(form, 'Check-in', 'first')
+  assert.equal(form.querySelector('input').value, '2026-02-12')
   choose(form, 'Event', 'routine')
   form.dispatchEvent(new Event('submit', { cancelable: true }))
   await new Promise(resolve => setImmediate(resolve))
-  assert.equal(current().sessions[0].events[0].type, 'routine')
+  assert.deepEqual(current().sessions[1].events, [{ type: 'cut', note: 'Trim' }, { type: 'routine', note: '' }])
   assert.ok(labeled(month(), 'p', '2 check-ins · 1 day · 2 photos · 2 events'))
   assert.equal(document.activeElement, month().querySelector('select'))
 })
@@ -669,17 +668,39 @@ test('saving a reading opens the period and topic that show it', async t => {
   assert.equal(labeled(root, 'button', '›').disabled, false)
 })
 
-test('filtered event entry never defaults to a check-in outside the requested period', t => {
+test('an event keeps the day it happened, moves to the nearest check-in and never saves out of sight', async t => {
   const journal = findingJournal()
-  const { root } = mountFixture(t, journal)
-  click(root, 'Custom')
-  const dates = root.querySelector('form')
-  const [start, end] = dates.querySelectorAll('input')
-  start.value = end.value = '2026-06-01'
-  dates.dispatchEvent(new Event('submit', { cancelable: true }))
+  journal.reports = []
+  journal.sessions[0].date = '2026-01-10'
+  journal.sessions[1].date = '2026-06-02'
+  const { root, journal: current, messages } = mountFixture(t, journal)
+  const events = () => labeled(root, 'summary', 'Haircuts and other events (1)').parentElement
+  const fill = async (day, note) => {
+    const form = root.querySelector('form')
+    form.querySelector('input').value = day
+    choose(form, 'Event', 'routine')
+    form.querySelector('textarea').value = note
+    await submitForm(form)
+  }
   click(labeled(root, 'summary', 'Haircuts and other events').parentElement, 'Add event')
-  const picker = root.querySelector('form').querySelector('select')
-  assert.deepEqual(picker.options.map(option => option.value), ['a'])
+  assert.equal(root.querySelector('form').querySelector('input').value, root.querySelector('form').querySelector('input').max)
+  await fill('2026-02-01', 'New shampoo')
+  const [{ note }] = current().sessions[0].events
+  assert.equal(note, '2026-02-01\u2060 · New shampoo')
+  assert.deepEqual(messages, ['Routine change saved for Feb 1, 2026.'])
+
+  labeled(events(), 'strong', 'Routine change · Feb 1, 2026').parentElement.dispatchEvent(new Event('click'))
+  assert.equal(root.querySelector('form').querySelector('textarea').value, 'New shampoo')
+  await fill('2026-05-20', 'New shampoo')
+  assert.deepEqual(current().sessions[0].events, [])
+  assert.equal(current().sessions[1].events.length, 1)
+
+  labeled(events(), 'strong', 'Routine change · May 20, 2026').parentElement.dispatchEvent(new Event('click'))
+  await fill('2024-03-03', '')
+  assert.ok(labeled(events(), 'strong', 'Routine change · Mar 3, 2024'))
+  click(events(), 'Add event')
+  await fill('2999-01-01', '')
+  assert.ok(find(root, item => item.role === 'alert' && item.textContent.startsWith('Choose the day it happened')).length)
 })
 
 test('history distinguishes models for the same photos, with no manual recording on AI gaps', t => {

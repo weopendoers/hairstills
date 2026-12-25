@@ -3,6 +3,7 @@ import {selectionSource, openSelection} from './compare-selection.mjs'
 import {changeLabel, readingLabel, trendSummaries} from './trends.mjs'
 import {showGallery} from './journal-gallery.mjs'
 import {EVENT_NAMES} from './insights-data.mjs'
+import {eventDate,eventNote} from './event-date.mjs'
 import {nextCheckIn,reminderDays} from './journal-home.mjs'
 
 export function overviewPair(journal, selectedId, requested) {
@@ -31,11 +32,13 @@ export function filterCheckIns(sessions, names, {query='', from='', to='', inclu
     const title = titles?.get(s.id)
     if (ordinal && !title?.endsWith(' · Check-in '+ordinal[1])) return false
     if (month) {
-      const [year,m,d] = s.date.split('-')
-      return Number(m) === month && Number(d) === Number(date[2]) && (!date[3] || year === date[3])
+      return [s.date, ...(s.events || []).map(event => eventDate(event, s))].some(day => {
+        const [year,m,d] = day.split('-')
+        return Number(m) === month && Number(d) === Number(date[2]) && (!date[3] || year === date[3])
+      })
     }
     const text = [s.date, title, calendar.format(Date.parse(s.date)), s.condition, includeNotes ? s.notes : '', ...Object.keys(s.photos).flatMap(view => [names[view], AREAS[view]]),
-      ...(s.events || []).flatMap(event => [event.type, EVENT_NAMES[event.type], includeNotes ? event.note : ''])].join(' ').toLowerCase()
+      ...(s.events || []).flatMap(event => [event.type, EVENT_NAMES[event.type], eventDate(event, s), calendar.format(Date.parse(eventDate(event, s))), includeNotes ? eventNote(event) : ''])].join(' ').toLowerCase()
     return terms.every(term => text.includes(term))
   })
 }

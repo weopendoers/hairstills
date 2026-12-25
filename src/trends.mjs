@@ -18,7 +18,7 @@ export function windowData(data, start, end) {
     sessions: data.sessions.filter(within),
     entries: data.entries.filter(item => within(item.session)),
     changes: data.changes.filter(item => item.frames.every(within)),
-    events: data.events.filter(item => within(item.session)),
+    events: data.events.filter(within),
   }
 }
 
@@ -104,7 +104,7 @@ function addManualChanges(id, entries, routines, add) {
     }
     if (id === '33') {
       for (const event of routines) {
-        const date = event.session.date
+        const { date } = event
         compare(rows.findLast(row => row.item.session.date < date), rows.find(row => row.item.session.date > date), event)
       }
     } else {
@@ -170,7 +170,7 @@ export function chartSeries(data, id) {
           kind === 'length' ? 'My measurements' : 'My ratings',
         model: report?.model ?? '',
         condition: conditions[condition] ?? '',
-        around: event ? 'Around ' + dateText(event.session.date) : '',
+        around: event ? 'Around ' + dateText(event.date) : '',
       }
       series.set(key, { id, key, kind, view, about, condition, unit: entry.unit, event, points: [] })
     }
@@ -188,7 +188,7 @@ export function chartSeries(data, id) {
     const value = item.comparability === 'matched' && item.value !== null ? item.value - 2 : null
     if (id === '33') {
       for (const event of routines) {
-        if (event.session.date > item.frames[0].date && event.session.date < item.frames[1].date) {
+        if (event.date > item.frames[0].date && event.date < item.frames[1].date) {
           add(item, 'change', value, event)
         }
       }
@@ -200,7 +200,7 @@ export function chartSeries(data, id) {
     const valid = group.points.filter(point => point.value !== null)
     return { ...group, usable: valid.length, latestDate: valid.at(-1)?.entry.session.date ?? '' }
   }).sort((a, b) => b.usable - a.usable || Number(a.kind === 'change') - Number(b.kind === 'change') ||
-    b.latestDate.localeCompare(a.latestDate) || (b.event?.session.date ?? '').localeCompare(a.event?.session.date ?? '') ||
+    b.latestDate.localeCompare(a.latestDate) || (b.event?.date ?? '').localeCompare(a.event?.date ?? '') ||
     Number(a.kind === 'percent') - Number(b.kind === 'percent')))
 }
 
@@ -227,7 +227,7 @@ export function chartSummary(series) {
     summary.latest = entry.unit ? betweenRatings(entry, value) : reading(entry, true)
     summary.meaning = comparedFeature(entry)
     summary.dates = entry.frames.map(frame => frame.date)
-    summary.around = event?.session.date
+    summary.around = event?.date
     return summary
   }
   summary.latest = kind === 'length' ? number(value) + ' cm' : kind === 'percent' ? number(value) + '%' : reading(entry)

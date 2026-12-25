@@ -1,4 +1,5 @@
 import { AREAS, STANDARD_VIEWS, VIEWS, archiveRetakes, labels, newestFirst, today, uid } from "./shared.mjs"
+import { EVENT_NOTE_LIMIT, eventDate, eventNote, fitsNote, savedEvent } from "./event-date.mjs"
 import { METRICS, METRIC_BY_ID, validObservationValue } from "./metrics.mjs"
 import { MIN_CAPTURE_EDGE, angleNames, captureQualityHint } from "./capture-guidance.mjs"
 import { openLens, rememberLens, lensError, permissionDenied, stopTracks } from "./capture-lens.mjs"
@@ -759,14 +760,27 @@ export function mountCapture(root, ctx) {
       type.value = entry.type
       const note = element("input")
       note.type = "text"
-      note.value = entry.note
-      note.maxLength = 200
-      const update = (key, value) => {
-        draft.events = draft.events.map((item, at) => at === index ? { ...item, [key]: value } : item)
-        updateDraft({ delayed: key === "note" })
+      note.value = eventNote(entry)
+      note.maxLength = Math.max(EVENT_NOTE_LIMIT, note.value.length)
+      const day = element("input")
+      day.type = "date"
+      day.min = "0001-01-01"
+      day.max = draft.date > today() ? draft.date : today()
+      day.required = true
+      day.value = eventDate(entry, draft)
+      const update = (changes, delayed) => {
+        const current = draft.events[index]
+        const next = { type: current.type, note: eventNote(current), date: eventDate(current, draft), ...changes }
+        draft.events = draft.events.map((item, at) => at === index ? savedEvent(next, draft) : item)
+        updateDraft({ delayed })
       }
-      type.addEventListener("change", () => update("type", type.value))
-      note.addEventListener("input", () => update("note", note.value))
+      day.addEventListener("change", () => {
+        const fits = !day.value || fitsNote(note.value, day.value, draft)
+        day.setCustomValidity(fits ? "" : "Shorten the note to " + EVENT_NOTE_LIMIT + " characters first.")
+        if (day.reportValidity()) update({ date: day.value })
+      })
+      type.addEventListener("change", () => update({ type: type.value }))
+      note.addEventListener("input", () => update({ note: note.value }, true))
       const removeEvent = button("Remove event", () => {
         draft.events = draft.events.filter((_item, at) => at !== index)
         if (!draft.events.length) delete draft.events
@@ -774,7 +788,7 @@ export function mountCapture(root, ctx) {
         renderEvents()
         addEvent.focus()
       }, "quiet")
-      row.append(field("Event type", type), field("Event note (optional)", note), removeEvent)
+      row.append(field("Event type", type), field("Event date", day), field("Event note (optional)", note), removeEvent)
       eventList.append(row)
       if (focusIndex === index) note.focus()
     })
@@ -1985,6 +1999,8 @@ export function mountCapture(root, ctx) {
       return
     }
     draft.date = date.value
+    // Events without their own date follow the check-in.
+    renderEvents()
     if (cameraSource) showReference()
     updateDraft({ delayed: event.type === "input" })
   }

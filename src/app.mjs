@@ -27,6 +27,8 @@ import {mountDrive} from './drive.mjs'
 import {createJournalSync,mountGoogleStart,mountSync} from './sync.mjs'
 import {showGallery} from './journal-gallery.mjs'
 import {EVENT_NAMES} from './insights-data.mjs'
+import {eventDate,eventNote} from './event-date.mjs'
+import {dateText} from './trends.mjs'
 import {selectionSource,openSelection} from './compare-selection.mjs'
 import {mountOverview,filterCheckIns} from './overview.mjs'
 import {mountInsights} from './insights.mjs'
@@ -1002,8 +1004,11 @@ function mountJournal(root,ctx){
     const compareLabel=reference&&'Compare with '+(reference===baseline?'baseline':titles.get(reference.id))
     const title=esc(titles.get(s.id))
     const receipt=savedId===s.id?'<span class="hm-tag" role="status">'+(ctx.demo?'Sample saved':'Saved in this browser')+'</span>':''
-    const events=(s.events??[]).map(event=>'<p class="hm-event"><strong>'+esc(EVENT_NAMES[event.type])+'</strong>'+
-      (event.note?'<span class="hm-text">'+esc(event.note)+'</span>':'')+'</p>').join('')
+    const events=(s.events??[]).map(event=>{
+      const day=eventDate(event,s),note=eventNote(event)
+      return '<p class="hm-event"><strong>'+esc(EVENT_NAMES[event.type]+(day===s.date?'':' · '+dateText(day)))+'</strong>'+
+        (note?'<span class="hm-text">'+esc(note)+'</span>':'')+'</p>'
+    }).join('')
     const length=s.observations?.find(item=>item.metric==='32'&&item.view==='')?.value
     const facts=[length===undefined?'':length+' cm long',
       s.condition==='unknown'?'':s.condition[0].toUpperCase()+s.condition.slice(1)+' hair'].filter(Boolean).join(' · ')

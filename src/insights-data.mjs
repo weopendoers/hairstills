@@ -1,4 +1,5 @@
 import { chronologicalSessions } from './compare-selection.mjs'
+import { eventDate, eventNote } from './event-date.mjs'
 import { METRIC_BY_ID, ratingViews, validObservationValue } from './metrics.mjs'
 
 export const EVENT_NAMES = { cut: 'Haircut', color: 'Color change', routine: 'Routine change', other: 'Other event' }
@@ -40,7 +41,7 @@ export function insightsData(journal) {
       history.push(archived)
     }
     for (const [index, event] of (session.events ?? []).entries()) {
-      events.push({ ...event, index, session })
+      events.push({ type: event.type, note: eventNote(event), stored: event.note, date: eventDate(event, session), index, session })
     }
     for (const { metric, view, value, measure } of session.observations ?? []) {
       const definition = METRIC_BY_ID[metric]
@@ -98,11 +99,12 @@ export function insightsData(journal) {
   entries.sort((a, b) => chronological(a.session, b.session))
   changes.sort((a, b) => chronological(a.session, b.session))
   history.sort((a, b) => b.date.localeCompare(a.date))
+  events.sort((a, b) => a.date.localeCompare(b.date))
   return { sessions, photos, history, entries, changes, events, reports }
 }
 
-// A calendar month follows saved check-in dates, regardless of when the
-// photos were imported or reviewed. Never include half of a paired finding.
+// A calendar month follows saved check-in and event dates, regardless of when
+// the photos were imported or reviewed. Never include half of a paired finding.
 export function monthlyReview(data, month) {
   const within = item => item.date.slice(0, 7) === month
   const sessions = data.sessions.filter(within)
@@ -117,7 +119,7 @@ export function monthlyReview(data, month) {
   }
   return {
     sessions, days, angles, photoCount,
-    events: data.events.filter(event => within(event.session)),
+    events: data.events.filter(within),
     entries: data.entries.filter(entry => within(entry.session)),
     changes: data.changes.filter(entry => entry.frames.every(within)),
   }
@@ -141,7 +143,7 @@ export function manualDifference(topicId, view, before, after, entries) {
 }
 
 export function contextBetween(events, before, after, types) {
-  return events.filter(({ session, type }) => types.includes(type) && session.date >= before && session.date <= after)
+  return events.filter(event => types.includes(event.type) && eventDate(event) >= before && eventDate(event) <= after)
 }
 
 export function latestLengthInterval(entries, events, view) {

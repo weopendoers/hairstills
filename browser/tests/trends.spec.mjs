@@ -197,3 +197,53 @@ test('Part width can be rated on a Top photo, and reopens after a lock', async (
   await visit(page, 'Trends');
   await expect(page.locator('main')).toContainText('Narrow scalp line');
 });
+
+test('an event keeps the day it happened on the chart, in the journal and in Capture', async ({ page }) => {
+  await createJournal(page);
+  const dates = await page.evaluate(() => [40, 20].map(days => {
+    const date = new Date(Date.now() - days * 86400000);
+    const iso = [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-');
+    return { iso, text: new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' }).format(date) };
+  }));
+  await visit(page, 'Capture');
+  await importPhotos(page, [await syntheticPhoto(page, { hue: 40 })]);
+  const details = page.locator('details', { has: page.getByLabel('Date', { exact: true }) }).locator('summary').first();
+  await details.click();
+  await page.getByLabel('Date', { exact: true }).fill(dates[0].iso);
+  await page.getByRole('button', { name: 'Save check-in' }).click();
+  await expect(page).toHaveTitle('Hair Stills · Journal');
+  await saveCheckIn(page, 200);
+
+  await visit(page, 'Trends');
+  await page.getByRole('button', { name: 'Add a reading · Hair length' }).click();
+  await page.getByLabel('Length in centimeters').fill('9');
+  await page.getByRole('button', { name: 'Save reading' }).click();
+  await page.getByText('Haircuts and other events', { exact: true }).click();
+  await page.locator('details', { hasText: 'Haircuts and other events' }).getByRole('button', { name: 'Add event' }).click();
+  await page.getByLabel('Date', { exact: true }).fill(dates[1].iso);
+  await page.getByRole('dialog').getByRole('combobox').selectOption('routine');
+  await page.getByLabel('Note (optional)').fill('New shampoo');
+  await page.getByRole('button', { name: 'Save event' }).click();
+  await expect(page.getByRole('button', { name: 'Routine change · ' + dates[1].text })).toBeVisible();
+  const length = card(page, 'Hair length');
+  await expect(length.locator('.tr-event-line')).toHaveCount(1);
+  await expect(length.locator('.tr-mark')).toHaveCount(0);
+  await expect(length.getByText(/: routine change$/)).toBeVisible();
+  await length.scrollIntoViewIfNeeded();
+  await noOverflow(page);
+
+  await visit(page, 'Journal');
+  await expect(page.locator('.hm-event')).toHaveText('Routine change · ' + dates[1].text + 'New shampoo');
+
+  // A corrected check-in date leaves the event where it was.
+  await page.getByLabel(/^Check-in options/).last().click();
+  await page.locator('details[open]').getByRole('button', { name: 'Edit', exact: true }).click();
+  if (!await page.getByLabel('Date', { exact: true }).isVisible()) await details.click();
+  await expect(page.getByLabel('Event date')).toHaveValue(dates[1].iso);
+  await expect(page.getByLabel('Event note (optional)')).toHaveValue('New shampoo');
+  await page.getByLabel('Date', { exact: true }).fill(dates[1].iso.slice(0, 4) - 1 + '-01-05');
+  await expect(page.getByLabel('Event date')).toHaveValue(dates[1].iso);
+  await noOverflow(page);
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.locator('.hm-event')).toHaveText('Routine change · ' + dates[1].text + 'New shampoo');
+});
