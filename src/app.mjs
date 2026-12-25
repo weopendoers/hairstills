@@ -6,7 +6,7 @@ import {knownSlots,signedOut,signOut,lockMinutes,setLockMinutes,chooseProfile,pr
 import {checkpoint} from './journal-sync-state.mjs'
 import * as vaultStore from './vault.mjs'
 import {customizeJournal,syncBadge} from './journal-home.mjs'
-import {emptyJournal,writer,removeSession,comparison,esc,sorted,labels,backgroundLock} from './shared.mjs'
+import {emptyJournal,writer,removeSession,comparison,esc,sorted,angleNames,backgroundLock} from './shared.mjs'
 import {create,exists,unlock,restore} from './vault.mjs'
 import {mountCapture} from './capture.mjs'
 import {mountCompare} from './compare.mjs'
@@ -584,7 +584,7 @@ function mountStorageStatus(ctx,mode,status,action){
   },ctx.signal)
 }
 function mountJournal(root,ctx){
-  const j=ctx.get(),sessions=sorted(j),names=labels(j)
+  const j=ctx.get(),sessions=sorted(j),names=angleNames(j)
   const urls=[]
   let limit=8
   const resume=!!j.draft
@@ -595,7 +595,7 @@ function mountJournal(root,ctx){
     (resume?'<div class="panel hm-overview"><strong>Draft · '+dateLabel(j.draft.date)+'</strong><button id="discard">Discard draft</button></div>':'')+
     (!ctx.demo?'<details class="hm-journal-tools"><summary>Storage &amp; export</summary><div class="hm-heading"><div><small id="storage-mode"></small><div id="sync-status"></div></div><div class="row">'+(GOOGLE_CLIENT_ID?'<button id="cloud" hidden></button>':'')+(sessions.length?'<button id="copies">Export photos</button>':'')+'<button id="backup">Backups &amp; export</button></div></div></details>':'')+
     (!sessions.length?'<div class="hm-empty stack"><h2>Your first check-in</h2><p>Use the same light and part each time. Try these four views or choose your own. You can skip any angle.</p><div class="hm-pair">'+
-      Object.keys(labels(j)).slice(0,4).map(v=>'<figure><canvas data-study="'+v+'"></canvas><figcaption>'+names[v]+'</figcaption></figure>').join('')+
+      Object.keys(names).slice(0,4).map(v=>'<figure><canvas data-study="'+v+'"></canvas><figcaption>'+names[v]+'</figcaption></figure>').join('')+
       '</div><button class="primary" id="begin">'+(resume?'Continue':'Take or import a photo')+'</button></div>':'')+
     (sessions.length?'<details class="hm-journal-tools"><summary>Layout</summary><div class="row"><label><input type="checkbox" id="home-compact"> Compact photos</label><label><input type="checkbox" id="home-notes"> Show notes</label><small>'+(ctx.demo?'For this view':'On this browser')+'</small></div></details>':'')+
     '<div id="records" class="stack"></div><button id="more" hidden>Show more dates</button>'

@@ -3,28 +3,7 @@ import { VIEWS } from "./shared.mjs"
 
 export const MIN_CAPTURE_EDGE = 1600
 
-// Restored labels can repeat or even match a picker action. Keep the saved
-// labels and IDs intact. Number customs by journal order, as in Compare.
-export function angleNames(journal) {
-  const names = { ...VIEWS }
-  const clean = value => value.trim().replace(/\s+/g, " ")
-  const used = new Set([...Object.values(names), "Skip", "Choose an angle"].map(value => value.toLowerCase()))
-  const counts = new Map()
-  for (const { label } of journal.prefs.custom) {
-    const key = clean(label).toLowerCase()
-    counts.set(key, (counts.get(key) ?? 0) + 1)
-  }
-  journal.prefs.custom.forEach(({ id, label }, index) => {
-    const suffix = " · Custom " + (index + 1)
-    let display = clean(label) || "Custom angle " + (index + 1)
-    if (counts.get(display.toLowerCase()) > 1) display += suffix
-    // A literal label can also match a generated display name.
-    while (used.has(display.toLowerCase())) display += suffix
-    names[id] = display
-    used.add(display.toLowerCase())
-  })
-  return names
-}
+export { angleNames } from './shared.mjs'
 
 export const CAPTURE_TARGETS = METRICS.filter(metric =>
   metric.source !== "self" && metric.kind !== "length" && metric.views.length > 0)

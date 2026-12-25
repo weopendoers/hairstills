@@ -28,7 +28,7 @@ const CONDITION = ['dry', 'damp', 'wet', 'unknown']
 export function planAnalysis(journal, { sessionIds, views, metrics, baselineId }, { allowEmpty = false } = {}) {
   if (sessionIds.length > MAX_PHOTOS) throw Error('Choose up to 12 check-ins for one request.')
   const sessions = journal.sessions.filter(session => sessionIds.includes(session.id))
-    .sort((a, b) => a.date.localeCompare(b.date) || a.created - b.created || a.id.localeCompare(b.id))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.created - b.created)
   if (!sessions.length || sessions.length !== new Set(sessionIds).size)
     throw Error('Choose the check-ins you want to use.')
   if (sessions.some(session => !CONDITION.includes(session.condition) || !/^\d{4}-\d{2}-\d{2}$/.test(session.date)))

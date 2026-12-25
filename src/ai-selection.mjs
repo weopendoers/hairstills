@@ -1,17 +1,7 @@
-import { labels } from './shared.mjs'
+import { angleNames as reviewNames } from './shared.mjs'
 import { sessionTitles } from './ai-photos.mjs'
 
-export function reviewNames(journal) {
-  const names = labels(journal)
-  const normalized = Object.values(names).map(name => name.trim().toLowerCase())
-  journal.prefs.custom.forEach(({ id, label }, index) => {
-    const name = label.trim().toLowerCase()
-    if (!name) names[id] = 'Custom angle ' + (index + 1)
-    else if (normalized.indexOf(name) !== normalized.lastIndexOf(name))
-      names[id] += ' · Custom ' + (index + 1)
-  })
-  return names
-}
+export { reviewNames }
 
 // openSelection checks the source before navigation. Bind the destination to
 // those slots on arrival, including gaps, across refreshes of the same route.

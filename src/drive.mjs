@@ -1,5 +1,5 @@
 import { GOOGLE_CLIENT_ID } from './config.mjs';
-import { labels, VIEWS } from './shared.mjs';
+import { angleNames, VIEWS } from './shared.mjs';
 
 const MiB = 1024 * 1024;
 const ZIP_LIMIT = 128_000_000;
@@ -228,7 +228,7 @@ export function mountDrive(root, ctx, { client = GOOGLE_CLIENT_ID } = {}) {
   const dates = [...new Set(sessions.map(session => session.date).filter(validDate))].sort().reverse();
   const initialDate = dates.includes(ctx.options?.date) ? ctx.options.date : dates[0];
   const selected = new Set(initialDate ? [initialDate] : []);
-  const viewLabels = labels(journal);
+  const viewLabels = angleNames(journal);
   const demo = Boolean(ctx.demo);
   const canPickFolder = !demo && typeof globalThis.showDirectoryPicker === 'function';
   let entries = [];
