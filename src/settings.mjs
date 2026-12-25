@@ -477,7 +477,7 @@ function accessDetails(root, ctx) {
   if (ctx.switchAccount) actions.append(button('Switch account', () => ctx.switchAccount()))
   const result = status('lock-status')
   const panel = group('stack')
-  root.append(node('p', 'Your journal locks by itself once this page has been out of sight for a while, such as behind another tab, in a minimized window or on a locked phone. While the page is still visible, it stays open. Use Lock journal before you step away or share this device.'),
+  root.append(node('p', 'Your journal locks by itself after a while without use. Use Lock journal to close it right away before you step away or share this device.'),
     result, panel, actions)
   // The shell's own handler runs between these two. It puts the old value back
   // when the browser could not save the choice.
@@ -486,7 +486,7 @@ function accessDetails(root, ctx) {
   panel.addEventListener('change', ({ target }) => {
     if (target.id !== 'lock-delay') return
     result.textContent = target.value !== chosen ? '' :
-      'Saved. Locks ' + chosen + (chosen === '1' ? ' minute' : ' minutes') + ' after this page goes out of sight.'
+      'Saved. Locks after ' + chosen + (chosen === '1' ? ' minute' : ' minutes') + ' without use.'
   })
   return ctx.openAccess(panel)
 }

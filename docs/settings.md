@@ -67,7 +67,7 @@ For a length change, filter observations to metric `32` and the same view. Join 
 
 ## Privacy and deletion
 
-**Journal access** states that the lock timer starts when the page leaves the screen. An open, visible journal stays unlocked. Changing the timer confirms the saved time.
+**Journal access** sets how long the journal can go unused before it locks. Changing the time confirms the saved value.
 
 **Who can see your data** lists every place photos and notes can be: this device, Google Drive in its current state, files you save, OpenAI and OpenDoers. The optional [Activity log](private-data.md) is the only activity record. Backups and Delete data also show the result of their latest action until you lock. Those results omit filenames, accounts and record content. A new verification replaces the previous result, including when the new file fails verification. Counts describe the checked file. They can differ from your open journal.
 
