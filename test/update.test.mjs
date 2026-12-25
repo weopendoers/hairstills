@@ -12,8 +12,10 @@ class Worker extends EventTarget {
     this.state=state
     this.info={current,offered:state==='activated'?current:offered,offlineReady:true}
     this.requests=[]
+    this.cancelled=[]
   }
-  postMessage(message,[port]) {
+  postMessage(message,[port]=[]) {
+    if(message.type==='hair-stills-cancel')return this.cancelled.push(message.attempt)
     if(['hair-stills-status','hair-stills-verify'].includes(message.type)){
       port.postMessage(this.info)
       port.close()
@@ -42,7 +44,10 @@ function fixture(t,{controlled=true,storage}={}) {
   })
   let block='',time=0,reloads=0,state,receive
   const reloaded=Promise.withResolvers()
-  const update=createAppUpdates({workers,storage,blocked:()=>block,publish(next){
+  const page={location:{href:registration.scope+'?display=installed'},history:{
+    replaceState(state,title,url){page.location.href=url.href},
+  }}
+  const update=createAppUpdates({workers,storage,page,blocked:()=>block,publish(next){
     state=next
     receive?.(next)
     receive=null
@@ -52,7 +57,7 @@ function fixture(t,{controlled=true,storage}={}) {
     for(const {port} of waiting.requests)port.close()
   })
   return {
-    state:()=>state,reloads:()=>reloads,reloaded:reloaded.promise,registration,waiting,update,
+    state:()=>state,reloads:()=>reloads,reloaded:reloaded.promise,page,registration,waiting,update,
     nextReport:()=>new Promise(resolve=>receive=resolve),
     block:text=>block=text,
     advance:milliseconds=>time+=milliseconds,
@@ -128,7 +133,9 @@ test('blocks an active edit, handles another tab and reloads once on explicit ac
 
   block('')
   update.updateNow()
-  assert.deepEqual(waiting.requests[0].message,{type:'hair-stills-activate',id:offered.id})
+  const {attempt}=waiting.requests[0].message
+  assert.match(attempt,/^[a-f0-9-]{36}$/)
+  assert.deepEqual(waiting.requests[0].message,{type:'hair-stills-activate',id:offered.id,attempt})
   assert.equal(state().applying,true)
   update.updateNow()
   assert.equal(waiting.requests.length,1)
@@ -154,11 +161,19 @@ test('never automatically reloads on an external activation or a late busy state
   local.control(local.waiting)
   assert.equal(local.reloads(),0)
   assert.match(local.state().status,/sync to finish/)
+  assert.deepEqual(local.waiting.cancelled,[local.waiting.requests[0].message.attempt])
+  local.update.skip()
+  assert.doesNotMatch(local.page.location.href,/hs-switch/)
+  assert.equal(local.state().skipped,true)
   local.block('')
   local.update.updateNow()
   local.waiting.requests.at(-1).port.postMessage('reload')
   await local.reloaded
   assert.equal(local.reloads(),1)
+  const url=new URL(local.page.location.href)
+  assert.equal(url.searchParams.get('display'),'installed')
+  assert.equal(url.searchParams.get('hs-switch'),local.waiting.requests.at(-1).message.attempt)
+  assert.notEqual(local.waiting.requests.at(-1).message.attempt,local.waiting.cancelled[0])
 
   const external=fixture(t)
   await external.update.check()
@@ -264,7 +279,7 @@ test('chat, pending tasks and late drafts block rollback as well as activation',
   block('')
   update.rollback()
   const {message,port}=registration.active.requests[0]
-  assert.deepEqual(message,{type:'hair-stills-rollback',id:previous.id})
+  assert.deepEqual(message,{type:'hair-stills-rollback',id:previous.id,attempt:message.attempt})
   const reported=nextReport()
   block(updateBlock({chatBusy:true}))
   port.postMessage('reload')
@@ -272,4 +287,36 @@ test('chat, pending tasks and late drafts block rollback as well as activation',
   assert.match(state().status,/chat reply/)
   assert.equal(reloads(),0)
   port.close()
+})
+
+test('timeout, skip and later revoke their own attempt without marking the page for a switch',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  for(const action of ['timeout','skip','later']){
+    const {waiting,update,state,page,reloads,control}=fixture(t)
+    await update.check()
+    update.updateNow()
+    const {message,port}=waiting.requests[0]
+    if(action==='timeout')t.mock.timers.tick(12001)
+    else update[action]()
+    assert.deepEqual(waiting.cancelled,[message.attempt])
+    assert.equal(state().applying,false)
+    assert.doesNotMatch(page.location.href,/hs-switch/)
+    port.postMessage('reload')
+    control(waiting)
+    assert.equal(reloads(),0)
+  }
+})
+
+test('a damaged predecessor stays hidden until verification reports a successful repair',async t=>{
+  const {waiting,update,state}=fixture(t)
+  waiting.info.previous={id:'c'.repeat(64),version:APP_VERSION}
+  waiting.info.previousReady=false
+  await update.verify()
+  assert.equal(state().previous,undefined)
+  assert.match(state().status,/previous build is unavailable/)
+  assert.equal(state().ready,true)
+  waiting.info.previousReady=true
+  await update.verify()
+  assert.equal(state().previous.id,waiting.info.previous.id)
+  assert.match(state().status,/verified/)
 })

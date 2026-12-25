@@ -6,7 +6,9 @@ const prefix = `hair-stills-shell:${encodeURIComponent(scope)}:`;
 const settings = `hair-stills-updates:${encodeURIComponent(scope)}`;
 const indexURL = new URL('./index.html', scope).href;
 const stateURL = new URL('./.offline-selection', scope).href;
+const formatURL = new URL('./.offline-format', scope).href;
 const bytes = new TextEncoder();
+class IncompatibleFormat extends Error {}
 
 async function digest(data) {
   return new Uint8Array(await crypto.subtle.digest('SHA-256', data));
@@ -32,15 +34,27 @@ async function validate(build) {
 }
 
 async function readState() {
-  const saved = await caches.match(stateURL, { cacheName: settings });
-  if (!saved) return { current: offered };
-  const state = await saved.json();
-  await validate(state.current);
+  const [saved, marker] = await Promise.all([stateURL, formatURL].map(url =>
+    caches.match(url, { cacheName: settings })));
+  // Before the independent marker, every installed selection used format 1.
+  const format = marker ? await marker.text() : saved ? '1' : null;
+  if (format !== null && format !== String(manifest.compatibility)) {
+    throw new IncompatibleFormat('Different journal format');
+  }
+  if (!saved) return marker ? null : { current: offered };
+  const state = await saved.json().catch(() => null);
+  const declared = state?.current?.manifest?.compatibility;
+  if (Number.isSafeInteger(declared) && declared !== manifest.compatibility) {
+    throw new IncompatibleFormat('Different journal format');
+  }
+  try { await validate(state?.current); }
+  catch { return null; }
   return state;
 }
 
 async function saveState(state) {
   const cache = await caches.open(settings);
+  if (!await cache.match(formatURL)) await cache.put(formatURL, new Response(String(manifest.compatibility)));
   await cache.put(stateURL, Response.json(state));
 }
 
@@ -97,8 +111,10 @@ async function select(build) {
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     const state = await readState();
+    // Leave damaged metadata and all existing caches intact until explicit recovery.
+    if (!state) return;
     // Browser activation after closing all tabs must respect the user's selection.
-    await saveState({ ...state, worker: version });
+    await saveState({ worker: version, current: state.current, previous: state.previous, recovered: state.recovered });
     await select(state.current);
     // A subsequent install can already have opened its cache. Never prune newer names.
     const names = await caches.keys();
@@ -119,17 +135,23 @@ function identity(build) {
   return build && { id: build.version, version: build.manifest?.appVersion };
 }
 
+// An interrupted switch expires with the worker. An ordinary reopen cannot consume it.
+let prepared;
 async function handleMessage(data, source) {
   const state = await readState();
+  if (!state) return 'unavailable';
   if (data.type === 'hair-stills-status' || data.type === 'hair-stills-verify') {
     const repair = data.type === 'hair-stills-verify';
-    const [offlineReady, updateReady] = await Promise.all([
-      usable(state.current, repair),
-      repair && state.current.version !== version ? usable(offered, true) : undefined,
+    const update = state.current.version !== version ? usable(offered, repair) : undefined;
+    const [offlineReady, updateReady, previousReady] = await Promise.all([
+      usable(state.current, repair), update,
+      state.previous?.version === version
+        ? validate(state.previous).then(() => update, () => false)
+        : state.previous && usable(state.previous, repair),
     ]);
     return {
-      current: identity(state.current), previous: identity(state.previous), offered: identity(offered),
-      offlineReady, updateReady, recovered: !!state.recovered,
+      current: identity(state.current), previous: previousReady ? identity(state.previous) : undefined,
+      offered: identity(offered), offlineReady, updateReady, previousReady, recovered: !!state.recovered,
     };
   }
   const rollback = data.type === 'hair-stills-rollback';
@@ -141,9 +163,11 @@ async function handleMessage(data, source) {
   const windows = await windowsInScope();
   if (windows.length !== 1 || windows[0].id !== source.id) return 'other-tabs';
 
-  // Commit only on a fresh navigation. The live page keeps its modules until reload.
-  state.plan = { worker: version, id: target.version, expires: Date.now() + 30000 };
-  await saveState(state);
+  if (state.worker) {
+    if (typeof data.attempt !== 'string' || !/^[a-f0-9-]{36}$/.test(data.attempt)) return 'unavailable';
+    prepared = { source: source.id, attempt: data.attempt, from: state.current.version,
+      id: target.version, expires: Date.now() + 30000 };
+  }
   if (state.worker !== version) {
     await self.skipWaiting();
     return 'activating';
@@ -162,8 +186,14 @@ function serialized(action) {
 self.addEventListener('message', event => {
   const { source, data } = event;
   const reply = event.ports[0];
-  if (!reply || source?.type !== 'window' || !source.url.startsWith(scope) ||
-      !['hair-stills-status', 'hair-stills-verify', 'hair-stills-activate', 'hair-stills-rollback'].includes(data?.type)) return;
+  if (source?.type !== 'window' || !source.url.startsWith(scope)) return;
+  if (data?.type === 'hair-stills-cancel') {
+    event.waitUntil(serialized(() => {
+      if (prepared?.source === source.id && prepared.attempt === data.attempt) prepared = undefined;
+    }));
+    return;
+  }
+  if (!reply || !['hair-stills-status', 'hair-stills-verify', 'hair-stills-activate', 'hair-stills-rollback'].includes(data?.type)) return;
   event.waitUntil(serialized(() => handleMessage(data, source))
     .then(result => reply.postMessage(result), () => reply.postMessage('unavailable')));
 });
@@ -175,12 +205,24 @@ async function usable(build, repair = false) {
 }
 
 async function navigate(event) {
-  const state = await readState();
-  const { current, previous, plan } = state;
+  const plan = prepared;
+  prepared = undefined;
+  const params = new URL(event.request.url).searchParams;
   const alone = (await windowsInScope()).every(client =>
     client.id === event.replacesClientId || client.id === event.resultingClientId);
+  const recover = alone && params.get('recover') === version;
+  let state = await readState();
+  if (!state) {
+    if (!recover) throw new Error('Damaged offline selection');
+    await verify(offered, true);
+    state = { worker: version, current: offered };
+    await saveState(state);
+  }
+  const { current, previous } = state;
   let target = current;
-  if (alone && plan?.worker === version && plan.expires > Date.now()) {
+  if (alone && plan && plan.expires > Date.now() && plan.from === current.version &&
+      (!event.replacesClientId || plan.source === event.replacesClientId) &&
+      params.get('hs-switch') === plan.attempt) {
     if (plan.id === version) target = offered;
     else if (plan.id === previous?.version) target = previous;
   }
@@ -192,14 +234,14 @@ async function navigate(event) {
     if (await usable(previous)) {
       target = previous;
       recovered = true;
-    } else if (new URL(event.request.url).searchParams.get('recover') === version && await usable(offered, true)) {
+    } else if (recover && await usable(offered, true)) {
       target = offered;
       recovered = false;
     } else throw new Error('Offline files unavailable');
   }
-  if (plan || target !== current) {
-    await saveState({ worker: version, current: target, previous: target === current ? previous : current, recovered });
-    if (previous && target !== current && previous.version !== target.version && previous.version !== version) {
+  if (target !== current) {
+    await saveState({ worker: version, current: target, previous: current, recovered });
+    if (previous && previous.version !== target.version && previous.version !== version) {
       await caches.delete(prefix + previous.version).catch(() => {});
     }
   }
@@ -209,21 +251,29 @@ async function navigate(event) {
   return page;
 }
 
-function recoveryPage() {
+function recoveryPage(error) {
+  const action = error instanceof IncompatibleFormat
+    ? 'This build uses a different journal format. Keep your backup and follow the upgrade instructions.'
+    : `If that fails, <a href="./?recover=${version}">verify and open the downloaded build</a>.`;
   return new Response(`<!doctype html><html lang="en"><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <title>Reopen Hair Stills</title><main><h1>Hair Stills needs its app files</h1>
     <p>Keep your browser data. Clearing it can erase your journal.</p>
     <p>Finish your work in other Hair Stills windows and close them. Reconnect and try again.</p>
     <p><a href="./">Try again</a></p>
-    <p>If that fails, <a href="./?recover=${version}">verify and open the downloaded build</a>.</p></main></html>`, {
+    <p>${action}</p></main></html>`, {
     status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store',
       'Content-Security-Policy': "default-src 'none'; base-uri 'none'; frame-ancestors 'none'" },
   });
 }
 
 async function asset(request) {
-  const { build, urls } = selected ?? await select((await readState()).current);
+  if (!selected) {
+    const state = await readState();
+    if (!state) throw new Error('Damaged offline selection');
+    await select(state.current);
+  }
+  const { build, urls } = selected;
   const integrity = urls.get(request.url);
   if (!integrity) return fetch(request);
   const cache = await caches.open(prefix + build.version);

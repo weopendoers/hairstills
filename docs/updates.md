@@ -8,7 +8,7 @@ The browser installs service workers on its own schedule. After the first instal
 
 - **Update now** and **Use previous build** require a single Hair Stills window. Finish active work first. The app checks again before reloading. A controller change by itself never requests a reload.
 - **Later** hides the banner for a day. **Skip this build** hides it until a different build arrives. A manual check brings back the choice. These preferences use only a build ID, skip flag and expiry under a scope-specific local storage key. If storage is unavailable, the choice lasts for the window.
-- **Verify offline files** checks the chosen copy and any offered update. A repair contacts the app host for missing or altered files and accepts only matching bytes. A withdrawn build may be impossible to repair.
+- **Verify offline files** checks the chosen copy, previous build and any offered update. Damaged choices stay hidden until verification succeeds. A repair contacts the app host for missing or altered files and accepts only matching bytes. A withdrawn build may be impossible to repair.
 - A local rollback changes app files only. It leaves journal data, encrypted photos, backups, Drive and server deployments alone. Follow the [release procedure](release.md) for a corrective deployment.
 
 ## Shell integration
@@ -23,7 +23,9 @@ The [update module](../src/update.mjs) preserves the existing constructor and me
 | `updates.rollback()` | Offer the previous build when `previous` exists. Explain that only the app changes. The worker verifies the files again before switching. |
 | `current`, `pending`, `previous` | Optional objects with `version` and `id`. Show a short ID when distinguishing builds with the same version. Use `offlineReady` for verified readiness. |
 
-The service worker records a switch request for up to 30 seconds. The next eligible navigation checks the selected files before changing the stored selection. If another task starts during activation, the app stays open. A failed launch tries to restore matching files, then a complete compatible predecessor if no other window is using the app. When neither works, the recovery page offers retry and a link to verify the downloaded build. Keep site storage intact. Browser eviction or damaged selection metadata can still make recovery unavailable.
+The worker holds a switch request in memory for up to 30 seconds. Only the final reload carries the matching one-use ID in the `hs-switch` query parameter. Startup removes this parameter. A timeout, deferral or late task cancels the request. An ordinary reopen keeps the selected build even if the cancellation message never arrives. A worker restart during the switch may require a fresh attempt.
+
+A failed launch tries to restore matching files, then a complete compatible predecessor if no other window is using the app. When neither works, the recovery page offers retry and a link to verify the downloaded build. This link can also rebuild a damaged selection record from verified files. Installing a corrective worker leaves the damaged record intact until that explicit action. The worker checks a separate format marker and refuses a known incompatible format even during recovery. Keep site storage intact. Browser eviction, an unreadable format marker or an unavailable download can still prevent recovery.
 
 ## Build and verification
 

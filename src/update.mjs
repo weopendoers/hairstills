@@ -53,7 +53,21 @@ function inspect(worker, repair) {
   })
 }
 
-export function createAppUpdates({ workers, blocked, publish, reload, now = Date.now, storage }) {
+// Keep the shell's reload callback. Only the final, unblocked reload carries the attempt ID.
+function markNavigation(page, attempt) {
+  if (!page.location) return
+  const url = new URL(page.location.href)
+  if (attempt) url.searchParams.set('hs-switch', attempt)
+  else {
+    if (!url.searchParams.has('hs-switch') && !url.searchParams.has('recover')) return
+    url.searchParams.delete('hs-switch')
+    url.searchParams.delete('recover')
+  }
+  page.history.replaceState(page.history.state, '', url)
+}
+
+export function createAppUpdates({ workers, blocked, publish, reload, now = Date.now, storage, page = globalThis }) {
+  try { markNavigation(page) } catch {}
   let registration, setup, check, checkedAt = -Infinity, applying, status = ''
   let reloading = false, offlineReady = false, current, previous, pending, candidate, choice
   let revision = 0
@@ -89,10 +103,17 @@ export function createAppUpdates({ workers, blocked, publish, reload, now = Date
     if (applying?.worker !== worker || reloading) return
     const reason = blocked()
     if (reason) return finish(reason)
-    applying.cancel()
-    applying = null
-    reloading = true
-    reload()
+    try {
+      markNavigation(page, applying.attempt)
+      applying.close()
+      reloading = true
+      reload()
+      applying = null
+    } catch {
+      reloading = false
+      try { markNavigation(page) } catch {}
+      finish('Could not reopen Hair Stills. Try updating again.')
+    }
   }
 
   async function refresh(repair = false) {
@@ -103,13 +124,14 @@ export function createAppUpdates({ workers, blocked, publish, reload, now = Date
       const info = await inspect(worker, repair)
       if (request !== revision || applying || reloading || worker !== (registration.waiting ?? registration.active)) return
       current = info.current
-      previous = validBuild(info.previous) ? info.previous : undefined
+      previous = info.previousReady !== false && validBuild(info.previous) ? info.previous : undefined
       offlineReady = info.offlineReady === true
       candidate = worker
-      pending = current.id !== info.offered.id ? info.offered : undefined
+      pending = info.updateReady !== false && current.id !== info.offered.id ? info.offered : undefined
       if (!offlineReady) status = 'Offline files need repair. Connect to the internet and verify again.'
-      else if (info.updateReady === false) status = 'This app is ready offline. Reconnect to repair the update.'
-      else if (info.recovered && !repair) status = 'The previous build opened because offline files were damaged. Check for updates.'
+      else if (info.recovered && !repair) status = 'The previous build opened because offline files were damaged. Reconnect and verify files.'
+      else if (info.updateReady === false) status = 'This app is ready offline. Reconnect and verify files to repair the update.'
+      else if (info.previousReady === false) status = 'The previous build is unavailable. Reconnect and verify files to try repairing it.'
       else if (repair) status = 'Offline files verified.'
       else if (pending) status = 'An update is ready.'
       else if (registration.installing) status = 'Preparing an update…'
@@ -219,26 +241,39 @@ export function createAppUpdates({ workers, blocked, publish, reload, now = Date
 
     const channel = new MessageChannel()
     const timer = setTimeout(() => finish('Could not finish the update. Check for updates and try again.'), ACTIVATION_TIMEOUT)
-    applying = { worker, hadController: !!workers.controller, cancel() {
-      clearTimeout(timer)
-      channel.port1.close()
-    } }
+    const attempt = crypto.randomUUID()
+    applying = {
+      worker, attempt, hadController: !!workers.controller,
+      close() {
+        clearTimeout(timer)
+        channel.port1.close()
+      },
+      cancel() {
+        this.close()
+        try { worker.postMessage({ type: 'hair-stills-cancel', attempt }) } catch {}
+      },
+    }
     channel.port1.onmessage = ({ data }) => {
-      if (applying?.worker !== worker) return
+      if (applying?.attempt !== attempt) return
       if (data === 'reload') completed(worker)
       else if (data === 'other-tabs') finish('Close other Hair Stills tabs or windows, then try again.')
-      else if (data === 'damaged') finish('Those files are damaged. Connect and verify offline files or check for a newer build.')
-      else if (data !== 'activating') finish('Could not activate this update. Check again and retry.')
+      else if (data === 'damaged') {
+        if (rollback) previous = undefined
+        else pending = undefined
+        finish('Those files are damaged. Connect and verify offline files or check for a newer build.')
+      } else if (data !== 'activating') finish('Could not activate this update. Check again and retry.')
     }
     status = rollback ? 'Opening the previous build…' : 'Applying update…'
     report()
     const type = rollback ? 'hair-stills-rollback' : 'hair-stills-activate'
-    try { worker.postMessage({ type, id: target.id }, [channel.port2]) }
+    try { worker.postMessage({ type, id: target.id, attempt }, [channel.port2]) }
     catch { finish('Could not start this update. Check again and retry.') }
   }
 
   function defer(skip) {
-    if (!pending || applying || reloading) return
+    if (!pending || reloading) return
+    applying?.cancel()
+    applying = null
     remember({ id: pending.id, skip, until: now() + DAY })
     status = skip ? 'Skipped this build. Check manually to see it again.' : 'We’ll remind you in a day.'
     report()

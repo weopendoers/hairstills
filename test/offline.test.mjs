@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
+import { createAppUpdates } from '../src/update.mjs';
 import { previewServer } from '../server.mjs';
 
 const source = {
@@ -191,11 +192,12 @@ test('serves an offline subpath, rejects mixed releases and keeps an open tab on
   const tab = { id: 'main', url: scope, type: 'window' };
   const apply = async candidate => {
     const [info] = await candidate.activateFrom(tab, [tab], { type: 'hair-stills-status' });
+    const attempt = crypto.randomUUID();
     assert.deepEqual(await candidate.activateFrom(tab, [tab], {
-      type: 'hair-stills-activate', id: info.offered.id,
+      type: 'hair-stills-activate', id: info.offered.id, attempt,
     }), ['activating']);
     await candidate.lifecycle('activate');
-    await candidate.request('./', { mode: 'navigate' });
+    await candidate.request('./?hs-switch=' + attempt, { mode: 'navigate' });
   };
   assert.ok(currentCache.startsWith(`hair-stills-shell:${encodeURIComponent(scope)}:`));
   assert.equal(requests.length, first.files.size);
@@ -380,8 +382,9 @@ async function pair(t) {
   const env = workerEnvironment();
   const scope = 'https://fixture.invalid/updates/';
   const tab = { id: 'main', url: scope, type: 'window' };
-  function message(worker, type, id) {
-    return worker.activateFrom(tab, [tab], { type: 'hair-stills-' + type, id }).then(([value]) => value);
+  const attempt = crypto.randomUUID();
+  function message(worker, type, id, token = attempt) {
+    return worker.activateFrom(tab, [tab], { type: 'hair-stills-' + type, id, attempt: token }).then(([value]) => value);
   }
   async function install() {
     const release = await deployment();
@@ -390,6 +393,7 @@ async function pair(t) {
     await worker.lifecycle('install');
     return worker;
   }
+  const firstRelease = await deployment();
   const first = await install();
   await first.lifecycle('activate');
   const nextCode = 'export const revision = "new";';
@@ -400,13 +404,14 @@ async function pair(t) {
   const { current, offered } = await message(second, 'status');
   const cache = id => env.stored.get('hair-stills-shell:' + encodeURIComponent(scope) + ':' + id);
   return {
-    env, scope, message, first, second, current, offered, cache, nextCode, root, install,
-    open: () => second.request('./', { mode: 'navigate' }),
+    env, scope, message, first, second, current, offered, cache, nextCode, root, install, attempt, firstRelease,
+    settings: env.stored.get('hair-stills-updates:' + encodeURIComponent(scope)),
+    open: token => second.request(token ? './?hs-switch=' + token : './', { mode: 'navigate' }),
   };
 }
 
 test('closing tabs keeps the chosen build until explicit selection and permits verified offline rollback', async t => {
-  const { env, message, first, second, current, offered, cache, nextCode, open } = await pair(t);
+  const { env, message, first, second, current, offered, cache, nextCode, open, attempt } = await pair(t);
   env.goOffline();
   assert.equal(current.version, offered.version);
   assert.notEqual(current.id, offered.id);
@@ -416,20 +421,20 @@ test('closing tabs keeps the chosen build until explicit selection and permits v
   assert.equal(await message(second, 'activate', current.id), 'unavailable');
   assert.equal(await message(second, 'activate', offered.id), 'reload');
   assert.equal(await second.request('./app.mjs'), source['app.mjs']);
-  await open();
+  await open(attempt);
   assert.equal(await second.request('./app.mjs'), nextCode);
   assert.equal(await second.request('./parts/new.mjs'), 'export default 1;');
   assert.equal(await second.request('./parts/new.css'), 'p { color: green; }');
   assert.equal(await first.request('./app.mjs'), source['app.mjs']);
   assert.equal((await message(second, 'status')).previous.id, current.id);
   assert.equal(await message(second, 'rollback', current.id), 'reload');
-  await open();
+  await open(attempt);
   assert.equal(await second.request('./app.mjs'), source['app.mjs']);
   assert.ok(cache(offered.id));
 });
 
 test('detects tampering before switching, repairs exact bytes and recovers a complete prior shell offline', async t => {
-  const { env, scope, second, offered, current, cache, message, open, nextCode } = await pair(t);
+  const { env, scope, second, offered, current, cache, message, open, nextCode, attempt } = await pair(t);
   await second.lifecycle('activate');
   const url = scope + 'app.mjs';
   cache(offered.id).set(url, new Response('wrong code'));
@@ -437,7 +442,7 @@ test('detects tampering before switching, repairs exact bytes and recovers a com
   assert.equal(await second.request('./app.mjs'), source['app.mjs']);
   assert.equal((await message(second, 'verify')).updateReady, true);
   assert.equal(await message(second, 'activate', offered.id), 'reload');
-  await open();
+  await open(attempt);
   cache(offered.id).set(url, new Response('wrong code'));
   assert.equal((await message(second, 'status')).offlineReady, false);
   assert.equal((await message(second, 'verify')).offlineReady, true);
@@ -446,7 +451,11 @@ test('detects tampering before switching, repairs exact bytes and recovers a com
   env.goOffline();
   cache(offered.id).delete(url);
   await open();
-  assert.equal((await message(second, 'status')).recovered, true);
+  const recovered = await message(second, 'status');
+  assert.equal(recovered.recovered, true);
+  assert.equal(recovered.previous, undefined);
+  assert.equal(recovered.previousReady, false);
+  assert.equal(recovered.updateReady, false);
   assert.equal(await second.request('./app.mjs'), source['app.mjs']);
   assert.equal((await message(second, 'status')).current.id, current.id);
   assert.equal(await message(second, 'rollback', offered.id), 'damaged');
@@ -462,7 +471,7 @@ test('a different compatibility number blocks installation even when the app ver
 });
 
 test('a failed offline launch preserves the selection until the recovery link verifies a downloaded build', async t => {
-  const { env, scope, second, offered, current, cache, message, open, nextCode } = await pair(t);
+  const { env, scope, second, offered, current, cache, message, open, nextCode, attempt } = await pair(t);
   await second.lifecycle('activate');
   env.goOffline();
   cache(current.id).delete(scope + 'app.mjs');
@@ -473,4 +482,142 @@ test('a failed offline launch preserves the selection until the recovery link ve
   await second.request('./?recover=' + offered.id, { mode: 'navigate' });
   assert.equal(await second.request('./app.mjs'), nextCode);
   assert.equal((await message(second, 'status')).current.id, offered.id);
+});
+
+for (const damage of ['invalid JSON', 'wrong digest']) {
+  test(`a corrective build can recover a selection with ${damage} only after explicit verification`, async t => {
+    const { scope, settings, install, env, cache, current, offered, message, root } = await pair(t);
+    const url = scope + '.offline-selection';
+    const saved = await settings.get(url).clone().json();
+    saved.current.version = 'f'.repeat(64);
+    const broken = damage === 'invalid JSON' ? '{' : JSON.stringify(saved);
+    settings.set(url, new Response(broken));
+    if (damage === 'invalid JSON') settings.delete(scope + '.offline-format'); // Pre-marker install.
+    await writeFile(join(root, 'src/app.mjs'), 'export const revision = "corrective";');
+    const corrective = await install();
+    const replacement = [...env.stored.keys()].at(-1).split(':').at(-1);
+    assert.notEqual(replacement, offered.id);
+    await corrective.lifecycle('activate');
+    const visit = query => corrective.request('./' + query, { mode: 'navigate' });
+    assert.match(await visit(''), /Keep your browser data/);
+    assert.ok(cache(current.id));
+    assert.equal(await settings.get(url).clone().text(), broken);
+    const code = cache(replacement).get(scope + 'app.mjs');
+    cache(replacement).delete(scope + 'app.mjs');
+    env.goOffline();
+    const link = '?recover=' + replacement;
+    assert.match(await visit(link), /Keep your browser data/);
+    assert.equal(await settings.get(url).clone().text(), broken);
+    cache(replacement).set(scope + 'app.mjs', code);
+    assert.equal(await visit(link), source['index.html']);
+    assert.equal(await visit(''), source['index.html']);
+    assert.equal((await message(corrective, 'status')).current.id, replacement);
+    assert.equal(await settings.get(scope + '.offline-format').clone().text(), '1');
+  });
+}
+
+test('a damaged selection cannot bypass a known different journal format', async t => {
+  const { settings, scope, second, offered, install } = await pair(t);
+  settings.set(scope + '.offline-selection', new Response('{'));
+  settings.set(scope + '.offline-format', new Response('2'));
+  await assert.rejects(install(), /Different journal format/);
+  const page = await second.request('./?recover=' + offered.id, { mode: 'navigate' });
+  assert.match(page, /different journal format/);
+  assert.doesNotMatch(page, /href="\.\/\?recover=/);
+  assert.equal(await settings.get(scope + '.offline-selection').clone().text(), '{');
+});
+
+test('only the matching, uncancelled navigation can commit a prepared switch', async t => {
+  const { second, message, current, offered, attempt, open, scope, settings } = await pair(t);
+  assert.equal(await message(second, 'activate', offered.id), 'activating');
+  await second.lifecycle('activate');
+  assert.equal((await settings.get(scope + '.offline-selection').clone().json()).plan, undefined);
+  // A late task, a lost cancellation, or an ordinary restart must leave the old choice intact.
+  await open();
+  await open(attempt);
+  assert.equal((await message(second, 'status')).current.id, current.id);
+  assert.equal(await message(second, 'activate', offered.id), 'reload');
+  await message(second, 'cancel');
+  await open(attempt);
+  assert.equal((await message(second, 'status')).current.id, current.id);
+  assert.equal(await message(second, 'activate', offered.id), 'reload');
+  await open(crypto.randomUUID());
+  assert.equal((await message(second, 'status')).current.id, current.id);
+  const next = crypto.randomUUID();
+  assert.equal(await message(second, 'activate', offered.id, next), 'reload');
+  await message(second, 'cancel'); // A stale cancellation cannot cancel a later retry.
+  await open(next);
+  assert.equal((await message(second, 'status')).current.id, offered.id);
+  assert.equal(await message(second, 'rollback', current.id), 'reload');
+  await open();
+  assert.equal((await message(second, 'status')).current.id, offered.id);
+});
+
+test('verify repairs the previous build separately from the selected and offered builds', async t => {
+  const { second, current, offered, message, open, attempt, cache, scope, root, install, env, firstRelease } = await pair(t);
+  await second.lifecycle('activate');
+  assert.equal(await message(second, 'activate', offered.id), 'reload');
+  await open(attempt);
+  await writeFile(join(root, 'src/app.mjs'), 'export const revision = "third";');
+  const third = await install();
+  cache(current.id).delete(scope + 'app.mjs');
+  const damaged = await message(third, 'verify');
+  assert.equal(damaged.current.id, offered.id);
+  assert.notEqual(damaged.offered.id, offered.id);
+  assert.equal(damaged.offlineReady, true);
+  assert.equal(damaged.updateReady, true);
+  assert.equal(damaged.previousReady, false);
+  assert.equal(damaged.previous, undefined);
+  env.deploy(scope, firstRelease);
+  const repaired = await message(third, 'verify');
+  assert.equal(repaired.previousReady, true);
+  assert.equal(repaired.previous.id, current.id);
+  env.goOffline();
+  assert.equal(await message(second, 'rollback', current.id), 'reload');
+  await open(attempt);
+  assert.equal(await second.request('./app.mjs'), source['app.mjs']);
+});
+
+test('a late task and skip survive a normal reopen, then an explicit retry switches once', { timeout: 3000 }, async t => {
+  const { scope, second, offered, current, message } = await pair(t);
+  await second.lifecycle('activate');
+  const tab = { id: 'main', url: scope, type: 'window' };
+  const worker = Object.assign(new EventTarget(), {
+    async postMessage(data, [port] = []) {
+      const [reply] = await second.activateFrom(tab, [tab], data);
+      port?.postMessage(reply);
+      port?.close();
+    },
+  });
+  const registration = Object.assign(new EventTarget(), { active: worker, scope, async update() {} });
+  const workers = Object.assign(new EventTarget(), { controller: worker, async register() { return registration; } });
+  const page = { location: { href: scope }, history: {
+    replaceState(state, title, url) { page.location.href = url.href; },
+  } };
+  const blocked = Promise.withResolvers();
+  const reloaded = Promise.withResolvers();
+  let busy = false, reloads = 0;
+  const updates = createAppUpdates({
+    workers, page, blocked: () => busy ? 'Busy' : '',
+    publish(state) { if (state.status === 'Busy') blocked.resolve(); },
+    reload() { reloads++; reloaded.resolve(); },
+  });
+  await updates.check();
+  updates.updateNow();
+  busy = true;
+  await blocked.promise;
+  updates.skip();
+  assert.equal(reloads, 0);
+  assert.equal(page.location.href, scope);
+  await second.request(scope, { mode: 'navigate' });
+  assert.equal((await message(second, 'status')).current.id, current.id);
+  busy = false;
+  await updates.check({ manual: true });
+  updates.updateNow();
+  await reloaded.promise;
+  assert.equal(reloads, 1);
+  await second.request(page.location.href, { mode: 'navigate' });
+  assert.equal((await message(second, 'status')).current.id, offered.id);
+  createAppUpdates({ page });
+  assert.equal(page.location.href, scope);
 });
