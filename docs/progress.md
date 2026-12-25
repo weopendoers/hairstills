@@ -2,6 +2,14 @@
 
 The owner requested a standalone application with familiar Menumoir workflows. The baseline is 9dc6f32. Keep app versions in the 0.x series until the owner declares the formal launch. Existing data identifiers, including internal format revisions, are compatibility contracts.
 
+## Readable photo sync in 0.9.0
+
+Integrated with the entry redesign from `7d0f5a5`. Keep cross-version activation exclusive while other clients are open. Older clients cannot interpret linked indexes.
+
+Local development from `9efb075`. Opt-in readable sync reuses saved JPEGs, writes encrypted indexes and replaces verified local originals with one encrypted preview per eligible photo. Independent review caught offline checkpoints, preview identity differences and stale dimensions. Regression coverage includes those transitions, older versions, drafts, reports, partial moves and damaged downloads. Existing standalone snapshots, exports, password changes and full-resolution recovery remain supported.
+
+The in-app browser used isolated synthetic data and simulated Drive. A 2,560 px JPEG produced one upload for two versions, a 994-byte second index and a 1,024 px local preview after reopening. Restoring into an empty vault reproduced the original bytes and the edited note. Settings and cleanup controls were checked at mobile and desktop widths, including 320 px and 1,200 px. No real Drive data was used. Live OAuth, ETag access, conditional Trash updates, multi-device timing and installed-client upgrades require release verification.
+
 ## Journal entry redesign on 0.8.0
 
 Based on `9efb075`. Unified setup, unlock and Drive entry in a single card with a new illustration. Retired the split welcome layout, combined options list, inline password instructions and duplicate footer text. Kept photo angle examples in the empty journal, the original local database, encrypted file readers, photo repair and disconnected Drive recovery. Google sign-in still requests file-specific access. Online password recovery would require a separate enrollment and recovery service with new privacy and account-loss tradeoffs. Device verification remains the recovery path.

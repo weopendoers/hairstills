@@ -1,3 +1,4 @@
+import { downloadVersion, localize } from './linked-photos.mjs'
 import { vaultDatabase } from './accounts.mjs'
 import { JOURNAL_LIMIT } from './cloud.mjs'
 import { combineJournals } from './combine-journals.mjs'
@@ -116,16 +117,17 @@ export async function previewMerge(ctx, api, file, password, signal, {checkpoint
       stop('Open the destination journal and finish syncing it first. Then try the merge again.')
     }
     check()
-    const blob = await api.downloadJournal(file)
+    const blob = await downloadVersion(api, file, {password})
     check()
     backup = await inspectBackup(blob, password)
     if (backup.journalId !== id || backup.revision !== file.revision || backup.journal.draft) {
       stop('This Drive file does not match the selected saved journal. Check your backups.')
     }
-    const remote = backup.journal
+    let remote = backup.journal
     const base = initialCheckpoint(account.accountId, file.id, file.revision, await journalFingerprint(remote, id))
     if (await originalId(options)) {
       target = await unlock(password, options)
+      if (file.linked) remote = await localize(remote, target.journal)
       if (target.journalId !== id) stop('The saved journal changed. Choose the Drive journal again.')
     }
     password = ''
@@ -142,12 +144,12 @@ export async function previewMerge(ctx, api, file, password, signal, {checkpoint
       await combineJournals(saved, journal, signal)
     }
     const bytes = committedSize(journal)
-    if (bytes > JOURNAL_LIMIT) stop('The combined journal exceeds the 256 MiB Drive limit. Keep both journals separately.')
+    if (!file.linked && bytes > JOURNAL_LIMIT) stop('The combined journal exceeds the 256 MiB Drive limit. Keep both journals separately.')
     await ctx.assertCurrent()
     check()
     signal.addEventListener('abort', close, {once:true})
     return {
-      ...counts, bytes, total:journal.sessions.length, driveCount:remote.sessions.length,
+      ...counts, bytes, linked:file.linked, total:journal.sessions.length, driveCount:remote.sessions.length,
       close,
       async commit() {
         check()
@@ -176,7 +178,7 @@ export async function previewMerge(ctx, api, file, password, signal, {checkpoint
             if (!equivalent(target.journal, journal)) await target.save(journal)
             await target.backup()
             check()
-            await progress.write(previous, {...previous, publisherId, enabled:true}, signal, check)
+            await progress.write(previous, {...previous, publisherId, enabled:true, ...(file.linked ? {readable:true} : {})}, signal, check)
             check()
             const vault = target
             target = null

@@ -75,7 +75,8 @@ function photoSize(photo, stored) {
 
 function validateRemote(remote) {
   const message = 'A photo has an invalid Drive reference.'
-  record(remote, ['fileId', 'sha256', 'sourceId', 'preview'], message)
+  record(remote, ['fileId', 'sha256', 'sourceId', 'preview'], message, ['keep'])
+  if (Object.hasOwn(remote, 'keep')) requireValue(remote.keep === true && !remote.preview, message)
   const { fileId, sha256, sourceId, preview } = remote
   requireValue(typeof fileId === 'string' && fileId.length >= 1 && fileId.length <= 200
     && !/[^a-zA-Z0-9_-]/.test(fileId)
@@ -86,7 +87,7 @@ function validateRemote(remote) {
 function sameRemote(left, right) {
   if (!left || !right) return left === right
   return left.fileId === right.fileId && left.sha256 === right.sha256
-    && left.sourceId === right.sourceId && left.preview === right.preview
+    && left.sourceId === right.sourceId && left.preview === right.preview && left.keep === right.keep
 }
 
 function metricDefinition(id) {
@@ -900,6 +901,47 @@ function vault(db, key, journal, header, refs, history) {
       return JSON.parse(decoder.decode(bytes))
     },
 
+    // Linked Drive indexes use a separate authenticated purpose. Standalone
+    // HAIRST1 files and the browser vault always contain encrypted JPEGs.
+    async linkedIndex(source, links, revision = crypto.randomUUID(), original) {
+      checkOpen()
+      const keys = original ? (await readManifest(key, (await parseBackup(original)).header)).refs : refs
+      const remap = new Map()
+      const manifest = mapPhotos(source, photo => {
+        const id = photo.remote?.preview ? photo.remote.sourceId : photo.id
+        if (id !== photo.id) remap.set(photo.id, id)
+        const link = links.get(id)
+        requireValue(link, 'Missing Drive photo.')
+        const stored = { id, size: link.size, key: keys.get(photo.id)?.photo.key ?? crypto.randomUUID() }
+        if (photo.remote) {
+          stored.remote = { ...photo.remote, preview: false }
+          if (!original) delete stored.remote.keep
+        }
+        return stored
+      })
+      const transform = item => ({ ...item, photoIds: item.photoIds.map(id => remap.get(id) ?? id) })
+      manifest.reports = source.reports.map(report => ({
+        ...transform(report), ...(report.findings ? { findings: report.findings.map(transform) } : {}),
+      }))
+      const saved = inspect(manifest, true)
+      const rows = [...saved.keys()].map(id => links.get(id))
+      const bytes = encoder.encode(JSON.stringify({ manifest, rows }))
+      requireValue(bytes.length <= MAX_MANIFEST, 'The journal index is too large.')
+      const ciphertext = await seal(key, 'drive-index', revision, bytes)
+      checkOpen()
+      return new Blob([backupHeader({ ...header, revision, ciphertext }), ciphertext], { type: 'application/octet-stream' })
+    },
+
+    async expandIndex(file, download, ancestor = false) {
+      checkOpen()
+      const parsed = await parseBackup(file)
+      if (!equalBytes(header.salt, parsed.header.salt)) throw failure('DIFFERENT_JOURNAL', 'Choose the same journal.')
+      const read = candidate => expandIndex(candidate, parsed, file, download)
+      const result = ancestor ? await withLocalHistory(read, error => error.code === 'AUTH') : await read(key)
+      checkOpen()
+      return result
+    },
+
     // Project only committed records out of the authenticated local manifest.
     // Reuse their ciphertext, never a draft-only object or the full manifest.
     async committedBackup() {
@@ -1050,6 +1092,40 @@ async function parseBackup(file) {
   if (!uuid(revision) || length <= OVERHEAD || length > MAX_MANIFEST + OVERHEAD || end > file.size) throw invalid
   const salt = bytes.slice(MAGIC.length, MAGIC.length + SALT_BYTES)
   return { header: { salt, revision, ciphertext: file.slice(BACKUP_HEADER_BYTES, end) }, end }
+}
+
+export async function expandDriveIndex(file, password, download) {
+  requirePassword(password)
+  const parsed = await parseBackup(file)
+  return expandIndex(await deriveKey(password, parsed.header.salt), parsed, file, download)
+}
+
+// Rebuild a normal standalone backup with fresh nonces, reusing the same
+// object identities for photo repair. Never install a partly resolved index.
+async function expandIndex(key, { header, end }, file, download) {
+  if (end !== file.size) throw failure('INVALID_BACKUP', 'Unexpected data after the Drive index.')
+  let bytes
+  try {
+    bytes = await unseal(key, 'drive-index', header.revision, header.ciphertext)
+  } catch {
+    throw failure('AUTH', 'Check your password and try again.')
+  }
+  const { manifest, rows } = JSON.parse(decoder.decode(bytes))
+  const refs = inspect(manifest, true)
+  requireValue(!manifest.draft && Array.isArray(rows) && rows.length === refs.size, 'Incomplete Drive index.')
+  const ciphertext = await seal(key, 'manifest', header.revision, encoder.encode(JSON.stringify(manifest)))
+  const parts = [backupHeader({ ...header, ciphertext }), ciphertext]
+  let i = 0
+  for (const { photo, session, view } of refs.values()) {
+    const row = rows[i++]
+    requireValue(row?.photoId === photo.id && row.sessionId === session && row.viewId === view &&
+      row.size === photo.size && (!photo.remote || (photo.remote.fileId === row.fileId &&
+      photo.remote.sha256 === row.sha256)), 'The Drive photo reference changed.')
+    const blob = await download(row)
+    requireValue(blob.type === JPEG && blob.size === photo.size, 'The Drive photo is incomplete.')
+    parts.push(await seal(key, 'photo', photo.key, await readBytes(blob)))
+  }
+  return new Blob(parts, { type: 'application/octet-stream' })
 }
 
 async function backupObjects(key, file, header, offset) {

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
+import { cleanBackups } from '../src/backup-cleanup.mjs';
+import { downloadVersion } from '../src/linked-photos.mjs';
+import { mockDrive } from './fixtures/photo-drive.mjs';
 import { createCloud } from '../src/cloud.mjs';
 import { createJournalSync } from '../src/sync.mjs';
 import { checkpoint, initialCheckpoint } from '../src/journal-sync-state.mjs';
@@ -12,6 +15,9 @@ function memoryDatabase() {
   const databases = new Map();
   let tail = Promise.resolve();
   return {
+    photoRows() {
+      return [...databases.values()].flatMap(stores=>[...(stores.get('photos')?.values() ?? [])]);
+    },
     open(name) {
       const request = {};
       queueMicrotask(() => {
@@ -112,7 +118,9 @@ function simulatedDrive({ beforeMultipart, afterMultipart, pickParent } = {}) {
     assert.ok([publisher, app, folder].every(item => item.shared === false && item.ownedByMe === true));
     assert.deepEqual(publisher.parents, [rootId]);
     assert.equal(file.appProperties['hair-stills'], 'journal-snapshot-v1');
-    assert.equal(file.name, `Hair Stills encrypted journal ${file.appProperties.revision}.hair-stills`);
+    assert.equal(file.name, file.appProperties.linkedDigest ?
+      `Hair Stills encrypted index ${file.appProperties.revision}.hair-index` :
+      `Hair Stills encrypted journal ${file.appProperties.revision}.hair-stills`);
     assert.ok(!files.has(file.id), 'reserved IDs cannot create a duplicate version');
     assert.ok(!bytes.includes('Fictional check-in'), 'only encrypted journal bytes leave the browser');
     files.set(file.id, entry);
@@ -165,6 +173,14 @@ function simulatedDrive({ beforeMultipart, afterMultipart, pickParent } = {}) {
       if (searchParams.get('alt') === 'media') {
         return new Response(file.bytes, { headers: { 'Content-Type': binary } });
       }
+      return Response.json(metadata(file), {headers:{etag:'"'+file.sha256Checksum+'"'}});
+    }
+    if (method === 'PATCH') {
+      const file = files.get(id);
+      assert.equal(options.headers['If-Match'], '"'+file.sha256Checksum+'"');
+      assert.equal(file.trashed,false);
+      assert.deepEqual(JSON.parse(options.body), {trashed:true});
+      file.trashed = true;
       return Response.json(metadata(file));
     }
     if (pathname === '/drive/v3/files' && method === 'POST') {
@@ -2242,3 +2258,220 @@ test('an unconfirmed upload is replaced under the new password before its delaye
   peer.vault.close()
   local.vault.close()
 })
+
+async function linkedFixture(t) {
+  const db = globalThis.indexedDB = memoryDatabase();
+  const cloud = simulatedDrive();
+  const photos = mockDrive();
+  const jpegAPI = createCloud(owner.token,signal(),photos.request);
+  const api = {...cloud.api(), list:jpegAPI.list, download:jpegAPI.download, verifyFile:jpegAPI.verifyFile,
+    upload: (items,guard,...rest) => jpegAPI.upload(items, Object.assign(guard, {
+      dispatch: ((send) => start => send(async () => {await photos.verify(); return start();}))(guard.dispatch)
+    }), ...rest)};
+  const journal = emptyJournal();
+  const a = session('01','Fictional note');
+  const b = session('02','Fictional note');
+  a.created = Date.parse('2026-11-01T23:59:59-05:00');
+  for (const row of [a,b]) row.photos.front.blob = new Blob([row.id.repeat(512)],{type:'image/jpeg'});
+  journal.sessions.push(a,b);
+  const first = await device(await create(password,journal), db, cloud, null);
+  t.after(()=>first.vault.close());
+  const p = a.photos.front;
+  const [existing] = await jpegAPI.upload([{sessionId:a.id,created:a.created,date:a.date,viewId:'front',
+    photoId:p.id,blob:p.blob,edge:2560}],photos.verify);
+  await first.store.update(next=>{
+    next.sessions[0].photos.front.remote = {sourceId:p.id,fileId:existing.fileId,sha256:existing.sha256,preview:false};
+  });
+  await first.sync();
+  await first.store.update(next=>{next.sessions[0].notes='Second version';});
+  await first.sync();
+  const original = await first.persistence.read();
+  const enable = async () => first.persistence.write(original,{...original,publisherId:'publisher',readable:true});
+  const measure = async blob => blob.size===4 ? 1024 : 2560;
+  const sync = () => first.sync(null, {api,measure,encode:async()=>jpeg()});
+  const cleanup = async confirmation => cleanBackups({api, vault:first.vault, account:owner,
+    state:await first.persistence.read(), signal:signal(), measure, verify:async()=>first.vault.assertCurrent(),
+    report(){},confirmation});
+  return {db,first,original,enable,api,photos,cloud,sync,cleanup,measure,journal};
+}
+
+test('readable sync reuses a prior export, saves only encrypted previews, and restores full photos offline', async t=>{
+  const {db,first,enable,api,photos,cloud,sync,measure,journal} = await linkedFixture(t);
+  const originalKeys=db.photoRows().map(row=>row.key);
+  assert.equal(originalKeys.length,2);
+  await enable();
+  assert.equal((await sync()).kind,'again');
+  assert.equal((await sync()).kind,'synced');
+  const jpegs = () => photos.state.writes.filter(item=>item.body.mimeType==='image/jpeg');
+  assert.equal(jpegs().length,2);
+  assert.equal(cloud.puts.length,3);
+  assert.ok(cloud.puts.at(-1).size<4096);
+  assert.ok((await first.vault.backup()).size<4096);
+  assert.equal(db.photoRows().length,2);
+  assert.ok(db.photoRows().every(row=>!originalKeys.includes(row.key) && row.ciphertext.size===jpeg().size+28));
+  const previewKeys=db.photoRows().map(row=>row.key);
+  assert.ok(first.store.get().sessions.every(s=>s.photos.front.remote.preview));
+  await first.store.update(j=>{ j.sessions[0].notes='Notes only'; });
+  assert.equal((await sync()).kind,'synced');
+  assert.equal((await sync()).kind,'synced');
+  assert.equal(jpegs().length,2);
+  assert.equal(cloud.puts.length,4);
+  assert.deepEqual(db.photoRows().map(row=>row.key),previewKeys);
+  assert.ok(cloud.puts.at(-1).size<4096);
+  const [head] = (await journalGraph(api,first.vault.journalId)).heads;
+  await assert.rejects(downloadVersion(api,head,{password:'wrong password',measure}), {code:'AUTH'});
+  const file=await downloadVersion(api,head,{password,measure});
+  globalThis.indexedDB=memoryDatabase();
+  const second=await restore(file,password);
+  second.close();
+  const reopened=await unlock(password);
+  assert.equal(reopened.journal.sessions[0].notes,'Notes only');
+  for(const [i,row] of reopened.journal.sessions.entries()) {
+    assert.equal(row.id,journal.sessions[i].id);
+    assert.equal(row.photos.front.id,journal.sessions[i].photos.front.id);
+    assert.equal(await row.photos.front.blob.text(),await journal.sessions[i].photos.front.blob.text());
+  }
+  reopened.close();
+  await assert.rejects(restore(file,password),{code:'EXISTS'});
+});
+
+test('recovery review is read-only, confirmation is single-use and all cleaned versions still restore',async t=>{
+  const {first,enable,cloud,api,cleanup,sync,measure,journal} = await linkedFixture(t);
+  await enable(); await sync(); await sync();
+  const review=await cleanup();
+  assert.equal(review.count,2);
+  assert.ok(review.bytes>60000);
+  assert.equal(cloud.files.size,3);
+  assert.equal(cloud.requests.filter(r=>r.method==='PATCH').length,0);
+  await assert.rejects(cleanup({...review}),{code:'CLEANUP'});
+  assert.deepEqual(await cleanup(review),{moved:2});
+  await assert.rejects(cleanup(review),{code:'CLEANUP'});
+  const graph=await journalGraph(api,first.vault.journalId);
+  assert.equal(graph.heads.length,1);
+  assert.equal(graph.files.size,3);
+  assert.equal([...cloud.files.values()].filter(file=>file.trashed).length,2);
+  for(const row of graph.files.values()) {
+    assert.ok(row.linked);
+    const blob=await downloadVersion(api,row,{password,measure});
+    const recovered=await first.vault.readBackup(blob);
+    assert.equal(recovered.sessions[0].notes,row.parents.length?'Second version':'Fictional note');
+    assert.equal(await recovered.sessions[0].photos.front.blob.text(),await journal.sessions[0].photos.front.blob.text());
+  }
+  assert.equal((await sync()).kind,'synced');
+  assert.equal((await cleanup()).count,0);
+});
+
+test('missing JPEG, corrupt readback and concurrent changes stop cleanup before Trash',async t=>{
+  const {first,enable,api,cloud,photos,cleanup,sync} = await linkedFixture(t);
+  await enable(); await sync(); await sync();
+  const review=await cleanup();
+  const file = [...photos.files.values()].find(item=>item.mimeType==='image/jpeg');
+  file.mediaBytes='x'.repeat(file.bytes.length);
+  await assert.rejects(cleanup(review));
+  delete file.mediaBytes;
+  const next=await cleanup();
+  file.trashed=true;
+  await assert.rejects(cleanup(next));
+  file.trashed=false;
+  const stale=await cleanup();
+  await first.store.update(value=>{value.sessions[0].notes='Offline edit';});
+  await assert.rejects(cleanup(stale));
+  await sync();
+  const plan=await cleanup();
+  const original=api.downloadJournal;
+  api.downloadJournal=async record=>record.originalId?new Blob(['invalid']):original(record);
+  await assert.rejects(cleanup(plan));
+  assert.equal(cloud.requests.filter(r=>r.method==='PATCH').length,0);
+  api.downloadJournal=original;
+  assert.equal((await cleanup(await cleanup())).moved,2);
+});
+
+test('interrupted photo upload leaves full local bytes and never publishes a partial index',async t=>{
+  const {first,enable,cloud,api,sync} = await linkedFixture(t);
+  await enable();
+  api.upload=async()=>{throw Error('offline')};
+  await assert.rejects(sync(),/offline/);
+  assert.equal(cloud.files.size,2);
+  assert.ok(first.store.get().sessions.every(row=>row.photos.front.blob.size>1024));
+});
+
+test('stale Drive dimensions and unreadable media cannot replace a local full photo', async t=>{
+  const {first,enable,api,photos,cloud,sync} = await linkedFixture(t);
+  const jpeg = [...photos.files.values()].find(item=>item.mimeType==='image/jpeg');
+  jpeg.appProperties.edge='3200';
+  await enable();
+  await assert.rejects(sync(),{code:'PHOTO_CHANGED'});
+  assert.equal(cloud.files.size,2);
+  jpeg.appProperties.edge='2560';
+  assert.equal((await sync()).kind,'again');
+  jpeg.mediaBytes='x'.repeat(jpeg.bytes.length);
+  await assert.rejects(sync());
+  assert.ok(first.store.get().sessions.every(row=>row.photos.front.blob.size>1024));
+  delete jpeg.mediaBytes;
+  assert.equal((await sync()).kind,'synced');
+  assert.equal((await api.list()).length,2);
+});
+
+test('retakes restore at full size with report IDs intact, drafts and later deletions remain outside the index',async t=>{
+  const {first,enable,api,sync,measure,photos,cleanup} = await linkedFixture(t);
+  await enable(); await sync(); await sync();
+  const previous=first.store.get().sessions[0].photos.front;
+  const draft=session('09','Draft only');
+  await first.store.update(j=>{
+    const s=j.sessions[0];
+    s.history=[{photo:s.photos.front,view:'front',date:s.date,condition:s.condition}];
+    s.photos.front={id:crypto.randomUUID(),blob:new Blob(['retake'.repeat(400)],{type:'image/jpeg'})};
+    j.reports=[{id:crypto.randomUUID(),created:0,sessionIds:[s.id],photoIds:[previous.id],text:'Fictional report'}];
+    j.draft=draft;
+  });
+  await sync();
+  assert.equal((await api.list()).length,3);
+  const head=await api.journalFile((await first.persistence.read()).head);
+  const restored=await first.vault.readBackup(await downloadVersion(api,head,{measure,password}));
+  assert.equal(restored.draft,null);
+  assert.equal(restored.reports[0].created,0);
+  assert.equal(restored.reports[0].photoIds[0],previous.remote.sourceId);
+  assert.equal(restored.sessions[0].history[0].photo.id,previous.remote.sourceId);
+  assert.ok(restored.sessions[0].history[0].photo.blob.size>1024);
+  await first.store.update(j=>{j.draft=null;removeSession(j,j.sessions[0].id);});
+  await sync();
+  assert.equal((await api.list()).length,3);
+  const missing=photos.files.get(previous.remote.fileId);
+  missing.trashed=true;
+  const plan=await cleanup();
+  assert.equal(plan.count,0);
+  assert.equal(plan.kept,2);
+  assert.equal(missing.trashed,true);
+});
+
+test('a partially interrupted cleanup preserves the history and the next confirmation only touches remaining originals',async t=>{
+  const {first,enable,api,sync,cleanup} = await linkedFixture(t);
+  await enable(); await sync(); await sync();
+  const plan=await cleanup();
+  let calls=0;
+  const original=api.trashOriginal;
+  api.trashOriginal=(...args)=>{
+    if(++calls===2)throw Error('interrupted');
+    return original(...args);
+  };
+  await assert.rejects(cleanup(plan),/interrupted/);
+  assert.equal((await journalGraph(api,first.vault.journalId)).heads.length,1);
+  assert.equal((await sync()).kind,'synced');
+  const remaining=await cleanup();
+  assert.equal(remaining.count,1);
+  assert.deepEqual(await cleanup(remaining),{moved:1});
+});
+
+test('moving from a full pending write after a lost receipt never resends the whole journal',async t=>{
+  const {first,cloud,sync} = await linkedFixture(t);
+  cloud.interrupt();
+  await first.store.update(j=>{j.sessions[0].notes='Last offline edit';});
+  await assert.rejects(first.sync(),{code:'REQUEST_FAILED'});
+  const previous=await first.persistence.read();
+  await first.persistence.write(previous,{...previous,readable:true,publisherId:'publisher'});
+  cloud.recover();
+  await sync();await sync();
+  assert.equal(cloud.puts.length,4);
+  assert.ok(cloud.puts.at(-1).size<4096);
+  assert.equal(first.store.get().sessions[0].notes,'Last offline edit');
+});

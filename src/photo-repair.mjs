@@ -1,3 +1,4 @@
+import { downloadVersion } from './linked-photos.mjs'
 import { ExportError } from './google.mjs'
 import { accountSlot, journalSlot, recoverySlot, vaultDatabase } from './accounts.mjs'
 import { createCloud } from './cloud.mjs'
@@ -43,7 +44,7 @@ export async function repairFromDrive(password, options, connection, signal, {
     }
     if (file.journalId !== journalId) throw missing
     signal.throwIfAborted()
-    blob = await api.downloadJournal(file)
+    blob = await downloadVersion(api, file, {password})
     await checkSnapshot(blob,file)
     signal.throwIfAborted()
     const current = await progress(storageId).read()

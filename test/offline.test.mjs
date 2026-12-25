@@ -452,7 +452,7 @@ async function pair(t, legacy = false, fromVersion, toVersion) {
   const currentBuilder = await readFile(builder, 'utf8');
   if (legacy || fromVersion) {
     let firstBuilder = currentBuilder;
-    if (legacy) firstBuilder = firstBuilder.replace('compatibility: 2', 'compatibility: 1');
+    if (legacy) firstBuilder = firstBuilder.replace('compatibility: 3', 'compatibility: ' + legacy);
     if (fromVersion) firstBuilder = firstBuilder.replace('appVersion, assets,', 'appVersion: ' + JSON.stringify(fromVersion) + ', assets,');
     await writeFile(builder, firstBuilder);
   }
@@ -542,17 +542,17 @@ test('detects tampering before switching, repairs exact bytes and recovers a com
   assert.equal(await message(second, 'rollback', offered.id), 'damaged');
 });
 
-test('format 2 keeps the verified format 1 choice until explicit upgrade and then excludes it from rollback and repair', async t => {
-  const { env, scope, settings, current, offered, second, firstRelease, cache, message, open, nextCode, attempt } = await pair(t, true);
+for (const prior of [1, 2]) test('format 3 keeps format ' + prior + ' until explicit upgrade and then excludes it from rollback and repair', async t => {
+  const { env, scope, settings, current, offered, second, firstRelease, cache, message, open, nextCode, attempt } = await pair(t, prior);
   const marker = scope + '.offline-format';
   const selection = scope + '.offline-selection';
   const legacy = (await settings.get(selection).clone().json()).current;
-  assert.equal(legacy.manifest.compatibility, 1);
+  assert.equal(legacy.manifest.compatibility, prior);
   // Installations older than the independent marker keep their original selection.
-  settings.delete(marker);
+  if (prior === 1) settings.delete(marker);
   await second.lifecycle('activate');
   env.goOffline();
-  assert.equal(await settings.get(marker).clone().text(), '1');
+  assert.equal(await settings.get(marker).clone().text(), String(prior));
   assert.equal((await message(second, 'status')).current.id, current.id);
   assert.equal(await message(second, 'activate', offered.id), 'reload');
   await message(second, 'cancel');
@@ -562,12 +562,12 @@ test('format 2 keeps the verified format 1 choice until explicit upgrade and the
   const good = cache(offered.id).get(url);
   cache(offered.id).delete(url);
   assert.equal(await message(second, 'activate', offered.id), 'damaged');
-  assert.equal(await settings.get(marker).clone().text(), '1');
+  assert.equal(await settings.get(marker).clone().text(), String(prior));
   cache(offered.id).set(url, good);
   assert.equal(await message(second, 'activate', offered.id), 'reload');
   await open(attempt);
   assert.equal(await second.request('./app.mjs'), nextCode);
-  assert.equal(await settings.get(marker).clone().text(), '2');
+  assert.equal(await settings.get(marker).clone().text(), '3');
   const upgraded = await settings.get(selection).clone().json();
   assert.equal(upgraded.current.version, offered.id);
   assert.equal(upgraded.previous, undefined);
@@ -584,7 +584,7 @@ test('format 2 keeps the verified format 1 choice until explicit upgrade and the
 
 for (const failure of ['.offline-format', '.offline-selection']) {
   test('interrupted format upgrade at ' + failure + ' preserves a safe retry', async t => {
-    const { env, scope, settings, current, offered, second, message, open, nextCode, attempt } = await pair(t, true);
+    const { env, scope, settings, current, offered, second, message, open, nextCode, attempt } = await pair(t, 1);
     const selection = scope + '.offline-selection';
     const marker = scope + '.offline-format';
     const originalSet = settings.set;
@@ -608,14 +608,14 @@ for (const failure of ['.offline-format', '.offline-selection']) {
       assert.equal(await message(second, 'activate', offered.id), 'reload');
       await open(attempt);
     } else {
-      assert.equal(await settings.get(marker).clone().text(), '2');
+      assert.equal(await settings.get(marker).clone().text(), '3');
       assert.equal(await message(second, 'status'), 'unavailable');
       const nextPage = await open();
       assert.match(nextPage, /Keep your browser data/);
       assert.equal(await settings.get(selection).clone().text(), before);
       assert.equal(await recoveryAction(nextPage)(second), source['index.html']);
     }
-    assert.equal(await settings.get(marker).clone().text(), '2');
+    assert.equal(await settings.get(marker).clone().text(), '3');
     assert.equal((await message(second, 'status')).current.id, offered.id);
     assert.equal(await second.request('./app.mjs'), nextCode);
   });
@@ -624,7 +624,7 @@ for (const failure of ['.offline-format', '.offline-selection']) {
 test('a different compatibility number blocks installation even when the app version is identical', async t => {
   const { second, root, install } = await pair(t);
   const path = join(root, 'build.mjs');
-  await writeFile(path, (await readFile(path, 'utf8')).replace('compatibility: 2', 'compatibility: 3'));
+  await writeFile(path, (await readFile(path, 'utf8')).replace('compatibility: 3', 'compatibility: 4'));
   await assert.rejects(install(), /Different journal format/);
   await second.lifecycle('activate');
   assert.equal(await second.request('./app.mjs'), source['app.mjs']);
@@ -682,7 +682,7 @@ for (const damage of ['invalid JSON', 'wrong digest']) {
     assert.ok(await retry(corrective) === source['index.html']);
     assert.ok(await visit('') === source['index.html']);
     assert.equal((await message(corrective, 'status')).current.id, replacement);
-    assert.equal(await settings.get(scope + '.offline-format').clone().text(), '2');
+    assert.equal(await settings.get(scope + '.offline-format').clone().text(), '3');
   });
 }
 
@@ -741,7 +741,7 @@ test('recovery rejects stale, forged and cross-window attempts without replacing
 test('a damaged selection cannot bypass a known different journal format', async t => {
   const { settings, scope, second, offered, install } = await pair(t);
   settings.set(scope + '.offline-selection', new Response('{'));
-  settings.set(scope + '.offline-format', new Response('3'));
+  settings.set(scope + '.offline-format', new Response('4'));
   await assert.rejects(install(), /Different journal format/);
   const page = await second.request('./?recover=' + offered.id, { mode: 'navigate' });
   assert.ok(page.includes('different journal format'));
@@ -776,7 +776,7 @@ test('only the matching, uncancelled navigation can commit a prepared switch', a
 });
 
 test('only an unchanged background window can stay open during a same-version fix', async t => {
-  for (const legacy of [false, true]) {
+  for (const legacy of [false, 1, 2]) {
     const { scope, second, offered, current, message } = await pair(t, legacy);
     await second.lifecycle('activate');
     const main = { type: 'window', url: scope, id: 'main', visibilityState: 'visible' };
@@ -797,21 +797,10 @@ test('only an unchanged background window can stay open during a same-version fi
   }
 });
 
-test('reviewed format-compatible upgrades allow only retained idle clients', async t => {
+test('only same-version fixes in the current format tolerate a retained idle client', async t => {
   for (const [from, to, legacy, permitted] of [
-    ['0.2.0', '0.3.0', false, true], ['0.2.0', '0.3.0', true, false], ['0.1.0', '0.3.0', false, false],
-    ['0.2.0', '0.4.0', false, true], ['0.3.0', '0.4.0', false, true], ['0.3.0', '0.4.0', true, false],
-    ['0.2.0', '0.5.0', false, true], ['0.3.0', '0.5.0', false, true], ['0.4.0', '0.5.0', false, true],
-    ['0.4.0', '0.5.0', true, false], ['0.5.0', '0.4.0', false, false],
-    ['0.2.0', '0.6.0', false, true], ['0.3.0', '0.6.0', false, true], ['0.4.0', '0.6.0', false, true],
-    ['0.5.0', '0.6.0', false, true], ['0.5.0', '0.6.0', true, false], ['0.6.0', '0.5.0', false, false],
-    ['0.2.0', '0.7.0', false, true], ['0.3.0', '0.7.0', false, true], ['0.4.0', '0.7.0', false, true],
-    ['0.5.0', '0.7.0', false, true], ['0.6.0', '0.7.0', false, true], ['0.6.0', '0.7.0', true, false],
-    ['0.7.0', '0.6.0', false, false],
-    ['0.2.0', '0.8.0', false, true], ['0.3.0', '0.8.0', false, true], ['0.4.0', '0.8.0', false, true],
-    ['0.5.0', '0.8.0', false, true], ['0.6.0', '0.8.0', false, true], ['0.7.0', '0.8.0', false, true],
-    ['0.7.0', '0.8.0', true, false], ['0.8.0', '0.7.0', false, false], ['0.8.0', '0.9.0', false, false],
-    ['0.1.0', '0.4.0', false, false], ['0.4.0', '0.3.0', false, false],
+    ['0.1.0', '0.9.0', 1, false], ['0.8.0', '0.9.0', 2, false],
+    ['0.9.0', '0.9.0', false, true], ['0.9.0', '0.10.0', false, false],
   ]) {
     const { scope, second, offered, current, message, env, nextCode } = await pair(t, legacy, from, to);
     assert.equal(current.version, from);

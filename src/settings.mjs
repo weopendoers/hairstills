@@ -1,3 +1,5 @@
+import { PHOTO_QUALITY } from './capture.mjs'
+import { localSizes, localEdge, setLocalEdge } from './linked-photos.mjs'
 import { GOOGLE_CLIENT_ID } from './config.mjs'
 import { reminderDays, setReminderDays } from './journal-home.mjs'
 import { aiSummary, mountAIUsage, sessionFor } from './ai-settings.mjs'
@@ -107,6 +109,46 @@ function journalSize(journal, { counts, photos, backup, gauge, summary, advice }
   advice.hidden = !advice.textContent
 }
 
+function qualityControls(ctx, signal) {
+  const id = ctx.vault.storageId ?? ctx.vault.journalId
+  const message = status()
+  function selector(label, values, current, save) {
+    const field = node('label', label, 'stack')
+    const select = node('select')
+    for (const [value, text] of values) {
+      const option = node('option', text)
+      option.value = String(value)
+      select.append(option)
+    }
+    select.value = String(current)
+    select.onchange = async () => {
+      select.disabled = true
+      message.textContent = 'Saving…'
+      try {
+        await save(select.value)
+        current = select.value
+        message.textContent = 'Photo quality saved.'
+      } catch {
+        select.value = String(current)
+        message.textContent = 'Could not save. Check this browser’s storage and try again.'
+      } finally { if (!signal.aborted) select.disabled = false }
+    }
+    field.append(select)
+    return field
+  }
+  return block('Photo quality',
+    selector('New photos and Drive JPEGs', Object.entries(PHOTO_QUALITY).map(([key, preset]) =>
+      [key, preset.label + ' · ' + preset.edge + ' px']), ctx.get().prefs.quality ?? 'balanced',
+      value => ctx.update(journal => { journal.prefs.quality = value })),
+    selector('On this device after readable sync', localSizes.map(edge =>
+      [edge, edge ? edge + ' px' : 'Keep full size']), localEdge(id), value => {
+        setLocalEdge(id, Number(value))
+        ctx.sync?.changed()
+      }),
+    hint('Sizes limit the longest side. New captures stay encrypted at full saved size until readable sync verifies the Drive copy. Smaller local copies replace eligible originals, including older photos. Existing previews stay as saved. Use Get HD to keep one at full size.'),
+    message)
+}
+
 function storageDetails(root, ctx, show, signal) {
   const counts = node('p'), photos = hint(''), backup = hint('')
   const gauge = node('meter', '', 'hs-setting-meter')
@@ -125,15 +167,19 @@ function storageDetails(root, ctx, show, signal) {
       journalSize(journal, { counts, photos, backup, gauge, summary, advice })
     }
     mode.textContent = storageMode(ctx)
+    limitBlock.hidden = !!ctx.sync?.read().readable
     if (!google) return
     const { enabled, result, stale } = ctx.sync.read()
     cloud.disabled = stale || result.kind === 'loading'
     cloud.textContent = result.kind === 'error' ? 'Review Drive sync' : !enabled ? 'Set up Drive sync' :
       ctx.drive?.connection ? 'Manage Drive sync' : 'Reconnect Google Drive'
   }
+  const limitBlock = block('Drive sync limit', summary, gauge, advice,
+    hint('Each version includes all saved check-ins, earlier photos and reviews. Drafts stay local.'),
+    button('Backups & export', () => show('backups')))
   root.append(mode)
   if (google) {
-    root.append(state, node('p', 'Use Google Drive to sync encrypted check-ins and photos across devices. You can keep working offline.'), row(cloud))
+    root.append(state, node('p', 'Sync encrypted check-ins across devices. Choose readable photos in Drive sync to save space.'), row(cloud))
     ctx.sync.mountStatus(state, signal)
   } else {
     root.append(hint('Google Drive is unavailable in this build. You can keep using this browser and transfer an encrypted backup.'))
@@ -161,9 +207,7 @@ function storageDetails(root, ctx, show, signal) {
       'This browser may reclaim space. Keep a backup even if you request persistent storage.'
   }
   root.append(
-    block('Drive sync limit', summary, gauge, advice,
-      hint('Each version includes all saved check-ins, earlier photos and reviews. Drafts stay local.'),
-      button('Backups & export', () => show('backups'))),
+    qualityControls(ctx, signal), limitBlock,
     block('This browser', counts, capacity, persistence, keep,
       disclosure('Photo and backup sizes', photos, backup)),
   )
@@ -302,7 +346,7 @@ function backupDetails(root, ctx, signal, summaries) {
 
   root.append(block('Encrypted backup', node('p', describe(counts)),
     hint('Includes earlier photos, drafts, notes and saved reviews at the quality available here. Keep the original password separately.'),
-    ...(counts.previews ? [node('p', 'Some photos have only previews here. Get HD in Drive sync before backing up if you need the full saved photos.', 'problem')] : []),
+    ...(counts.previews ? [node('p', ctx.sync?.read().readable ? 'This download includes local previews. Use Download full Drive backup in Drive sync for full photos without drafts.' : 'Some photos have only previews here. Get HD in Drive sync before backing up if you need the full saved photos.', 'problem')] : []),
     encrypted, progress,
     disclosure('Verify a downloaded backup', hint('Choose a file from this journal. Verification checks its contents locally without replacing anything.'), picker),
     verified,
@@ -334,7 +378,7 @@ function privacyDetails(root, ctx, show, signal, summaries) {
     row(button('Journal access', () => show('access')), button('Backups & export', () => show('backups'))),
     disclosure('Where your data goes',
       block('This browser', hint('Your encrypted journal includes photos, earlier versions, saved reviews and any draft. Clearing site data can erase it. The host receives web requests when you load or update the app.')),
-      block('Google Drive', mode, hint('Sync sends encrypted saved data, including photos. Google can see file sizes, identifiers and upload times. Older versions can retain deleted entries. Drafts stay here until saved or discarded.'),
+      block('Google Drive', mode, hint('Journal sync encrypts saved data. With readable sync, anyone with access to the linked JPEGs can see current and earlier photos. Google can see file sizes, identifiers and upload times. Older versions can retain deleted entries. Drafts stay here until saved or discarded.'),
         button('Storage & sync', () => show('storage'))),
       block('Exports', hint('Exported JPEGs, JSON and CSV are readable outside the journal. Anyone with access to the destination can open them.')),
       block('Optional AI', hint('Review the recipient, selected copies, context and possible charges before sending. Provider retention may apply. Manual use needs no AI account. Clear a saved key separately in Provider & model.'),

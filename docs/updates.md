@@ -8,10 +8,14 @@ The browser installs service workers on its own schedule. After the first instal
 
 Open **Settings → Install & updates → Offline files and versions** to verify files, inspect versions or manage available builds.
 
-- Close other Hair Stills windows before switching. A hidden, unfocused window can stay in the background through a confirmed reload if the storage format stays the same and the update is within one version or moves forward between reviewed versions (0.2.0, 0.3.0, 0.4.0, 0.5.0, 0.6.0, 0.7.0 and 0.8.0). New or reactivated windows block the switch. Rollback and format changes still require a single window. Finish active work first. The app checks again before reloading. A controller change by itself never requests a reload.
+- Close other Hair Stills windows before switching. A hidden, unfocused window can stay in the background through a confirmed reload if the storage format stays the same and the update is within one version. New or reactivated windows block the switch. Rollback and format changes still require a single window. Finish active work first. The app checks again before reloading. A controller change by itself never requests a reload.
 - **Later** hides the banner for a day. **Skip this build** hides it until a different build arrives. A manual check brings back the choice. These preferences use only a build ID, skip flag and expiry under a scope-specific local storage key. If storage is unavailable, the choice lasts for the window.
 - **Verify offline files** checks the chosen copy, previous build and any offered update. Damaged choices stay hidden until verification succeeds. A repair contacts the app host for missing or altered files and accepts only matching bytes. A withdrawn build may be impossible to repair.
 - A local rollback changes app files only. It leaves journal data, encrypted photos, backups, Drive and server deployments alone. Follow the [release procedure](release.md) for a corrective deployment.
+
+## Upgrading to 0.9
+
+Finish sync and update all devices before enabling readable backups. Close other Hair Stills windows when switching to 0.9. Older versions cannot read some offline photo choices or resume linked uploads. The app keeps serving your selected build until you confirm the upgrade. After switching, rollback and offline recovery require another format 3 build.
 
 ## Upgrading from 0.1 to 0.2
 

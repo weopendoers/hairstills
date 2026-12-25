@@ -1,3 +1,4 @@
+import { downloadVersion, localEdge } from './linked-photos.mjs'
 import { checkSnapshot } from './photo-repair.mjs'
 import { discoverVersions, mergeCandidates, previewMerge } from './drive-merge.mjs'
 import { rememberLabel, rememberHint } from './drive-choice.mjs'
@@ -26,6 +27,7 @@ function button(label,action,cls=''){
   b.onclick=action
   return b
 }
+const readableNotice='Saved photos, including retakes and future check-ins, go to Photos as readable JPEGs with dates, times and angle codes. Anyone with access can see them. Journals keeps encrypted notes and photo links. Keep the JPEGs for recovery, even after deleting a check-in.'
 const folderHint='If prompted, select your private OpenDoers folder in My Drive. If you have none, create it once in Google Drive first.'
 const hint=text=>el('p',text,'hint')
 const panel=title=>{
@@ -131,7 +133,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
     if(ctx.get().sessions.length)content.append(button('Export photos',()=>ctx.go('drive')))
     return
   }
-  let operation,rows=null,unavailable,urls=[],expiry,photoWasBusy=false,lastConnection=drive.connection
+  let operation,rows=null,unavailable,urls=[],expiry,photoWasBusy=false,lastConnection=drive.connection,lastReadable,lastSynced
   const release=()=>{for(const url of urls)URL.revokeObjectURL(url);urls=[]}
   const folder=el('div')
   let folderCheck
@@ -342,7 +344,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
     refreshButton.disabled=Boolean(photoBusy)
     actions.append(folder,refreshButton,button('Disconnect',forget,'quiet'))
     account.append(el('strong',drive.connection.email),actions,
-      hint('Separate from encrypted sync. Anyone with access to the exported JPEGs can see them. Deleting a check-in leaves these copies in Drive.'))
+      hint(sync?.read().readable?'Your journal needs these JPEGs to restore full photos. Keep them private and in Drive.':'Separate from encrypted sync. Anyone with access to the exported JPEGs can see them. Deleting a check-in leaves these copies in Drive.'))
     content.append(account)
     if(!rows||photoBusy)return
     const j=ctx.get()
@@ -385,7 +387,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
       if(choice)content.append(download)
       else downloadPanel=download
     }
-    if(pending.length){
+    if(pending.length&&!sync?.read().readable){
       const upload=panel('New photos on this device')
       upload.append(hint('Google receives the selected JPEGs at their saved size, including small photos, plus dates, times, angle codes, sizes and identifiers. Photos go to My Drive/OpenDoers/HairStills/Photos. '+folderHint))
       const group=el('div','','hm-sync-grid')
@@ -482,7 +484,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
     }
     if(downloadPanel)content.append(downloadPanel)
     const replaceable=full.filter(row=>row.edge>=PREVIEW_MIN_EDGE)
-    if(replaceable.length){
+    if(replaceable.length&&!sync?.read().readable){
       const details=el('details','','panel')
       details.append(el('summary','Replace full photos with previews'))
       const tray=el('div','','stack hm-sync-list')
@@ -513,7 +515,11 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
   render()
   const unbind=sync?.subscribe(()=>{
     if(ctx.access)showAccess()
-    const {photoBusy,photoStatus}=sync.read()
+    const {photoBusy,photoStatus,readable,result}=sync.read()
+    const refreshed=readable&&result?.kind==='synced'&&result.at!==lastSynced
+    if(refreshed)lastSynced=result.at
+    const modeChanged=readable!==lastReadable
+    lastReadable=readable
     const connectionChanged=lastConnection!==drive.connection
     lastConnection=drive.connection
     if((photoBusy||photoWasBusy) && transferStatus.textContent!==photoStatus)transferStatus.textContent=photoStatus
@@ -527,9 +533,9 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
     const ended=photoWasBusy&&!photoBusy
     const photoChanged=photoWasBusy!==photoBusy
     photoWasBusy=photoBusy
-    if(connectionChanged||photoChanged)render()
+    if(connectionChanged||photoChanged||modeChanged)render()
     if(ended&&!drive.connection)transferStatus.textContent='Transfer stopped. Reconnect the same Google account to check confirmed copies and continue.'
-    if((ended||(connectionChanged&&ctx.access?.remembered()))&&drive.connection&&!photoBusy&&!operation)void run('Checking dates and angles…',refresh)
+    if((refreshed||ended||(connectionChanged&&ctx.access?.remembered()))&&drive.connection&&!photoBusy&&!operation)void run('Checking dates and angles…',refresh)
   },signal)
   const unmountJournal=sync && mountJournalControls(journal,ctx,run,cloud)
   if(drive.connection){
@@ -691,7 +697,7 @@ function mergeControls(root,ctx,cloud,refreshChoice){
       hint('Drive · '+count(driveCount,'check-in')+' · '+versionDate(file)),
       hint('From here · '+count(addedSessions,'new check-in')+' and '+count(addedReports,'review')+'.'+
         (duplicates?' Skipping '+count(duplicates,'identical record')+'.':'')),
-      hint('Saved photos, notes, reviews, custom angles and favorites will sync in an encrypted copy ('+readableSize(bytes)+'). This can bring back items deleted from Drive. Earlier versions stay available.'),
+      hint(plan.linked?readableNotice:'Saved photos, notes, reviews, custom angles and favorites will sync in an encrypted copy ('+readableSize(bytes)+'). This can bring back items deleted from Drive. Earlier versions stay available.'),
       hint('The combined journal uses the Drive baseline and capture settings.'),
       hint('Use the Drive journal password next time. The original here keeps its password, drafts, chats and device settings. It stays separate with sync off.'),
       confirm,button('Cancel',start))
@@ -756,16 +762,65 @@ function mountJournalControls(root,ctx,run,cloud){
   const mergeBox=el('div','','stack')
   const merge=ctx.openMerged&&mergeControls(mergeBox,ctx,cloud,refreshChoice)
   function refreshChoice(){
-    const {enabled,result}=sync.read()
+    const info=sync.read()
+    const {enabled,result}=info
+    optIn.disabled=!!(info.syncing||info.configuring||info.photoBusy||(!enabled&&merge&&!merge.ready()))
     const hide=enabled||!drive.connection||result.kind==='loading'||(merge&&!merge.ready())
     check.hidden=enable.hidden=!!hide
     if(hide){choice.checked=false;enable.disabled=true}
   }
+  const mode=hint('')
+  const readable=el('div','','stack')
+  const details=el('details')
+  const optIn=button('Enable readable photo sync',()=>run('Saving readable photo settings…',async pending=>{
+    if(!sync.read().enabled)await merge?.verify(pending)
+    if(!drive.connection||drive.connection!==reviewedAccount||details.hidden)throw new ExportError('Review the Google account again.')
+    await sync.configure(true,pending,true)
+    return 'Readable photo sync enabled. Keep Drive photos private.'
+  }),'primary')
+  const local=hint('')
+  details.append(el('summary','Use readable photos to save space'),hint(readableNotice),local,
+    hint('Matching JPEGs are reused. Update other devices before syncing. Older backups stay until you review them.'),optIn)
+  let reviewedAccount,plan
+  const preview=el('div','','stack')
+  const progress=hint('')
+  progress.setAttribute('role','status')
+  const clear=()=>{plan=null;preview.replaceChildren()}
+  const cleanup=button('Review older backups',()=>run('Checking complete recovery…',async pending=>{
+    clear()
+    progress.textContent='Checking the current journal and all full photos…'
+    try{
+      plan=await sync.cleanup(pending,text=>progress.textContent=text)
+      pending.throwIfAborted()
+      if(!plan.count)return 'No older copies could be safely reduced. Originals are unchanged.'
+      const confirmed=plan
+      const submit=button('Move '+plan.count+' to Drive Trash',()=>run('Rechecking every backup…',async signal=>{
+        if(plan!==confirmed)throw new ExportError('Review the backups again.')
+        clear()
+        progress.textContent='Rechecking photos and preparing encrypted indexes…'
+        try{
+          const {moved}=await sync.cleanup(signal,text=>progress.textContent=text,confirmed)
+          return 'Moved to Drive Trash · '+moved+'. Encrypted indexes and JPEGs remain.'
+        }finally{progress.textContent=''}
+      }),'danger')
+      const confirmationRow=el('div','','row')
+      preview.append(el('strong','Recovery verified · '+plan.count+(plan.count===1?' older copy':' older copies')+' · '+readableSize(plan.bytes)+' smaller'),
+        hint('Keep these versions as encrypted indexes with links to Photos. Other backups left unchanged · '+plan.kept+'. Only verified originals move to Trash. Space may remain in use until Trash clears.'),
+        confirmationRow)
+      const cancel=button('Cancel',()=>{clear();cleanup.focus?.()})
+      confirmationRow.append(submit,cancel)
+      cancel.focus?.()
+    }finally{progress.textContent=''}
+  }))
+  const full=button('Download full Drive backup',()=>run('Verifying full photos…',pending=>download(null,pending)))
+  const managed=el('div','','stack')
+  managed.append(hint('Download the last synced version with full photos. Drafts stay here. Review downloads older versions and photos without changing Drive. Use Wi-Fi for large journals.'),
+    full,cleanup,progress,preview)
+  readable.append(details,managed)
   root.append(el('h2','Encrypted journal sync'),connected,
     hint('Sync saved check-ins, photos, preferences and reports. Drafts stay here. Changes to a draft’s source wait until you finish or discard it. Keep your password to unlock the files.'),
-    hint('My Drive/OpenDoers/HairStills/Journals holds a full encrypted copy per version, including saved photos. All versions count toward your Drive storage. Earlier copies can include photos you later delete.'),
-    hint(folderHint),
-    status,storage,mergeBox,check,actions,mergeHelp,review)
+    mode,
+    status,storage,mergeBox,readable,check,actions,mergeHelp,review)
   actions.append(enable,retry,pause)
 
   async function download(file,pending){
@@ -773,7 +828,7 @@ function mountJournalControls(root,ctx,run,cloud){
     const url=URL.createObjectURL(blob)
     const link=el('a')
     link.href=url
-    link.download='Hair Stills encrypted version '+file.revision+'.hair-stills'
+    link.download=file?'Hair Stills encrypted version '+file.revision+'.hair-stills':'Hair Stills full Drive backup.hair-stills'
     root.append(link)
     link.click()
     link.remove()
@@ -782,16 +837,29 @@ function mountJournalControls(root,ctx,run,cloud){
   }
 
   return sync.subscribe(()=>{
-    const {enabled,result,syncing,inventory,statusText:summary}=sync.read()
+    const {enabled,result,syncing,inventory,statusText:summary,readable:linked,configuring,photoBusy}=sync.read()
+    if(reviewedAccount!==drive.connection){
+      reviewedAccount=drive.connection
+      details.open=false
+      clear()
+    }
+    const edge=localEdge(ctx.vault?.storageId??ctx.vault?.journalId)
+    local.textContent=edge?'After verification this device replaces eligible full photos, including existing ones, with encrypted previews up to '+edge+' px. Change this in Settings → Storage & sync.':'This device keeps full encrypted photos.'
+    mode.textContent=linked?readableNotice:'My Drive/OpenDoers/HairStills/Journals holds a full encrypted copy per version, including saved photos. All versions count toward your Drive storage. Earlier copies can include photos you later delete.'
+    readable.hidden=!drive.connection||!sync.cleanup
+    details.hidden=!!linked
+    managed.hidden=!linked||!enabled
+    full.disabled=cleanup.disabled=!!(configuring||photoBusy||syncing||result.kind!=='synced'||result.draft)
+    if(!enabled||result.kind!=='synced')clear()
     root.hidden=!drive.connection&&!enabled
     connected.textContent=drive.connection?.email??''
     connected.hidden=!drive.connection
     storage.hidden=!enabled||!inventory||!drive.connection
     if(!storage.hidden){
-      const text=inventory.count+' encrypted '+(inventory.count===1?'version':'versions')+' · '+readableSize(inventory.bytes)+' stored in Drive'
+      const text=inventory.count+' encrypted '+(inventory.count===1?'version':'versions')+' · '+readableSize(inventory.bytes)+(linked?' in Journals, excluding JPEGs':' stored in Drive')
       if(storage.textContent!==text)storage.textContent=text
     }
-    const text=drive.connection?'Sync this encrypted journal to '+drive.connection.email+'.':''
+    const text=drive.connection?(linked?'Resume readable JPEG sync to ':'Sync this encrypted journal to ')+drive.connection.email+'.':''
     if(consent.textContent!==text){
       consent.textContent=text
       choice.checked=false
@@ -962,7 +1030,7 @@ export function mountGoogleStart(root,{
     form.append(label)
     return field
   }
-  const disclosure='This turns on encrypted sync for saved check-ins, photos and reports. Each version is a full copy in My Drive/OpenDoers/HairStills/Journals, and every copy uses Drive storage.'
+  const disclosure='This turns on encrypted sync for your journal in My Drive/OpenDoers/HairStills/Journals. By default each version includes encrypted photos.'
   function showForm(versions,localOnly=false){
     const fresh=!versions.length
     const title=localOnly?'Recover on this device':fresh?'Start an encrypted journal':browseOnly?'Open a Drive journal':'Restore your encrypted journal'
@@ -970,18 +1038,25 @@ export function mountGoogleStart(root,{
     content.append(el('h2',title))
     if(fresh){
       const setup=el('div')
-      content.append(setup)
+      const option=el('label','','hm-journal-sync-choice')
+      const readable=el('input')
+      readable.type='checkbox'
+      const text=el('span','Store readable photos once in Drive')
+      text.append(el('small',' '+readableNotice+' This device will keep encrypted previews where possible.'))
+      option.append(readable,text)
+      content.append(option,setup)
       setupController=new AbortController()
       const signal=AbortSignal.any([pending,setupController.signal])
       mountPassword(setup,{signal,action,disclosure:disclosure+' '+folderHint,
         failureMessage:error=>driveError(error,''),onReady:async password=>{
         signal.throwIfAborted()
+        const linked=readable.checked===true
         await open('Checking your Drive folder…',async()=>{
           if(!checkAccess())throw new ExportError(status.textContent)
           const publisherId=await connect(account.token,signal).prepareParent()
           signal.throwIfAborted()
           status.textContent='Creating encrypted journal…'
-          await save(password,null,false,publisherId)
+          await save(password,null,false,publisherId,linked)
         },true)
       }})
       return
@@ -1005,9 +1080,16 @@ export function mountGoogleStart(root,{
     const password=input(form,'Drive journal password','current-password')
     const submit=el('button',action,'primary')
     submit.type='submit'
-    form.append(hint(localOnly?
+    const describeVersion=()=>{
+      const file=versions.find(item=>item.id===select.value)
+      notice.textContent=file?.linked?(localOnly?'Restoring this index requires the linked Drive JPEGs. ':readableNotice+' This device can use smaller encrypted previews. '):''
+    }
+    const notice=hint('')
+    select.onchange=describeVersion
+    describeVersion()
+    form.append(notice,hint(localOnly?
       'This snapshot may be older than your last edits. Hair Stills checks the complete journal and photos before saving here. Sync stays off. Nothing is written to Drive.':
-      browseOnly?'Saved copies keep their sync settings and local changes. A new copy turns on encrypted sync with this Drive journal.':disclosure),submit)
+      browseOnly?'Saved copies keep their sync settings and local changes. A new copy turns on sync with this Drive journal.':'Restoring turns on encrypted sync for journal entries. Drafts stay here.'),submit)
     content.append(form)
     form.onsubmit=event=>{
       event.preventDefault()
@@ -1025,7 +1107,7 @@ export function mountGoogleStart(root,{
     status.textContent='Google Drive access expired. Change Google account to reconnect.'
     return false
   }
-  async function save(password,selected=null,localOnly=false,publisherId){
+  async function save(password,selected=null,localOnly=false,publisherId,linked=false){
     if(!checkAccess())throw new ExportError(status.textContent)
     let vault
     if(!selected){
@@ -1039,7 +1121,7 @@ export function mountGoogleStart(root,{
         throw new ExportError('This browser already has sync settings for that journal. Use a separate browser profile to recover a local copy.')
       }
       pending.throwIfAborted()
-      const blob=await connect(account.token,pending).downloadJournal(selected)
+      const blob=await downloadVersion(connect(account.token,pending),selected,{password})
       pending.throwIfAborted()
       await checkSnapshot(blob,selected)
       pending.throwIfAborted()
@@ -1054,6 +1136,7 @@ export function mountGoogleStart(root,{
         }
         pending.throwIfAborted()
       }
+      if(!localOnly&&selected.linked)publisherId=await connect(account.token,pending).prepareParent()
       vault=restoreVault?await restoreVault(blob,password,account):await restore(blob,password)
     }
     if(pending.aborted){vault.close();return}
@@ -1069,6 +1152,7 @@ export function mountGoogleStart(root,{
       const saved=getCheckpoint(vault.journalId)
       const next=initialCheckpoint(account.accountId,selected?.id??null,
         selected?vault.revision:null, selected?await journalFingerprint(vault.journal,vault.journalId):null)
+      if(linked||selected?.linked)next.readable=true
       if(publisherId)next.publisherId=publisherId
       await saved.write(await saved.read(),next,pending)
     }catch{

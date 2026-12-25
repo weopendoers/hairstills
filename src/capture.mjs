@@ -11,7 +11,7 @@ const CAMERA_PAUSED = "Camera paused. Wait for the preview or choose Library."
 const SELF_REPORTS = METRICS.filter(metric => metric.source === "self")
 const LENGTH_METRIC = "32"
 const EVENT_TYPES = [["cut", "Haircut"], ["color", "Color"], ["routine", "Routine change"], ["other", "Other"]]
-const PHOTO_QUALITY = {
+export const PHOTO_QUALITY = {
   compact: { label: "Compact", edge: 1600, jpeg: 0.86 },
   balanced: { label: "Balanced", edge: 2560, jpeg: 0.9 },
   detail: { label: "Detail", edge: 3200, jpeg: 0.92 }
@@ -297,12 +297,12 @@ export async function photoEdge(blob) {
   return withDecodedPhoto(blob, (_source, width, height) => Math.max(width, height))
 }
 
-export function makePreview(blob) {
+export function makePreview(blob, edge = PREVIEW_EDGE) {
   return withDecodedPhoto(blob, async (source, width, height) => {
-    if (Math.max(width, height) <= PREVIEW_EDGE) return blob
+    if (Math.max(width, height) <= edge) return blob
     const canvas = element("canvas")
     try {
-      resizeFrame(canvas, source, width, height, PREVIEW_EDGE)
+      resizeFrame(canvas, source, width, height, edge)
       return await canvasJpeg(canvas, 0.84)
     } finally {
       releaseCanvas(canvas)

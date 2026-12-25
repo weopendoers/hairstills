@@ -1,3 +1,4 @@
+import { downloadVersion, resolveIndex, localize, linkPhotos, localEdge, smallerLocalCopy } from './linked-photos.mjs';
 import { JOURNAL_LIMIT, sha256 } from './cloud.mjs';
 import { equivalent, mergeJournals, normalized } from './journal-sync-merge.mjs';
 import { JournalSyncError, withSyncSettings } from './journal-sync-state.mjs';
@@ -24,9 +25,10 @@ function replacementIds(record) {
 }
 
 function checkVersion(saved, record) {
-  if (saved?.id !== record.id || saved.journalId !== record.journalId ||
-      saved.revision !== record.revision || saved.size !== record.size ||
-      saved.sha256 !== record.sha256 || !equivalent(saved.parents, record.parents) ||
+  const compacted = saved?.physicalId && !record.linked && saved.originalId === record.id && saved.originalHash === record.sha256;
+  if ((!compacted && (saved?.linked !== record.linked || saved?.size !== record.size || saved?.sha256 !== record.sha256)) ||
+      saved?.id !== record.id || saved.journalId !== record.journalId ||
+      saved.revision !== record.revision || !equivalent(saved.parents, record.parents) ||
       !equivalent(replacementIds(saved), replacementIds(record))) {
     throw new JournalSyncError('JOURNAL_REMOTE', 'The Drive version differs from the expected upload. Check the encrypted files before retrying.');
   }
@@ -119,7 +121,7 @@ function protectsDraft(current, next) {
 }
 
 export async function reconcileJournal({
-  vault, store, api, persistence, state: original, signal, progress, onRemoteChange, onInventory = () => {}, resolve, checkRemote = false, interactive = false,
+  vault, store, api, persistence, state: original, signal, progress, reservePhoto, measure, encode, onRemoteChange, onInventory = () => {}, resolve, checkRemote = false, interactive = false,
 }) {
   let state = original;
   const journalId = vault.journalId;
@@ -127,9 +129,24 @@ export async function reconcileJournal({
   const readCache = new Map();
   const local = () => committed(store.get());
   const canUpload = () => !store.get().draft || typeof vault.committedBackup === 'function';
+  let links;
   async function synced() {
     await verify();
     if (state.revision !== vault.revision) return { kind: 'again' };
+    if (state.readable && !store.get().draft) {
+      const revision = vault.revision;
+      const source = store.get();
+      const edge = localEdge(vault.storageId ?? journalId);
+      if (source.sessions.length) {
+        links ??= await linkPhotos(source, api, {signal, measure});
+        const next = await smallerLocalCopy(source, links, api, edge, signal, encode, measure);
+        if (next) {
+          await verify();
+          if (localEdge(vault.storageId ?? journalId) !== edge) throw localEdit();
+          if (!await apply(next, revision, {head:state.head, equivalentHead:state.equivalentHead})) throw localEdit();
+        }
+      }
+    }
     return { kind: 'synced', at: state.lastSynced, draft: Boolean(store.get().draft) };
   }
   async function verifySettings() {
@@ -224,11 +241,53 @@ export async function reconcileJournal({
       if (parent?.id !== id || parent.journalId !== journalId) throw missingVersion();
     }
     await beforeSend();
+    if (record.linked && !links) {
+      // A pending index can outlive a connection. Recheck exact file IDs
+      // and hashes before a retry, even if the local revision is unchanged.
+      await resolvePending();
+    }
     progress('Uploading encrypted journal…');
     const saved = await api.publishJournal(record, blob, dispatch, (sent, total) => {
       progress('Uploading encrypted journal · ' + Math.round(100 * sent / total) + '%');
     }, { interactive, publisherId: state.publisherId });
     await acknowledge(saved);
+  }
+  async function resolvePending() {
+    const {record, blob} = state.pending;
+    await resolveIndex(api, record, blob, {vault, measure});
+  }
+  async function linkedSnapshot(revision) {
+    const source = local();
+    const guard = async () => {
+      await store.settled();
+      await verify();
+      if (vault.revision !== revision) throw localEdit();
+    };
+    guard.dispatch = async start => {
+      await guard();
+      let response;
+      await withSyncSettings(vault.storageId ?? journalId, signal, async () => {
+        await verifySettings();
+        await vault.withCurrentForDispatch(revision, signal, () => {
+          signal.throwIfAborted();
+          response = Promise.resolve(start());
+          response.catch(() => {});
+        });
+      });
+      return response;
+    };
+    const locks = globalThis.navigator?.locks;
+    if (!locks) throw new JournalSyncError('SYNC_LOCK', 'A browser with coordinated uploads is required.');
+    progress('Checking readable Drive photos…');
+    links = await locks.request('hair-stills-photo-export-google', {signal}, async () => {
+      await guard();
+      return linkPhotos(source, api, {signal, measure, upload: items =>
+        api.upload(items, guard, (count, total) => progress('Saved ' + count + ' of ' + total + ' JPEGs…'),
+          undefined, reservePhoto, state.publisherId, interactive)});
+    });
+    await guard();
+    const id = crypto.randomUUID();
+    return {revision:id, blob:await vault.linkedIndex(source, links, id)};
   }
   async function upload(parents, revision) {
     // Check the limit before reserving a new ID or touching the saved intent.
@@ -241,12 +300,13 @@ export async function reconcileJournal({
     // Full backups contain drafts. Only a dedicated vault projection may
     // produce a new upload while a draft is open. Its header has its own ID.
     const drafting = Boolean(store.get().draft);
-    const snapshot = drafting ? await vault.committedBackup() : { blob: await vault.backup(), revision };
+    const snapshot = state.readable ? await linkedSnapshot(revision) :
+      drafting ? await vault.committedBackup() : { blob: await vault.backup(), revision };
     const { blob } = snapshot;
     if (blob.size > JOURNAL_LIMIT) {
       throw new JournalSyncError('TOO_LARGE', 'This journal exceeds the 256 MiB Drive sync limit. You can still download an encrypted backup.');
     }
-    if (drafting) {
+    if (drafting && !state.readable) {
       const decoded = await vault.readBackup(blob);
       if (!equivalent(decoded.journal ?? decoded, local())) {
         throw new JournalSyncError('INVALID_SNAPSHOT', 'The encrypted copy does not match the saved journal. Sync paused.');
@@ -255,6 +315,7 @@ export async function reconcileJournal({
     if (vault.revision !== revision) throw localEdit();
     const id = await api.reserveJournalId();
     const record = { id, journalId, revision: snapshot.revision, parents, size: blob.size, sha256: await sha256(blob) };
+    if (state.readable) record.linked = true;
     if (ids.length) record.supersedes = ids[0];
     if (ids.length > 1) record.supersededIds = ids.slice(1);
     replacementIds(record);
@@ -267,10 +328,10 @@ export async function reconcileJournal({
   async function read(record, ancestor = false) {
     if (readCache.has(record.id)) return readCache.get(record.id);
     progress('Downloading encrypted journal…');
-    const blob = await api.downloadJournal(record);
+    const blob = await downloadVersion(api, record, {vault, ancestor, measure});
     const data = ancestor && vault.readAncestor ? await vault.readAncestor(blob) : await vault.readBackup(blob);
     signal.throwIfAborted();
-    const next = data.journal ?? data;
+    const next = record.linked ? await localize(data.journal ?? data, local()) : data.journal ?? data;
     if (next.draft) throw new JournalSyncError('INVALID_SNAPSHOT', 'This Drive version includes an unfinished draft. Restore it separately.');
     if (!ancestor) readCache.set(record.id, next);
     return next;
@@ -336,7 +397,11 @@ export async function reconcileJournal({
     }
     const graph = await journalGraph(api, journalId, pins);
     signal.throwIfAborted();
-    const bytes = [...graph.files.values()].reduce((total, file) => total + file.size, 0);
+    const files = [...graph.files.values()];
+    if (!state.readable && files.some(file => file.linked)) {
+      throw new JournalSyncError('LINKED', 'This journal uses readable photos. Open Drive sync and enable readable photos on this device.');
+    }
+    const bytes = files.reduce((total, file) => total + file.size + (file.replacement?.size ?? 0), 0);
     onInventory({ count: graph.files.size, bytes });
     return graph;
   }
@@ -393,7 +458,7 @@ export async function reconcileJournal({
   }
   if (pending) {
     const { record } = pending;
-    if (!await pendingMatches() ||
+    if ((state.readable && !record.linked) || !await pendingMatches() ||
         !equivalent(replacementIds(record), (state.superseded ?? []).map(item => item.id))) {
       // A legacy pending correction may cover only the first of several
       // uncertain writes. Never retry a partial correction, even if the
@@ -471,10 +536,16 @@ export async function reconcileJournal({
   if (heads.length === 1) {
     if (resolve) throw localEdit();
     const [tip] = heads;
+    if (tip.id === state.head && state.readable && !tip.linked) {
+      await upload([tip.id], revision);
+      return {kind:'again'};
+    }
     if (tip.id === state.head) return synced();
     const next = await read(tip);
     const applied = await apply(next, revision, { head: tip.id, equivalentHead: null });
     if (!applied) return { kind: 'draft' };
+    if (state.readable && !tip.linked) return {kind:'again'};
+    links = undefined;
     return synced();
   }
 

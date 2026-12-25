@@ -1,6 +1,9 @@
-export const APP_VERSION = '0.8.0'
+export const APP_VERSION = '0.9.0'
 
 export const RELEASE_NOTES = [
+  'Choose readable photo sync in Drive sync to reuse matching JPEGs. Anyone with file access can see them.',
+  'Choose local and Drive photo sizes in Settings → Storage & sync.',
+  'Verify older backups before moving full copies to Drive Trash. Keep the linked JPEGs for recovery.',
   'Unlock offline, reconnect Drive or explore sample photos from the welcome screen. Forgot password? and Restore a local backup guide you through recovery.',
   'Tap photos in Journal to view them. Open the three dots next to a date for check-in options.',
   'Save a check-in with one photo. Use the date row to add notes and the sliders to change angles or photo quality.',

@@ -134,6 +134,7 @@ export async function getHD(ctx,cloud,row,signal,measure=photoEdge,reviewed=ctx.
   await ctx.update(j=>{
     checkTarget(j)
     installPhoto(j,row,blob)
+    if (target?.previewId && ctx.readable) j.sessions.find(s=>s.id===row.sessionId).photos[row.viewId].remote.keep=true
   })
 }
 

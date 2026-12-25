@@ -101,7 +101,7 @@ async function build() {
     'sha256-' + hash(bytes, 'base64'),
   ]);
   // Change compatibility before a storage change that older clients cannot read and write.
-  const manifest = { compatibility: 2, appVersion, assets, sourceHash: hash(JSON.stringify([worker, headers])) };
+  const manifest = { compatibility: 3, appVersion, assets, sourceHash: hash(JSON.stringify([worker, headers])) };
   const version = hash(JSON.stringify(manifest));
   output.set('sw.js', worker
     .replace('BUILD_VERSION', () => JSON.stringify(version))

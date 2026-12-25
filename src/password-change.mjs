@@ -1,3 +1,4 @@
+import { downloadVersion, localize } from './linked-photos.mjs'
 import { JOURNAL_LIMIT } from './cloud.mjs'
 import { journalGraph } from './journal-sync-engine.mjs'
 import { equivalent } from './journal-sync-merge.mjs'
@@ -33,7 +34,7 @@ export async function changeJournalPassword({ vault, persistence, drive, connect
     if (!previous.head || previous.pending || previous.applying || previous.mergeParents ||
         previous.equivalentHead || (!adoptDrive && (previous.superseded?.length ||
         (vault.passwordChange && vault.passwordChange.id !== previous.passwordChange)))) syncFirst()
-    if (!adoptDrive && committedSize(vault.journal) > JOURNAL_LIMIT) {
+    if (!adoptDrive && !previous.readable && committedSize(vault.journal) > JOURNAL_LIMIT) {
       stop('This journal exceeds the 256 MiB Drive limit. Download a backup before making changes.')
     }
   }
@@ -47,14 +48,14 @@ export async function changeJournalPassword({ vault, persistence, drive, connect
     if (!adoptDrive && head.id !== previous.head) {
       stop('Drive has a newer version. Sync first, or use the latest Drive password if it changed elsewhere.')
     }
-    const blob = await api.downloadJournal(head)
+    const blob = await downloadVersion(api, head, {vault:adoptDrive ? null : vault,password:newPassword})
     current()
     if (adoptDrive) {
       const verified = await inspectBackup(blob, newPassword)
       if (verified.journalId !== journalId || verified.revision !== head.revision || verified.journal.draft) syncFirst()
     } else {
       const remote = await vault.readBackup(blob)
-      if (!equivalent(remote, {...vault.journal, draft:null})) syncFirst()
+      if (!equivalent(head.linked ? await localize(remote, vault.journal) : remote, {...vault.journal, draft:null})) syncFirst()
     }
     current()
     const latest = await journalGraph(api, journalId, [head.id])

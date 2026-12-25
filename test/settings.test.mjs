@@ -502,3 +502,23 @@ test('reminder rows update on success and restore the saved value when a write f
   assert.equal(field.value, '14')
   assert.match(plain(root), /Could not save this reminder/)
 })
+
+test('storage quality choices keep the local ceiling separate from journal capture quality', async t=>{
+  const values=new Map();
+  const previous=Object.getOwnPropertyDescriptor(globalThis,'localStorage')
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
+    getItem:key=>values.get(key)??null, setItem:(key,value)=>values.set(key,value),
+  }})
+  t.after(()=>previous?Object.defineProperty(globalThis,'localStorage',previous):delete globalThis.localStorage)
+  const {ctx,root}=page(t,{section:'storage',vault:{storageId:'fictional-device'}})
+  const [capture,local]=walk(root).filter(item=>item.tag==='select')
+  assert.equal(capture.value,'balanced')
+  assert.equal(local.value,'1024')
+  capture.value='detail'
+  await capture.onchange()
+  local.value='1600'
+  await local.onchange()
+  assert.equal(ctx.get().prefs.quality,'detail')
+  assert.equal(values.get('hair-stills-local-edge-fictional-device'),'1600')
+  assert.ok(!JSON.stringify(ctx.get()).includes('1600'))
+})

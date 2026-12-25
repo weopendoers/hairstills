@@ -1,3 +1,5 @@
+import { cleanBackups } from './backup-cleanup.mjs';
+import { downloadVersion as expandedVersion } from './linked-photos.mjs';
 import { createCloud, CloudError } from './cloud.mjs';
 import { SyncError } from './photo-sync.mjs';
 import { changeJournalPassword } from './password-change.mjs';
@@ -114,7 +116,7 @@ export function createJournalSync({
     if (state?.enabled) schedule();
   }
 
-  async function configure(enabled, consent = active) {
+  async function configure(enabled, consent = active, readable = false) {
     active.throwIfAborted();
     consent.throwIfAborted();
     if (configuring) throw new JournalSyncError('BUSY', 'Wait for the current sync choice to finish.');
@@ -159,6 +161,9 @@ export function createJournalSync({
           }
           const next = previous ? { ...previous, enabled } : initialCheckpoint(current.accountId);
           if (enabled) next.publisherId = publisherId;
+          if (enabled && readable) {
+            next.readable = true;
+          }
           state = await persistence.write(previous, next, pending, checkChoice);
         }
       });
@@ -238,7 +243,7 @@ export function createJournalSync({
         if (photoJob && !resolution) return set({ kind: 'waiting' });
         set({ kind: 'busy', text: 'Checking for journal changes…' });
         const step = await reconcileJournal({
-          vault, store, api: connect(account.token, operation), persistence, state, signal: operation,
+          vault, store, reservePhoto: reserveFor(account, operation), api: connect(account.token, operation), persistence, state, signal: operation,
           progress: text => set({ kind: 'busy', text }), onRemoteChange, resolve: resolution, checkRemote: true, interactive,
           onInventory: summary => { inventory = summary; emit(); },
         });
@@ -348,8 +353,54 @@ export function createJournalSync({
     return {...outcome, pending:!synced, synced};
   }
 
+  function reserveFor(account, pending) {
+    return async function reservePhoto(photoId, generate) {
+      const saved = checkpoint('photo:' + storageId + ':' + account.accountId + ':' + photoId);
+      const entry = await saved.read();
+      pending.throwIfAborted();
+      if (entry) return entry.id;
+      const id = await generate();
+      try {
+        const next = await saved.write(null, { id }, pending);
+        return next.id;
+      } catch (error) {
+        if (error?.code !== 'CHECKPOINT_CHANGED') throw error;
+        return (await saved.read()).id;
+      }
+    };
+  }
+
+  async function cleanup(pending, report, confirmation) {
+    const account = drive.connection;
+    if (!account || job || photoJob || changingPassword || configuring || !state?.readable ||
+        result.kind !== 'synced' || !navigator.locks || stale || pauseError)
+      throw new JournalSyncError('BUSY', 'Finish syncing and save or discard drafts before reviewing older backups.');
+    const expected = state;
+    const operation = AbortSignal.any([pending, active, connectionController.signal, journalController.signal]);
+    clearTimeout(timer);
+    configuring = true;
+    emit();
+    try {
+      return await navigator.locks.request('hair-stills-journal-' + vault.journalId, {signal:operation}, async () => {
+        const api = connect(account.token, operation);
+        async function verify() {
+          await store.settled();
+          await vault.assertCurrent();
+          if (drive.connection !== account || (await persistence.read())?.stamp !== expected.stamp)
+            throw new JournalSyncError('CLEANUP', 'Sync changed. Review the backups again.');
+          operation.throwIfAborted();
+        }
+        return cleanBackups({vault, api, state:expected, signal:operation, verify, report, confirmation, account});
+      });
+    } finally {
+      configuring = false;
+      emit();
+      if (state?.enabled) schedule(confirmation || hasLocalChanges() ? 0 : pollInterval);
+    }
+  }
+
   function photoTransfer(label, transfer) {
-    if (active.aborted || photoJob) return;
+    if (active.aborted || photoJob || configuring) return;
     const account = drive.connection;
     if (!account || account.expires <= Date.now()) return disconnect();
     const stop = new AbortController();
@@ -369,20 +420,8 @@ export function createJournalSync({
       get: store.get,
       publisherId: state?.accountId === account.accountId ? state?.publisherId : undefined,
       assertCurrent: verify,
-      async reservePhoto(photoId, generate) {
-        const saved = checkpoint('photo:' + storageId + ':' + account.accountId + ':' + photoId);
-        const entry = await saved.read();
-        pending.throwIfAborted();
-        if (entry) return entry.id;
-        const id = await generate();
-        try {
-          const next = await saved.write(null, { id }, pending);
-          return next.id;
-        } catch (error) {
-          if (error?.code !== 'CHECKPOINT_CHANGED') throw error;
-          return (await saved.read()).id;
-        }
-      },
+      readable: state?.readable,
+      reservePhoto: reserveFor(account, pending),
       async update(mutator) {
         await store.update(mutator, pending);
         changed();
@@ -454,15 +493,21 @@ export function createJournalSync({
       stale = true;
       disconnect();
     },
-    changePassword, changed, close, mountStatus, connected, disconnect, configure, run, subscribe, photoTransfer,
+    changePassword, cleanup, changed, close, mountStatus, connected, disconnect, configure, run, subscribe, photoTransfer,
     busy: () => Boolean(job || photoJob || configuring || changingPassword),
     stopPhoto: () => photoJob?.abort(),
-    read: () => ({ stale, result, inventory, enabled: Boolean(state?.enabled), accountId: state?.accountId, paused: pauseError || Boolean(state && !state.enabled), photoStatus, statusText: statusText(), photoBusy: Boolean(photoJob), syncing: Boolean(job) }),
+    read: () => ({ stale, result, inventory, readable:Boolean(state?.readable), configuring, enabled: Boolean(state?.enabled), accountId: state?.accountId, paused: pauseError || Boolean(state && !state.enabled), photoStatus, statusText: statusText(), photoBusy: Boolean(photoJob), syncing: Boolean(job) }),
     async downloadVersion(file, pending) {
       const account = drive.connection;
       if (!account || account.accountId !== state?.accountId) throw new JournalSyncError('ACCOUNT', 'Reconnect the journal’s Google account.');
       const combined = AbortSignal.any([active, connectionController.signal, pending]);
-      const blob = await connect(account.token, combined).downloadJournal(file);
+      const api = connect(account.token, combined);
+      if (!file) {
+        if (result.kind !== 'synced' || !state.head || hasLocalChanges()) throw new JournalSyncError('BUSY', 'Finish syncing before downloading.');
+        file = await api.journalFile(state.head);
+        if (!file?.linked || file.journalId !== vault.journalId) throw new JournalSyncError('CLEANUP', 'Check Drive sync and retry.');
+      }
+      const blob = await expandedVersion(api, file, {vault});
       await vault.readBackup(blob);
       combined.throwIfAborted();
       return blob;

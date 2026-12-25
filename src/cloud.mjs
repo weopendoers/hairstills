@@ -462,7 +462,7 @@ export function createCloud(token, signal, request = fetch, pickParent = chooseP
     return call(fileURL(selected.fileId, { alt: 'media' }), {}, (response, deadline) => readMedia(response, selected, deadline, JPEG, message => new CloudError('INVALID_JPEG', message)));
   }
 
-  async function upload(items, verify, progress = noProgress, confirmed = noProgress, reservePhoto, publisherId) {
+  async function upload(items, verify, progress = noProgress, confirmed = noProgress, reservePhoto, publisherId, interactive = true) {
     signal.throwIfAborted();
     if (uploading) throw new CloudError('BUSY', 'A photo sync upload is already in progress.');
     if (!Array.isArray(items) || typeof verify !== 'function' || typeof progress !== 'function' || typeof confirmed !== 'function') {
@@ -501,10 +501,12 @@ export function createCloud(token, signal, request = fetch, pickParent = chooseP
         if (targetSession && targetSession !== item.sessionId) throw conflict();
       }
       const saved = [];
-      const privateFolder = directoryResolver({ interactive: true, publisherId, write: async start => {
-        await verify();
+      const dispatch = async (start, item) => {
+        if (verify.dispatch) return verify.dispatch(start);
+        await verify(item);
         return start();
-      } });
+      };
+      const privateFolder = directoryResolver({ interactive, publisherId, write: start => dispatch(start) });
 
       for (const { key, blob, folders, name, properties } of selected) {
         signal.throwIfAborted();
@@ -534,12 +536,11 @@ export function createCloud(token, signal, request = fetch, pickParent = chooseP
                   integerProperty(file.size) !== expected.size || file.appProperties?.['hair-stills'] != null) throw conflict();
               // Register a matching manual export without sending its bytes again.
               await verifyPath();
-              await verify(expected);
-              result = await call(fileURL(file.id, { fields: PHOTO_FIELDS }), {
+              result = await dispatch(() => call(fileURL(file.id, { fields: PHOTO_FIELDS }), {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ appProperties }),
-              });
+              }), expected);
               if (result?.id !== file.id) throw invalidResponse();
             } else {
               let freshId;
@@ -561,10 +562,9 @@ export function createCloud(token, signal, request = fetch, pickParent = chooseP
                 const metadata = { name, parents: [parent], mimeType: JPEG, appProperties };
                 if (id) metadata.id = id;
                 await verifyPath();
-                await verify(expected);
                 try {
-                  result = await call(UPLOAD + '?' + new URLSearchParams({ uploadType: 'multipart', fields: PHOTO_FIELDS }),
-                    multipart(metadata, blob));
+                  result = await dispatch(() => call(UPLOAD + '?' + new URLSearchParams({ uploadType: 'multipart', fields: PHOTO_FIELDS }),
+                    multipart(metadata, blob)), expected);
                 } catch (error) {
                   if (!id || error.reconnect || signal.aborted || error.status === 403 || error.status === 429) throw error;
                   result = await lookup();
@@ -656,25 +656,67 @@ function journalCloud({ call, find, fileURL, signal, directoryResolver }) {
     const parents = [props?.parent1, props?.parent2].filter(value => value !== undefined);
     const size = integerProperty(file?.size);
     const created = Date.parse(file?.createdTime);
+    const linked = props?.linkedDigest !== undefined;
+    const alias = props?.originalId;
+    if (linked && props.digest !== undefined) throw journalError();
+    if (alias !== undefined && (!linked || !fileId(alias) || alias === file.id || parents.includes(alias) ||
+        !validHash(props.originalHash) || !Number.isSafeInteger(integerProperty(props.originalTime)))) throw journalError();
     if (!privateOwned(file) || file.mimeType !== JOURNAL || props?.['hair-stills'] !== JOURNAL_MARKER ||
         !fileId(file.id) || typeof props.journalId !== 'string' || !JOURNAL_ID.test(props.journalId) || !uuid(props.revision) ||
         (props.supersedes !== undefined && (!fileId(props.supersedes) || props.supersedes === file.id)) ||
         !parents.every(id => fileId(id) && id !== file.id) || new Set(parents).size !== parents.length ||
         !Number.isSafeInteger(size) || size <= 0 || size > JOURNAL_LIMIT ||
-        !validHash(file.sha256Checksum) || file.sha256Checksum !== props.digest || !Number.isFinite(created)) throw journalError();
+        !validHash(file.sha256Checksum) || file.sha256Checksum !== (linked ? props.linkedDigest : props.digest) || !Number.isFinite(created)) throw journalError();
     return { id: file.id, journalId: props.journalId, revision: props.revision, parents,
-      ...replacements(props, file.id, parents), size, sha256: file.sha256Checksum, created };
+      ...replacements(props, file.id, parents), size, sha256: file.sha256Checksum, created,
+      ...(linked ? { linked: true } : {}),
+      ...(alias ? { originalId: alias, originalHash: props.originalHash, originalTime: Number(props.originalTime) } : {}) };
+  }
+
+  // A compact replacement keeps the same logical node and all its parents.
+  // Until the owner trashes the original it remains authoritative.
+  function versions(records) {
+    const result = new Map();
+    const copies = new Map();
+    for (const entry of records) {
+      if (entry.originalId) continue;
+      if (result.has(entry.id)) throw journalError();
+      result.set(entry.id, entry);
+    }
+    // A concurrent cleanup can stage more than one valid replacement.
+    for (const entry of [...records].sort((a,b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)) {
+      const id = entry.originalId;
+      if (!id) continue;
+      const prior = copies.get(id);
+      if (prior) {
+        if (prior.originalHash !== entry.originalHash || prior.originalTime !== entry.originalTime ||
+            prior.journalId !== entry.journalId || prior.revision !== entry.revision || !sameReplacements(prior,entry) ||
+            prior.parents.join(' ') !== entry.parents.join(' ')) throw journalError();
+        continue;
+      }
+      copies.set(id, entry);
+      const old = result.get(id);
+      if (!old) {
+        result.set(id, { ...entry, id, physicalId: entry.id, created: entry.originalTime });
+      } else {
+        if (old.linked || old.journalId !== entry.journalId || old.revision !== entry.revision ||
+            old.sha256 !== entry.originalHash || old.created !== entry.originalTime ||
+            !sameReplacements(old, entry) || old.parents.join(' ') !== entry.parents.join(' ')) throw journalError();
+        old.replacement = entry;
+      }
+    }
+    return [...result.values()];
   }
 
   async function listJournals(journalId) {
     if (journalId !== undefined && !JOURNAL_ID.test(journalId)) throw journalError();
     const filter = journalId === undefined ? '' : " and appProperties has { key='journalId' and value='" + journalId + "' }";
     const files = await find(markerQuery + filter, JOURNAL_FIELDS, journalError);
-    return files.map(file => {
+    return versions(files.map(file => {
       const record = descriptor(file);
       if (journalId !== undefined && record.journalId !== journalId) throw journalError();
       return record;
-    });
+    }));
   }
 
   // Onboarding can offer other journals even when one descriptor is
@@ -696,28 +738,51 @@ function journalCloud({ call, find, fileURL, signal, directoryResolver }) {
         incomplete.add(typeof id === 'string' && JOURNAL_ID.test(id) ? id : null);
       }
     }
-    return { files, incomplete };
+    const available = [];
+    const groups = new Map();
+    for (const file of files) {
+      if (!groups.has(file.journalId)) groups.set(file.journalId, []);
+      groups.get(file.journalId).push(file);
+    }
+    for (const [id, group] of groups) {
+      try { available.push(...versions(group)); }
+      catch (error) {
+        if (error.code !== 'JOURNAL_REMOTE') throw error;
+        incomplete.add(id);
+      }
+    }
+    return { files: available, incomplete };
   }
 
-  async function journalFile(id) {
+  async function journalFile(id, resolveAlias = true) {
     if (!fileId(id)) throw journalError();
     const result = await call(fileURL(id, { fields: JOURNAL_FIELDS }), {},
       response => response.status === 404 ? null : response.json(), [404]);
-    if (!result) return null;
+    if (!result || result.trashed) {
+      if (!resolveAlias) return null;
+      const query = markerQuery + " and appProperties has { key='originalId' and value='" + id + "' }";
+      const matches = (await find(query, JOURNAL_FIELDS, journalError)).filter(file => file.appProperties?.originalId === id);
+      if (!matches.length) return null;
+      const [alias] = versions(matches.map(descriptor));
+      if (alias.id !== id) throw journalError();
+      return alias;
+    }
     const record = descriptor(result);
     if (record.id !== id) throw journalError();
     return record;
   }
 
   function sameVersion(a, b) {
-    return a?.id === b.id && sameReplacements(a, b) && a.journalId === b.journalId && a.revision === b.revision &&
+    return a?.id === b.id && a.linked === b.linked && a.originalId === b.originalId &&
+      a.originalHash === b.originalHash && a.originalTime === b.originalTime && sameReplacements(a, b) && a.journalId === b.journalId && a.revision === b.revision &&
       a.size === b.size && a.sha256 === b.sha256 && a.parents.length === b.parents.length &&
       a.parents.every((id, index) => id === b.parents[index]);
   }
 
   async function downloadJournal(record) {
-    if (!sameVersion(await journalFile(record.id), record)) throw journalError();
-    return call(fileURL(record.id, { alt: 'media' }), {},
+    const id = record.physicalId ?? record.id;
+    if (!sameVersion(await journalFile(id, false), { ...record, id })) throw journalError();
+    return call(fileURL(id, { alt: 'media' }), {},
       (response, deadline) => readMedia(response, record, deadline, JOURNAL, journalError), [], 600000);
   }
 
@@ -758,7 +823,7 @@ function journalCloud({ call, find, fileURL, signal, directoryResolver }) {
   }
 
   async function publishJournal(record, blob, verify, progress = noProgress, { interactive = false, publisherId } = {}) {
-    const known = await journalFile(record.id);
+    const known = await journalFile(record.id, false);
     if (known) {
       if (!sameVersion(known, record)) throw journalError();
       return known;
@@ -768,12 +833,18 @@ function journalCloud({ call, find, fileURL, signal, directoryResolver }) {
         blob.size <= 0 || blob.size > JOURNAL_LIMIT || record.parents.length > 2 ||
         !record.parents.every(id => fileId(id) && id !== record.id) ||
         new Set(record.parents).size !== record.parents.length) throw journalError();
-    const appProperties = { 'hair-stills': JOURNAL_MARKER, journalId: record.journalId, revision: record.revision, digest: record.sha256 };
+    const appProperties = { 'hair-stills': JOURNAL_MARKER, journalId: record.journalId, revision: record.revision,
+      // Older clients require digest. They must stop before writing to a linked history.
+      ...(record.linked ? { linkedDigest: record.sha256 } : { digest: record.sha256 }) };
+    if (record.originalId) Object.assign(appProperties, { originalId: record.originalId,
+      originalHash: record.originalHash, originalTime: String(record.originalTime) });
     Object.assign(appProperties, replacementFields(record));
     for (const [index, parent] of record.parents.entries()) appProperties['parent' + (index + 1)] = parent;
     const resolve = directoryResolver({ interactive, publisherId, write: start => dispatch(verify, start, false), journalError: folderError });
     const folder = await resolve(JOURNAL_PATH);
-    const metadata = { id: record.id, name: 'Hair Stills encrypted journal ' + record.revision + '.hair-stills',
+    const name = record.linked ? 'Hair Stills encrypted index ' + record.revision + '.hair-index' :
+      'Hair Stills encrypted journal ' + record.revision + '.hair-stills';
+    const metadata = { id: record.id, name,
       parents: [folder.id], mimeType: JOURNAL, appProperties };
     async function verifyDestination(start, sendsBytes) {
       await folder.verify();
@@ -800,5 +871,28 @@ function journalCloud({ call, find, fileURL, signal, directoryResolver }) {
     return result;
   }
 
-  return { listJournals, discoverJournals, journalFile, downloadJournal, reserveJournalId, publishJournal };
+  async function trashOriginal(original, replacement, publisherId, verify) {
+    if (original.linked || !replacement.linked || replacement.originalId !== original.id ||
+        !publisherId || !versions([original, replacement])[0]?.replacement) throw journalError();
+    const folder = await directoryResolver({ publisherId, journalError: folderError })(JOURNAL_PATH);
+    if (!folder) throw folderError();
+    await folder.verify();
+    async function check(record) {
+      const { file, etag } = await call(fileURL(record.id, { fields: JOURNAL_FIELDS }), {},
+        async response => ({ file: await response.json(), etag: response.headers.get('etag') }));
+      if (!belongsTo(file, folder.id) || !sameVersion(descriptor(file), record)) throw journalError();
+      return etag;
+    }
+    await check(replacement);
+    const etag = await check(original);
+    if (!etag || etag.startsWith('W/')) throw journalError();
+    await verify();
+    const result = await call(fileURL(original.id, { fields: 'id,trashed' }), {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json', 'If-Match': etag },
+      body: JSON.stringify({ trashed: true }),
+    });
+    if (result?.id !== original.id || result.trashed !== true) throw journalError();
+  }
+
+  return { listJournals, discoverJournals, journalFile, downloadJournal, reserveJournalId, publishJournal, trashOriginal };
 }
