@@ -439,11 +439,16 @@ test('prelaunch version errors leave the last successful build intact', async t 
   }
 });
 
-async function pair(t, legacy = false) {
+async function pair(t, legacy = false, fromVersion, toVersion) {
   const { src, deployment, root } = await fixture(t);
   const builder = join(root, 'build.mjs');
   const currentBuilder = await readFile(builder, 'utf8');
-  if (legacy) await writeFile(builder, currentBuilder.replace('compatibility: 2', 'compatibility: 1'));
+  if (legacy || fromVersion) {
+    let firstBuilder = currentBuilder;
+    if (legacy) firstBuilder = firstBuilder.replace('compatibility: 2', 'compatibility: 1');
+    if (fromVersion) firstBuilder = firstBuilder.replace('appVersion, assets,', 'appVersion: ' + JSON.stringify(fromVersion) + ', assets,');
+    await writeFile(builder, firstBuilder);
+  }
   const env = workerEnvironment();
   const scope = 'https://fixture.invalid/updates/';
   const tab = { id: 'main', url: scope, type: 'window' };
@@ -461,7 +466,10 @@ async function pair(t, legacy = false) {
   const firstRelease = await deployment();
   const first = await install();
   await first.lifecycle('activate');
-  if (legacy) await writeFile(builder, currentBuilder);
+  if (legacy || fromVersion || toVersion) {
+    await writeFile(builder, toVersion ?
+      currentBuilder.replace('appVersion, assets,', 'appVersion: ' + JSON.stringify(toVersion) + ', assets,') : currentBuilder);
+  }
   const nextCode = 'export const revision = "new";';
   await writeFile(join(src, 'app.mjs'), nextCode);
   await writeFile(join(src, 'parts/new.mjs'), 'export default 1;');
@@ -777,6 +785,30 @@ test('only an unchanged background window can stay open during a same-version fi
       assert.equal((await message(second, 'status')).current.id, expected.id);
     }
     if (!legacy) assert.deepEqual(await second.activateFrom(main, [main, idle], {
+      type: 'hair-stills-rollback', id: current.id, attempt: crypto.randomUUID(),
+    }), ['other-tabs']);
+  }
+});
+
+test('the reviewed 0.2.0 to 0.3.0 update can proceed with a retained idle client only', async t => {
+  for (const [from, legacy, permitted] of [['0.2.0', false, true], ['0.2.0', true, false], ['0.1.0', false, false]]) {
+    const { scope, second, offered, current, message, env, nextCode } = await pair(t, legacy, from, '0.3.0');
+    assert.equal(current.version, from);
+    assert.equal(offered.version, '0.3.0');
+    const main = { type: 'window', url: scope, id: 'main', visibilityState: 'visible' };
+    const idle = { ...main, id: 'idle', visibilityState: 'hidden', focused: false };
+    const action = { type: 'hair-stills-activate', id: offered.id, attempt: crypto.randomUUID() };
+    for (const other of [{ ...idle, focused: true }, { ...idle, visibilityState: 'visible' }]) {
+      assert.deepEqual(await second.activateFrom(main, [main, other], action), ['other-tabs']);
+    }
+    env.goOffline();
+    assert.deepEqual(await second.activateFrom(main, [main, idle], action), [permitted ? 'activating' : 'other-tabs']);
+    if (!permitted) continue;
+    await second.lifecycle('activate');
+    await second.request('./?hs-switch=' + action.attempt, { mode: 'navigate', clients: [main, idle] });
+    assert.equal((await message(second, 'status')).current.id, offered.id);
+    assert.equal(await second.request('./app.mjs'), nextCode);
+    assert.deepEqual(await second.activateFrom(main, [main, idle], {
       type: 'hair-stills-rollback', id: current.id, attempt: crypto.randomUUID(),
     }), ['other-tabs']);
   }
