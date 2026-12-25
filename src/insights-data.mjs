@@ -1,5 +1,5 @@
 import { chronologicalSessions } from './compare-selection.mjs'
-import { METRIC_BY_ID, validObservationValue } from './metrics.mjs'
+import { METRIC_BY_ID, ratingViews, validObservationValue } from './metrics.mjs'
 
 export const EVENT_NAMES = { cut: 'Haircut', color: 'Color change', routine: 'Routine change', other: 'Other event' }
 
@@ -46,8 +46,8 @@ export function insightsData(journal) {
       const definition = METRIC_BY_ID[metric]
       if (!validObservationValue(definition, value) || definition.kind === 'change') continue
       const photo = session.photos[view]
-      if (definition.source === 'photo' && (!definition.views.includes(view) || !photo)) continue
-      if (view && !definition.views.includes(view)) continue
+      if (definition.source === 'photo' && (!ratingViews(definition).includes(view) || !photo)) continue
+      if (view && !ratingViews(definition).includes(view)) continue
       entries.push({
         metric, view, value, ...(measure ? { measure } : {}), session, source: definition.kind === 'length' ? 'Measured' :
           definition.source === 'self' ? 'Self-reported' : 'Manual',
@@ -149,9 +149,10 @@ export function latestLengthInterval(entries, events, view) {
   if (lengths.length < 2) return null
   const [first, second] = lengths.slice(-2)
   if (first.session.date === second.session.date || lengths.at(-3)?.session.date === first.session.date) return null
-  return {
-    first, second,
-    difference: Number((second.value - first.value).toPrecision(12)),
-    cuts: contextBetween(events, first.session.date, second.session.date, ['cut']),
-  }
+  const difference = Number((second.value - first.value).toPrecision(12))
+  const cuts = contextBetween(events, first.session.date, second.session.date, ['cut'])
+  const days = (Date.parse(second.session.date) - Date.parse(first.session.date)) / 86400000
+  // A short gap or a haircut says nothing useful about a monthly pace.
+  const monthly = cuts.length || days < 28 ? null : Math.round(difference * 30.4375 / days * 100) / 100
+  return { first, second, difference, cuts, monthly }
 }

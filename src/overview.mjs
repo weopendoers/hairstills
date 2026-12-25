@@ -1,6 +1,6 @@
 import {AREAS, angleNames, checkInPair, esc, newestFirst, today, VIEWS} from './shared.mjs'
 import {selectionSource, openSelection} from './compare-selection.mjs'
-import {trendSummaries} from './trends.mjs'
+import {changeLabel, readingLabel, trendSummaries} from './trends.mjs'
 import {showGallery} from './journal-gallery.mjs'
 import {EVENT_NAMES} from './insights-data.mjs'
 import {nextCheckIn,reminderDays} from './journal-home.mjs'
@@ -210,9 +210,9 @@ export function mountOverview(root, ctx, icon) {
   showPhotos()
   for (const item of trends) {
     const button = document.createElement('button')
-    const detail = [names[item.view],item.source,item.date].filter(Boolean).join(' · ')
+    const detail = readingLabel(item,names), change = changeLabel(item)
     button.innerHTML = '<span>'+esc(item.name)+'<small>'+esc(detail)+'</small></span>'+
-      sparkline(item.points)+'<span>'+esc(item.latest)+(item.change==='—'?'':'<small>'+esc(item.change)+'</small>')+'</span>'
+      sparkline(item.points)+'<span>'+esc(item.latest)+(change?'<small>'+esc(change)+'</small>':'')+'</span>'
     button.onclick = go('insights',{metric:item.id,view:item.view})
     find('.reading-list').append(button)
   }
