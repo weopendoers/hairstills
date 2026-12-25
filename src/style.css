@@ -165,3 +165,7 @@ button.danger,.problem{color:#982d1c}
  .hm-brand img{width:109px}
  .hm-nav button{font-size:11px}
 }
+.recovery-key{padding:14px;border-radius:12px;background:var(--mint);font:600 1rem/1.6 ui-monospace,monospace;overflow-wrap:anywhere;user-select:all}
+.hm-start #setup-key input[type=checkbox]{width:auto;margin-right:8px}
+.hm-start #setup-key label:has(input[type=checkbox]){display:block}
+.hm-start summary{color:var(--green);font-weight:550;padding:8px 0}

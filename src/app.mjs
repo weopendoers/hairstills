@@ -1,3 +1,8 @@
+import {vaultDatabase} from './accounts.mjs'
+import {mountRecovery} from './access.mjs'
+import {chooseProfile,previousProfile,rememberProfile} from './profiles.mjs'
+import {checkpoint} from './journal-sync-state.mjs'
+import * as vaultStore from './vault.mjs'
 import {customizeJournal,syncBadge} from './journal-home.mjs'
 import {emptyJournal,writer,removeSession,comparison,esc,sorted,labels,today,backgroundLock} from './shared.mjs'
 import {create,exists,unlock,restore} from './vault.mjs'
@@ -25,6 +30,7 @@ const icons={
 }
 const icon=name=>'<svg aria-hidden="true" class="hm-symbol" viewBox="0 0 24 24"><path d="'+icons[name]+'"/></svg>'
 const dateLabel=date=>new Date(date+'T12:00:00').toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'})
+let profile=previousProfile()
 let account,controller,cleanup,existing=false,toastTimer,loginBusy=false
 const checkVisibility=backgroundLock(lock,()=>account&&!account.demo)
 const changes=typeof BroadcastChannel==='function'?new BroadcastChannel('hair-stills-change'):null
@@ -36,7 +42,7 @@ const updates=createAppUpdates({
     page:activeView?.page,
     draft:!!account?.store.get().draft,
     saving:pendingJobs>0,
-    signingIn:loginBusy||activeView?.gate==='google',
+    signingIn:loginBusy||['google','create'].includes(activeView?.gate),
     dialogOpen:dialog.open,
     syncing:account?.sync?.busy(),
     demo:account?.demo,
@@ -135,7 +141,7 @@ function clearView(){
   main.replaceChildren()
   window.scrollTo(0,0)
 }
-function gate(mode=existing?'unlock':'home'){
+function gate(mode=existing?'unlock':'home',connection=null){
   clearView()
   activeView={gate:mode}
   header()
@@ -150,13 +156,19 @@ function gate(mode=existing?'unlock':'home'){
       '<button class="primary" id="start">Start a journal '+icon('arrow')+'</button>')+'</div>'+
     '<div class="row hm-start-links"><button class="quiet" id="sample">Try a sample</button><button class="quiet" id="restore">Restore an encrypted backup</button></div>':
     '<h1>'+(fresh?'Create your journal':importing?'Restore your journal':'Welcome back')+'</h1>'+
-    '<p>'+(fresh?'Your journal stays encrypted in this browser. Keep your password safe. It cannot be reset.':importing?'Choose the encrypted backup and enter the password you used to make it.':'Enter your journal password to open the copy in this browser. You can unlock it offline.')+'</p>'+
+    (fresh?'<p>Your journal stays encrypted in this browser. Clearing site data can erase it. Download a backup after saving photos.</p><div id="setup-key"></div>':
+    (connection?'<p>Connected to '+esc(connection.email)+'. Unlock the saved journal on this device.</p>':
+      existing&&GOOGLE_CLIENT_ID?'<button class="primary" id="google">Continue with Google</button>':'')+
+    '<p>'+(importing?'Choose an encrypted backup and use its original recovery key or password.':'This browser has a saved journal. You can unlock it offline.')+'</p>'+
     '<form id="auth" class="stack">'+
     (importing?'<label>Backup file<input type="file" required id="file"></label>':'')+
-    '<label>Password<input type="password" autocomplete="'+(fresh?'new':'current')+'-password" id="password" required minlength="6" maxlength="256" placeholder="At least 6 characters"></label>'+
-    (fresh?'<label>Repeat password<input id="repeat" type="password" required autocomplete="new-password"></label><p class="hint">Clearing browser data can erase your journal. Download backups in Settings to keep it on another device.</p>':'')+
-    '<p class="problem" role="alert" id="problem" hidden></p><button class="primary">'+(fresh?'Create journal':importing?'Restore backup':'Unlock journal')+'</button></form>'+
-    (existing?'<button class="quiet" id="sample">Explore the sample journal</button><p class="hint">One journal per browser profile. To restore another backup, use a separate profile or device.</p>':'<button class="quiet" id="back">Go back</button>')
+    '<label>Recovery key or password<input type="password" autocomplete="current-password" id="password" required minlength="6" maxlength="256" autocapitalize="off" spellcheck="false"></label>'+
+    '<p class="problem" role="alert" id="problem" hidden></p><button class="primary">'+(importing?'Restore backup':'Unlock journal')+'</button></form>'+
+    '<details><summary>Need help unlocking?</summary><p class="hint">Use your saved key or original password. Google can locate your files but cannot reset the key. If another device still opens, keep it intact and export your data there.</p></details>')+
+    (existing?'<button class="quiet" id="sample">Explore the sample journal</button>'+
+      (profile.slot?'<button class="quiet" id="original">Open browser-only storage</button>':'')+
+      (connection?'<button class="quiet" id="back">Disconnect and go back</button>':''):
+      '<button class="quiet" id="back">Go back</button>')
   main.innerHTML='<div class="hm-start"><div class="stack hm-auth">'+content+'</div><div class="hm-study">'+
     '<div class="hm-heading"><strong>Same angle, two dates</strong><small>Illustration</small></div><div class="hm-pair">'+
     ['front','crown'].flatMap(v=>[0,2].map(i=>'<figure><canvas aria-hidden="true" data-study="'+v+'" data-index="'+i+'"></canvas><figcaption><strong>'+(v==='front'?'Front':'Crown')+'</strong><span>'+(i?'Jul 8':'Jan 8')+'</span></figcaption></figure>')).join('')+
@@ -165,7 +177,27 @@ function gate(mode=existing?'unlock':'home'){
   if(home){
     byId('start').onclick=()=>{if(!loginBusy)gate('create')}
     byId('restore').onclick=()=>{if(!loginBusy)gate('restore')}
-    if(byId('google'))byId('google').onclick=()=>{if(!loginBusy)googleStart()}
+  }
+  if(byId('google'))byId('google').onclick=()=>{if(!loginBusy)googleStart()}
+  if(byId('original'))byId('original').onclick=()=>attempt(async()=>{
+    const saved=await exists()
+    profile={}
+    existing=saved
+    gate()
+  })
+  if(fresh){
+    const signal=controller.signal
+    cleanup=mountRecovery(byId('setup-key'),{signal,onReady:async secret=>{
+      if(loginBusy)throw Error()
+      loginBusy=true
+      try{
+        const vault=await create(secret,emptyJournal(),profile)
+        if(signal.aborted){vault.close();return}
+        existing=true
+        enter(vault,vault.journal)
+        navigator.storage?.persist?.().catch(()=>{})
+      }finally{loginBusy=false}
+    }})
   }
   if(byId('back'))byId('back').onclick=()=>{if(!loginBusy)gate()}
   async function attempt(task){
@@ -186,12 +218,12 @@ function gate(mode=existing?'unlock':'home'){
     event.preventDefault()
     attempt(async()=>{
       const password=byId('password').value
-      if(fresh&&password!==byId('repeat').value) throw Object.assign(new Error('Passwords do not match.'),{code:'MISMATCH'})
-      const vault=fresh?await create(password,emptyJournal()):importing?
-        await restore(byId('file').files[0],password):await unlock(password)
+      const signal=controller.signal
+      const vault=importing?await restore(byId('file').files[0],password,profile):await unlock(password,profile)
+      if(signal.aborted){vault.close();return}
       existing=true
-      enter(vault,vault.journal)
-      if(fresh||importing) navigator.storage?.persist?.().catch(()=>{})
+      enter(vault,vault.journal,connection?.expires>Date.now()?connection:null)
+      if(importing) navigator.storage?.persist?.().catch(()=>{})
     })
   }
   main.focus({preventScroll:true})
@@ -204,11 +236,26 @@ function googleStart(){
   const signal=controller.signal
   const outlet=document.createElement('div')
   main.append(outlet)
+  let target={}
   cleanup=mountGoogleStart(outlet,{
-    signal,
+    signal,autoStart:true,mountRecovery,
+    async onAccount(connection,pending){
+      const selection=await chooseProfile(connection,{exists,originalId:vaultStore.originalId,checkpoint})
+      pending.throwIfAborted()
+      target=selection.options
+      if(!selection.saved)return false
+      profile=target
+      existing=true
+      gate('unlock',connection)
+      return true
+    },
+    createVault:(key,journal)=>create(key,journal,target),
+    restoreVault:(file,key)=>restore(file,key,target),
+    getCheckpoint:id=>checkpoint(target.slot?vaultDatabase(target)+':'+id:id),
     onBack:()=>{if(!signal.aborted)gate()},
     onOpen:(vault,connection)=>{
       if(signal.aborted){vault.close();return}
+      profile=target
       existing=true
       enter(vault,vault.journal,connection)
       navigator.storage?.persist?.().catch(()=>{})
@@ -224,7 +271,9 @@ function enter(vault,journal,connection){
   stale=false
   current.store=writer(vault,journal,()=>account===current&&!stale)
   if(vault){
+    rememberProfile(profile)
     current.sync=createJournalSync({
+      persistence:checkpoint(vault.storageId??vault.journalId),
       vault,store:current.store,drive:current.drive,signal:lifetime.signal,
       notify:text=>{if(account===current)notify(text)},
       onRemoteChange:()=>{
@@ -503,7 +552,15 @@ function mountSettings(root,ctx){
 }
 void updates.check()
 window.setInterval(()=>{if(!document.hidden)void updates.check()},60*60*1000)
-exists().then(value=>{existing=value;gate()}).catch(()=>{
+async function loadProfile(){
+  existing=await exists(profile)
+  if(!existing&&profile.slot){
+    profile={}
+    existing=await exists(profile)
+  }
+  gate()
+}
+loadProfile().catch(()=>{
   main.innerHTML='<h1>Storage is unavailable</h1><p>Allow local site data or use a regular browser window, then reload. Your data has not been replaced.</p><button>Retry</button>'
   main.querySelector('button').onclick=()=>location.reload()
 })

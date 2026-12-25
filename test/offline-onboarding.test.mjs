@@ -47,7 +47,8 @@ async function fixture(t,{configured,existing=false,linked=false}){
   const doc=Object.assign(new EventTarget(),{getElementById:get,createElement:()=>new Element()})
   const win=Object.assign(new EventTarget(),{scrollTo(){},setInterval(){}})
   const nav={onLine:!linked}
-  let openedGoogle=0,openedSync=0,unlockCount=0,changeCount=0,account,renderStorage,googleFlow
+  let openedGoogle=0,openedSync=0,unlockCount=0,changeCount=0,account,googleFlow
+  const subscriptions=new Set()
   let storage={enabled:linked,result:{kind:linked?'reconnect':'off'}}
   const appFixture={
     exists:async()=>existing,
@@ -57,7 +58,11 @@ async function fixture(t,{configured,existing=false,linked=false}){
       return {
         changed:()=>changeCount++,busy:()=>false,mountStatus(){},close(){},
         read:()=>storage,
-        subscribe(callback){renderStorage=callback;callback()},
+        subscribe(callback,signal){
+          subscriptions.add(callback)
+          signal?.addEventListener('abort',()=>subscriptions.delete(callback),{once:true})
+          callback()
+        },
       }
     },
     mountGoogleStart(root,options){openedGoogle++;googleFlow=options},
@@ -73,6 +78,7 @@ async function fixture(t,{configured,existing=false,linked=false}){
   }
 
   const modules={
+    './access.mjs':'export function mountRecovery(root){root.textContent="Save your recovery key";return ()=>{}}',
     './config.mjs':`export const GOOGLE_CLIENT_ID = ${JSON.stringify(configured?'fixture-client':'')}`,
     './vault.mjs':'export const {exists,unlock}=globalThis.appFixture; export const create=()=>{},restore=()=>{}',
     './sample.mjs':'export const study=()=>{},sample=()=>{}',
@@ -106,7 +112,7 @@ async function fixture(t,{configured,existing=false,linked=false}){
       nav.onLine=true
       account.connection={email}
       storage={enabled:true,result:{kind:'synced'}}
-      renderStorage()
+      for(const render of subscriptions)render()
     },
   }
 }
@@ -159,10 +165,12 @@ test('returning browser-only users unlock locally and can opt in from Journal',a
 test('a linked journal opens offline and updates the account label when reconnected',async t=>{
   const app=await fixture(t,{configured:true,existing:true,linked:true})
   await app.unlock()
+  assert.equal(app.get('global-sync-label').textContent,'Reconnect')
   assert.equal(app.get('storage-mode').textContent,'Google Drive · Sync paused')
   assert.equal(app.get('cloud').textContent,'Reconnect Google Drive')
   assert.equal(app.counts().openedGoogle,0)
   app.connect('sample@example.invalid')
+  assert.equal(app.get('global-sync-label').textContent,'Synced')
   assert.equal(app.get('storage-mode').textContent,'Google Drive · sample@example.invalid')
   assert.equal(app.get('cloud').textContent,'Manage Drive sync')
 })

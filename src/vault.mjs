@@ -733,3 +733,16 @@ export async function restore(file, password, options) {
     throw error
   }
 }
+
+// Identify the original installation without reading photos or unlocking it.
+export async function originalId() {
+  const db = await openDatabase()
+  try {
+    const { header } = await readSnapshot(db, false)
+    if (header === undefined) return null
+    if (!usableHeader(header)) throw failure('CORRUPT', 'The original journal header is damaged or unsupported.')
+    return Array.from(header.salt, byte => byte.toString(16).padStart(2, '0')).join('')
+  } finally {
+    db.close()
+  }
+}
