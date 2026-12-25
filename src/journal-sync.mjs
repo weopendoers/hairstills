@@ -1,7 +1,7 @@
 import { createCloud, CloudError } from './cloud.mjs';
 import { SyncError } from './photo-sync.mjs';
 import { reconcileJournal } from './journal-sync-engine.mjs';
-import { checkpoint, initialCheckpoint, JournalSyncError } from './journal-sync-state.mjs';
+import { checkpoint, initialCheckpoint, JournalSyncError, withSyncSettings } from './journal-sync-state.mjs';
 
 const pollInterval = 120_000;
 const editDelay = 8000;
@@ -114,7 +114,6 @@ export function createJournalSync({
       if (!enabled) {
         clearTimeout(timer);
         journalController.abort();
-        await job;
         journalController = new AbortController();
         pending.throwIfAborted();
       }
@@ -122,15 +121,17 @@ export function createJournalSync({
       if (enabled && (!current?.accountId || current.expires <= Date.now())) {
         throw new JournalSyncError('ACCOUNT', 'Connect your Google account first.');
       }
-      const previous = await persistence.read();
-      if (enabled && previous && previous.accountId !== current.accountId) {
-        throw new JournalSyncError('ACCOUNT', 'Reconnect the Google account this journal used before.');
-      }
-      pending.throwIfAborted();
-      if (previous || enabled) {
-        state = await persistence.write(previous, previous ? { ...previous, enabled } :
-          initialCheckpoint(current.accountId), pending);
-      }
+      await withSyncSettings(storageId, pending, async () => {
+        const previous = await persistence.read();
+        if (enabled && previous && previous.accountId !== current.accountId) {
+          throw new JournalSyncError('ACCOUNT', 'Reconnect the Google account this journal used before.');
+        }
+        pending.throwIfAborted();
+        if (previous || enabled) {
+          state = await persistence.write(previous, previous ? { ...previous, enabled } :
+            initialCheckpoint(current.accountId), pending);
+        }
+      });
       channel?.postMessage('configuration changed');
       resetRetries();
       set(pendingResult());

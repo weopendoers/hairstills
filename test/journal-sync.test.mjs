@@ -4,7 +4,7 @@ import test from 'node:test';
 import { createCloud } from '../src/cloud.mjs';
 import { createJournalSync } from '../src/sync.mjs';
 import { checkpoint, initialCheckpoint } from '../src/journal-sync-state.mjs';
-import { mergeJournals, reconcileJournal } from '../src/journal-sync-engine.mjs';
+import { describeGraph, mergeJournals, reconcileJournal } from '../src/journal-sync-engine.mjs';
 import { create, restore, unlock } from '../src/vault.mjs';
 import { archiveRetakes, emptyJournal, removeSession, writer } from '../src/shared.mjs';
 
@@ -91,7 +91,7 @@ function simulatedDrive() {
   const requests = [];
   const uploads = new Map();
   let reserved = 0, unavailable = '', loseNext = false, failAuth = false;
-  let changeOnFolderRead;
+  let changeOnFolderRead, denyFolder = false;
   const folderType = 'application/vnd.google-apps.folder';
   const rootId = 'fixture-my-drive';
   const metadata = ({bytes,...file}) => file;
@@ -149,6 +149,7 @@ function simulatedDrive() {
       return Response.json(metadata(file));
     }
     if (pathname === '/drive/v3/files' && method === 'POST') {
+      if (denyFolder) return new Response('', { status: 403 });
       const folder = JSON.parse(options.body);
       assert.deepEqual(folder, { mimeType: folderType, name: 'Hair Stills Journals', parents: ['root'],
         appProperties: { 'hair-stills': 'journal-folder-v1' } });
@@ -195,6 +196,7 @@ function simulatedDrive() {
   }
   return {
     files, folders, puts, requests,
+    denyFolder: value => { denyFolder = value; },
     changeOnFolderRead: change => { changeOnFolderRead = change; },
     api: (token = owner.token, pending = signal()) => createCloud(token, pending, request),
     interrupt: () => { loseNext = true; },
@@ -751,17 +753,18 @@ test('a delayed commit cannot resurrect a deleted photo after a retry saw no fil
     assert.equal((await local.sync()).kind, 'again');
     assert.equal((await local.persistence.read()).pending, null);
     assert.equal(cloud.puts.length, 3);
-    await assert.rejects(local.sync(), { code: 'REQUEST_FAILED' });
+    assert.equal((await local.sync()).kind, 'synced');
+    assert.equal([...cloud.files.values()].at(-1).appProperties.supersedes, record.id);
     cloud.recover();
     const api = cloud.api();
     const lagging = { ...api, async listJournals(id) {
       return (await api.listJournals(id)).filter(file => file.id !== record.id);
     } };
-    assert.equal((await local.sync(undefined, { api: lagging })).kind, 'again');
+    assert.equal((await local.sync(undefined, { api: lagging })).kind, 'synced');
     assert.equal((await local.sync()).kind, 'synced');
     assert.deepEqual(local.store.get().sessions, []);
-    assert.deepEqual(await savedCounts(cloud, local.vault), [0, 1, 0, 0]);
-    assert.ok((await cloud.api().listJournals()).at(-1).parents.includes(record.id));
+    assert.deepEqual(await savedCounts(cloud, local.vault), [0, 1, 0]);
+    assert.equal((await cloud.api().listJournals()).at(-1).supersedes, record.id);
   } finally {
     local.vault.close();
   }
@@ -1052,9 +1055,7 @@ test('a second device cannot silently pull a late photo when the deleting device
   const review = await b.sync();
   assert.deepEqual(b.store.get().sessions, []);
   assert.notEqual(retry.kind, 'synced');
-  assert.equal(review.kind, 'conflict');
-  const deletion = review.choices.find(choice => choice.count === 0);
-  await b.sync({ id: deletion.file.id, revision: review.revision, parents: review.parents });
+  assert.equal(review.kind, 'synced');
   assert.equal((await b.sync()).kind, 'synced');
   assert.deepEqual(b.store.get().sessions, []);
   b.vault.close();
@@ -1062,7 +1063,7 @@ test('a second device cannot silently pull a late photo when the deleting device
   const reopened = await device(await unlock(password), db, cloud);
   assert.equal((await reopened.sync()).kind, 'synced');
   assert.deepEqual(reopened.store.get().sessions, []);
-  assert.equal(cloud.puts.length, 4);
+  assert.equal(cloud.puts.length, 3);
   reopened.vault.close();
 });
 
@@ -1175,6 +1176,227 @@ for (const [code, delays] of [
   });
 }
 
+test('an early conflict choice preserves the deletion even when the old photo appears after both devices close', async () => {
+  const cloud = simulatedDrive();
+  const db = globalThis.indexedDB = memoryDatabase();
+  const a = await device(await create(password, emptyJournal()), db, cloud, null);
+  await a.sync();
+  const [base] = await cloud.api().listJournals();
+  const db2 = globalThis.indexedDB = memoryDatabase();
+  const b = await device(await restore(await cloud.api().downloadJournal(base), password), db2, cloud, base.id);
+  await a.store.update(next => { next.sessions.push(session('02', 'Fictional check-in')); });
+  cloud.interrupt();
+  await assert.rejects(a.sync(), { code: 'REQUEST_FAILED' });
+  const late = (await a.persistence.read()).pending.record;
+  await a.store.update(next => { next.sessions = []; next.prefs.quality = 'detail'; });
+  assert.equal((await a.sync()).kind, 'again');
+  const correction = (await a.persistence.read()).head;
+  a.vault.close();
+
+  // A concurrent preference change prompts a real choice before the photo is visible.
+  await b.store.update(next => { next.prefs.quality = 'compact'; });
+  const review = await b.sync();
+  assert.equal(review.kind, 'conflict');
+  assert.deepEqual(review.choices.map(entry => entry.count), [0, 0]);
+  assert.ok(review.parents.includes(correction));
+  await b.sync({ id: correction, revision: review.revision, parents: review.parents });
+  assert.equal((await b.sync()).kind, 'synced');
+  const resolution = (await b.persistence.read()).head;
+  b.vault.close();
+  cloud.recover();
+
+  assert.equal(cloud.files.get(correction).appProperties.supersedes, late.id);
+  for (const database of [db2, db]) {
+    globalThis.indexedDB = database;
+    const reopened = await device(await unlock(password), database, cloud);
+    assert.equal((await reopened.sync()).kind, 'synced');
+    assert.deepEqual(reopened.store.get().sessions, []);
+    assert.equal(reopened.store.get().prefs.quality, 'detail');
+    assert.equal((await reopened.persistence.read()).head, resolution);
+    reopened.vault.close();
+  }
+  assert.equal(cloud.puts.length, 5);
+});
+
+test('supersession hides only the late version and preserves concurrent descendants', () => {
+  const graph = list => describeGraph(new Map(list.map(item => [item.id, item])));
+  const base = { id: 'base', parents: [] };
+  const late = { id: 'late', parents: ['base'] };
+  const correction = { id: 'correction', parents: ['base'], supersedes: 'late' };
+  const edit = { id: 'edit', parents: ['late'] };
+  assert.deepEqual(graph([base, correction]).heads, [correction]);
+  assert.deepEqual(graph([base, late, correction]).heads, [correction]);
+  assert.deepEqual(graph([base, late, edit, correction]).heads, [correction, edit]);
+  assert.throws(() => graph([base, correction, { ...late, supersedes: 'correction' }]), { code: 'MISSING_VERSION' });
+});
+
+test('a folder denial sends no journal and never leaves a phantom reservation blocking the next sync', async () => {
+  const cloud = simulatedDrive();
+  const db = globalThis.indexedDB = memoryDatabase();
+  const local = await device(await create(password, pairOfSessions()), db, cloud, null);
+  try {
+    cloud.denyFolder(true);
+    await assert.rejects(local.sync(), { status: 403 });
+    assert.equal(cloud.puts.length, 0);
+    assert.equal((await local.persistence.read()).pending.dispatched, false);
+    await local.store.update(next => { next.sessions = []; });
+    cloud.denyFolder(false);
+    for (let n = 0; n < 4; n++) assert.equal((await local.sync()).kind, 'synced');
+    assert.deepEqual(await savedCounts(cloud, local.vault), [0]);
+    assert.equal([...cloud.files.values()][0].appProperties.supersedes, undefined);
+  } finally {
+    local.vault.close();
+  }
+});
+
+test('a failed upload session and a preflight check leave the pending body unsent', async () => {
+  const cloud = simulatedDrive();
+  const db = globalThis.indexedDB = memoryDatabase();
+  const local = await device(await create(password, emptyJournal()), db, cloud, null);
+  try {
+    await local.sync();
+    await local.store.update(next => { next.sessions.push(session('03', 'Fictional check-in')); });
+    const api = { ...cloud.api(), async publishJournal(record, blob, verify) {
+      assert.equal(verify.supportsDispatch, true);
+      await verify();
+      await verify(async () => { throw Object.assign(new Error('Session refused'), { status: 403 }); }, false);
+    } };
+    await assert.rejects(local.sync(undefined, { api }), { status: 403 });
+    assert.equal((await local.persistence.read()).pending.dispatched, false);
+    await local.store.update(next => { next.sessions = []; });
+    assert.equal((await local.sync()).kind, 'synced');
+    assert.deepEqual(await savedCounts(cloud, local.vault), [0]);
+  } finally {
+    local.vault.close();
+  }
+});
+
+test('pause committed by another tab after reading settings prevents even the first media request', async () => {
+  const cloud = simulatedDrive();
+  const db = globalThis.indexedDB = memoryDatabase();
+  const local = await device(await create(password, emptyJournal()), db, cloud, null);
+  await local.sync();
+  await local.store.update(next => { next.sessions.push(session('02', 'Fictional check-in')); });
+  const other = createJournalSync({ vault: local.vault, store: local.store, drive: {},
+    persistence: local.persistence, connect: cloud.api });
+  let finalRead = false;
+  const persistence = { ...local.persistence, async read() {
+    const saved = await local.persistence.read();
+    if (finalRead) {
+      finalRead = false;
+      await other.configure(false);
+    }
+    return saved;
+  } };
+  const real = cloud.api();
+  const api = { ...real, publishJournal(...args) {
+    finalRead = true;
+    return real.publishJournal(...args);
+  } };
+  try {
+    await assert.rejects(local.sync(undefined, { persistence, api }), { code: 'CHECKPOINT_CHANGED' });
+    assert.equal((await local.persistence.read()).enabled, false);
+    assert.deepEqual(await savedCounts(cloud, local.vault), [0]);
+  } finally {
+    other.close();
+    local.vault.close();
+  }
+});
+
+test('pause completes during a stalled chunk and blocks the next request', { timeout: 4000 }, async () => {
+  const cloud = simulatedDrive();
+  const db = globalThis.indexedDB = memoryDatabase();
+  const local = await device(await create(password, emptyJournal()), db, cloud, null);
+  const began = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  let calls = 0;
+  const connect = () => ({ ...cloud.api(), async publishJournal(record, blob, verify) {
+    await verify(() => { calls++; began.resolve(); return release.promise; }, true);
+    await verify(() => { calls++; }, true);
+  } });
+  const engine = createJournalSync({ vault: local.vault, store: local.store, drive: { connection: owner },
+    persistence: local.persistence, connect });
+  try {
+    const upload = engine.run();
+    await began.promise;
+    await engine.configure(false);
+    assert.equal(engine.read().paused, true);
+    assert.equal((await local.persistence.read()).enabled, false);
+    release.resolve();
+    await upload;
+    assert.equal(calls, 1);
+    assert.equal(engine.read().paused, true);
+  } finally {
+    release.resolve();
+    engine.close();
+    local.vault.close();
+  }
+});
+
+test('a second tab serializes pause with request start but does not wait for its reply', { timeout: 4000 }, async () => {
+  const cloud = simulatedDrive();
+  const db = globalThis.indexedDB = memoryDatabase();
+  const local = await device(await create(password, emptyJournal()), db, cloud, null);
+  const other = createJournalSync({ vault: local.vault, store: local.store, drive: {},
+    persistence: local.persistence, connect: cloud.api });
+  const guarded = Promise.withResolvers(), allow = Promise.withResolvers(), reply = Promise.withResolvers();
+  const events = [];
+  local.vault.withCurrentForDispatch = async (revision, signal, start) => {
+    guarded.resolve();
+    await allow.promise;
+    signal.throwIfAborted();
+    assert.equal(revision, local.vault.revision);
+    start();
+  };
+  const api = { ...cloud.api(), async publishJournal(record, blob, verify) {
+    await verify(() => { events.push('sent'); return reply.promise; }, true);
+    await verify(() => { events.push('another request'); }, true);
+  } };
+  try {
+    const upload = assert.rejects(local.sync(undefined, { api }), { code: 'CHECKPOINT_CHANGED' });
+    await guarded.promise;
+    const pause = other.configure(false).then(() => events.push('paused'));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(events, []);
+    allow.resolve();
+    await pause;
+    assert.deepEqual(events, ['sent', 'paused']);
+    reply.resolve();
+    await upload;
+    assert.deepEqual(events, ['sent', 'paused']);
+    assert.equal((await local.persistence.read()).enabled, false);
+  } finally {
+    allow.resolve();
+    reply.resolve();
+    other.close();
+    local.vault.close();
+  }
+});
+
+test('without cross-tab locks the journal remains local and pause still works', async t => {
+  const cloud = simulatedDrive();
+  const db = globalThis.indexedDB = memoryDatabase();
+  const local = await device(await create(password, emptyJournal()), db, cloud, null);
+  const connect = () => ({ ...cloud.api(), async publishJournal(record, blob, verify) {
+    await verify(() => assert.fail('No coordinated dispatch'), true);
+  } });
+  const engine = createJournalSync({ vault: local.vault, store: local.store, drive: { connection: owner },
+    persistence: local.persistence, connect });
+  t.mock.getter(Object.getPrototypeOf(navigator), 'locks', () => undefined);
+  try {
+    await engine.run();
+    assert.equal(engine.read().result.kind, 'error');
+    assert.match(engine.read().statusText, /across tabs/);
+    assert.equal((await local.persistence.read()).pending.dispatched, false);
+    await engine.configure(false);
+    assert.equal(engine.read().paused, true);
+    assert.equal(cloud.puts.length, 0);
+  } finally {
+    engine.close();
+    local.vault.close();
+  }
+});
+
 test('the optional vault dispatch barrier can reject a stale revision before any request body leaves', async () => {
   const cloud = simulatedDrive();
   const db = globalThis.indexedDB = memoryDatabase();
@@ -1183,7 +1405,7 @@ test('the optional vault dispatch barrier can reject a stale revision before any
   await a.store.update(next => { next.sessions.push(session('02', 'Fictional check-in')); });
   const b = await device(await unlock(password), db, cloud);
   let checks = 0;
-  a.vault.assertCurrentForDispatch = async (revision, signal) => {
+  a.vault.withCurrentForDispatch = async (revision, signal) => {
     assert.equal(revision, a.vault.revision);
     signal.throwIfAborted();
     checks++;

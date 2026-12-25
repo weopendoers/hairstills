@@ -1,6 +1,6 @@
 import { JOURNAL_LIMIT, sha256 } from './cloud.mjs';
 import { equivalent, mergeJournals, normalized } from './journal-sync-merge.mjs';
-import { JournalSyncError } from './journal-sync-state.mjs';
+import { JournalSyncError, withSyncSettings } from './journal-sync-state.mjs';
 
 export { mergeJournals };
 
@@ -11,7 +11,7 @@ const localEdit = () => new JournalSyncError('LOCAL_EDIT', 'New changes were sav
 function checkVersion(saved, record) {
   if (saved?.id !== record.id || saved.journalId !== record.journalId ||
       saved.revision !== record.revision || saved.size !== record.size ||
-      saved.sha256 !== record.sha256 || !equivalent(saved.parents, record.parents)) {
+      saved.sha256 !== record.sha256 || saved.supersedes !== record.supersedes || !equivalent(saved.parents, record.parents)) {
     throw new JournalSyncError('JOURNAL_REMOTE', 'The Drive version differs from the expected upload. Check the encrypted files before retrying.');
   }
 }
@@ -36,12 +36,24 @@ export async function journalGraph(api, journalId, pinned = []) {
   return describeGraph(files);
 }
 
+// A replacement also descends from its uncertain write if that file ever
+// appears. Keep the edge on the immutable replacement, including after a
+// later merge. A write that never landed must not become a required parent.
+function ancestry(files, record) {
+  if (record.supersedes === undefined) return record.parents;
+  if (typeof record.supersedes !== 'string' || !record.supersedes || record.parents.includes(record.supersedes)) {
+    throw missingVersion();
+  }
+  return files.has(record.supersedes) ? [...record.parents, record.supersedes] : record.parents;
+}
+
 export function describeGraph(files) {
   const children = new Map([...files.keys()].map(id => [id, []]));
   const remaining = new Map();
   for (const record of files.values()) {
-    remaining.set(record.id, record.parents.length);
-    for (const parent of record.parents) {
+    const parents = ancestry(files, record);
+    remaining.set(record.id, parents.length);
+    for (const parent of parents) {
       if (!children.has(parent)) throw missingVersion();
       children.get(parent).push(record.id);
     }
@@ -63,7 +75,7 @@ export function describeGraph(files) {
 function ancestors(files, id) {
   const visited = new Set([id]);
   for (const entry of visited) {
-    for (const parent of files.get(entry).parents) visited.add(parent);
+    for (const parent of ancestry(files, files.get(entry))) visited.add(parent);
   }
   return visited;
 }
@@ -72,7 +84,7 @@ function commonBase(files, left, right) {
   const first = ancestors(files, left), second = ancestors(files, right);
   const shared = new Set([...first].filter(id => second.has(id)));
   const latest = new Set(shared);
-  for (const id of shared) for (const parent of files.get(id).parents) latest.delete(parent);
+  for (const id of shared) for (const parent of ancestry(files, files.get(id))) latest.delete(parent);
   return { connected: shared.size > 0, base: latest.size === 1 ? files.get([...latest][0]) : null };
 }
 
@@ -105,12 +117,16 @@ export async function reconcileJournal({
     if (state.revision !== vault.revision) return { kind: 'again' };
     return { kind: 'synced', at: state.lastSynced, draft: Boolean(store.get().draft) };
   }
-  async function verify() {
+  async function verifySettings() {
     signal.throwIfAborted();
     const saved = await persistence.read();
     if (!saved?.enabled || saved.stamp !== state.stamp) {
       throw new JournalSyncError('CHECKPOINT_CHANGED', 'Journal sync settings or progress changed in another tab.');
     }
+    signal.throwIfAborted();
+  }
+  async function verify() {
+    await verifySettings();
     await vault.assertCurrent();
     signal.throwIfAborted();
   }
@@ -123,7 +139,8 @@ export async function reconcileJournal({
     checkVersion(saved, record);
     await verify();
     const revision = state.pending.localRevision ?? record.revision;
-    await save({ head: saved.id, equivalentHead: null, revision, fingerprint,
+    const superseded = (state.superseded ?? []).filter(item => item.id !== saved.supersedes);
+    await save({ head: saved.id, equivalentHead: null, revision, fingerprint, superseded,
       pending: null, mergeParents: null, lastSynced: Date.now() });
   }
   async function pendingMatches() {
@@ -141,29 +158,50 @@ export async function reconcileJournal({
     const { record, blob } = state.pending;
     async function beforeSend() {
       await store.settled();
+      const revision = vault.revision;
       if (!await pendingMatches()) throw localEdit();
       await verify();
+      if (vault.revision !== revision) throw localEdit();
+      return revision;
     }
-    async function dispatch() {
-      await beforeSend();
-      // The transport calls this before starting each write. Persist the
-      // uncertainty before releasing bytes, even if this tab closes mid-send.
-      const first = state.pending.dispatched === false;
-      if (first) await save({ pending: { ...state.pending, dispatched: true } });
-      try {
-        const revision = vault.revision;
-        if (!await pendingMatches()) throw localEdit();
-        // A vault with a cross-tab dispatch guard holds its write barrier
-        // through this microtask and the transport's immediate request start.
-        if (vault.assertCurrentForDispatch) await vault.assertCurrentForDispatch(revision, signal);
-        else await vault.assertCurrent();
-        signal.throwIfAborted();
-        if (vault.revision !== revision) throw localEdit();
-      } catch (error) {
-        if (first && !signal.aborted) await save({ pending: { ...state.pending, dispatched: false } });
-        throw error;
+    async function dispatch(start, sendsBytes) {
+      const revision = await beforeSend();
+      if (start === undefined) return; // Preflight only.
+      if (typeof start !== 'function' || typeof sendsBytes !== 'boolean') throw new TypeError('Invalid journal dispatch.');
+      if (!globalThis.navigator?.locks) {
+        throw new JournalSyncError('SYNC_LOCK', 'This browser cannot coordinate uploads across tabs. Keep an encrypted backup and retry in an updated browser.');
       }
+      let response;
+      await withSyncSettings(vault.storageId ?? journalId, signal, async () => {
+        await verifySettings();
+        const first = sendsBytes && state.pending.dispatched === false;
+        if (first) await save({ pending: { ...state.pending, dispatched: true } });
+        function begin() {
+          signal.throwIfAborted();
+          if (vault.revision !== revision) throw localEdit();
+          response = Promise.resolve(start());
+          // The response can reject before the short locks finish releasing.
+          response.catch(() => {});
+        }
+        try {
+          if (vault.withCurrentForDispatch) await vault.withCurrentForDispatch(revision, signal, begin);
+          else {
+            await vault.assertCurrent();
+            begin();
+          }
+          if (!response) throw localEdit();
+        } catch (error) {
+          if (first && !response) {
+            // No bytes left this tab. Undo only this exact checkpoint, even
+            // if cancellation raced the final guard. Never overwrite a pause.
+            state = await persistence.write(state, { ...state, pending: { ...state.pending, dispatched: false } });
+          }
+          throw error;
+        }
+      });
+      return response;
     }
+    dispatch.supportsDispatch = true;
     for (const id of record.parents) {
       const parent = await api.journalFile(id);
       if (parent?.id !== id || parent.journalId !== journalId) throw missingVersion();
@@ -197,6 +235,7 @@ export async function reconcileJournal({
     if (vault.revision !== revision) throw localEdit();
     const id = await api.reserveJournalId();
     const record = { id, journalId, revision: snapshot.revision, parents, size: blob.size, sha256: await sha256(blob) };
+    if (state.superseded?.length) record.supersedes = state.superseded[0].id;
     await verify();
     if (vault.revision !== revision) throw localEdit();
     await save({ pending: { record, blob, fingerprint, localRevision: revision, dispatched: false } });
@@ -294,46 +333,20 @@ export async function reconcileJournal({
         // No write was started. Retain the original ancestry for the next edit.
         await save({ pending: null });
       } else {
-        // A 404 cannot disprove a timed-out commit. Publish the current
-        // journal on a separate root so other devices must review a late
-        // branch even when this device closes. Joining it to the old base
-        // would turn a deletion into an unchanged side of a three-way merge.
-        await save({ pending: null, mergeParents: [], superseded: [...(state.superseded ?? []), record] });
+        // A 404 cannot disprove a timed-out commit. Preserve the actual
+        // parents and publish a replacement even if we reverted to the base.
+        await save({ pending: null, superseded: [...(state.superseded ?? []), record] });
       }
     } else {
       await publishPending();
       graph = await inspectDrive();
     }
   }
-  async function recoverLateWrite() {
-    const late = state.superseded?.find(record => graph.files.has(record.id));
-    if (!late) return false;
-    checkVersion(graph.files.get(late.id), late);
-    const remaining = state.superseded.filter(record => record.id !== late.id);
-    // Another device may already have resolved these exact branches.
-    if (graph.heads.some(head => {
-      const history = ancestors(graph.files, head.id);
-      return history.has(state.head) && history.has(late.id);
-    })) {
-      await save({ superseded: remaining });
-      return false;
-    }
-    // The local journal already supersedes this device's old operation.
-    // Join only that exact version. Edits by other devices remain separate.
-    const parents = [state.head, state.equivalentHead].filter(Boolean);
-    if (parents.length === 2) {
-      await save({ mergeParents: parents });
-    } else {
-      await save({ mergeParents: [...parents, late.id],
-        superseded: remaining });
-    }
-    return true;
-  }
-  if (!state.mergeParents) await recoverLateWrite();
-  if (state.mergeParents) {
+  if (state.mergeParents || state.superseded?.length) {
     if (resolve) throw localEdit();
     if (!canUpload()) return { kind: 'draft' };
-    await upload(state.mergeParents, vault.revision);
+    const parents = state.mergeParents ?? [state.head, state.equivalentHead].filter(Boolean);
+    await upload(parents, vault.revision);
     return { kind: 'again' };
   }
   let revision = vault.revision;
@@ -364,14 +377,10 @@ export async function reconcileJournal({
     const parents = [state.head, state.equivalentHead].filter(Boolean);
     await upload(parents, revision);
     graph = await inspectDrive();
-    if (await recoverLateWrite()) return { kind: 'again' };
     revision = vault.revision;
   }
   if (revision !== state.revision) throw localEdit();
 
-  if (state.superseded?.length) {
-    throw new JournalSyncError('REQUEST_FAILED', 'Drive has not confirmed an earlier upload. Your latest changes are saved separately. Check again with Sync now.');
-  }
   let { heads, files } = graph;
   if (heads.length === 1) {
     if (resolve) throw localEdit();

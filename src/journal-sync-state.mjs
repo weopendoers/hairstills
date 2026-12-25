@@ -8,6 +8,14 @@ export class JournalSyncError extends Error {
   }
 }
 
+// Shared by consent changes and request initiation only. Transfer time,
+// local edits and retries must never delay a pause.
+export function withSyncSettings(storageId, signal, action) {
+  const locks = globalThis.navigator?.locks;
+  signal.throwIfAborted();
+  return locks ? locks.request('hair-stills-journal-settings-' + storageId, { signal }, action) : action();
+}
+
 export function checkpoint(id, database = globalThis.indexedDB) {
   async function transact(mode, action) {
     if (!database) throw new JournalSyncError('STORAGE', 'This browser cannot save journal sync progress.');
