@@ -218,7 +218,7 @@ export function mountCompare(root, ctx) {
   if (!evidence) ctx.snapshot = () => ({
     sessionIds: selection().sessions.map(session => session.id),
     views: selectedViews === null ? undefined : [...selectedViews],
-    mode: preferredMode, splitSessionId, timelineSessionId, zoom: zoom.state(),
+    mode: preferredMode, splitSessionId, timelineSessionId, zoom: zoom.state(), split: splitSlider.valueAsNumber,
   });
 
   const filters = el('div', 'compare-filters');
@@ -593,10 +593,13 @@ export function mountCompare(root, ctx) {
   viewAll.addEventListener('change', () => {
     selectedViews = viewAll.checked ? null : new Set();
     for (const checkbox of viewChoices.querySelectorAll('input')) checkbox.checked = viewAll.checked;
+    zoom.reset();
     renderResults();
   }, { signal });
   viewChoices.addEventListener('change', () => {
     selectedViews = new Set([...viewChoices.querySelectorAll('input:checked')].map((input) => input.dataset.view));
+    // The spot being looked at means nothing at another angle.
+    zoom.reset();
     renderResults();
   }, { signal });
   baselineSelect.addEventListener('change', async () => {
@@ -670,7 +673,7 @@ export function mountCompare(root, ctx) {
     photos.style.setProperty('--compare-split', percent + '%');
     splitSlider.setAttribute('aria-valuetext', Math.round(percent) + '% baseline');
   }
-  moveSplit(50);
+  moveSplit(options.split ?? 50);
   splitSlider.addEventListener('input', () => moveSplit(splitSlider.valueAsNumber), { signal });
   exportButton.addEventListener('click', () => {
     pause();

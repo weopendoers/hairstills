@@ -531,9 +531,11 @@ test('temporarily clearing angles or dates keeps the chosen mode and split posit
   slider.change(77, 'input');
   const choices = root.one('.compare-view-choices');
   const angle = choices.querySelectorAll('input').find(input => input.dataset.view === custom);
+  root.button('+').click();
   angle.checked = false;
   choices.dispatchEvent(new Event('change'));
   assert.ok(mode.hidden && root.button('Export').disabled);
+  assert.equal(root.one('.compare-results').style['--zoom'], '1');
   angle.checked = true;
   choices.dispatchEvent(new Event('change'));
   assert.equal(mode.value, 'split');
@@ -725,6 +727,7 @@ test('opening Compare again resumes the last view until a check-in is added or a
   const { root, ctx, cleanup, journal } = fixture(t, { sessionIds: ['jan', 'apr'], views: ['crown'] });
   root.one('select').change('stacked');
   root.button('+').click();
+  root.one('.compare-split-control').one('input').change(72, 'input');
   cleanup();
   const reopen = options => {
     delete ctx.snapshot;
@@ -735,6 +738,7 @@ test('opening Compare again resumes the last view until a check-in is added or a
   assert.ok(root.button('Dates · 2') && root.button('Angles · 1'));
   assert.equal(root.one('select').value, 'stacked');
   assert.equal(root.one('.compare-results').style['--zoom'], '1.5');
+  assert.equal(root.one('.compare-results').style['--compare-split'], '72%');
   release();
   release = reopen({ sessionIds: ids, views: [custom] });
   assert.ok(root.button('Dates · 3'));

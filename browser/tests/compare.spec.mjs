@@ -249,3 +249,15 @@ test('the whole split photo and its alignment fit a desktop screen', async ({ pa
   await expect(page.locator('.compare-split-stage').first()).toBeInViewport({ ratio: 1 });
   await expect(page.locator('.compare-alignment summary').first()).toBeInViewport({ ratio: 1 });
 });
+
+test('returning to the full photo keeps the place on the page', async ({ page }) => {
+  await openPair(page);
+  const results = page.locator('.compare-results');
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  await results.locator('.compare-angle').nth(2).evaluate(node => node.scrollIntoView({ block: 'center' }));
+  const before = await page.evaluate(() => scrollY);
+  expect(before).toBeGreaterThan(200);
+  await page.getByRole('button', { name: 'Full photo' }).click();
+  expect(await zoomLevel(results)).toBe(1);
+  expect(await page.evaluate(() => scrollY)).toBeCloseTo(before, 0);
+});

@@ -188,7 +188,8 @@ export function photoZoom(surface, { frameOf, drag, swipe, wheel = false, onUse 
   into.addEventListener('click', () => { if (scale < maxScale) step(scale * buttonStep); }, { signal });
   full.addEventListener('click', () => {
     step(1);
-    into.focus();
+    // The bar stops floating at full size and may be far up the page.
+    into.focus({ preventScroll: true });
   }, { signal });
 
   // Returns whether the key belonged to the photo.
