@@ -1,14 +1,27 @@
 # Settings and data controls
 
-Settings groups the controls under **Journal**, **AI** and **App**. On a phone, choose a section and use **Back to Settings** or Escape to return to the list. On wider screens, the list stays beside the details. Use Tab, arrow keys, Home or End in the list and Enter or Space to open a section. Escape closes Settings on desktop and from the phone list. Use the close button to return directly from any panel.
+Settings has four groups. Each task has one home, and sections do not link to each other.
 
-**Check-in reminders** sets the interval shown in Journal for this browser. Open **About Hair Stills** for the version, release notes and privacy links. **Provider & model**, **Usage & cost** and **Review before sending** explain how to [use AI](ai.md) and check possible charges.
+| Group | Sections |
+| --- | --- |
+| Data & backup | Storage & sync, Backups & export, Delete data |
+| Access & privacy | Journal access, Who can see your data, Activity log |
+| AI | Provider & model, Review before sending, Usage & cost, Chat history |
+| App | Check-in reminders, About & updates |
+
+On a phone, choose a section and use **Back to Settings** or Escape to return to the list. On wider screens, the list stays beside the details. Use Tab, arrow keys, Home or End in the list and Enter or Space to open a section. Escape closes Settings on desktop and from the phone list. Use the close button to return directly from any panel.
+
+**Check-in reminders** sets the interval for this browser and shows the next date, counted from the latest check-in. **About & updates** holds the version, release notes, update checks and installation help. **Provider & model**, **Usage & cost** and **Review before sending** explain how to [use AI](ai.md) and check possible charges.
+
+The sample lists only Photo quality, Export photos and About & updates, plus **Exit sample**. Everything else needs a personal journal. Controls that only affect a synced journal, such as the local photo size and the Drive sync limit, appear when Drive is available or sync is on.
 
 ## Review before sending
 
-By default, Hair Stills asks every time. Select **Don’t ask again** during a review and send to skip future reviews for that action. Text chat, chat with photos and photo analysis (including follow-ups) have separate choices. Canceling leaves your choice unchanged. Under **Settings → AI → Review before sending**, choose **Ask again** beside any action to restore its prompt.
+**Settings → AI → Review before sending** has one switch each for text chat, chat with photos, and photo analysis with its follow-ups. All start on, so Hair Stills asks every time. Turning one off sends that kind of request straight to OpenAI when you tap Send, after stating that it may cost money. Changing a switch never sends anything.
 
-Direct sending requires a session or saved key. With a one-time key you still need to enter it during review. An explicit send starts each request and API charges may apply. Choose **Preview** in Chat or **Prepare photo preview** in analysis to check or change one request. The browser stores a random preference ID per action and journal. It stays out of backups, sync and exports. Clearing browser data resets the choices.
+**Don’t ask again** in a review changes the same stored choice when you send. Canceling the review leaves it unchanged. Direct sending requires a session or saved key. With a one-time key you still see the review. Choose **Preview** in Chat or **Prepare photo preview** in analysis to check or change one request.
+
+The browser stores a random preference ID per action and journal. It stays out of backups, sync and exports. Clearing browser data resets the choices.
 
 ## Keep a recoverable copy
 
@@ -54,15 +67,15 @@ For a length change, filter observations to metric `32` and the same view. Join 
 
 ## Privacy and deletion
 
-**Privacy center** shows data destinations and the latest Settings receipts for this unlocked session. These receipts stay in memory and omit filenames, accounts and record content. Locking ends access to them. A new verification replaces the previous result, including when the new file fails verification. Counts describe the checked file. They can differ from your open journal.
+**Who can see your data** lists every place photos and notes can be: this device, Google Drive in its current state, files you save, OpenAI and OpenDoers. The optional [Activity log](private-data.md) is the only activity record. Backups and Delete data also show the result of their latest action until you lock. Those results omit filenames, accounts and record content. A new verification replaces the previous result, including when the new file fails verification. Counts describe the checked file. They can differ from your open journal.
 
-Delete individual check-ins in Journal. To remove all saved reviews or all entries, review the scope in Privacy center and confirm or cancel. Deleting all entries also clears the draft, earlier photos, events, observations and pinned baseline. Access, custom angles and other preferences remain. A newer journal revision requires another review. Deletions can sync. Earlier Drive versions, exported files, backups and provider-held copies require separate attention. Follow the guidance in **Remove copies when leaving Hair Stills**.
+Delete individual check-ins in Journal. To remove all saved reviews or all entries, open **Delete data**, review the scope and confirm or cancel. Deleting all entries also clears the draft, earlier photos, events, observations and pinned baseline. Access, custom angles and other preferences remain. A newer journal revision requires another review. Deletions can sync. Earlier Drive versions, exported files, backups and provider-held copies require separate attention. Follow the guidance in **Remove every copy when leaving Hair Stills**.
 
 ## Shell integration
 
-The shell imports `mountSettings(root, ctx)` from [settings.mjs](../src/settings.mjs) and links [settings.css](../src/settings.css) after the base styles. Call the returned synchronous cleanup on navigation. The normal [view context](integration.md) supplies journal access and navigation. Pass `closeSettings()`, `privacy()`, `vault`, `settled()`, `lock()`, `checkUpdate()`, `updateNow()`, `whatsNew()`, `getUpdates()` and `refreshUpdates()`. Include `settingsBusy(account?.vault)` in the update guard alongside pending saves. The shell retains ownership of update status and the update banner.
+The shell imports `mountSettings(root, ctx)` from [settings.mjs](../src/settings.mjs) and links [settings.css](../src/settings.css) after the base styles. Call the returned synchronous cleanup on navigation. The normal [view context](integration.md) supplies journal access and navigation. Pass `closeSettings()`, `vault`, `settled()`, `lock()`, `checkUpdate()`, `updateNow()`, `whatsNew()`, `getUpdates()` and `refreshUpdates()`. Include `settingsBusy(account?.vault)` in the update guard alongside pending saves. The shell retains ownership of update status and the update banner.
 
-Set `ctx.options.section` to `storage`, `backups`, `privacy`, `access`, `reminders`, `ai`, `usage`, `review`, `updates` or `about` for direct entry. Personal sections require `openAccess(root)` and `openAISettings(root)`. The shell can also provide `openBackupImport(root)` and `openPrivateData(root)`. Each receives its own empty element and can return synchronous cleanup. Settings invokes cleanup when switching sections as well as when leaving. The required `logOut()` and optional `switchAccount()` handle their own navigation guards like `lock()`. The sample skips all personal callbacks and storage operations.
+Set `ctx.options.section` to `storage`, `backups`, `delete`, `access`, `privacy`, `activity`, `ai`, `review`, `usage`, `chats`, `reminders` or `updates` for direct entry. `about` still opens `updates`. Personal sections require `openAccess(root)` and `openAISettings(root)`. The shell can also provide `openBackupImport(root)`. Each receives its own empty element and can return synchronous cleanup. Settings mounts the [private lists and usage](private-data.md) from `ctx.privateData`. It invokes cleanup when switching sections as well as when leaving. The required `logOut()` and optional `switchAccount()` handle their own navigation guards like `lock()`. The sample accepts only `storage`, `backups` and `updates`. Any other section opens the list on a phone or the first section on desktop. It skips all personal callbacks and storage operations.
 
 After a successful import, call `ctx.go('settings', { section: 'backups' })` to remount the section with the committed counts and a fresh download snapshot. Later changes still invalidate that snapshot.
 
