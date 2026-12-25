@@ -53,7 +53,7 @@
 .capture-details .capture-optional { margin-top: -4px; }
 .capture-first-hint { text-align: center; margin-top: 10px; }
 
-.capture-layout :is(button, input, select, textarea, summary, h2) {
+.capture-layout :is(button, input, select, textarea, summary) {
   scroll-margin-bottom: 9rem;
   overflow-wrap: anywhere;
 }

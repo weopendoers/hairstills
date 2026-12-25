@@ -2002,9 +2002,12 @@ export function mountCapture(root, ctx) {
     refreshFooter()
     // The save bar can cover the fields that were just opened.
     const crowded = detailsPanel.getBoundingClientRect?.().top > innerHeight / 2
-    if (detailsPanel.open && crowded && !detailsBody.contains(document.activeElement)) {
-      detailsPanel.scrollIntoView({ block: "start" })
-    }
+    // Wait out a double tap so the second one cannot land on a save button.
+    if (detailsPanel.open && crowded) setTimeout(() => {
+      if (working() && detailsPanel.open && !detailsBody.contains(document.activeElement)) {
+        detailsPanel.scrollIntoView({ block: "start" })
+      }
+    }, 350)
   }, listenerOptions)
   form.addEventListener("submit", event => {
     event.preventDefault()

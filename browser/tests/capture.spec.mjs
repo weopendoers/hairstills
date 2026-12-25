@@ -157,7 +157,10 @@ test('adds a sample photo without moving the page or repeating the action', asyn
   await expect(page.getByAltText('Front photo')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'New check-in' })).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole('button', { name: 'Add sample photo' })).toBeHidden();
-  await page.getByText('Add length or notes').click();
+  const details = page.locator('.capture-details');
+  await details.locator('> summary').dblclick({ delay: 40 });
+  await expect(page).toHaveTitle('Hair Stills · Capture');
+  if (await details.getAttribute('open') === null) await page.getByText('Add length or notes').click();
   await expect(page.getByLabel('Date', { exact: true })).toBeInViewport({ ratio: 1 });
   await page.locator('summary', { hasText: 'Discard draft' }).dblclick({ delay: 40 });
   await expect(page).toHaveTitle('Hair Stills · Capture');
