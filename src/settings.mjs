@@ -1,4 +1,5 @@
 import { GOOGLE_CLIENT_ID } from './config.mjs'
+import { aiSummary } from './ai-settings.mjs'
 import { APP_VERSION } from './update.mjs'
 import { today } from './shared.mjs'
 import { estimateStorage } from './storage-estimate.mjs'
@@ -331,7 +332,7 @@ function privacyDetails(root, ctx, show, signal, summaries) {
       block('Google Drive', mode, hint('Sync sends encrypted saved data, including photos. Google can see file sizes, identifiers and upload times. Older versions can retain deleted entries. Drafts stay here until saved or discarded.'),
         button('Storage & sync', () => show('storage'))),
       block('Exports', hint('Exported JPEGs, JSON and CSV are readable outside the journal. Anyone with access to the destination can open them.')),
-      block('Optional AI', hint('Review the recipient, selected copies, context and possible charges before sending. Provider retention may apply. Manual use needs no AI account.'),
+      block('Optional AI', hint('Review the recipient, selected copies, context and possible charges before sending. Provider retention may apply. Manual use needs no AI account. Clear a saved key separately in AI settings.'),
         button('Review AI settings', () => show('ai'))), policy),
     disclosure('Recent Settings activity', hint('Latest download requests, verification and deletion in this unlocked session only.'), recent),
     block('Manage your data', hint('Delete individual check-ins in Journal. Review earlier photo versions in Trends.'), management,
@@ -492,7 +493,6 @@ export function mountSettings(root, ctx) {
 
   function summaries() {
     const updates = ctx.getUpdates()
-    const reportCount = sample ? 0 : ctx.get().reports.length
     const verification = sample ? null : receipts.get(ctx.vault)?.get('verification')
     const labels = {
       storage: sample ? 'Sample in memory' : storageMode(ctx),
@@ -500,11 +500,13 @@ export function mountSettings(root, ctx) {
         verification.ok ? 'File checked this session' : 'Verification failed',
       access: sample ? 'Exit to open your journal' : 'Unlocked here',
       privacy: sample ? 'Sample only' : 'Data use & deletion',
-      ai: sample ? 'Unavailable in sample' : reportCount + (reportCount === 1 ? ' saved review' : ' saved reviews'),
+      ai: sample ? 'Unavailable in sample' : aiSummary(ctx),
       updates: updates.ready ? 'Update available' : APP_VERSION + (updates.offlineReady ? ' · Offline ready' : ''),
     }
     for (const [id, { summary }] of rows) summary.textContent = labels[id]
   }
+
+  ctx.aiSession?.readAI?.()?.events.addEventListener('change', summaries, { signal })
 
   function disposePanel() {
     controller?.abort()

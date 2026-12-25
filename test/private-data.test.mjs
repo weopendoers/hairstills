@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { aiSummary, clearAISession, mountAISettings, prepareAI, reviewControls } from '../src/ai-settings.mjs'
+import { all, mountScreen, withText } from './ai-fixture.mjs'
 import { createPrivateData, mountPrivateData } from '../src/private-data.mjs'
 
 // One serialized database per journal. Stage writes so aborts roll back.
@@ -570,4 +572,120 @@ test('a late consent read cannot undo a more recent choice observed by this tab'
   block.resume()
   await assert.rejects(old, { code: 'CHANGED' })
   assert.equal(await first.record('sync'), true)
+})
+
+const projectMarker = () => 'sk-' + crypto.randomUUID()
+async function keySettings(t, privateData) {
+  const ctx = { aiSession: {}, privateData, demo: false }
+  await prepareAI(ctx)
+  const { root, cleanup } = mountScreen(t, mountAISettings, ctx)
+  const state = ctx.aiSession.readAI()
+  const input = all(root, node => node.type === 'password')[0]
+  const click = label => withText(root, 'button', label).click()
+  return { ctx, state, root, cleanup, input, click }
+}
+
+test('device key is explicit, encrypted, journal scoped and cleared independently of model defaults', async t => {
+  const { first, tab, stored } = await setup(t)
+  const { ctx, input, click, state, root, cleanup } = await keySettings(t, first)
+  assert.equal(stored().size, 0)
+  const marker = projectMarker()
+  input.value = marker
+  click('Use until lock')
+  const [model, effort] = all(root, node => node.tag === 'select')
+  model.value = 'gpt-6-luna'
+  effort.value = 'high'
+  for (const field of [model, effort]) field.dispatchEvent(new Event('change'))
+  await state.defaultsWrite
+  assert.equal((await first.aiKey.read()).value, null)
+  assert.deepEqual((await first.aiDefaults.read()).value, { model: model.value, effort: effort.value })
+  click('Save on this device')
+  await state.saving
+  assert.equal(input.value, '')
+  assert.match(aiSummary(ctx), /Key saved here · GPT 6 Luna/)
+  assert.equal(JSON.stringify(ctx.aiSession), '{}')
+  for (const row of stored().values()) {
+    assert.deepEqual(Object.keys(row).sort(), ['blob', 'revision'])
+    assert.ok(!(await row.blob.text()).includes(marker))
+  }
+  cleanup()
+  first.lock()
+  clearAISession(ctx.aiSession)
+  assert.equal(state.key, undefined)
+  assert.equal((await tab('other').aiKey.read()).value, null)
+  assert.equal((await tab('fictional', 'other-profile').aiKey.read()).value, null)
+  const reopened = await keySettings(t, tab())
+  assert.equal(reopened.state.key === marker, true)
+  assert.equal(reopened.state.model, model.value)
+  assert.equal(reopened.state.effort, effort.value)
+  const controls = reviewControls(reopened.ctx, reopened.state, 250, () => {}, () => {})
+  assert.equal(controls.ready(), true)
+  assert.equal(await controls.dispatch(async () => controls.take() === marker), true)
+  controls.changeKey()
+  assert.equal(controls.ready(), false)
+  const substitute = projectMarker()
+  all(controls.node, node => node.type === 'password')[0].value = substitute
+  assert.equal(controls.take() === substitute, true)
+  assert.equal(controls.ready(), false)
+  controls.dispose()
+  assert.equal(reopened.state.key === marker, true)
+  reopened.click('Clear key')
+  await reopened.state.saving
+  assert.equal(reopened.state.key, undefined)
+  const last = await keySettings(t, tab())
+  assert.equal(last.state.key, undefined)
+  assert.equal(last.state.model, model.value)
+  assert.equal(last.state.effort, effort.value)
+})
+
+test('revoking a saved key blocks another tab at dispatch, even without a broadcast', async t => {
+  const { first, second } = await setup(t)
+  const revision = await first.aiKey.save(null, projectMarker())
+  const { ctx, state } = await keySettings(t, second)
+  const controls = reviewControls(ctx, state, 100, () => {}, () => {})
+  assert.equal(controls.ready(), true)
+  const late = pause(second.vault, 'sealPrivate')
+  const write = second.aiKey.save(revision, projectMarker())
+  await late.waiting
+  await first.aiKey.save(revision, null)
+  late.resume()
+  await assert.rejects(write, { code: 'CHANGED' })
+  let calls = 0
+  await assert.rejects(controls.dispatch(async () => { calls++ }), /verify the saved key/)
+  assert.equal(calls, 0)
+  assert.equal(state.key, undefined)
+  assert.equal(controls.ready(), false)
+  assert.equal((await second.aiKey.read()).value, null)
+  controls.dispose()
+})
+
+test('damaged or locked storage never enables a saved key and failed saves keep editable input', async t => {
+  const { first, second, db, stored } = await setup(t)
+  const { state, input, click } = await keySettings(t, first)
+  const marker = projectMarker()
+  input.value = marker
+  db.fail = true
+  click('Save on this device')
+  await state.saving
+  assert.equal(state.key, undefined)
+  assert.equal(input.value === marker, true)
+  db.fail = false
+  click('Save on this device')
+  await state.saving
+  const late = pause(second.vault, 'openPrivate')
+  const ctx = { aiSession: {}, demo: false, privateData: second }
+  const read = prepareAI(ctx)
+  await late.waiting
+  second.lock()
+  clearAISession(ctx.aiSession)
+  late.resume()
+  await read
+  assert.deepEqual(ctx.aiSession, {})
+  stored().get('ai-key').blob = new Blob(['damaged'])
+  const damaged = await keySettings(t, first)
+  assert.equal(damaged.state.key, undefined)
+  assert.equal(damaged.state.keyDamaged, true)
+  damaged.click('Clear key')
+  await damaged.state.saving
+  assert.equal((await first.aiKey.read()).value, null)
 })

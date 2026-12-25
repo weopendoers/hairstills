@@ -13,7 +13,7 @@ import {mountCapture} from './capture.mjs'
 import {mountCompare} from './compare.mjs'
 import {createPrivateData,mountPrivateData} from './private-data.mjs'
 import {mountChat} from './chat.mjs'
-import {mountAISettings,clearAISession} from './ai-settings.mjs'
+import {mountAISettings,clearAISession,prepareAI} from './ai-settings.mjs'
 import {mountSettings,settingsBusy} from './settings.mjs'
 import {mountBackupImport} from './backup-import.mjs'
 import {mountAI} from './ai.mjs'
@@ -132,7 +132,7 @@ byId('privacy').onclick=()=>message('Your photos and data',
   '<p>Keep your password. Google and OpenDoers cannot reset it. Clearing site data, changing the web address or losing this device can make the journal unavailable. Keep an encrypted backup elsewhere.</p>'+
   '<p>Optional journal sync stores encrypted journal versions in your Google Drive. They can include saved photos, notes and reviews. Drafts stay in this browser until saved or discarded. Your journal password unlocks them. Deletions sync to other devices, and older Drive versions can still contain deleted data.</p>'+
   '<p>Photo exports make readable JPEG copies in the destination you choose. Deleting a check-in leaves separately exported files and downloaded backups in place.</p>'+
-  '<p>Optional AI sends only the reviewed selection to OpenAI using your own key. Charges and provider retention can apply. The key stays in memory for this session. Chat shares your question and chosen context. Optional saved text and activity stay encrypted in this browser, outside backups and sync. Manage them in Privacy center.</p>'+
+  '<p>Optional AI sends only the reviewed selection to OpenAI using your own key. Charges and provider retention can apply. Use your key once, until lock or encrypted in this browser. Manage it in AI settings. Chat shares your question and chosen context. Optional saved text and activity stay encrypted in this browser, outside backups and sync. Manage them in Privacy center.</p>'+
   '<p>For personal observation. For sudden hair loss, painful or inflamed skin, seek professional care.</p>')
 function header(page){
   if(!page)document.title='Hair Stills · Photo journal'
@@ -595,7 +595,15 @@ function showPage(page,options){
   const outlet=document.createElement('div')
   main.append(outlet)
   const mount={overview:current.store.get().sessions.length?(root,context)=>mountOverview(root,context,icon):mountJournal,journal:mountJournal,capture:mountCapture,compare:mountCompare,chat:mountChat,ai:mountAI,drive:mountDrive,sync:mountSync,settings:mountSettings,insights:mountInsights}[page]
-  cleanup=mount(outlet,ctx)
+  if(!ctx.demo&&['settings','chat','ai'].includes(page)){
+    outlet.textContent='Opening…'
+    void prepareAI(ctx).then(()=>{
+      if(signal.aborted)return
+      outlet.replaceChildren()
+      cleanup=mount(outlet,ctx)
+      renderUpdates()
+    })
+  }else cleanup=mount(outlet,ctx)
   renderJournalNotice()
   renderUpdates()
   main.focus({preventScroll:true})

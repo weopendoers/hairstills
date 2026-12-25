@@ -57,7 +57,7 @@ export function createPrivateData(vault, signal) {
   try {
     channel = new BroadcastChannel(name)
     channel.onmessage = ({ data }) => {
-      if (data === 'activity' || data === 'chats') events.dispatchEvent(new Event(data))
+      if (data === 'activity' || data === 'chats' || data === 'ai-key') events.dispatchEvent(new Event(data))
     }
   } catch { /* Cross-tab notifications are optional. Transactions guard every write. */ }
   signal.addEventListener('abort', () => {
@@ -111,6 +111,38 @@ export function createPrivateData(vault, signal) {
       if ((current === undefined ? null : current?.revision) !== expected) throw changed()
       return visit?.(store)
     })
+  }
+
+  // AI settings never enter the journal manifest or history export. Separate
+  // revisions keep a delayed model change from writing a cleared key back.
+  function privateSetting(kind) {
+    return {
+      async read() {
+        const row = await transact(kind, 'readonly', value => value)
+        if (row === undefined) return { revision: null, value: null }
+        const revision = row?.revision
+        let value
+        try {
+          if (!uuid(revision) || !(row.blob instanceof Blob) || row.blob.size > 4096) throw unavailable()
+          value = await vault.openPrivate(kind + '/' + revision, row.blob)
+        } catch {
+          check()
+          return { revision, damaged: true }
+        }
+        await compare(kind, revision, 'readonly')
+        return { revision, value }
+      },
+      async save(expected, value) {
+        check()
+        const revision = crypto.randomUUID()
+        const blob = await vault.sealPrivate(kind + '/' + revision, value)
+        await compare(kind, expected, 'readwrite', store => store.put({ revision, blob }, kind))
+        if (kind === 'ai-key') {
+          try { channel?.postMessage(kind) } catch { /* Dispatch checks the revision too. */ }
+        }
+        return revision
+      },
+    }
   }
 
   // Cache only authenticated consent, never rows. A slow read must not
@@ -245,6 +277,24 @@ export function createPrivateData(vault, signal) {
 
   return {
     signal, events, record, beginChat, exportHistory,
+    aiDefaults: privateSetting('ai-defaults'),
+    aiKey: privateSetting('ai-key'),
+    async dispatchWithKey(revision, start) {
+      // Begin synchronously during the final read, before a competing write
+      // can commit. Never retry a provider request if the transaction fails.
+      if (!uuid(revision)) throw changed()
+      let request
+      try {
+        await compare('ai-key', revision, 'readonly', () => {
+          request = Promise.resolve(start())
+          // The request can reject before the read transaction completes.
+          request.catch(() => {})
+        })
+      } catch (error) {
+        if (!request) throw error
+      }
+      return request
+    },
     activity: async () => ({ ...await list('activity'), missed }),
     history: () => list('chats'),
     setActivity: (enabled, revision) => change('activity', revision, state => {

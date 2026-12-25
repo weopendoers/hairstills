@@ -63,7 +63,9 @@ Each field must be nonblank plain text up to 32,000 UTF-16 code units. The write
 
 ## Storage and verification
 
-[Storage](../src/private-data-store.mjs) uses IndexedDB database `hair-stills-private-v1-<storageId>`, store `local`, keys `activity` and `chats`. Vaults without a storage ID fall back to the journal ID. Each entry contains a random revision and an authenticated encrypted Blob. Preferences and consent generations are encrypted with the list. Browser storage can reveal the database name, which lists exist and approximate ciphertext sizes. The database is separate from the vault. A future journal removal or key rotation flow should account for this database before discarding access to the old key.
+[Storage](../src/private-data-store.mjs) uses IndexedDB database `hair-stills-private-v1-<storageId>`, store `local`, keys `activity`, `chats`, `ai-defaults` and `ai-key`. Vaults without a storage ID fall back to the journal ID. Each entry contains a random revision and an authenticated encrypted Blob. Preferences and consent generations are encrypted with the list. Browser storage can reveal the database name, which lists exist and approximate ciphertext sizes. The database is separate from the vault. A future journal removal or key rotation flow should account for this database before discarding access to the old key.
+
+[AI settings](ai.md) uses independent encrypted records for model defaults and an optional saved key. A session key never enters the defaults record. Clearing a saved key replaces it with an encrypted null and a new revision. The request begins during a final revision check so a previous tab cannot reuse the key after a clear commits. This check also works without BroadcastChannel. History and activity operations stay separate.
 
 Both lists retain the newest event minutes, independent of storage delays. Chat uses the minute of the send, even if the reply arrives much later. Within a minute, the last committed entry comes first. An older entry outside the current limit is discarded before writing.
 
