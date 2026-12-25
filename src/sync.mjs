@@ -708,7 +708,7 @@ export function mountGoogleStart(root,{
       if(!current.length&&!snapshots.length){
         content.append(hint('No recoverable encrypted journals were found.'))
       }else{
-        content.append(hint('Restore a separate journal in empty browser-only storage. Sync starts off. Enabling it later can reconnect this copy to the same Drive history.'))
+        content.append(hint('Restore a separate copy on this device. Your other journals stay unchanged. Sync starts off. Enabling it later can reconnect this copy to the same Drive history.'))
         showForm([...current,...snapshots].sort(latest),true)
       }
       return

@@ -760,6 +760,28 @@ test('only the matching, uncancelled navigation can commit a prepared switch', a
   assert.equal((await message(second, 'status')).current.id, offered.id);
 });
 
+test('only an unchanged background window can stay open during a same-version fix', async t => {
+  for (const legacy of [false, true]) {
+    const { scope, second, offered, current, message } = await pair(t, legacy);
+    await second.lifecycle('activate');
+    const main = { type: 'window', url: scope, id: 'main', visibilityState: 'visible' };
+    const idle = { ...main, id: 'idle', visibilityState: 'hidden', focused: false };
+    let checks = 0;
+    const changes = () => [main, ++checks === 1 ? idle : { ...idle, visibilityState: 'visible' }];
+    for (const other of [changes, { ...idle, focused: true }, { ...idle, id: 'new' }, idle]) {
+      const attempt = crypto.randomUUID();
+      const action = { type: 'hair-stills-activate', id: offered.id, attempt };
+      assert.deepEqual(await second.activateFrom(main, [main, idle], action), [legacy ? 'other-tabs' : 'reload']);
+      await second.request('./?hs-switch=' + attempt, { mode: 'navigate', clients: other === changes ? changes : [main, other] });
+      const expected = other === idle && !legacy ? offered : current;
+      assert.equal((await message(second, 'status')).current.id, expected.id);
+    }
+    if (!legacy) assert.deepEqual(await second.activateFrom(main, [main, idle], {
+      type: 'hair-stills-rollback', id: current.id, attempt: crypto.randomUUID(),
+    }), ['other-tabs']);
+  }
+});
+
 test('a confirmed reload can replace its sole source when replacesClientId is unavailable', async t => {
   const { second, message, current, offered, nextCode, attempt, env } = await pair(t);
   env.goOffline();

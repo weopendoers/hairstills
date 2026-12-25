@@ -1,4 +1,4 @@
-import {vaultDatabase} from './accounts.mjs'
+import {recoverySlot,vaultDatabase} from './accounts.mjs'
 import {mountPassword} from './access.mjs'
 import {returnGoogle,openSelection as openDriveSelection} from './google.mjs'
 import {deviceAvailable} from './passkey.mjs'
@@ -208,7 +208,7 @@ function gate(mode=existing?'unlock':'home',connection=null,resumeSync=false){
     '<label>Password<input type="password" autocomplete="current-password" id="password" required minlength="6" maxlength="256" autocapitalize="off" spellcheck="false"></label>'+
     '<p class="problem" role="alert" id="problem" hidden></p><button class="primary">'+(importing?'Restore backup':'Unlock journal')+'</button></form>'+
     '<details><summary>Need help unlocking?</summary><p class="hint">Enter the password you saved for this journal. Google can find your files but can’t reset your password. If you set up a passkey, try it on that device.</p></details>')+
-    (profile.slot&&connection&&!resumeSync?'<button class="quiet" id="drive-copy" hidden>Restore a separate copy from Drive</button>':'')+
+    (connection&&!resumeSync?'<button class="quiet" id="drive-copy" hidden>Restore a separate copy from Drive</button>':'')+
     (existing?'<button class="quiet" id="sample">Explore the sample journal</button>'+
       (profile.slot&&!connection?'<button class="quiet" id="original">Open browser-only storage</button>':'')+
       (connection?'<button class="quiet" id="back">Disconnect and go back</button>':''):
@@ -238,12 +238,19 @@ function gate(mode=existing?'unlock':'home',connection=null,resumeSync=false){
   }
   const copy=byId('drive-copy')
   if(copy){
-    exists({}).then(saved=>{if(!viewSignal.aborted&&!saved)copy.hidden=false}).catch(()=>{})
-    copy.onclick=()=>attempt(async()=>{
-      if(await exists({}))return notify('Browser-only storage already has a journal.')
-      viewSignal.throwIfAborted()
-      googleStart(connection,true)
-    })
+    recoverySlot(connection.accountId).then(async slot=>{
+      const target={slot}
+      const saved=await exists(target)
+      if(viewSignal.aborted)return
+      if(saved)copy.textContent='Open recovered copy'
+      copy.hidden=false
+      copy.onclick=()=>attempt(async()=>{
+        if(!saved)return googleStart(connection,target)
+        profile=target
+        existing=true
+        gate('unlock')
+      })
+    }).catch(()=>{if(!viewSignal.aborted)notify('Could not check recovery storage.')})
   }
   if(byId('device')&&!signedOut(profile)&&vaultStore.hasDeviceUnlock){
     const signal=controller.signal, button=byId('device')
@@ -328,7 +335,7 @@ function restoreSelection(){
   existing=priorGoogleSelection.existing
   priorGoogleSelection=null
 }
-function googleStart(returned,copyOnly=false){
+function googleStart(returned,copyTarget=null){
   priorGoogleSelection={profile,existing}
   clearView()
   activeView={gate:'google'}
@@ -336,12 +343,13 @@ function googleStart(returned,copyOnly=false){
   const signal=controller.signal
   const outlet=document.createElement('div')
   main.append(outlet)
-  let target={}
+  const copyOnly=!!copyTarget
+  let target=copyTarget??{}
   cleanup=mountGoogleStart(outlet,{
     signal,autoStart:true,returned,copyOnly,
     async onAccount(connection,pending){
-      // Recovery writes only to an empty browser-only slot. The normal
-      // account journal and its Drive settings stay untouched.
+      // An isolated restore never claims the account or browser-only journal.
+      // The vault also rejects competing restores at commit time.
       if(copyOnly)return false
       const selection=await chooseProfile(connection,{exists,originalId:vaultStore.originalId,checkpoint})
       pending.throwIfAborted()

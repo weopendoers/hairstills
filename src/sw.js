@@ -152,6 +152,10 @@ function appWindow(client) {
   return url.href === scope || url.href === indexURL;
 }
 
+function background(client) {
+  return client.visibilityState === 'hidden' && client.focused === false;
+}
+
 async function windowsInScope() {
   return (await self.clients.matchAll({ type: 'window', includeUncontrolled: true }))
     .filter(client => client.url.startsWith(scope));
@@ -188,7 +192,7 @@ async function handleMessage(data, source) {
     if (state !== initialSelection) return data.type === 'hair-stills-install-info' ? { first: false } : 'unavailable';
     if (data.type === 'hair-stills-install') await verify(offered);
     const apps = (await windowsInScope()).filter(appWindow);
-    const hidden = apps.filter(c => c.visibilityState === 'hidden' && c.focused === false).length;
+    const hidden = apps.filter(background).length;
     const visible = apps.length - hidden;
     if (data.type === 'hair-stills-install-info') return { first: true, version: manifest.appVersion, hidden, visible };
     if (visible) return 'other-tabs';
@@ -202,17 +206,25 @@ async function handleMessage(data, source) {
   try { await verify(target); }
   catch { return 'damaged'; }
   const windows = await windowsInScope();
+  // A browser can retain a hidden client after all exposed tabs close.
+  // Only a same-version, same-format forward fix can keep those clients.
+  // Remember exactly which ones were already in the background.
+  const compatible = !rollback && source.visibilityState === 'visible' && appWindow(source) &&
+    state.current.manifest.compatibility === manifest.compatibility &&
+    state.current.manifest.appVersion === manifest.appVersion;
+  const idle = new Set(compatible ? windows.filter(c => c.id !== source.id && background(c)).map(c => c.id) : []);
+  const active = windows.filter(c => !idle.has(c.id));
   // A waiting worker can omit its messaging client from matchAll. Only
   // the first upgrade predates a saved selection and reload proof. Count
   // the actual sender once and exclude standalone privacy and text pages.
   if (!state.worker && data.type === 'hair-stills-activate' && data.id === undefined) {
     if (!appWindow(source)) return 'unavailable';
     if (windows.some(client => client.id !== source.id && appWindow(client))) return 'other-tabs';
-  } else if (windows.length !== 1 || windows[0].id !== source.id) return 'other-tabs';
+  } else if (active.length !== 1 || active[0].id !== source.id) return 'other-tabs';
 
   if (state.worker) {
     if (typeof data.attempt !== 'string' || !/^[a-f0-9-]{36}$/.test(data.attempt)) return 'unavailable';
-    prepared = { source: source.id, attempt: data.attempt, from: state.current.version,
+    prepared = { source: source.id, idle, attempt: data.attempt, from: state.current.version,
       id: target.version, expires: Date.now() + 30000 };
   }
   if (state.worker !== version) {
@@ -284,16 +296,22 @@ async function navigate(event) {
   let target = current;
   // Some browsers omit replacesClientId while still listing the outgoing window.
   // Only the exact sender may stand in for that missing ID on a confirmed switch.
+  const switching = plan && windows.filter(c => !plan.idle.has(c.id) || !background(c));
   const sameSource = plan && (event.replacesClientId
-    ? alone && event.replacesClientId === plan.source
+    ? event.replacesClientId === plan.source &&
+      switching.every(c => c.id === plan.source || c.id === event.resultingClientId)
     : (!event.clientId || event.clientId === plan.source) &&
-      windows.length === 1 && windows[0].id === plan.source);
+      switching.length === 1 && switching[0].id === plan.source);
   if (sameSource && plan.expires > Date.now() && plan.from === current.version &&
       params.get('hs-switch') === plan.attempt) {
     if (plan.id === version) target = offered;
     else if (plan.id === previous?.version) target = previous;
   }
   if (target.version === current.version || !await usable(target)) target = current;
+  // Verification can outlast a background window's idle state.
+  if (target !== current && plan?.idle.size && (await windowsInScope()).some(c =>
+    c.id !== plan.source && c.id !== event.resultingClientId &&
+    (!plan.idle.has(c.id) || !background(c)))) target = current;
   let recovered = target === current && state?.recovered;
   // Repair only matching bytes. If that fails, switch the entire shell as a unit.
   if (target === current && !await usable(current, true)) {

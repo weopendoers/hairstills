@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { beginGoogle, returnGoogle } from '../src/google.mjs'
-import { accountSlot } from '../src/accounts.mjs'
+import { accountSlot, recoverySlot } from '../src/accounts.mjs'
 import { onRequest } from '../functions/oauth-return.js'
 import { session } from '../functions/oauth/session.js'
 
@@ -39,7 +39,7 @@ async function start(resume=null) {
   return {win,values,params}
 }
 test('the browser, Pages relay and session agree on state, challenge, scope and callback',async()=>{
-  for(const resume of [null,'browser',await accountSlot(accountId)]){
+  for(const resume of [null,'browser',await accountSlot(accountId),await recoverySlot(accountId)]){
     const {win,values,params}=await start(resume)
     const grant=await returnGoogle(client,win,async(url,init)=>{
       assert.equal(win.location.hash,'')
@@ -79,6 +79,10 @@ test('denial, wrong state, missing storage, duplicate parameters and stale attem
   }
 })
 test('reconnection checks the journal owner and never treats a server error as user cancellation',async()=>{
+  const copy=await start(await recoverySlot('other'))
+  const denied=await returnGoogle(client,copy.win,async()=>Response.json({token:'test',accountId,email:'test@example.invalid',expires:Date.now()+60000}))
+  assert.match(denied.error,/linked/)
+  assert.equal(denied.connection,undefined)
   const first=await start(await accountSlot('other'))
   const result=await returnGoogle(client,first.win,async()=>Response.json({token:'test',accountId,email:'test@example.invalid',expires:Date.now()+60000}))
   assert.match(result.error,/linked/)

@@ -14,6 +14,9 @@ Removed the generated credential flow, sign-in window, provider script, inactive
 
 ## Production follow-up
 
+Live 001203a first upgrade, Google login and encrypted upload passed. When both existing journals were occupied, the recovery action disappeared. Reserve one independent recovery slot per verified account and preserve both originals. Reopen that copy instead of overwriting it. Verify downloads, password, photo dimensions, note and sync state independently. A retained background window was observed in the in-app browser. Match its ID and hidden state through the reload only for a same-version, same-format forward fix.
+
+
 The official 8cb54e3 deployment passed file and callback probes. A cached 0.1 client still reported other tabs. Its original updater returns immediately when a worker is waiting. Provide an online [first-install repair](updates.md#upgrading-from-01-to-02) with a fresh check and explicit activation. Never change a saved selection or reload a background journal.
 
 

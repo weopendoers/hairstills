@@ -1,10 +1,13 @@
 // Use the verified Drive permission ID. Neither an email nor an OAuth token
 // belongs in the database name. This identifier selects storage, never access.
-export async function accountSlot(accountId) {
+export const accountSlot = id => slotFor(id, 'drive')
+export const recoverySlot = id => slotFor(id, 'recovery')
+
+async function slotFor(accountId, purpose) {
   if (typeof accountId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(accountId)) {
     throw new Error('Choose a verified Google account.')
   }
-  const bytes = new TextEncoder().encode('hair-stills/drive/v1/' + accountId)
+  const bytes = new TextEncoder().encode('hair-stills/' + purpose + '/v1/' + accountId)
   const digest = await crypto.subtle.digest('SHA-256', bytes)
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
 }

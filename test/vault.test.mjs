@@ -3,7 +3,7 @@ import { beforeEach, test } from 'node:test'
 import { deviceAvailable } from '../src/passkey.mjs'
 import { create, exists, hasDeviceUnlock, restore, unlock, unlockWithDevice, validate } from '../src/vault.mjs'
 import { archiveRetakes, emptyJournal, removeHistoryPhoto, writer } from '../src/shared.mjs'
-import { accountSlot } from '../src/accounts.mjs'
+import { accountSlot, recoverySlot } from '../src/accounts.mjs'
 import { initialBackup } from './fixtures/hair-stills-backups.mjs'
 
 const PASSWORD = 'Fictional rehearsal only'
@@ -794,6 +794,13 @@ test('account slots isolate journals, checkpoint IDs and photo objects without c
   assert.equal(await exists(second), false)
   await assert.rejects(unlock(secret, second), { code: 'MISSING' })
   const bytes = await source.backup()
+  const destination = { slot: await recoverySlot('fictional-id_01') }
+  const recovered = await restore(bytes, secret, destination)
+  assert.notEqual(recovered.storageId, source.storageId)
+  assert.notEqual(destination.slot, await recoverySlot('fictional-id_02'))
+  await assertJournal(recovered.journal, expected)
+  recovered.close()
+  await assert.rejects(restore(bytes, secret, destination), { code: 'EXISTS' })
   const copy = await restore(bytes, secret, second)
   assert.equal(copy.journalId, source.journalId)
   assert.notEqual(copy.storageId, source.storageId)
