@@ -66,8 +66,7 @@
 .capture-quality > summary,
 .capture-discard > summary,
 .capture-guided > summary,
-.capture-optional > summary,
-.capture-live-guide > summary {
+.capture-optional > summary {
   color: var(--green);
   font-weight: 550;
   padding: 9px 0;
@@ -168,7 +167,6 @@
 
 .capture-template-controls,
 .capture-actions,
-.capture-camera-controls,
 .capture-config-row {
   display: flex;
   flex-wrap: wrap;
@@ -178,8 +176,7 @@
 }
 
 .capture-template-controls > button,
-.capture-actions > .quiet,
-.capture-camera-controls > .quiet {
+.capture-actions > .quiet {
   padding-inline: 9px;
 }
 
@@ -227,8 +224,7 @@
   border-radius: 50%;
 }
 
-.capture-shot > .capture-actions > button:not(.quiet),
-.capture-camera-controls > button {
+.capture-shot > .capture-actions > button:not(.quiet) {
   flex: 1 1 8rem;
   min-height: 48px;
   padding-inline: 8px;
@@ -264,25 +260,13 @@
   object-fit: contain;
 }
 
-.capture-camera {
-  display: grid;
-  gap: 10px;
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.capture-camera-tools {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
 .capture-frame {
-  scroll-margin-top: 12px;
   display: grid;
   place-items: center;
   container-type: size;
   grid-template: 100% / 100%;
-  height: min(48vh, 420px);
+  min-height: 0;
+  background: #080c0a;
 }
 
 .capture-frame > video,
@@ -302,19 +286,6 @@
   pointer-events: none;
 }
 
-.capture-current-angle {
-  position: absolute;
-  top: 8px;
-  left: 8px;
-  max-width: calc(100% - 16px);
-  padding: 3px 9px;
-  border-radius: 8px;
-  color: white;
-  background: #14281ed9;
-  overflow-wrap: anywhere;
-  z-index: 2;
-}
-
 .capture-shot-feedback {
   display: contents;
 }
@@ -332,20 +303,6 @@
   padding: 4px 20px;
   border-radius: 18px;
   pointer-events: none;
-}
-
-.capture-live-guide {
-  border-top: 1px solid var(--line);
-}
-
-.capture-live-guide > summary {
-  min-height: 44px;
-  padding-block: 11px;
-}
-
-.capture-live-guide > .capture-diagram {
-  width: min(100%, 184px);
-  margin-bottom: 6px;
 }
 
 .capture-reference-layer,
@@ -397,11 +354,7 @@
 }
 
 .capture-reference-controls > label {
-  flex: 1 1 140px;
-}
-
-.capture-camera-controls {
-  align-items: end;
+  flex: 1 1 100%;
 }
 
 .capture-status:empty {
@@ -580,4 +533,309 @@
   .capture-footer .capture-save-actions .primary { flex:1; }
   .capture-review:not([hidden]) { flex:1.22; }
   .capture-status { font-size:.82rem; }
+}
+
+/* The review strip uses the same angle IDs as the viewfinder. */
+.capture-angle-slot .capture-angle-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(58px, 1fr));
+  align-items: stretch;
+}
+.capture-angle-slot button {
+  display: flex;
+  flex-direction: column-reverse;
+  width: 100%;
+  height: 100%;
+  padding: 5px 3px;
+  font-size: .86rem;
+  text-align: center;
+}
+.capture-angle-slot button:not(.capture-angle-filled, [aria-pressed="true"]) { border-style: dashed; }
+.capture-angle-slot img {
+  display: block;
+  width: 100%;
+  max-width: 92px;
+  height: 62px;
+  object-fit: cover;
+  border-radius: 8px;
+}
+.capture-angle-slot .capture-angle-filled::before { display: none; }
+.capture-shot-header .capture-progress {
+  background: var(--mint);
+  border-radius: 20px;
+  padding: 4px 10px;
+  color: var(--green);
+  font-weight: 600;
+}
+.capture-instruction {
+  background: #f4f6f0;
+  border-radius: 14px;
+  padding: 12px;
+}
+.capture-instruction p { max-width: 36rem; }
+.capture-footer:has(.capture-save-actions[hidden]) {
+  position: static;
+  margin-top: 0;
+  box-shadow: none;
+}
+
+@media (max-width: 749px) {
+  .capture-preview img {
+    height: clamp(150px, 100dvh - 455px, 420px);
+  }
+  .capture-shot:has(.capture-preview:not([hidden])) { gap: 9px; }
+  .capture-shot { scroll-margin-top: 6px; }
+  .capture-angle-slot .capture-angle-list { max-height: 7.6rem; }
+}
+
+/* A modal keeps navigation out of both the camera frame and the tab order. */
+html:has(.capture-viewfinder[open]) { overflow: hidden; }
+.capture-viewfinder {
+  margin: 0;
+  border: 0;
+  padding: 0;
+  background: #101814;
+  color: #f8fbf6;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  overscroll-behavior: contain;
+  color-scheme: dark;
+}
+.capture-viewfinder::backdrop { background: #101814; }
+.capture-camera {
+  --accent: #d0f3a9;
+  --surface: #25332b;
+  display: grid;
+  grid-template:
+    "header" auto
+    "preview" minmax(142px, 1fr)
+    "tools" auto
+    "rail" auto
+    "recovery" auto
+    "shutter" auto / minmax(0, 1fr);
+  height: 100%;
+  max-width: 780px;
+  margin: auto;
+  padding: max(4px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
+           max(12px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+}
+.capture-camera button,
+.capture-camera summary {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  border-radius: 12px;
+  font-size: .92rem;
+  padding: 6px 10px;
+  overflow-wrap: anywhere;
+}
+.capture-camera button:not(:disabled):hover,
+.capture-camera summary:hover { background: var(--surface); }
+.capture-camera :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.camera-opening {
+  grid-area: preview;
+  place-self: center;
+  color: white;
+}
+.camera-cancel { grid-area: shutter; justify-self: center; }
+.camera-header {
+  grid-area: header;
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) 64px;
+  align-items: center;
+  padding-bottom: 5px;
+}
+.camera-title {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.3;
+}
+.camera-title span { flex: none; font-size: .86rem; color: #bdd1c3; }
+.camera-title strong { overflow-wrap: anywhere; font-size: 1.12rem; }
+.capture-camera .camera-done { color: var(--accent); font-size: 1rem; }
+.capture-camera .camera-close {
+  font-size: 0;
+  width: 44px;
+  border-radius: 50%;
+}
+.camera-close::after { content: "×"; font: 300 30px/1 system-ui; }
+.capture-frame { grid-area: preview; }
+.capture-frame[data-lens="user"] :is(video, .capture-reference) { transform: scaleX(-1); }
+.capture-frame .capture-status:not(:empty) {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  background: #0a1510dc;
+  color: white;
+  font-size: .83rem;
+  width: max-content;
+  max-width: 95%;
+  padding: 6px 12px;
+  border-radius: 12px;
+  text-align: center;
+  pointer-events: none;
+}
+.capture-camera-tools {
+  grid-area: tools;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-evenly;
+  padding: 5px 0;
+  gap: 3px;
+}
+.capture-camera-tools > .capture-field {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+  position: relative;
+  color: #b8cbbf;
+  font-size: .72rem;
+}
+.capture-camera-tools > label select {
+  background: transparent;
+  text-align: center;
+  color: #fff;
+  font-weight: 600;
+  border: none;
+  appearance: none;
+  padding: 17px 2px 3px;
+  height: 46px;
+  font-size: .9rem;
+  cursor: pointer;
+  min-width: 55px;
+}
+.capture-camera-tools select option { color: white; background: #19271e; }
+.capture-camera-tools select[data-delay]:not([data-delay="0"]) { color: var(--accent); }
+.capture-camera-tools > .capture-field > span {
+  position: absolute;
+  top: 2px;
+  pointer-events: none;
+}
+.capture-camera-tools summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding-inline: 7px;
+  list-style: none;
+  font-weight: 600;
+}
+.capture-camera-tools summary::-webkit-details-marker { display: none; }
+.capture-camera-tools details[open] summary { background: var(--surface); color: var(--accent); }
+.camera-help, .capture-reference-controls {
+  position: absolute;
+  inset: auto 0 100%;
+  background: #1c2b23f7;
+  padding: 14px;
+  border-radius: 16px;
+  z-index: 4;
+  max-height: 42dvh;
+  overflow: auto;
+  box-shadow: 0 4px 18px #0003;
+}
+.camera-help { display: flex; gap: 12px; align-items: center; }
+.camera-help p { color: white; }
+.camera-help img { width: 35%; height: auto; border-radius: 7px; }
+.capture-reference-controls select {
+  width: 100%;
+  padding-inline: 5px;
+  background: #33473c;
+  border-color: #536657;
+  font-size: .9rem;
+}
+.capture-reference-controls input { min-height: 44px; width: 100%; accent-color: var(--accent); }
+.camera-rail {
+  grid-area: rail;
+  display: flex;
+  align-items: center;
+  border-block: 1px solid #ffffff1a;
+  padding-block: 4px;
+}
+.camera-rail .capture-angle-list {
+  flex: 1;
+  flex-wrap: nowrap;
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  gap: 2px;
+  scroll-padding-inline: 10px;
+  scrollbar-width: none;
+}
+.camera-rail li { flex: none; }
+.camera-rail button { font-size: .87rem; color: #d4dfd7; }
+.camera-rail .camera-skip { color: var(--accent); }
+.camera-rail button[aria-pressed="true"] {
+  color: var(--accent);
+  background: #314334;
+  box-shadow: none;
+}
+.camera-rail .capture-angle-filled::before { background: var(--accent); }
+.capture-camera .capture-actions {
+  grid-area: recovery;
+  justify-content: space-evenly;
+  flex-wrap: nowrap;
+  gap: 0;
+}
+.capture-camera .capture-actions button { padding: 5px; color: #d0e1d5; font-size: .84rem; }
+.capture-camera-controls {
+  grid-area: shutter;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  justify-items: center;
+  padding-block: 11px 5px;
+}
+.capture-camera-controls button { flex-direction: column-reverse; gap: 3px; font-size: .8rem; }
+.capture-camera-controls svg {
+  display: block;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  width: 26px;
+  height: 26px;
+}
+.capture-camera .camera-shutter {
+  width: 74px;
+  height: 74px;
+  border-radius: 50%;
+  background: #fafdf8;
+  box-shadow: inset 0 0 0 4px #101814;
+  border: 3px solid white;
+  font-size: 0;
+  transition: transform .1s;
+}
+.capture-camera .camera-shutter:not(:disabled):hover { background: #deefdf; }
+.capture-camera .camera-shutter:active { transform: scale(.91); }
+.capture-camera .camera-shutter:focus-visible { outline-offset: 3px; }
+.camera-shutter[data-timing="true"]::after {
+  content: "";
+  background: #af402d;
+  width: 25px;
+  height: 25px;
+  border-radius: 6px;
+}
+@media (min-aspect-ratio: 6/5) and (min-width: 580px) {
+  .capture-camera {
+    grid-template:
+      "preview header" auto
+      "preview rail" auto
+      "preview shutter" minmax(85px,1fr)
+      "preview recovery" auto
+      "preview tools" auto / minmax(0,1fr) minmax(285px,34%);
+    gap: 0 14px;
+    max-width: 1290px;
+    padding-block: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-bottom));
+  }
+  .capture-camera-controls { padding: 4px 0; }
+  .camera-help, .capture-reference-controls { max-height: 60dvh; }
 }

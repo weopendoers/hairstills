@@ -1,6 +1,7 @@
 import { VIEWS, TEMPLATES, archiveRetakes, labels, sorted, today, uid } from "./shared.mjs"
 import { METRICS, METRIC_BY_ID, validObservationValue } from "./metrics.mjs"
 import { CAPTURE_TARGETS, MIN_CAPTURE_EDGE, angleNames, captureQualityHint, recommendedAngles } from "./capture-guidance.mjs"
+import { openLens, rememberLens, lensError, permissionDenied, stopTracks } from "./capture-lens.mjs"
 import { reviewImports } from "./capture-import.mjs"
 
 const MAX_VIEWS = 16
@@ -300,10 +301,6 @@ function errorText(error, fallback) {
     error instanceof Error && error.name === "Error" && error.message ? error.message : fallback
 }
 
-function stopTracks(stream) {
-  stream?.getTracks().forEach(track => track.stop())
-}
-
 function mountUnavailableEdit(root, ctx, lockedByDraft) {
   const panel = element("section", "", "panel stack capture")
   root.append(element("h1", "Edit check-in"), panel)
@@ -361,11 +358,20 @@ export function mountCapture(root, ctx) {
   let cameraSource
   let cameraCapture
   let cameraAngle
+  let cameraCount
+  let flip
+  let cameraDone
+  let cameraSkip
+  let cameraLibrary
+  let overlayTool
+  let facing
+  const thumbnails = new Map()
   let referenceLayer
   let referenceControls
   let referenceUrl
   let sampleUrl
-  let previewUrl
+  const chosenReferences = new Map()
+  let noticeTimer
   let referenceOpacity = 35
   let delay = "0"
   let framing = "outline"
@@ -492,9 +498,21 @@ export function mountCapture(root, ctx) {
   const liveGuideSummary = element("summary")
   const liveDiagram = placementDiagram()
   const liveDirections = element("p", "", "hint")
-  liveGuide.append(liveGuideSummary, liveDiagram, liveDirections)
+  const guideContent = element("div", "", "camera-help")
+  guideContent.append(liveDiagram, liveDirections)
+  liveGuide.append(liveGuideSummary, guideContent)
   const preview = element("div", "", "capture-preview")
+  const viewfinder = element("dialog", "", "capture-viewfinder")
+  viewfinder.setAttribute("aria-label", "Take photos")
   const camera = element("div", "", "capture-camera")
+  viewfinder.append(camera)
+  viewfinder.addEventListener("cancel", event => {
+    event.preventDefault()
+    if (cancelCountdown) cancelCountdown()
+    else closeCamera()
+  })
+  const angleSlot = element("div", "", "capture-angle-slot")
+  angleSlot.append(angleList)
   const actions = element("div", "", "capture-actions")
   const shotStatus = element("p", "", "capture-status")
   shotStatus.setAttribute("role", "status")
@@ -574,6 +592,7 @@ export function mountCapture(root, ctx) {
   const review = button("Review last photo", () => {
     if (!lastPhotoChange || processing || saving) return
     const { view, hint } = lastPhotoChange
+    stopCamera()
     chooseAngle(view, true)
     shotStatus.textContent = hint ?? ""
   }, "quiet")
@@ -594,12 +613,14 @@ export function mountCapture(root, ctx) {
   const shotFeedback = element("div", "", "capture-shot-feedback")
   const firstShotHint = element("p", "One photo is enough to save a check-in.", "hint")
   actions.append(openCamera, importPhoto)
-  shotPanel.append(shotHeader, angleList, observationNotice, camera, actions, firstShotHint, shotFeedback,
-    preview, instruction, secondary)
+  shotPanel.append(shotHeader, angleSlot, preview, observationNotice, actions, firstShotHint,
+    shotFeedback, instruction, secondary)
   if (!ctx.demo) {
     shotPanel.append(fileInput)
     root.append(importDialog)
   }
+
+  root.append(viewfinder)
 
   const date = element("input")
   date.type = "date"
@@ -762,6 +783,7 @@ export function mountCapture(root, ctx) {
 
   function draftMessage(message, allowRetry = false) {
     feedback.textContent = message
+    footer.hidden = false
     retry.hidden = !allowRetry
   }
 
@@ -771,8 +793,10 @@ export function mountCapture(root, ctx) {
     const version = revision
     const snapshot = draftRevision > persisted ? copySession(draft) : undefined
     const changes = preferenceSnapshot()
-    retry.textContent = snapshot ? "Retry draft save" : "Retry saving photo quality"
-    if (working()) draftMessage(snapshot ? "Saving draft…" : "Saving photo quality…")
+    const templateChanged = preferenceRevision > persisted
+    retry.textContent = snapshot ? "Retry draft save" : templateChanged ? "Retry saving angles" : "Retry saving photo quality"
+    if (working()) draftMessage(snapshot ? "Saving draft…" :
+      templateChanged ? "Saving angles…" : "Saving photo quality…")
     const promise = (async () => {
       try {
         await ctx.update(
@@ -791,13 +815,13 @@ export function mountCapture(root, ctx) {
         }
         if (working() && version === revision && !saving) {
           draftMessage(snapshot ? (ctx.demo ? "Draft saved for this demo." : "Draft saved on this device.") :
-            "Photo quality saved.")
+            templateChanged ? "Angles saved." : "Photo quality saved.")
         }
         return true
       } catch (error) {
         if (working() && version === revision && !saving) {
           const fallback = snapshot ? "Draft could not be saved. Retry before leaving." :
-            "Photo quality could not be saved. Retry before leaving."
+            templateChanged ? "Angles could not be saved. Retry before leaving." : "Photo quality could not be saved. Retry before leaving."
           draftMessage(errorText(error, fallback), true)
         }
         return false
@@ -841,10 +865,9 @@ export function mountCapture(root, ctx) {
     return true
   }
 
-  function updateDraft({ delayed = false, changedPreferences = false } = {}) {
+  function updateDraft({ delayed = false } = {}) {
     revision += 1
     draftRevision = revision
-    if (changedPreferences) preferenceRevision = revision
     clearTimeout(writeTimer)
     if (delayed) {
       draftMessage("Draft has unsaved changes.")
@@ -871,6 +894,8 @@ export function mountCapture(root, ctx) {
     saveDate.setAttribute("aria-label", "Edit check-in date, " + saveDate.textContent)
     saveDate.disabled = saving
     saveReview.disabled = save.disabled = saving || processing || !count
+    saveActions.hidden = !count
+    footer.hidden = !count && !feedback.textContent && !warnings.length
     discard.hidden = !original && draftRevision === 0 && !journal.draft
   }
 
@@ -904,7 +929,8 @@ export function mountCapture(root, ctx) {
       stopCamera()
       selected = allAngles()[0]
     }
-    updateDraft({ changedPreferences: true })
+    preferenceRevision = ++revision
+    void persistDraft()
     refresh()
     if (focusLabel) focusTemplateControl(focusLabel)
   }
@@ -1035,7 +1061,24 @@ export function mountCapture(root, ctx) {
     templateContent.replaceChildren(list, addRow, customRow, problem)
   }
 
+  function releaseThumbnails(all = false) {
+    for (const [view, { id, url }] of thumbnails) {
+      if (!all && draft.photos[view]?.id === id) continue
+      URL.revokeObjectURL(url)
+      thumbnails.delete(view)
+    }
+  }
+
+  function reviewUrl(view) {
+    const photo = draft.photos[view]
+    if (!thumbnails.has(view)) {
+      thumbnails.set(view, { id: photo.id, url: URL.createObjectURL(photo.blob) })
+    }
+    return thumbnails.get(view).url
+  }
+
   function refreshAngles() {
+    releaseThumbnails()
     angleList.replaceChildren()
     let current
     for (const view of allAngles()) {
@@ -1045,14 +1088,25 @@ export function mountCapture(root, ctx) {
       control.dataset.view = view
       control.setAttribute("aria-pressed", String(view === selected))
       control.disabled = processing || saving
+      if (cameraSource && ctx.demo && !sampleFor(view)) control.disabled = true
       if (draft.photos[view]) {
         control.classList.add("capture-angle-filled")
         control.setAttribute("aria-label", name(view) + ", photo added")
+        if (!cameraSource) {
+          const thumb = element("img")
+          thumb.alt = ""
+          thumb.loading = "lazy"
+          thumb.decoding = "async"
+          thumb.src = reviewUrl(view)
+          control.append(thumb)
+        }
       }
       item.append(control)
       angleList.append(item)
     }
-    if (current && angleList.scrollHeight > angleList.clientHeight) {
+    if (current && cameraSource) {
+      angleList.scrollLeft = current.offsetLeft - (angleList.clientWidth - current.offsetWidth) / 2
+    } else if (current && angleList.scrollHeight > angleList.clientHeight) {
       angleList.scrollTop = current.offsetTop - (angleList.clientHeight - current.offsetHeight) / 2
     }
     const count = Object.keys(draft.photos).length
@@ -1103,7 +1157,15 @@ export function mountCapture(root, ctx) {
     next.textContent = !nextUnfilledAngle() ? "Check-in details" :
       draft.photos[selected] ? "Next angle" : "Skip angle"
     shotHeading.textContent = name(selected)
-    if (cameraAngle) cameraAngle.textContent = name(selected)
+    if (cameraAngle) {
+      cameraAngle.textContent = (draft.photos[selected] ? "Retake " : "") + name(selected)
+      cameraCount.textContent = Object.keys(draft.photos).length + " / " + allAngles().length
+      cameraDone.disabled = busy || !Object.keys(draft.photos).length
+      cameraSkip.hidden = !nextUnfilledAngle()
+      cameraSkip.disabled = busy
+      cameraLibrary.disabled = busy || sampleMissing
+      flip.disabled = busy
+    }
   }
 
   function refreshInstructions() {
@@ -1111,12 +1173,13 @@ export function mountCapture(root, ctx) {
     const text = directions[selected] ?? "Try to repeat the same framing and light at your next check-in."
     const missingSample = ctx.demo && !sampleFor(selected)
     const asset = builtIn ? new URL("./capture-guides/" + selected + ".svg", import.meta.url).href : ""
-    instruction.hidden = Boolean(cameraSource)
+    instruction.hidden = Boolean(cameraSource || draft.photos[selected])
     diagram.hidden = !builtIn || !camera.hidden || Boolean(draft.photos[selected])
     if (!diagram.hidden) diagram.src = asset
     directionsText.textContent = text + (missingSample ? " Choose another angle to use a sample photo." : "")
     if (cameraSource) {
-      liveGuideSummary.textContent = name(selected) + " guide"
+      liveGuideSummary.textContent = "Guide"
+      liveGuideSummary.setAttribute("aria-label", name(selected) + " guide")
       liveDiagram.hidden = !builtIn
       if (builtIn) liveDiagram.src = asset
       liveDirections.textContent = text
@@ -1124,14 +1187,11 @@ export function mountCapture(root, ctx) {
   }
 
   function refreshShot() {
-    if (previewUrl) URL.revokeObjectURL(previewUrl)
-    previewUrl = undefined
     preview.replaceChildren()
     const photo = draft.photos[selected]
-    if (photo) {
-      previewUrl = URL.createObjectURL(photo.blob)
+    if (photo && camera.hidden) {
       const image = element("img")
-      image.src = previewUrl
+      image.src = reviewUrl(selected)
       image.alt = name(selected) + " photo"
       preview.append(image)
     }
@@ -1155,16 +1215,36 @@ export function mountCapture(root, ctx) {
 
   function chooseAngle(view, focus) {
     if (processing || saving || selected === view) return
-    stopCamera()
+    if (cameraSource && ctx.demo && !sampleFor(view)) return
+    cancelCountdown?.()
     selected = view
     shotStatus.textContent = ""
+    if (cameraSource) {
+      if (ctx.demo) setSamplePreview(cameraSource)
+      showReference()
+    }
     refreshAngles()
     refreshShot()
-    if (focus) shotHeading.focus()
+    if (focus && cameraCapture) cameraCapture.focus({ preventScroll: true })
+    else if (focus) focusReview()
   }
 
-  function stopCamera() {
+  function closeCamera(reviewSet = false) {
+    stopCamera()
+    if (reviewSet && lastPhotoChange && draft.photos[lastPhotoChange.view]) {
+      chooseAngle(lastPhotoChange.view)
+    }
+    focusReview()
+  }
+
+  function focusReview() {
+    shotHeading.focus({ preventScroll: true })
+    shotPanel.scrollIntoView?.({ block: "start" })
+  }
+
+  function stopCamera(switching = false) {
     cancelCountdown?.()
+    clearTimeout(noticeTimer)
     cameraVersion += 1
     cameraEvents?.abort()
     cameraEvents = undefined
@@ -1180,8 +1260,18 @@ export function mountCapture(root, ctx) {
     referenceUrl = sampleUrl = undefined
     cameraSource = cameraCapture = cameraAngle = referenceLayer = referenceControls = undefined
     camera.replaceChildren()
+    liveGuide.ontoggle = null
+    overlayTool = undefined
+    camera.hidden = !switching
+    if (!switching && viewfinder.open) {
+      viewfinder.close()
+      angleSlot.replaceChildren(angleList)
+      if (working()) {
+        refreshAngles()
+        refreshShot()
+      }
+    }
     shotFeedback.replaceChildren(shotStatus, recovery)
-    camera.hidden = true
     liveGuide.open = false
     preview.hidden = !draft.photos[selected]
     refreshInstructions()
@@ -1201,16 +1291,23 @@ export function mountCapture(root, ctx) {
     referenceControls.replaceChildren()
     const references = captureReferences(ctx.get(), draft, selected)
     if (draft.photos[selected]) references.unshift({ label: "Photo being replaced", session: draft })
-    referenceControls.hidden = !references.length
-    if (!references.length) return
+    overlayTool.hidden = referenceControls.hidden = !references.length
+    if (!references.length) {
+      overlayTool.open = false
+      return
+    }
     const overlay = element("img")
     overlay.alt = ""
-    referenceUrl = URL.createObjectURL(references[0].session.photos[selected].blob)
+    const view = selected
+    const chosen = Math.max(0, references.findIndex(ref =>
+      ref.session.photos[view].id === chosenReferences.get(view)))
+    referenceUrl = URL.createObjectURL(references[chosen].session.photos[view].blob)
     overlay.src = referenceUrl
     overlay.className = "capture-reference"
     overlay.setAttribute("aria-hidden", "true")
     const options = selectOptions(references.map((reference, index) =>
       [String(index), reference.label + " · " + reference.session.date]))
+    options.value = String(chosen)
     const opacity = element("input")
     opacity.type = "range"
     opacity.min = "0"
@@ -1219,9 +1316,10 @@ export function mountCapture(root, ctx) {
     opacity.setAttribute("aria-valuetext", referenceOpacity + "%")
     overlay.style.opacity = String(referenceOpacity / 100)
     options.addEventListener("change", () => {
-      const reference = references[Number(options.value)]
+      const photo = references[Number(options.value)].session.photos[view]
+      chosenReferences.set(view, photo.id)
       URL.revokeObjectURL(referenceUrl)
-      referenceUrl = URL.createObjectURL(reference.session.photos[selected].blob)
+      referenceUrl = URL.createObjectURL(photo.blob)
       overlay.src = referenceUrl
     })
     opacity.addEventListener("input", () => {
@@ -1249,14 +1347,16 @@ export function mountCapture(root, ctx) {
     }
     source.addEventListener(ctx.demo ? "load" : "resize", fitGuide)
     fitGuide()
-    cameraAngle = element("strong", "", "capture-current-angle")
+    cameraAngle = element("strong")
     cameraAngle.setAttribute("aria-live", "polite")
     const countdown = element("div", "", "capture-countdown")
     countdown.setAttribute("role", "status")
     countdown.setAttribute("aria-atomic", "true")
-    frame.append(source, referenceLayer, imageArea, cameraAngle, countdown)
+    frame.dataset.lens = ctx.demo ? "sample" : facing
+    frame.append(source, referenceLayer, imageArea, countdown, shotStatus)
     const timer = selectOptions([["0", "Off"], ["3", "3 seconds"], ["5", "5 seconds"], ["10", "10 seconds"]])
     timer.value = delay
+    timer.dataset.delay = delay
     const lines = selectOptions([["outline", "Outline"], ["grid", "Grid"], ["none", "Off"]])
     lines.value = framing
     guide.dataset.framing = framing
@@ -1277,9 +1377,11 @@ export function mountCapture(root, ctx) {
     timer.addEventListener("change", () => {
       cancelCountdown?.()
       delay = timer.value
+      timer.dataset.delay = delay
       capture.textContent = shutterLabel()
     })
     const capture = button(shutterLabel(), () => {
+      liveGuide.open = overlayTool.open = false
       if (cancelCountdown) return cancelCountdown()
       if (processing || saving || !working() || source !== cameraSource) return
       let seconds = Number(delay)
@@ -1290,6 +1392,7 @@ export function mountCapture(root, ctx) {
         cancelCountdown = undefined
         countdown.textContent = ""
         capture.textContent = shutterLabel()
+        capture.dataset.timing = "false"
       }
       function cancel() {
         reset()
@@ -1308,6 +1411,7 @@ export function mountCapture(root, ctx) {
       }
       cancelCountdown = cancel
       capture.textContent = "Cancel timer"
+      capture.dataset.timing = "true"
       shotStatus.textContent = ""
       tick()
     }, "primary")
@@ -1315,37 +1419,75 @@ export function mountCapture(root, ctx) {
     const close = button("Close camera", () => {
       stopCamera()
       openCamera.focus()
-    }, "quiet")
+    }, "camera-close")
+    close.setAttribute("aria-label", "Close camera")
+    cameraCount = element("span")
+    const heading = element("div", "", "camera-title")
+    heading.append(cameraAngle, cameraCount)
+    cameraDone = button("Done", () => closeCamera(true), "camera-done")
+    const header = element("div", "", "camera-header")
+    header.append(close, heading, cameraDone)
+
+    cameraLibrary = button(ctx.demo ? "Sample" : "Library", () => importPhoto.click(), "camera-library")
+    flip = button("Flip", () => void startCamera(facing), "camera-flip")
+    flip.setAttribute("aria-label", "Switch camera")
+    flip.hidden = ctx.demo
+    const libraryIcon = element("span")
+    libraryIcon.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9" r="1.5"/><path d="m4 18 5-5 3 3 4-5 5 5"/></svg>'
+    const switchIcon = element("span")
+    switchIcon.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 0 1 16-5l1 2m0-5v5h-5M21 13a9 9 0 0 1-16 5l-1-2m0 5v-5h5"/><circle cx="12" cy="12" r="3"/></svg>'
+    cameraLibrary.append(libraryIcon)
+    flip.append(switchIcon)
+    cameraSkip = button("Skip", () => next.click(), "camera-skip")
+    cameraSkip.setAttribute("aria-label", "Skip angle")
+    const rail = element("div", "", "camera-rail")
+    angleSlot.replaceChildren()
+    rail.append(angleList, cameraSkip)
     const controls = element("div", "", "capture-camera-controls")
-    controls.append(capture, close)
+    capture.className = "camera-shutter"
+    controls.append(cameraLibrary, capture, flip)
     const tools = element("div", "", "capture-camera-tools")
-    tools.append(field("Timer", timer), field("Framing", lines))
+    overlayTool = element("details", "", "camera-overlay")
+    overlayTool.append(element("summary", "Overlay"), referenceControls)
+    for (const [tool, other] of [[liveGuide, overlayTool], [overlayTool, liveGuide]]) {
+      tool.ontoggle = () => {
+        if (tool.open) {
+          cancelCountdown?.()
+          other.open = false
+        }
+      }
+    }
+    tools.append(field("Timer", timer), field("Framing", lines), liveGuide, overlayTool)
     shotFeedback.replaceChildren()
-    camera.append(frame, controls, recovery, shotStatus, tools, liveGuide, referenceControls)
+    camera.append(header, frame, tools, rail, recovery, controls)
     showReference()
     refreshInstructions()
+    refreshAngles()
     updateShotActions()
-    frame.scrollIntoView?.({ block: "start" })
-    if (capture.disabled) {
-      source.addEventListener("loadeddata", () => {
+    if (!ctx.demo) {
+      const refreshVideo = () => {
+        if (source !== cameraSource) return
         updateShotActions()
-        if (document.activeElement === close) capture.focus()
-      }, { signal: cameraEvents.signal, once: true })
-      close.focus()
-    } else {
-      capture.focus()
+        if (!capture.disabled && document.activeElement === close) capture.focus()
+      }
+      for (const event of ["loadeddata", "playing", "canplay", "waiting"]) {
+        source.addEventListener(event, refreshVideo, { signal: cameraEvents.signal })
+      }
     }
+    if (capture.disabled) close.focus()
+    else capture.focus()
   }
 
-  async function startCamera() {
-    if (processing || saving || !working() || !camera.hidden) return
-    stopCamera()
+  async function startCamera(previous, restore = false) {
+    if (processing || saving || !working() || (!previous && !camera.hidden)) return
+    stopCamera(true)
     const version = cameraVersion
-    camera.hidden = false
+    const current = () => working() && version === cameraVersion && document.visibilityState !== "hidden"
     preview.hidden = true
     diagram.hidden = true
     shotStatus.textContent = ""
     updateShotActions()
+    if (!viewfinder.open) viewfinder.showModal()
     if (ctx.demo) {
       if (sampleFor(selected)) {
         const image = element("img")
@@ -1355,57 +1497,50 @@ export function mountCapture(root, ctx) {
       } else stopCamera()
       return
     }
-    if (!navigator.mediaDevices?.getUserMedia) {
-      stopCamera()
-      shotStatus.textContent = "The camera is unavailable here. Choose a photo to continue."
-      importPhoto.focus()
-      return
-    }
-    const opening = element("p", "Waiting for camera access…", "hint")
+    const opening = element("p", previous ? "Switching camera…" : "Waiting for camera access…", "camera-opening")
     opening.setAttribute("role", "status")
-    const cancel = button("Cancel", () => {
-      stopCamera()
-      openCamera.focus()
-    }, "quiet")
+    const cancel = button("Cancel", () => closeCamera(), "camera-cancel")
     camera.append(opening, cancel)
     cancel.focus()
     try {
-      const edge = PHOTO_QUALITY[preferences.quality].edge
-      const opened = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: { ideal: "environment" },
-          width: { ideal: edge },
-          height: { ideal: Math.round(edge * 0.75) }
-        },
-        audio: false
-      })
-      if (!working() || version !== cameraVersion) {
-        stopTracks(opened)
-        return
-      }
-      stream = opened
+      const result = await openLens({ edge: PHOTO_QUALITY[preferences.quality].edge, previous, current, restore })
+      if (!result) return
+      if (!current()) return stopTracks(result.stream)
+      stream = result.stream
+      facing = result.facing
       cameraEvents = new AbortController()
       const source = element("video")
       video = source
       source.muted = true
       source.playsInline = true
       source.autoplay = true
-      source.setAttribute("aria-label", "Camera preview")
-      source.srcObject = opened
+      source.setAttribute("aria-label", facing === "user" ? "Front camera preview, mirrored" : "Rear camera preview")
+      source.srcObject = stream
       camera.replaceChildren()
       showCameraControls(source)
-      for (const track of opened.getVideoTracks()) {
+      shotStatus.textContent = result.notice
+      for (const track of stream.getVideoTracks()) {
         track.addEventListener("ended", () => {
-          if (!working() || version !== cameraVersion) return
+          if (!current()) return
           stopCamera()
           shotStatus.textContent = "The camera stopped. Reopen it or choose a photo."
+          openCamera.focus()
         }, { signal: cameraEvents.signal, once: true })
       }
-      await source.play()
-    } catch {
-      if (!working() || version !== cameraVersion) return
+      try {
+        await source.play()
+      } catch (error) {
+        // Some devices grant the new stream but cannot start playback.
+        if (current() && previous && facing !== previous && !restore && !permissionDenied(error)) {
+          return startCamera(previous, true)
+        }
+        throw error
+      }
+      if (current()) rememberLens(facing)
+    } catch (error) {
+      if (!current()) return
       stopCamera()
-      shotStatus.textContent = "Camera access is unavailable. Choose a photo to continue."
+      shotStatus.textContent = lensError(error)
       importPhoto.focus()
     }
   }
@@ -1434,11 +1569,16 @@ export function mountCapture(root, ctx) {
       }
       refresh()
       if (cameraCapture) cameraCapture.focus({ preventScroll: true })
-      else shotHeading.focus()
+      else focusReview()
     }
-    shotStatus.textContent = shot.imported ?
+    const notice = shot.imported ?
       "Added to draft · " + shot.imported.map(name).join(", ") + "." :
       name(shot.view) + " photo saved to draft." + (shot.hint ? " " + shot.hint : "")
+    shotStatus.textContent = notice
+    clearTimeout(noticeTimer)
+    if (cameraSource) noticeTimer = setTimeout(() => {
+      if (shotStatus.textContent === notice) shotStatus.textContent = ""
+    }, 3600)
   }
 
   function takePhotoObservations(view) {
@@ -1501,6 +1641,7 @@ export function mountCapture(root, ctx) {
         blockedControls()
         if (saved) finishShot(shot)
         else if (shot) {
+          stopCamera()
           refresh()
           const warning = shot.imported ? "Selected photos are waiting to be saved." :
             name(shot.view) + " photo is waiting to be saved."
@@ -1696,8 +1837,7 @@ export function mountCapture(root, ctx) {
     clearTimeout(writeTimer)
     events.abort()
     stopCamera()
-    if (previewUrl) URL.revokeObjectURL(previewUrl)
-    previewUrl = undefined
+    releaseThumbnails(true)
     root.classList.remove("capture")
     root.replaceChildren()
   }

@@ -1,13 +1,15 @@
 # Take or import photos
 
-Open **Capture** to start a check-in or resume the current draft. The heading shows the active angle. A dot marks each angle with a photo. One photo is enough. Check the date beside **Save check-in** and select it to edit the date, especially for older photos. Use separate check-ins for different dates.
+Open **Capture** to start a check-in or resume the current draft. The heading shows the active angle. Thumbnails mark the angles with photos. Selecting or editing a template saves your preferences without starting a new draft. One photo is enough. Check the date beside **Save check-in** and select it to edit the date, especially for older photos. Use separate check-ins for different dates.
 
 ## Camera
 
-1. Select an angle and choose **Use camera**. The app requests video from the rear camera where available. It does not request audio. If the browser denies access, choose photos from your library.
-2. Use **Framing** to switch between an outline, a grid and no guides. Open the angle guide below the shutter for positioning help. If a matching photo is available, use **Reference photo** and **Overlay opacity** to align the shot. Zero hides the reference. The guides and reference stay out of the saved JPEG.
-3. **Take photo** works immediately by default. For a hands-free shot, set **Timer** to 3, 5 or 10 seconds and press the shutter. Use **Cancel timer** or Escape to stop. Switching angles, leaving Capture, closing the camera or hiding the app cancels the countdown. Timer and framing choices last only while this Capture view stays open.
-4. After the draft write succeeds, the camera moves to the next empty angle. Use **Retake** with the previous angle name to return without reopening the camera. Choose **Review** to see the photo or **Undo** to reverse the last photo change. When working on a single requested angle, Capture stays on that angle.
+1. Select an angle and choose **Use camera**. The viewfinder fills the app window. Hair Stills requests video only and prefers the rear camera on first use. If permission is denied, allow camera access in your browser settings or choose photos from your library.
+2. Use **Flip** to change cameras. The browser remembers the last working direction when storage is available. Front camera video and its reference are mirrored for framing. The saved JPEG keeps the camera’s original orientation. If another camera is unavailable, Hair Stills tries to reopen the previous one. Closing or hiding the viewfinder releases the camera.
+3. Use **Guide** for placement. **Framing** offers an outline, a grid or no lines. **Overlay** appears when a matching reference exists. Choose the reference and opacity. Zero hides it. Guides and references stay out of the saved JPEG.
+4. Tap the round shutter for an immediate shot. For hands-free capture, set **Timer** to 3, 5 or 10 seconds first. Tap the stop square or press Escape to cancel. Switching angles or cameras, closing the viewfinder and hiding the app also cancel the timer. Timer and framing choices last while Capture stays open.
+5. A dot marks each photographed angle. The camera advances after each successful draft write. Tap another angle or **Skip** to keep shooting. **Retake** returns to the last angle. **Undo** reverses the last change. **Library** switches to import.
+6. Choose **Done** to review the photos or finish all angles to return automatically. Tap a thumbnail to review or replace it. Empty angles stay available for another photo. Check the date, then choose **Save check-in** or **Save & review with AI**. AI review still requires a separate confirmation before sending anything.
 
 ## Library
 

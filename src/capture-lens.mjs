@@ -19,12 +19,12 @@ export function stopTracks(stream) {
   stream?.getTracks().forEach(track => track.stop())
 }
 
-function denied(error) {
+export function permissionDenied(error) {
   return error?.name === "NotAllowedError" || error?.name === "SecurityError"
 }
 
 export function lensError(error) {
-  if (denied(error)) return "Allow camera access for this site in your browser settings, or choose a photo."
+  if (permissionDenied(error)) return "Allow camera access for this site in your browser settings, or choose a photo."
   if (error?.name === "NotReadableError" || error?.name === "AbortError") {
     return "Close other apps using the camera and try again, or choose a photo."
   }
@@ -32,14 +32,14 @@ export function lensError(error) {
 }
 
 // The caller releases the previous stream first. Some phones cannot run both at once.
-export async function openLens({ edge, previous, current }) {
+export async function openLens({ edge, previous, current, restore = false }) {
   if (!current()) return null
   const switching = valid(previous)
   const requested = switching ? (previous === "user" ? "environment" : "user") : preferredLens()
   const media = navigator.mediaDevices
   const constraints = media.getSupportedConstraints?.()
   // A browser that ignores facingMode cannot confirm a flip. Keep the preview usable.
-  const attemptSwitch = switching && (!constraints || constraints.facingMode)
+  const attemptSwitch = switching && !restore && (!constraints || constraints.facingMode)
   const choices = attemptSwitch ? [requested, previous] : [switching ? previous : requested]
   for (const facing of choices) {
     const exact = attemptSwitch && facing === requested
@@ -70,7 +70,7 @@ export async function openLens({ edge, previous, current }) {
       stopTracks(stream)
       if (!current()) return null
       // Recover once if the other camera is missing or busy. Never repeat a denied request.
-      if (!exact || denied(error)) throw error
+      if (!exact || permissionDenied(error)) throw error
     }
   }
 }

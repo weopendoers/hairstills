@@ -272,25 +272,25 @@ test("the shutter saves immediately, waits before advancing, and can undo and re
   app.button("Try camera").click()
   const shutter = app.button("Take photo")
   assert.equal(app.document.focused, shutter)
-  const guide = app.root.querySelectorAll("details").find(item => item.firstElementChild.textContent === "Front guide")
+  const guide = app.root.querySelectorAll("details").find(item => item.firstElementChild.getAttribute("aria-label") === "Front guide")
   assert.ok(guide)
-  const camera = app.root.querySelectorAll("div").find(node => node.children.includes(guide))
-  const controls = camera.children.find(node => node.children.includes(shutter))
-  assert.ok(controls)
-  assert.ok(camera.children.indexOf(controls) < camera.children.indexOf(guide))
+  const camera = app.root.querySelector("dialog")
+  assert.ok(camera.open)
+  assert.ok(camera.querySelectorAll("button").includes(shutter))
+  assert.ok(camera.querySelectorAll("details").includes(guide))
   assert.match(guide.querySelector("img").src, /front\.svg$/)
   guide.open = true
   shutter.click()
   await tick()
   assert.equal(app.activeAngle(), "front")
-  assert.equal(guide.firstElementChild.textContent, "Front guide")
+  assert.equal(guide.firstElementChild.getAttribute("aria-label"), "Front guide")
   assert.equal(app.updates.length, 1)
   app.updates[0].commit()
   await tick()
   assert.equal(app.activeAngle(), "top")
   assert.equal(app.button("Take photo"), shutter)
-  assert.equal(guide.open, true)
-  assert.equal(guide.firstElementChild.textContent, "Top guide")
+  assert.equal(guide.open, false)
+  assert.equal(guide.firstElementChild.getAttribute("aria-label"), "Top guide")
   assert.match(guide.querySelector("img").src, /top\.svg$/)
   assert.match(guide.querySelector("p").textContent, /directly above/)
   assert.equal(app.document.focused, shutter)
@@ -339,7 +339,7 @@ test("guided capture applies the angles for the selected local metrics", async c
   app.updates[0].commit()
   assert.equal(await app.leave(), true)
   assert.deepEqual(app.journal().prefs.views, ["left-temple", "right-temple", "part"])
-  assert.deepEqual(app.journal().draft.photos, {})
+  assert.equal(app.journal().draft, null)
 })
 
 test("optional observations and events use the journal format and survive an interrupted capture", async context => {
@@ -1116,4 +1116,161 @@ test("Save and review opens only the committed draft without sending a request",
   await tick()
   assert.equal(app.journal().draft, null)
   assert.deepEqual(app.navigation, [{page:"ai",options:{sessionIds:[id]}}])
+})
+
+test("switching templates saves only angles and cannot block a later edit", async context => {
+  const journal = emptyJournal()
+  journal.sessions.push(checkIn())
+  const app = fixture(context, journal)
+  selectField(app, "Template", "Quick")
+  app.updates[0].commit()
+  assert.equal(await app.leave(), true)
+  assert.equal(app.journal().draft, null)
+  assert.deepEqual(app.journal().prefs.views, ["front", "top", "crown"])
+  const edit = fixture(context, app.journal(), false, { editId: journal.sessions[0].id })
+  assert.ok(edit.button("Save changes"))
+})
+
+test("changing a template during an unsaved note keeps draft and preferences together", async context => {
+  const app = fixture(context)
+  app.enterNotes("Fictional note")
+  selectField(app, "Template", "Quick")
+  app.updates[0].commit()
+  assert.equal(await app.leave(), true)
+  assert.equal(app.journal().draft.notes, "Fictional note")
+  assert.equal(app.journal().prefs.views.length, 3)
+})
+
+test("flip, skip and retake keep the viewfinder usable without a stale timed exposure", async context => {
+  context.mock.timers.enable({ apis: ["setInterval"] })
+  const app = fixture(context)
+  const calls = []
+  const stopped = []
+  Object.defineProperty(navigator, "mediaDevices", {
+    configurable: true,
+    value: { async getUserMedia({ video, audio }) {
+      assert.equal(audio, false)
+      const mode = video.facingMode.exact ?? video.facingMode.ideal
+      calls.push(mode)
+      const track = Object.assign(new EventTarget(), {
+        getSettings: () => ({ facingMode: mode }), stop: () => stopped.push(mode)
+      })
+      return { getVideoTracks: () => [track], getTracks: () => [track] }
+    } }
+  })
+  context.after(() => { delete navigator.mediaDevices })
+  const encodes = []
+  mockLibraryCodec(context, app, () => assert.fail("Unexpected library decode"), encodes)
+  const create = app.document.createElement
+  app.document.createElement = tag => {
+    const node = create(tag)
+    if (tag === "video") Object.assign(node, {
+      videoWidth: 720, videoHeight: 1280, readyState: 3, play() {}, pause() {}
+    })
+    return node
+  }
+  app.button("Use camera").click()
+  await tick()
+  const finder = app.root.querySelectorAll("dialog").find(node => node.open)
+  selectField(app, "Timer", "3")
+  app.button("Take in 3s").click()
+  app.button("Flip").click()
+  await tick()
+  context.mock.timers.tick(5000)
+  assert.equal(encodes.length, 0)
+  assert.deepEqual(calls, ["environment", "user"])
+  assert.deepEqual(stopped, ["environment"])
+  assert.ok(finder.open)
+  const video = finder.querySelector("video")
+  assert.equal(finder.querySelectorAll("div").find(node => node.className === "capture-frame").dataset.lens, "user")
+  app.button("Skip").click()
+  assert.equal(app.activeAngle(), "top")
+  app.button("Crown").click()
+  assert.equal(app.activeAngle(), "crown")
+  assert.equal(finder.querySelector("video"), video)
+  video.readyState = 1
+  video.dispatchEvent(new Event("waiting"))
+  assert.equal(app.button("Take in 3s").disabled, true)
+  video.readyState = 3
+  video.dispatchEvent(new Event("playing"))
+  assert.equal(app.button("Take in 3s").disabled, false)
+  selectField(app, "Timer", "0")
+  app.button("Take photo").click()
+  await tick()
+  app.updates[0].commit()
+  await tick()
+  assert.equal(app.activeAngle(), "back")
+  assert.equal(app.journal().draft.photos.crown.blob.type, "image/jpeg")
+  app.button("Retake Crown").click()
+  assert.equal(app.activeAngle(), "crown")
+  assert.equal(finder.querySelector("video"), video)
+  app.button("Done").click()
+  assert.equal(finder.open, false)
+  assert.deepEqual(stopped, ["environment", "user"])
+  assert.deepEqual(encodes, [[720, 1280, 0.9]])
+  assert.equal(app.button("Save check-in").disabled, false)
+})
+
+test("failed camera saves expose retry outside the modal with the photo intact", async context => {
+  const journal = emptyJournal()
+  journal.sessions.push(checkIn())
+  const app = fixture(context, journal, true)
+  mockLibraryCodec(context, app, async () => ({ width: 720, height: 540, close() {} }))
+  app.button("Try camera").click()
+  app.button("Take photo").click()
+  await tick()
+  app.updates[0].reject(new DOMException("Full", "QuotaExceededError"))
+  await tick()
+  assert.equal(app.root.querySelector("dialog").open, false)
+  assert.equal(app.document.focused, app.button("Retry draft save"))
+  app.button("Retry draft save").click()
+  app.updates[1].commit()
+  await tick()
+  assert.ok(app.journal().draft.photos.front)
+})
+
+test("a failed flip preview restores the lens once and keeps the selected reference", async context => {
+  const journal = emptyJournal()
+  const baseline = checkIn()
+  baseline.date = "2022-01-01"
+  const prior = checkIn()
+  prior.date = "2023-01-01"
+  journal.sessions.push(baseline, prior)
+  journal.prefs.baseline = baseline.id
+  const app = fixture(context, journal)
+  const requests = []
+  const stopped = []
+  Object.defineProperty(navigator, "mediaDevices", {
+    configurable: true,
+    value: { async getUserMedia({ video }) {
+      const mode = video.facingMode.exact ?? video.facingMode.ideal
+      requests.push(mode)
+      const track = Object.assign(new EventTarget(), { stop: () => stopped.push(mode) })
+      return { getVideoTracks: () => [track], getTracks: () => [track] }
+    } }
+  })
+  context.after(() => { delete navigator.mediaDevices })
+  const create = app.document.createElement
+  app.document.createElement = tag => {
+    const node = create(tag)
+    if (tag === "video") Object.assign(node, {
+      videoWidth: 720, videoHeight: 1280, readyState: 3, pause() {},
+      async play() {
+        if (requests.length === 2) throw new DOMException("Unavailable", "NotReadableError")
+      }
+    })
+    return node
+  }
+  app.button("Use camera").click()
+  await tick()
+  const options = selectField(app, "Reference photo", "1")
+  assert.match(options.children[1].textContent, /Pinned baseline/)
+  app.button("Flip").click()
+  await tick()
+  assert.deepEqual(requests, ["environment", "user", "environment"])
+  assert.deepEqual(stopped, ["environment", "user"])
+  assert.equal(app.root.querySelectorAll("label").find(item =>
+    item.firstElementChild.textContent === "Reference photo").querySelector("select").value, "1")
+  assert.ok(app.root.querySelectorAll("p").some(p => p.textContent.includes("previous camera")))
+  assert.equal(app.button("Take photo").disabled, false)
 })
