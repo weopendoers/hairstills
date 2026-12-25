@@ -126,6 +126,9 @@ test('length uses a single area and distinct dates and reports a cut within the 
   const change = latestLengthInterval(entries, events, '')
   assert.equal(change.difference, -2.3)
   assert.equal(change.cuts.length, 1)
+  assert.equal(change.monthly, null)
+  second.events = []
+  assert.equal(latestLengthInterval(entries, [], '').monthly, -2.26)
   assert.equal(latestLengthInterval(entries, events, 'back'), null)
 
   journal.sessions.push(session('third', second.date, 'dry', [entry('32', '', 12.8)]))

@@ -1,0 +1,177 @@
+import { createJournal, expect, importPhotos, openSample, syntheticPhoto, test, visit } from './helpers.mjs';
+
+const card = (page, name) => page.getByRole('region', { name, exact: true });
+const period = page => page.locator('.tr-dates button').nth(1);
+const internals = /\(pp\)|\bpp\b|Manual change|\d{4}-\d{2}-\d{2}|undefined/;
+
+async function noOverflow(page) {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+}
+
+async function saveCheckIn(page, hue) {
+  await visit(page, 'Capture');
+  await importPhotos(page, [await syntheticPhoto(page, { hue })]);
+  await page.getByRole('button', { name: 'Save check-in' }).click();
+  await expect(page).toHaveTitle('Hair Stills · Journal');
+}
+
+test('the sample answers how length changed without opening anything', async ({ page }) => {
+  await openSample(page);
+  await visit(page, 'Trends');
+  const length = card(page, 'Hair length');
+  await expect(length.getByText('13.1 cm', { exact: true })).toBeInViewport();
+  await expect(length.getByText('+2.9 cm since Jul 8, 2025')).toBeInViewport();
+  // The change matches the first and last bars, and every bar is visible at once.
+  await expect(length.getByRole('button', { name: 'Jul 8, 2025 · 10.2 cm' })).toBeInViewport({ ratio: 1 });
+  await expect(length.getByRole('button', { name: 'Jul 8, 2026 · 13.1 cm' })).toBeInViewport({ ratio: 1 });
+  // Values stay on one line.
+  const heights = await length.locator('.tr-area strong').evaluateAll(items => items.map(item => item.getBoundingClientRect().height));
+  expect(Math.max(...heights)).toBeLessThan(26);
+  expect(await page.locator('#main').innerText()).not.toMatch(internals);
+  await noOverflow(page);
+});
+
+test('arrows move by the selected period, show new dates and stop at the ends', async ({ page }) => {
+  await openSample(page);
+  await visit(page, 'Trends');
+  // The sample's first year has nothing before or after it.
+  await expect(page.getByRole('button', { name: 'Previous year' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Next year' })).toBeDisabled();
+
+  await page.getByRole('button', { name: '6M', exact: true }).click();
+  await expect(period(page)).toHaveText('Jan 8, 2026 – Jul 8, 2026');
+  const previous = page.getByRole('button', { name: 'Previous 6 months' });
+  const next = page.getByRole('button', { name: 'Next 6 months' });
+  await expect(next).toBeDisabled();
+  await previous.click();
+  await expect(period(page)).toHaveText('Jul 7, 2025 – Jan 7, 2026');
+  await expect(card(page, 'Hair length').getByText('12.1 cm', { exact: true })).toBeVisible();
+  await expect(card(page, 'Hair length').getByText('+1.9 cm since Jul 8, 2025')).toBeVisible();
+  await expect(previous).toBeDisabled();
+  await expect(period(page)).toBeFocused();
+  // A shorter length keeps the same end date.
+  await page.getByRole('button', { name: '3M', exact: true }).click();
+  await expect(period(page)).toHaveText('Oct 7, 2025 – Jan 7, 2026');
+  await page.getByRole('button', { name: '6M', exact: true }).click();
+  await expect(period(page)).toHaveText('Jul 7, 2025 – Jan 7, 2026');
+  await next.click();
+  await expect(period(page)).toHaveText('Jan 8, 2026 – Jul 8, 2026');
+  await page.getByRole('button', { name: 'All', exact: true }).click();
+  await expect(page.getByRole('button', { name: /^(Previous|Next) / })).toHaveCount(0);
+});
+
+test('more topics hold every other reading and open it for editing', async ({ page }) => {
+  await openSample(page);
+  await visit(page, 'Trends');
+  await page.getByText('More topics (28) · 8 with readings').click();
+  await page.getByRole('button', { name: 'Dandruff concern 2 readings' }).click();
+  const heading = page.getByRole('heading', { name: 'Dandruff concern' });
+  await expect(heading).toBeInViewport();
+  await page.getByRole('button', { name: /^Jul 8, 2026.*No concern/ }).click();
+  await page.getByRole('button', { name: 'Edit reading' }).click();
+  await page.getByLabel('Description').selectOption({ label: '3 · Moderate concern' });
+  await page.getByRole('button', { name: 'Update reading' }).click();
+  await expect(page.getByRole('button', { name: /^Jul 8, 2026.*Moderate concern/ })).toBeVisible();
+  await noOverflow(page);
+});
+
+test('an empty journal starts in one screen and a length noted today reaches the chart', async ({ page }) => {
+  await createJournal(page);
+  await visit(page, 'Trends');
+  expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(0);
+  await expect(page.locator('#main button:visible')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Note today’s length' }).click();
+  await expect(page.getByText('Today has no photo yet.', { exact: false })).toBeVisible();
+  await page.getByLabel('Length in centimeters').fill('14.5');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('14.5 cm', { exact: true })).toBeInViewport();
+
+  // The reading survives leaving the page and joins the check-in once it has a photo.
+  await visit(page, 'Overview');
+  await visit(page, 'Trends');
+  await expect(page.getByText('14.5 cm', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Add a photo', exact: true }).click();
+  await importPhotos(page, [await syntheticPhoto(page)]);
+  await page.getByRole('button', { name: 'Save check-in' }).click();
+  await expect(page).toHaveTitle('Hair Stills · Journal');
+  await visit(page, 'Trends');
+  await expect(card(page, 'Hair length').getByText('14.5 cm', { exact: true })).toBeVisible();
+  await expect(page.getByText('Noted today')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Also worth tracking' })).toBeVisible();
+  await noOverflow(page);
+});
+
+test('a reading for a saved photo appears at once and no empty charts are drawn', async ({ page }) => {
+  await createJournal(page);
+  await saveCheckIn(page, 40);
+  await visit(page, 'Trends');
+  await expect(page.getByRole('heading', { name: 'Start with one topic' })).toBeVisible();
+  await expect(page.locator('.tr-card')).toHaveCount(0);
+  await expect(page.locator('.tr-starter')).toHaveCount(5);
+  await page.getByRole('button', { name: 'Add a reading · Hair length' }).click();
+  await page.getByLabel('Length in centimeters').fill('9');
+  await page.getByRole('button', { name: 'Save reading' }).click();
+  await expect(card(page, 'Hair length').getByText('9 cm', { exact: true })).toBeInViewport();
+  await expect(page.locator('.tr-card')).toHaveCount(1);
+  await expect(page.locator('.tr-starter')).toHaveCount(4);
+  // A second Add never replaces today's value by default.
+  await card(page, 'Hair length').getByRole('button', { name: 'Add a reading · Hair length' }).click();
+  await expect(page.getByText('Today already has this reading.', { exact: false })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: /^Check-in/ })).toHaveValue('');
+  await expect(page.getByLabel('Length in centimeters')).toBeDisabled();
+});
+
+test('a rating for a new photo shows at once and a second Add cannot replace it by default', async ({ page }) => {
+  await createJournal(page);
+  await saveCheckIn(page, 20);
+  await visit(page, 'Trends');
+  await page.getByText(/^More topics/).click();
+  await page.getByRole('button', { name: 'Volume', exact: true }).click();
+  await page.locator('.hm-insights-detail').getByRole('button', { name: 'Add a reading' }).click();
+  await page.getByLabel('Description').selectOption({ label: '4 · Full silhouette' });
+  await page.getByRole('button', { name: 'Save reading' }).click();
+  const volume = card(page, 'Volume');
+  await expect(volume.getByText('Full silhouette', { exact: true })).toBeInViewport();
+  await volume.getByRole('button', { name: 'Add hair condition' }).click();
+  await page.getByRole('dialog').getByRole('combobox').selectOption('Dry');
+  await page.getByRole('button', { name: 'Save hair condition' }).click();
+  await expect(volume.getByText('Full silhouette', { exact: true })).toBeVisible();
+  await expect(volume.getByRole('button', { name: 'Add hair condition' })).toHaveCount(0);
+  await volume.getByRole('button', { name: 'Add a reading · Volume' }).click();
+  await expect(page.getByText('Your latest front photo already has this rating.', { exact: false })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: /^Check-in/ })).toHaveValue('');
+  await expect(page.getByLabel('Description')).toBeDisabled();
+});
+
+test('ratings with different hair conditions all stay on the chart until they can be compared', async ({ page }) => {
+  await createJournal(page);
+  await saveCheckIn(page, 20);
+  await visit(page, 'Trends');
+  await page.getByText(/^More topics/).click();
+  await page.getByRole('button', { name: 'Volume', exact: true }).click();
+  await page.locator('.hm-insights-detail').getByRole('button', { name: 'Add a reading' }).click();
+  await page.getByLabel('Description').selectOption({ label: '4 · Full silhouette' });
+  await page.getByRole('button', { name: 'Save reading' }).click();
+  await expect(page.getByRole('button', { name: 'Add hair condition' })).toBeVisible();
+
+  // An older photo of dry hair joins the journal.
+  await visit(page, 'Capture');
+  await importPhotos(page, [await syntheticPhoto(page, { hue: 80 })]);
+  await page.locator('.capture-details > summary').click();
+  await page.getByLabel('Date', { exact: true }).fill(await page.evaluate(() => new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10)));
+  await page.getByLabel('Hair condition').selectOption('dry');
+  await page.getByRole('button', { name: 'Save check-in' }).click();
+  await expect(page).toHaveTitle('Hair Stills · Journal');
+  await visit(page, 'Trends');
+  const volume = card(page, 'Volume');
+  await volume.getByRole('button', { name: 'Add a reading · Volume' }).click();
+  await page.getByRole('combobox', { name: /^Check-in/ }).selectOption({ index: 2 });
+  await page.getByLabel('Description').selectOption({ index: 3 });
+  await page.getByRole('button', { name: 'Save reading' }).click();
+  await expect(volume.getByRole('button', { name: /Full silhouette · Hair condition not recorded, not compared/ })).toBeVisible();
+  await volume.getByRole('button', { name: 'Add hair condition' }).click();
+  await page.getByRole('dialog').getByRole('combobox').selectOption('Dry');
+  await page.getByRole('button', { name: 'Save hair condition' }).click();
+  await expect(volume.getByText(/^Was “/)).toBeVisible();
+  await expect(volume.getByText(/^Lighter bars/)).toHaveCount(0);
+});

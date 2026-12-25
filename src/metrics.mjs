@@ -84,7 +84,7 @@ export const METRICS = Object.freeze([
   metric('29', 'Change in coverage', change, [...coverageViews, 'back'], 'change', changeLabels, 'history'),
   metric('30', 'Change in hairline indentation', change, hairlineViews, 'change', changeLabels, 'history'),
   metric('31', 'Change in visible gray hair', change, grayViews, 'change', changeLabels, 'history'),
-  metric('32', 'Measured hair length', change, ['ends', ...sides, 'back'], 'length', [], 'history'),
+  metric('32', 'Hair length', change, ['ends', ...sides, 'back'], 'length', [], 'history'),
   metric('33', 'Visible change around a routine', change, [], 'change', changeLabels, 'history'),
 ])
 
