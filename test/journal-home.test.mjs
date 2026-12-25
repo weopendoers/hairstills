@@ -86,3 +86,20 @@ test('remounting after a sample pin preserves compact layout and hidden notes on
   assert.equal(inputs['#home-notes'].checked,true)
   assert.equal(inputs['#home-compact'].checked,false)
 })
+
+test('review navigation returns to the filtered journal through Compare without retaining chat or AI options', async()=>{
+  const {reviewReturns}=await import('../src/journal-home.mjs')
+  const journal={page:'journal',snapshot:()=>({filters:{query:'Apr 9'},focusId:'april',limit:16})}
+  const compare={page:'compare',revision:3,snapshot:()=>({sessionIds:['jan','april'],views:['top']}),returns:reviewReturns(journal,'compare')}
+  assert.equal(compare.returns.journal.limit,16)
+  const chat={page:'chat',options:{views:['front'],sessionIds:['jan']},returns:reviewReturns(compare,'chat')}
+  assert.deepEqual(chat.returns.compare,{sessionIds:['jan','april'],views:['top'],revision:3})
+  assert.deepEqual(reviewReturns(chat,'compare'),{journal:journal.snapshot()})
+  assert.deepEqual(reviewReturns(compare,'journal'),{})
+  assert.deepEqual(reviewReturns(chat,'settings'),{})
+  assert.deepEqual(reviewReturns({gate:'unlock'},'overview'),{})
+  assert.deepEqual(reviewReturns({page:'ai',returns:chat.returns},'chat'),{})
+  const overview={page:'overview',snapshot:()=>({sessionId:'april',view:'top'})}
+  assert.deepEqual(reviewReturns(overview,'ai'),{overview:overview.snapshot()})
+  assert.deepEqual(reviewReturns({page:'compare'},'chat'),{})
+})

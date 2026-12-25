@@ -10,7 +10,7 @@ import {mountDeviceSettings} from './access-device.mjs'
 import {knownSlots,signedOut,signOut,lockMinutes,setLockMinutes,chooseProfile,driveTarget,preferDriveTarget,previousProfile,rememberProfile} from './profiles.mjs'
 import {checkpoint} from './journal-sync-state.mjs'
 import * as vaultStore from './vault.mjs'
-import {customizeJournal,syncBadge,journalReminder} from './journal-home.mjs'
+import {customizeJournal,syncBadge,journalReminder,reviewReturns} from './journal-home.mjs'
 import {emptyJournal,writer,removeSession,checkInPair,esc,newestFirst,today,backgroundLock} from './shared.mjs'
 import {create,exists,unlock,restore} from './vault.mjs'
 import {mountCapture} from './capture.mjs'
@@ -164,7 +164,7 @@ function header(page){
     if(loginBusy||activeView?.gate==='google')return
     if(!account){restoreSelection();return gate()}
     if(b.getAttribute('aria-current') && b.dataset.page===page)return
-    go(b.dataset.page)
+    go(b.dataset.page,activeView?.returns?.[b.dataset.page])
   })
   if(status){
     const button=byId('global-sync'), label=byId('global-sync-label'), sync=account.sync
@@ -627,10 +627,11 @@ function go(page,options={}){
 }
 function showPage(page,options){
   if(!account)return
+  const returns=reviewReturns(activeView,page)
   clearView()
   const current=account,signal=controller.signal
   const revision=current.remoteRevision
-  activeView={page,revision,options}
+  activeView={page,revision,options,returns}
   const changedHere=()=>revision!==current.remoteRevision
   const outdated=()=>Object.assign(new Error('Refresh this view to load the latest synced check-ins.'),{code:'VIEW_STALE'})
   async function assertCurrent(){
@@ -661,7 +662,7 @@ function showPage(page,options){
     changes?.addEventListener('message',recheck,{signal})
     window.addEventListener('focus',recheck,{signal})
   }
-  const ctx={demo:current.demo,signal,options,get:current.store.get,
+  const ctx={demo:current.demo,signal,options,revision,get:current.store.get,
     assertCurrent,drive:current.drive,sync:current.sync,access:current.access,
     vault:current.vault,settled:current.store.settled,aiSession:current.aiSession,resumeSlot:profile.slot,
     lock:()=>leave(lock),logOut:()=>leave(()=>{
@@ -713,7 +714,7 @@ function showPage(page,options){
       pendingJobs++
       try {
         await current.store.update(next=>{
-          if(changedHere()&&['overview','journal','insights','ai','chat','settings','drive'].includes(page))throw outdated()
+          if(changedHere()&&['overview','journal','compare','insights','ai','chat','settings','drive'].includes(page))throw outdated()
           return mutator(next)
         },finishOnNavigation?undefined:signal)
         if(account===current&&!current.demo){
@@ -748,7 +749,10 @@ function showPage(page,options){
       cleanup=mount(outlet,ctx)
       renderUpdates()
     })
-  }else cleanup=mount(outlet,ctx)
+  }else{
+    cleanup=mount(outlet,ctx)
+    activeView.snapshot=ctx.snapshot
+  }
   renderJournalNotice()
   renderUpdates()
   main.focus({preventScroll:true})
@@ -821,7 +825,8 @@ function mountJournal(root,ctx){
     ctx.options.focusId=savedId
     if(sessions[0]?.id!==savedId)ctx.options.sessionId=savedId
   }
-  let limit=8, matches=sessions
+  let limit=8, matches=sessions, originId
+  ctx.snapshot=()=>({...ctx.options,limit,focusId:originId})
   const resume=!!j.draft
   let saving=false
   async function change(fn,notice,focusId){
@@ -915,12 +920,13 @@ function mountJournal(root,ctx){
     function compare(other){
       // Keep All angles following later date changes in Compare.
       if(ctx.get()!==j)return ctx.notify('The journal changed. Refresh this view before comparing.')
+      originId=s.id
       ctx.go('compare',{sessionIds:other?[other.id,s.id]:[s.id]})
     }
     const actions={
       compare:()=>compare(reference),
       prior:()=>compare(prior),
-      ai:()=>openSelection(ctx,source,'ai',[s],Object.keys(s.photos)),
+      ai:()=>{originId=s.id;openSelection(ctx,source,'ai',[s],Object.keys(s.photos))},
       edit:()=>resume&&s.id!==j.draft.id?notify('Finish or discard your current draft before editing another date.'):ctx.go('capture',{editId:s.id}),
       pin:()=>change(next=>{next.prefs.baseline=pinned?null:s.id},pinned?'Baseline removed.':'Baseline set.',s.id),
       remove:()=>message('Delete this check-in?','<p>This removes the photos, earlier versions, notes and linked reviews for <strong>'+title+'</strong>.'+(j.draft?.id===s.id?' This also deletes your unfinished edits to this check-in.':'')+' If journal sync is enabled, the deletion syncs to your other devices.</p><p>Older Drive versions, exported photos and downloaded backups can still contain this check-in. This cannot be undone in the journal.</p>','Delete',()=>change(next=>removeSession(next,s.id),'Check-in deleted.'))

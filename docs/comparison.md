@@ -24,6 +24,8 @@ The first view shows the photos side by side. Each photo shows its date. A share
 
 **Review** uses all selected dates and angles, including those outside the current split pair or timeline frame. **Review with AI** carries the baseline into the review. **Ask in chat** appears when chat is available. Both open a separate step to review what to share before sending. A changed photo or condition requires a fresh selection. Only the viewer uses your zoom and alignment settings.
 
+After visiting Chat or AI review, choose **Compare** in the main navigation to return to your dates, angles and view mode. A timeline returns paused. If sync changed the journal while you were away, use **Dates** to check the selection again. Returning to **Journal** from the comparison restores the search and the check-in you opened. Returning to **Overview** restores the check-in and angle you came from. These return points last only for this review and never add attachments to a later chat.
+
 Opening a saved review's sources restricts Compare to the cited photo versions, dates and conditions. It cannot add other check-ins or start another AI review. The displayed photos are journal sources. Temporary request crops and covers are unavailable here.
 
 A finding keeps its original report numbers even when it opens only two of the sources. For example, P3 and P4 remain P3 and P4. Manual observations show no report numbers. When several sources have the same date label, **Source 1**, **Source 2** and so on distinguish them in Compare and its export. These numbers apply only to this selection. If a cited photo is missing, return to Trends to check the sources before comparing.

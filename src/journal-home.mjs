@@ -1,3 +1,22 @@
+// Keep return points only for the current photo review. Never copy a chat
+// or AI handoff, a photo object, or a request into a navigation destination.
+export function reviewReturns(view, destination) {
+  if (!view?.page) return {}
+  if (view.page === destination) return view.returns ?? {}
+  if (!['compare', 'chat', 'ai'].includes(destination)) return {}
+  if (['journal', 'overview'].includes(view.page) && view.snapshot) {
+    return { [view.page]: view.snapshot() }
+  }
+  if (view.page === 'compare' && view.snapshot) {
+    return { ...view.returns, compare: { ...view.snapshot(), revision: view.revision } }
+  }
+  if (destination === 'compare' && view.returns?.compare) {
+    const { compare, ...origin } = view.returns
+    return origin
+  }
+  return {}
+}
+
 // These two display choices belong to the browser. Do not persist journal content or identifiers.
 const layoutKey = 'hair-stills-display'
 export function displayChoices(storage) {

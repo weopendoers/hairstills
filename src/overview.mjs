@@ -140,6 +140,7 @@ export function mountOverview(root, ctx, icon) {
     return img
   }
   const angle = find('#angle')
+  ctx.snapshot = () => ({ sessionId: current.id, view: views[Number(angle.value)] })
   const requested = ctx.options.view
   if (requested && views.includes(requested)) angle.value = String(views.indexOf(requested))
   function showPhotos() {

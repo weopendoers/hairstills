@@ -152,16 +152,17 @@ export function mountCompare(root, ctx) {
   for (const session of allSessions) {
     for (const view of Object.keys(session.photos)) knownViews.add(view);
   }
-  const selectedIds = new Set((evidence ? allSessions : comparisonSessions(journal, options.sessionIds)).map(({ id }) => id));
+  const changed = options.revision !== undefined && options.revision !== ctx.revision;
+  const initial = evidence ? allSessions : changed ? [] : comparisonSessions(journal, options.sessionIds);
+  const selectedIds = new Set(initial.map(({ id }) => id));
   let selectedViews = options.views === undefined || evidence && !options.views.length ? null
     : new Set(options.views.filter((view) => knownViews.has(view)));
   let choices = [];
   let savedBaseline = journal.prefs.baseline;
   let savingBaseline = false;
-  let preferredMode = 'pairs';
+  let preferredMode = options.mode ?? 'pairs';
   let mode;
-  let splitSessionId;
-  let timelineSessionId;
+  let {splitSessionId, timelineSessionId} = options;
   let timer;
   const alignments = new Map();
 
@@ -200,6 +201,12 @@ export function mountCompare(root, ctx) {
     page.append(empty);
     return cleanup;
   }
+
+  if (!evidence) ctx.snapshot = () => ({
+    sessionIds: selection().sessions.map(session => session.id),
+    views: selectedViews === null ? undefined : [...selectedViews],
+    mode: preferredMode, splitSessionId, timelineSessionId,
+  });
 
   const filters = el('div', 'compare-filters');
   const modeSelect = el('select');
@@ -542,7 +549,8 @@ export function mountCompare(root, ctx) {
     if (!sessions.length || !angles.length) {
       content.push(el('p', 'panel', sessions.length
         ? 'Choose an angle to see its photos.'
-        : 'Choose one or more check-ins to see their photos.'));
+        : changed ? 'Your journal changed. Open Dates to choose the check-ins again.'
+        : 'Open Dates to choose one or more check-ins.'));
     }
     photos.replaceChildren(...content);
     for (const [blob, url] of urls) {
@@ -575,7 +583,10 @@ export function mountCompare(root, ctx) {
     try {
       await ctx.update((next) => {
         if (next.prefs.baseline !== savedBaseline) throw new Error('Baseline changed');
-        if (id && !next.sessions.some((session) => session.id === id)) throw new Error('Check-in was removed');
+        if (id) {
+          const chosen = allSessions.find(session => session.id === id);
+          if (!chosen || !source.matches(next, [chosen], [...knownViews])) throw new Error('Check-in changed');
+        }
         next.prefs.baseline = id;
       });
       savedBaseline = ctx.get().prefs.baseline;

@@ -619,3 +619,56 @@ test('a checkbox restored without explicit opt-in cannot add photo copies to a r
   assert.deepEqual(downloads, []);
   assert.equal(dialog.querySelectorAll('img').length, 0);
 });
+
+test('a review detour restores the chosen dates, angle and paused timeline without retaining photo data', t => {
+  const {root, ctx, cleanup} = fixture(t, {sessionIds: ids});
+  const dates = root.one('.compare-date-choices').querySelectorAll('input');
+  dates[0].checked = false;
+  dates[0].change('off');
+  const views = root.one('.compare-view-choices');
+  for (const input of views.querySelectorAll('input')) input.checked = input.dataset.view === 'crown';
+  views.change('custom');
+  root.one('select').change('timeline');
+  root.one('.compare-playback').one('input').change(2, 'input');
+  const state = ctx.snapshot();
+  assert.deepEqual(state.sessionIds, ['jan','apr']);
+  assert.deepEqual(state.views, ['crown']);
+  assert.equal(state.mode, 'timeline');
+  cleanup();
+  ctx.options = state;
+  const release = mountCompare(root, ctx);
+  assert.equal(root.one('select').value, 'timeline');
+  assert.equal(root.one('.compare-playback').one('input')['aria-valuetext'], 'Apr 9, 2026');
+  assert.equal(root.one('img').alt, 'Crown, Apr 9, 2026');
+  assert.ok(root.button('Play'));
+  assert.ok(root.button('Angles · 1'));
+  release();
+});
+
+test('a changed journal does not silently restore a different photo or a surviving subset on return', t => {
+  const {root, ctx, cleanup} = fixture(t);
+  const state = ctx.snapshot();
+  cleanup();
+  ctx.options = {...state,revision:1};
+  ctx.revision = 2;
+  const release = mountCompare(root, ctx);
+  assert.ok(root.button('Dates · 0'));
+  assert.equal(root.one('img'), undefined);
+  assert.ok(root.button('Export').disabled);
+  assert.ok(root.querySelectorAll('p').some(n => /changed/.test(n.textContent)));
+  release();
+});
+
+test('a saved source view never registers as an ordinary comparison to reopen', t => {
+  const {ctx} = fixture(t, {sessionIds:ids,photoIds:['archived']});
+  assert.equal(ctx.snapshot, undefined);
+});
+
+test('pinning a date that changed during sync cannot make a different visit the baseline', async t => {
+  const { root, journal, notices } = fixture(t);
+  journal.sessions[0].date = '2026-01-09';
+  root.querySelectorAll('select')[1].change('jan');
+  await flush();
+  assert.equal(journal.prefs.baseline, 'jul');
+  assert.match(notices.at(-1), /Refresh/);
+});
