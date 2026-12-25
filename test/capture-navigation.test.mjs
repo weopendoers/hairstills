@@ -1709,3 +1709,67 @@ test("saving a backdated draft opens the exact committed record for inline confi
   assert.equal(app.journal().sessions.at(-1).date,"2023-03-14")
   assert.deepEqual(app.navigation,[{page:"journal",options:{savedId:journal.draft.id}}])
 })
+
+test("a date typed before blur updates report warnings and survives leaving and retry", async context => {
+  const journal = emptyJournal()
+  const original = checkIn()
+  journal.sessions.push(original)
+  journal.reports.push({
+    id: uid(), sessionIds: [original.id], photoIds: [original.photos.top.id],
+    created: 2, text: "Fictional report."
+  })
+  const app = fixture(context, journal, false, { editId: original.id })
+  const date = app.root.querySelectorAll("input").find(node => node.type === "date")
+  date.value = "2026-04-11"
+  date.dispatchEvent(new Event("input"))
+  assert.ok(app.root.querySelectorAll("p").some(node => node.textContent.includes("removes 1 report")))
+  const leaving = app.leave()
+  assert.equal(app.updates.length, 1)
+  app.updates[0].reject(new DOMException("Full", "QuotaExceededError"))
+  assert.equal(await leaving, false)
+  app.button("Retry draft save").click()
+  app.updates[1].commit()
+  assert.equal(await app.leave(), true)
+  assert.equal(app.journal().draft.date, date.value)
+  assert.deepEqual(app.journal().sessions, [original])
+  assert.deepEqual(app.journal().reports, journal.reports)
+})
+
+test("invalid details entered while notes save keep Capture open until corrected or discarded", async context => {
+  for (const type of ["number", "date"]) {
+    await context.test(type, async child => {
+      const journal = emptyJournal()
+      journal.draft = checkIn()
+      journal.draft.observations = [{ metric: "32", view: "", value: 13 }]
+      const app = fixture(child, journal)
+      app.enterNotes("Keep these notes")
+      const leaving = app.leave()
+      const field = app.root.querySelectorAll("input").find(node => node.type === type)
+      field.value = type === "number" ? "-1" : ""
+      field.validity.valid = false
+      field.reportValidity = () => { field.focus(); return field.validity.valid }
+      field.dispatchEvent(new Event("input"))
+      app.updates[0].commit()
+      assert.equal(await leaving, false)
+      assert.equal(app.document.focused, field)
+      assert.equal(app.journal().draft.notes, "Keep these notes")
+      assert.equal(app.journal().draft.observations[0].value, 13)
+      assert.equal(app.journal().draft.date, journal.draft.date)
+      if (type === "number") {
+        field.value = "0"
+        field.validity.valid = true
+        field.dispatchEvent(new Event("input"))
+        const corrected = app.leave()
+        app.updates[1].commit()
+        assert.equal(await corrected, true)
+        assert.equal(app.journal().draft.observations[0].value, 0)
+      } else {
+        app.button("Discard draft").click()
+        app.updates[1].commit()
+        await tick()
+        assert.deepEqual(app.destinations, ["journal"])
+        assert.equal(app.journal().draft, null)
+      }
+    })
+  }
+})

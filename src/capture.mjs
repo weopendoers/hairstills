@@ -723,6 +723,7 @@ export function mountCapture(root, ctx) {
   length.value = String(draft.observations?.find(item => item.metric === LENGTH_METRIC && item.view === "")?.value ?? "")
   length.addEventListener("input", () => {
     if (length.validity.valid) setObservation(LENGTH_METRIC, length.value === "" ? null : Number(length.value))
+    else refreshFooter()
   })
   const lengthHint = element("small", "Measure the same section the same way each time.")
   lengthHint.id = "capture-length-hint"
@@ -929,7 +930,9 @@ export function mountCapture(root, ctx) {
         if (!await photoTask) return false
         continue
       }
-      if (persisted >= revision) break
+      // Invalid fields stay in the form. Only the last valid values can be
+      // written, so check the live inputs again after pending writes settle.
+      if (persisted >= revision) return validateDetails()
       const version = revision
       await (writeTimer || draftWrite?.version !== version ? persistDraft() : draftWrite.promise)
       if (version === revision && persisted < version) {
@@ -962,6 +965,8 @@ export function mountCapture(root, ctx) {
     const observations = photoObservations(source).filter(({ view }) =>
       source.photos[view]?.id !== draft.photos[view]?.id).length
     const warnings = []
+    if (!date.validity.valid) warnings.push("Enter a valid date before leaving.")
+    if (!length.validity.valid) warnings.push("Enter a length of 0 cm or more, or clear the field before leaving.")
     if (affected) warnings.push("Saving these changes removes " + affected +
       (affected === 1 ? " report" : " reports") + " affected by photo removal or a change to the date or hair condition.")
     if (observations) warnings.push("Saving these changes clears " + observations +
@@ -974,7 +979,7 @@ export function mountCapture(root, ctx) {
     saveReview.disabled = save.disabled = saving || processing || !count
     saveActions.hidden = !count
     footer.hidden = !count && !feedback.textContent && !warnings.length
-    discard.hidden = !original && draftRevision === 0 && !journal.draft
+    discard.hidden = !original && draftRevision === 0 && !journal.draft && date.validity.valid && length.validity.valid
   }
 
   function blockedControls() {
@@ -1786,14 +1791,19 @@ export function mountCapture(root, ctx) {
     void task.finally(() => { if (finalization === task) finalization = undefined })
   }
 
-  async function saveSession(reviewAfterSave = false) {
-    cancelCountdown?.()
-    if (!date.reportValidity() || !Object.keys(draft.photos).length) return false
+  function validateDetails() {
+    if (!date.reportValidity()) return false
     if (!length.validity.valid) {
       optional.open = true
       length.reportValidity()
       return false
     }
+    return true
+  }
+
+  async function saveSession(reviewAfterSave = false) {
+    cancelCountdown?.()
+    if (!validateDetails() || !Object.keys(draft.photos).length) return false
     draft.date = date.value
     clearTimeout(writeTimer)
     stopCamera()
@@ -1915,17 +1925,19 @@ export function mountCapture(root, ctx) {
     qualityRevision = ++revision
     void persistDraft()
   }, listenerOptions)
-  date.addEventListener("input", () => {
+  function updateDate(event) {
     if (lastPhotoChange?.imported) delete lastPhotoChange.previousDate
-    refreshFooter()
-  }, listenerOptions)
-  date.addEventListener("change", () => {
-    if (!date.validity.valid || draft.date === date.value) return
-    if (lastPhotoChange?.imported) delete lastPhotoChange.previousDate
+    if (!date.validity.valid || draft.date === date.value) {
+      refreshFooter()
+      if (event.type === "change" && writeTimer) void persistDraft()
+      return
+    }
     draft.date = date.value
     if (cameraSource) showReference()
-    updateDraft()
-  }, listenerOptions)
+    updateDraft({ delayed: event.type === "input" })
+  }
+  date.addEventListener("input", updateDate, listenerOptions)
+  date.addEventListener("change", updateDate, listenerOptions)
   condition.addEventListener("change", () => {
     draft.condition = condition.value
     updateDraft()
