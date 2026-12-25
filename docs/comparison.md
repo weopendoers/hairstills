@@ -17,6 +17,16 @@ The first view shows the photos side by side. Each card names the date and hair 
 
 Opening a saved review's sources restricts Compare to the cited photo versions, dates and conditions. It cannot add other check-ins or start another AI review. The displayed photos are journal sources. Temporary request crops and covers are unavailable here.
 
+A finding keeps its original report numbers even when it opens only two of the sources. For example, P3 and P4 remain P3 and P4. Manual observations show no report numbers.
+
+## Export a comparison
+
+Choose **Export** in Compare to preview a standalone, printable HTML report on this device. It covers all selected check-ins and angles, including those off screen. Check the dates, baseline, hair conditions, earlier versions and empty slots. In a source selection, an empty slot means the photo is outside that selection. It may exist elsewhere in the journal.
+
+The file is **unencrypted**. Photos are off by default. Check **Include reduced photo copies** only if everyone who might see the file may see the full frames, including any faces. Compare re-encodes each selected source as a smaller JPEG, up to 800 pixels on the long side. Long histories use smaller copies. A local preview stays a preview. An earlier version stays the earlier version. Viewer adjustments, request crops and covers do not apply.
+
+The file excludes notes, custom labels, review text, identifiers, credentials and original image files. Custom angles use numbers within the selection. Inspect the preview and choose **Download report**, or close it to cancel. If preparation fails, try fewer dates or omit photos. Recheck the selection after a journal change. The report is separate from an encrypted backup. Deleting a check-in cannot remove a downloaded copy.
+
 ## Insights
 
 **Monthly review** starts with the latest month containing check-ins. It uses saved dates, independently of the trend range below it. Same-day check-ins count separately but contribute one day. Photo totals count current versions. A single date cannot establish a trend.
@@ -27,6 +37,8 @@ Opening a saved review's sources restricts Compare to the cited photo versions, 
 
 ## Integration checks
 
-Compare and Insights use the existing mount and cleanup interfaces. Set `ctx.chatAvailable` to enable the optional chat action in Compare and in an Insights pair review. Both call `ctx.go('chat', { sessionIds, views })`. The destination must review the selection and require separate confirmation before sending. No notes, shared files, credentials or provider calls are part of this navigation.
+Compare and Insights use the existing mount and cleanup interfaces. Insights passes only the selected `photoIds` and an optional `photoNumbers` object mapping those IDs to one-based report references. Compare uses the selected frames for its own export preview and the shell's `ctx.assertCurrent()` before download. It requires no Settings export of the full journal.
+
+Set `ctx.chatAvailable` to enable the optional chat action in Compare and in an Insights pair review. Both call `ctx.go('chat', { sessionIds, views })`. The destination must review the selection and require separate confirmation before sending. No notes, shared files, credentials or provider calls are part of this navigation.
 
 Run `node --test test/compare*.test.mjs test/insights*.test.mjs` with Node 24.13 or newer on the 24 line. In the integrated shell, check 320 px, 390 × 844 and desktop layouts. Verify the first pair is visible before scrolling, controls wrap at larger text sizes, and the keyboard can select dates, reset alignment, stop playback and return from a source photo.

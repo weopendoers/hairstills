@@ -1,3 +1,4 @@
+import { previewComparison } from './compare-export.mjs';
 import { adjustments, alignPhoto } from './compare-adjust.mjs';
 import { startOfRange } from './insights-data.mjs';
 import { angleNames, chronologicalSessions, openSelection, sessionLabels } from './compare-selection.mjs';
@@ -250,6 +251,10 @@ export function mountCompare(root, ctx) {
   const reviewButton = evidence ? null : tool('review', 'Review', scope, actions,
     el('p', 'hint', 'You’ll review what to share before sending. Zoom and alignment stay here.'));
 
+  const exportButton = button('Export');
+  exportButton.setAttribute('aria-label', 'Export comparison');
+  filters.append(exportButton);
+
   const viewer = el('section', 'compare-viewer stack');
   const againstSelect = el('select');
   const againstControl = labeledControl('Compare baseline with', againstSelect);
@@ -470,7 +475,7 @@ export function mountCompare(root, ctx) {
     playback.hidden = mode !== 'timeline';
     wetness.hidden = !mixedWetness;
     if (reviewButton) reviewButton.disabled = !photoCount;
-    ai.disabled = chat.disabled = photoCount === 0 || savingBaseline;
+    exportButton.disabled = ai.disabled = chat.disabled = photoCount === 0 || savingBaseline;
     const total = photoCount === 1 ? '1 photo' : photoCount + ' photos';
     scope.textContent = `${total} across all selected dates and angles, including any off screen.`;
     renderPhotos(sessions, angles, baseline);
@@ -518,7 +523,7 @@ export function mountCompare(root, ctx) {
     savingBaseline = true;
     baselineSelect.disabled = true;
     pause();
-    ai.disabled = chat.disabled = true;
+    exportButton.disabled = ai.disabled = chat.disabled = true;
     try {
       await ctx.update((next) => {
         if (next.prefs.baseline !== savedBaseline) throw new Error('Baseline changed');
@@ -573,6 +578,35 @@ export function mountCompare(root, ctx) {
   ctx.signal?.addEventListener('abort', pause, { once: true, signal });
   splitSlider.addEventListener('input', () => {
     photos.style.setProperty('--compare-split', `${splitSlider.valueAsNumber}%`);
+  }, { signal });
+  exportButton.addEventListener('click', () => {
+    pause();
+    const { sessions, views } = selection();
+    const plan = comparisonPlan(sessions, views, savedBaseline);
+    if (!plan.photoCount || savingBaseline) return;
+    const opening = ctx.get();
+    const baselineAtOpen = savedBaseline;
+    function isCurrent() {
+      if (ctx.get() !== opening || savedBaseline !== baselineAtOpen || sessions.length !== selectedIds.size ||
+          !sessions.every(session => selectedIds.has(session.id)) || selection().views.join('/') !== views.join('/')) return false;
+      const latest = new Map(evidenceJournal(opening, options).sessions.map(session => [session.id, session]));
+      const currentLabels = sessionLabels(opening);
+      return sessions.every(session => {
+        const row = latest.get(session.id);
+        const sourceId = session.sourceSessionId ?? session.id;
+        return row && row.date === session.date && row.condition === session.condition &&
+          currentLabels.get(sourceId) === originalLabels.get(sourceId) &&
+          views.every(view => {
+            const photo = session.photos[view];
+            return photo?.id === row.photos[view]?.id &&
+              !!photo?.remote?.preview === !!row.photos[view]?.remote?.preview &&
+              !!session.archivedIds?.includes(photo?.id) === !!row.archivedIds?.includes(photo?.id);
+          });
+      });
+    }
+    previewComparison(page, ctx, {
+      ...plan, demo: ctx.demo, evidence, dateLabels, photoNumbers: evidence ? options.photoNumbers : undefined,
+    }, isCurrent, signal);
   }, { signal });
   function prepare(page) {
     const { sessions, views } = selection();

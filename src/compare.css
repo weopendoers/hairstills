@@ -313,3 +313,61 @@
   transform: translateX(-50%);
   pointer-events: none;
 }
+
+.compare-export {
+  color: var(--ink);
+  background: var(--bg);
+  width: min(94%, 58rem);
+  max-height: 90dvh;
+  padding: clamp(.85rem, 3vw, 1.5rem);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.compare-export::backdrop {
+  background: #102e2677;
+}
+
+.compare-export > * + *,
+.compare-sheet > * + * {
+  margin-block-start: .7rem;
+}
+
+.compare-export .compare-choice {
+  margin-block-start: .75rem;
+}
+
+.compare-sheet {
+  padding: .8rem;
+  border: 1px solid var(--line);
+  background: var(--white);
+  border-radius: .75rem;
+}
+
+.compare-sheet section {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .5rem;
+}
+
+.compare-sheet h3 {
+  grid-column: 1 / -1;
+}
+
+.compare-sheet figure {
+  padding: .4rem;
+  border-radius: .5rem;
+  border: 1px solid var(--line);
+  overflow-wrap: anywhere;
+  font-size: .9rem;
+}
+
+.compare-sheet img {
+  display: block;
+  width: 100%;
+  max-height: 23rem;
+  object-fit: contain;
+  margin-top: .35rem;
+}

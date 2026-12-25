@@ -14,7 +14,15 @@ class Element extends EventTarget {
   }
   get firstChild() { return this.children[0]; }
   get valueAsNumber() { return Number(this.value); }
-  append(...items) { this.children.push(...items); }
+  get outerHTML() {
+    const src = this.src ? ' src="' + this.src + '"' : '';
+    return '<' + this.tag + src + '>' + (this.textContent ?? '') +
+      this.children.map(child => child.outerHTML).join('') + '</' + this.tag + '>';
+  }
+  showModal() { this.open = true; }
+  close() { this.open = false; }
+  remove() { this.parent.children = this.parent.children.filter(child => child !== this); }
+  append(...items) { this.children.push(...items); for (const node of items) node.parent = this; }
   replaceChildren(...items) { this.children = items; }
   setAttribute(name, value) { this[name] = value; }
   focus() { document.activeElement = this; }
@@ -48,17 +56,18 @@ function fixture(t, options = { sessionIds: ids, views: [custom] }, chatAvailabl
   journal.sessions[0].history = [{ view: custom, photo: photo('archived'), condition: 'damp', date: '2025-12-23' }];
   const root = new Element('main');
   const navigation = [], notices = [];
-  const cleanup = mountCompare(root, {
+  const ctx = {
     options, chatAvailable, signal: controller.signal,
     get: () => journal, update: async fn => fn(journal),
     go: (...args) => navigation.push(args), notify: message => notices.push(message),
-  });
+  };
+  const cleanup = mountCompare(root, ctx);
   t.after(() => {
     cleanup();
     if (prior === undefined) delete globalThis.document;
     else globalThis.document = prior;
   });
-  return { root, navigation, notices, journal, controller, cleanup };
+  return { root, navigation, notices, journal, controller, cleanup, ctx };
 }
 
 test('photos start with tools collapsed and shortcuts preserve a later pin', t => {
@@ -193,4 +202,170 @@ test('manual sources never acquire report numbers or report copy', t => {
   const { root } = fixture(t, { sessionIds: ['jan'], views: [custom], photoIds: ['jan-custom'] });
   assert.deepEqual(root.querySelectorAll('strong').map(node => node.textContent), ['Jan 8, 2026']);
   assert.equal(root.querySelectorAll('p').some(node => /report|request/.test(node.textContent)), false);
+});
+
+const flush = () => new Promise(resolve => setImmediate(resolve));
+
+function reportFixture(t, options) {
+  const app = fixture(t, options);
+  const downloads = [];
+  const inputs = [];
+  const copies = [];
+  const previous = globalThis.createImageBitmap;
+  globalThis.createImageBitmap = async blob => {
+    inputs.push(await blob.text());
+    return { width: 1600, height: 1200, close() {} };
+  };
+  t.after(() => {
+    if (previous) globalThis.createImageBitmap = previous;
+    else delete globalThis.createImageBitmap;
+  });
+  const create = document.createElement;
+  document.createElement = tag => {
+    const node = create(tag);
+    if (tag === 'canvas') {
+      node.getContext = () => ({ drawImage() {} });
+      node.toDataURL = type => {
+        assert.equal(type, 'image/jpeg');
+        assert.deepEqual([node.width, node.height], [800, 600]);
+        const url = 'data:image/jpeg;base64,' + btoa('copy-' + copies.length);
+        copies.push(url);
+        return url;
+      };
+    }
+    if (tag === 'img') node.decode = async () => {};
+    if (tag === 'a') node.click = () => downloads.push(node.href);
+    return node;
+  };
+  const blobs = new Map();
+  t.mock.method(URL, 'createObjectURL', blob => {
+    const url = 'blob:test-' + blobs.size;
+    blobs.set(url, blob);
+    return url;
+  });
+  t.mock.method(URL, 'revokeObjectURL', url => blobs.delete(url));
+  return { ...app, downloads, inputs, copies, blobs };
+}
+
+test('export defaults to a reviewed text-only sheet with the selected gap, pin and no identifiers', async t => {
+  const { root, downloads, blobs, inputs, journal } = reportFixture(t);
+  journal.sessions[0].notes = 'private-text';
+  root.button('Export').click();
+  const dialog = root.one('dialog');
+  await flush();
+  assert.ok(dialog.open);
+  assert.ok(!dialog.one('input').checked);
+  assert.deepEqual(inputs, []);
+  assert.deepEqual(downloads, []);
+  assert.deepEqual(dialog.querySelectorAll('figcaption').map(node => node.textContent), [
+    'Jan 8, 2026 · dry · Current photo', 'Apr 9, 2026 · wet · No photo', 'Jul 8, 2026 · Baseline · dry · Current photo',
+  ]);
+  const preview = dialog.one('article').outerHTML;
+  dialog.button('Download report').click();
+  await flush();
+  const html = await blobs.get(downloads[0]).text();
+  assert.ok(html.includes(preview));
+  assert.match(html, /Custom angle 1/);
+  assert.doesNotMatch(html, /jan-custom|11111111|private-text|Crown|<script|<img|blob:|https?:/);
+  dialog.button('Close').click();
+  assert.equal(blobs.size, 0);
+});
+
+test('photo opt-in re-encodes only cited versions, with original report numbers and dates', async t => {
+  const { root, downloads, copies, blobs, inputs } = reportFixture(t, {
+    sessionIds: ['jul', 'jan'], views: [custom], photoIds: ['archived', 'jul-custom'],
+    photoNumbers: { archived: 3, 'jul-custom': 4 },
+  });
+  root.button('Export').click();
+  const dialog = root.one('dialog');
+  const include = dialog.one('input');
+  include.checked = true;
+  include.change('on');
+  assert.ok(dialog.button('Download report').disabled);
+  await flush();
+  assert.deepEqual(inputs, ['archived', 'jul-custom']);
+  assert.deepEqual(dialog.querySelectorAll('img').map(img => img.src), copies);
+  assert.deepEqual(downloads, []);
+  dialog.button('Download report').click();
+  await flush();
+  const html = await blobs.get(downloads[0]).text();
+  assert.match(html, /Dec 23, 2025 · damp · P3 · Earlier photo version/);
+  assert.match(html, /Jul 8, 2026 · Baseline · dry · P4 · Current photo/);
+  assert.doesNotMatch(html, /Jan 8|Apr 9|archived|jul-custom|Crown/);
+  for (const copy of copies) assert.ok(html.includes(copy));
+});
+
+test('a changed gap blocks export after review even while confirming the current vault', async t => {
+  const { root, downloads, ctx, journal } = reportFixture(t);
+  const gate = Promise.withResolvers();
+  ctx.assertCurrent = () => gate.promise;
+  root.button('Export').click();
+  await flush();
+  const dialog = root.one('dialog');
+  dialog.button('Download report').click();
+  journal.sessions[1] = { ...journal.sessions[1], photos: { [custom]: photo('added') } };
+  gate.resolve();
+  await flush();
+  assert.deepEqual(downloads, []);
+  assert.equal(dialog.one('article'), undefined);
+  assert.ok(dialog.button('Download report').disabled);
+});
+
+test('closing a preview cancels a pending download and supports a fresh review', async t => {
+  const { root, ctx, downloads, controller } = reportFixture(t);
+  const gate = Promise.withResolvers();
+  ctx.assertCurrent = () => gate.promise;
+  root.button('Export').click();
+  await flush();
+  root.button('Download report').click();
+  root.button('Close').click();
+  gate.resolve();
+  await flush();
+  assert.deepEqual(downloads, []);
+  root.button('Export').click();
+  await flush();
+  root.button('Download report').click();
+  controller.abort();
+  await flush();
+  assert.deepEqual(downloads, []);
+});
+
+test('unchecking photos discards a late bitmap and downloads only the new preview', async t => {
+  const { root, downloads, blobs } = reportFixture(t);
+  const gate = Promise.withResolvers();
+  let released = false;
+  globalThis.createImageBitmap = () => gate.promise;
+  root.button('Export').click();
+  const dialog = root.one('dialog');
+  const include = dialog.one('input');
+  include.checked = true;
+  include.change('on');
+  include.checked = false;
+  include.change('off');
+  gate.resolve({ close() { released = true; } });
+  await flush();
+  assert.ok(released);
+  dialog.button('Download report').click();
+  await flush();
+  assert.doesNotMatch(await blobs.get(downloads[0]).text(), /<img|data:image/);
+});
+
+test('a decode failure cannot download a partial report and unchecking photos restores the text preview', async t => {
+  const { root, downloads } = reportFixture(t);
+  globalThis.createImageBitmap = async () => { throw Error('private decode details'); };
+  root.button('Export').click();
+  const dialog = root.one('dialog');
+  const include = dialog.one('input');
+  include.checked = true;
+  include.change('on');
+  await flush();
+  assert.equal(dialog.one('article'), undefined);
+  assert.ok(dialog.button('Download report').disabled);
+  assert.doesNotMatch(dialog.outerHTML, /private decode details/);
+  include.checked = false;
+  include.change('off');
+  await flush();
+  assert.ok(dialog.one('article'));
+  assert.equal(dialog.button('Download report').disabled, false);
+  assert.deepEqual(downloads, []);
 });
