@@ -1,11 +1,11 @@
-import {emptyJournal,TEMPLATES} from './shared.mjs'
+import {emptyJournal,STANDARD_VIEWS} from './shared.mjs'
 
 const sampleId = number => 'b8bb82e1-1e3b-4a7e-89d5-' + String(number).padStart(12, '0')
 const dates = ['2026-01-08', '2026-04-09', '2026-07-08']
 const observations = [
-  [['02','top',1], ['03','crown',3], ['07','front',1], ['12','',1], ['16','part',1], ['21','',3], ['23','',0], ['32','',12.4]],
-  [['02','top',2], ['12','',1], ['21','',2], ['25','',1], ['32','',11.8]],
-  [['02','top',1], ['03','crown',3], ['07','front',1], ['12','',1], ['16','part',2], ['21','',1], ['23','',0], ['32','',13.1]],
+  [['02','top',1], ['03','crown',3], ['07','front',1], ['12','',1], ['16','part',1], ['21','',3], ['23','',0], ['32','',52.4]],
+  [['02','top',2], ['12','',1], ['21','',2], ['25','',1], ['32','',51.8]],
+  [['02','top',1], ['03','crown',3], ['07','front',1], ['12','',1], ['16','part',2], ['21','',1], ['23','',0], ['32','',53.1]],
 ]
 
 // Only one fictional subject appears across dates. Earlier trend examples
@@ -51,7 +51,7 @@ export async function sample(){
       'Just washed my hair. I skipped the crown this time.',
       'Same window, dry hair. Comparing with January.',
     ][index], condition: index === 1 ? 'damp' : 'dry', photos: {} }
-    const views = index === 1 ? TEMPLATES.Standard.filter(view => view !== 'crown') : [...TEMPLATES.Standard, 'part']
+    const views = index === 1 ? STANDARD_VIEWS.filter(view => view !== 'crown') : [...STANDARD_VIEWS, 'part']
     for (const [angle, view] of views.entries()) {
       session.photos[view] = await samplePhoto(view, index, 10 + index * 10 + angle)
     }
@@ -61,7 +61,7 @@ export async function sample(){
   const [jan, apr, jul] = j.sessions
   // Earlier visits fill a year and leave intentional gaps between recorded angles.
   const earlier = []
-  for (const [i, length] of [10.2,10.6,11.2,11.6,11.9,12.1].entries()) {
+  for (const [i, length] of [50.2,50.6,51.2,51.6,51.9,52.1].entries()) {
     const date = '2025-' + String(i+7).padStart(2,'0') + '-08'
     const base = 100 + i * 10
     const photos = { top: await samplePhoto('top', i+3, base+1) }
@@ -109,6 +109,6 @@ export async function sample(){
     finding('07', 'front', 2, [jan.photos.front, jul.photos.front]),
     finding('16', 'part', 3, [jan.photos.part, jul.photos.part], 'matched', 'moderate'),
     finding('02', 'top', 1, [jul.photos.top], 'single'),
-  ], 'January and July show similar crown coverage and frontal outlines. The center part is visible on both dates.')
+  ], 'January and July show similar crown coverage and frontal outlines. The center part may show slightly more gray.')
   return j
 }

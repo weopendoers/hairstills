@@ -102,7 +102,7 @@ export function previewComparison(page, ctx, plan, isCurrent, signal) {
   const preview = node('div');
   const status = node('p');
   status.setAttribute('role', 'status');
-  const download = node('button', 'Download report');
+  const download = node('button');
   download.type = 'button';
   download.className = 'primary';
   const cancel = node('button', 'Close');
@@ -144,6 +144,7 @@ export function previewComparison(page, ctx, plan, isCurrent, signal) {
     clear();
     // Only an explicit checkbox change opts in. Restored form state cannot add photos.
     include.checked = withPhotos;
+    download.textContent = withPhotos ? 'Download with photos' : 'Download without photos';
     const task = { controller: new AbortController(), withPhotos };
     job = task;
     if (!isCurrent()) return stale();

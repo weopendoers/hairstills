@@ -70,7 +70,7 @@ function page(t, { phone = false, section, demo = false, extensions = false, ...
     go: name => calls.push(name), assertCurrent: async () => {},
     closeSettings: () => calls.push('close settings'), privacy: () => calls.push('privacy info'),
     openAccess: hook('access'), openAISettings: hook('ai'),
-    openBackupImport: hook('import'), openPrivateData: hook('private'), ...overrides,
+    openBackupImport: hook('import'), ...overrides,
   }
   if (extensions) {
     ctx.openAccess = target => mountDeviceSettings(target, ctx)
@@ -99,7 +99,7 @@ test('Add from a backup focuses the import picker once without opening or readin
   assert.equal(picker.parent.textContent, 'Choose an encrypted backup')
   assert.ok(document.scrolled.contains(picker))
   assert.deepEqual(options, { section: 'backups' })
-  ui.link('Privacy center').click()
+  ui.link('Journal access').click()
   ui.link('Backups & export').click()
   await Promise.resolve()
   assert.equal(document.activeElement, ui.byId('hs-setting-detail'))
@@ -209,15 +209,15 @@ for (const fail of [true, false]) test('recovery stays closed on ' + (fail ? 'fa
 })
 
 test('phone list, deep links, Escape and resize keep focus and clean up each extension', async t => {
-  const { root, nav, byId, media, link, calls, lifetime, cleanup } = page(t, { phone: true, section: 'privacy' })
+  const { root, nav, byId, media, link, calls, lifetime, cleanup } = page(t, { phone: true, section: 'access' })
   await Promise.resolve()
   const title = byId('hs-setting-title')
   assert.equal(document.activeElement, title)
   assert.equal(nav.hidden, true)
-  assert.equal(title.textContent, 'Privacy center')
+  assert.equal(title.textContent, 'Journal access')
   root.dispatchEvent(key('Escape'))
   assert.equal(nav.hidden, false)
-  assert.equal(document.activeElement, link('Privacy center'))
+  assert.equal(document.activeElement, link('Journal access'))
   link('Provider & model').click()
   assert.equal(title.textContent, 'Provider & model')
   assert.equal(document.activeElement, title)
@@ -225,12 +225,12 @@ test('phone list, deep links, Escape and resize keep focus and clean up each ext
   media.dispatchEvent(new Event('change'))
   assert.equal(nav.hidden, false)
   root.dispatchEvent(key('Escape'))
-  assert.deepEqual(calls, ['private', 'close private', 'ai', 'close settings'])
+  assert.deepEqual(calls, ['access', 'close access', 'ai', 'close settings'])
   link('Provider & model').click()
   link('Backups & export').click()
   lifetime.abort()
   cleanup()
-  assert.deepEqual(calls, ['private', 'close private', 'ai', 'close settings', 'close ai', 'import', 'close import'])
+  assert.deepEqual(calls, ['access', 'close access', 'ai', 'close settings', 'close ai', 'import', 'close import'])
   assert.equal(root.children.length, 0)
 })
 
@@ -244,7 +244,7 @@ test('desktop defaults to storage, mobile returns to categories and update contr
   button('Log out').click()
   button('Switch account').click()
   button('Lock journal').click()
-  link('Install & updates').click()
+  link('About & updates').click()
   for (const id of ['offline', 'update-settings-status']) assert.ok(byId(id))
   for (const id of ['update-check', 'settings-update-now', 'settings-whats-new']) byId(id).click()
   assert.deepEqual(calls, ['access', 'logout', 'switch', 'lock', 'close access', 'refresh', 'check', 'update', 'news'])
@@ -253,27 +253,46 @@ test('desktop defaults to storage, mobile returns to categories and update contr
   byId('settings-back').click()
   assert.equal(nav.hidden, false)
   assert.equal(byId('hs-setting-detail').hidden, true)
-  assert.equal(document.activeElement, link('Install & updates'))
+  assert.equal(document.activeElement, link('About & updates'))
 })
 
-test('sample avoids personal services, storage and account actions even on deep links', t => {
+test('sample lists only settings that work in it and never touches personal services', async t => {
   const unexpected = () => assert.fail('Touched personal state')
-  const { calls, byId, link, button } = page(t, {
-    demo: true, section: 'backups', get: unexpected, sync: { read: unexpected, subscribe: unexpected },
+  const { root, calls, byId, link, button, nav } = page(t, {
+    demo: true, section: 'reminders', sync: { read: unexpected, subscribe: unexpected },
   })
+  assert.equal(walk(nav).filter(el => el.className === 'hs-setting-link').length, 2)
+  for (const name of ['Check-in reminders', 'Journal access', 'Provider & model', 'Activity log', 'Delete data'])
+    assert.equal(link(name), undefined)
+  assert.doesNotMatch(plain(root), /unavailable/)
+  assert.equal(byId('hs-setting-title').textContent, 'Export photos')
   assert.equal(byId('download'), undefined)
-  assert.equal(byId('settings-lock'), undefined)
   button('Export sample photos').click()
-  for (const name of ['Storage & sync', 'Provider & model', 'Privacy center', 'Journal access']) link(name).click()
-  assert.equal(button('Switch account'), undefined)
-  assert.equal(byId('settings-lock').textContent, 'Exit sample')
-  assert.equal(byId('settings-lock').hidden, false)
+  link('About & updates').click()
   byId('settings-lock').click()
-  assert.deepEqual(calls, ['drive', 'lock'])
+  assert.deepEqual(calls, ['drive', 'refresh', 'lock'])
+})
+
+test('every setting has one home in four groups without links between sections', t => {
+  const { nav, root, link, find } = page(t)
+  assert.deepEqual(nav.children.map(group => group.children[0].textContent), ['Data & backup', 'Access & privacy', 'AI', 'App'])
+  const rows = walk(nav).filter(el => el.className === 'hs-setting-link')
+  const names = rows.map(el => el.children[1].textContent)
+  assert.equal(new Set(names).size, 12)
+  let news = 0
+  for (const name of names) {
+    link(name).click()
+    const panel = find(el => el.id === 'hs-setting-detail')
+    const buttons = walk(panel).filter(el => el.tag === 'button').map(el => el.textContent)
+    assert.deepEqual(buttons.filter(text => names.includes(text)), [], name)
+    news += buttons.filter(text => text === 'What’s new').length
+  }
+  assert.equal(news, 1)
+  assert.doesNotMatch(plain(root), /Privacy center/)
 })
 
 test('deletion requires a second action and cancel is safe', async t => {
-  const { ctx, root, button } = page(t, { section: 'privacy' })
+  const { ctx, root, button, link } = page(t, { section: 'delete' })
   button('Delete all entries…').click()
   assert.equal(document.activeElement, button('Cancel'))
   button('Cancel').click()
@@ -283,6 +302,9 @@ test('deletion requires a second action and cancel is safe', async t => {
   assert.equal(ctx.get().draft, null)
   assert.match(plain(root), /Entries deleted here/)
   assert.ok(button('Delete all entries…').disabled)
+  link('Journal access').click()
+  link('Delete data').click()
+  assert.match(plain(root), /Entries deleted here/)
 })
 
 test('backup request, verified file and safe failures have distinct receipts, with no filename or raw error', async t => {
@@ -297,7 +319,7 @@ test('backup request, verified file and safe failures have distinct receipts, wi
   await byId('download').click()
   assert.equal(document.downloads.length, 1)
   assert.match(document.downloads[0].download, /^Hair-Stills-\d{4}-\d\d-\d\d\.enc$/)
-  assert.match(byId('backup-status').textContent, /Download requested/)
+  assert.match(byId('backup-status').textContent, /Download requested.*Verify a downloaded backup/)
   assert.doesNotMatch(plain(root), /File verified/)
   const picker = find(item => item.type === 'file')
   picker.files = [new File([], 'personal-name.enc')]
@@ -307,7 +329,8 @@ test('backup request, verified file and safe failures have distinct receipts, wi
   await picker.onchange()
   assert.equal(picker.value, '')
   assert.match(plain(root), /File verified/)
-  link('Privacy center').click()
+  link('Journal access').click()
+  link('Backups & export').click()
   assert.match(plain(root), /File verified/)
   assert.doesNotMatch(plain(root), /private error|personal-name/)
 })
@@ -341,7 +364,7 @@ test('phone starts with category list, storage reports low space and persistence
   const storage = {
     estimate: async () => ({ usage: 950, quota: 1000 }),
     persisted: async () => false,
-    persist: async () => { requests++; return true },
+    persist: async () => ++requests > 1,
   }
   Object.defineProperty(navigator, 'storage', { configurable: true, value: storage })
   t.after(() => { delete navigator.storage })
@@ -351,12 +374,15 @@ test('phone starts with category list, storage reports low space and persistence
   await new Promise(resolve => setImmediate(resolve))
   assert.match(plain(root), /Space is running low/)
   assert.equal(requests, 0)
-  const keep = button('Request persistent storage')
+  const keep = button('Ask the browser to keep it')
+  assert.equal(keep.hidden, false)
+  await keep.click()
+  assert.match(plain(root), /did not agree this time/)
   assert.equal(keep.hidden, false)
   await keep.click()
   assert.equal(keep.hidden, true)
-  assert.equal(requests, 1)
-  assert.match(plain(root), /Persistent storage granted/)
+  assert.equal(requests, 2)
+  assert.match(plain(root), /agreed to keep your journal/)
 })
 
 test('sync state separates connection, enabled sync and remote confirmation', async t => {
@@ -410,21 +436,27 @@ test('the last verification replaces an earlier success across panels, including
     },
   }
   const { root, find, link } = page(t, { section: 'backups', vault })
-  async function choose(parts) {
+  async function choose(parts, name = 'private-name.enc') {
     const picker = find(item => item.type === 'file')
-    picker.files = [new File(parts, 'private-name.enc')]
+    picker.files = [new File(parts, name)]
     await picker.onchange()
   }
+  const label = () => plain(link('Backups & export'))
   await choose(['first'])
   assert.match(plain(root), /File verified/)
+  assert.match(label(), /Verified/)
+  await choose([], 'private-name.jpg')
+  assert.match(plain(root), /not a Hair Stills backup.*other backups are not affected/)
+  assert.doesNotMatch(label(), /Verified|failed/)
   await choose([])
-  for (const name of ['Privacy center', 'Backups & export']) {
-    link(name).click()
-    assert.match(plain(root), /Could not verify/)
-    assert.doesNotMatch(plain(root), /File verified|File checked this session|private error|private-name/)
-  }
+  assert.match(plain(root), /download is complete/)
+  link('Journal access').click()
+  link('Backups & export').click()
+  assert.match(plain(root), /Could not verify/)
+  assert.doesNotMatch(plain(root), /File verified|private error|private-name/)
   await choose(['retry'])
-  link('Privacy center').click()
+  link('Journal access').click()
+  link('Backups & export').click()
   assert.match(plain(root), /File verified/)
   assert.doesNotMatch(plain(root), /Could not verify|Verification failed/)
 })
@@ -441,6 +473,7 @@ test('returning to Backups after import refreshes the inventory and reviewed dow
   }
   t.after(() => close())
   assert.match(plain(root), /0 check-ins/)
+  assert.match(plain(root), /no photos in your journal yet/)
   await ctx.update(next => {
     next.sessions.push({
       id: crypto.randomUUID(), date: '2025-03-09', created: 1, condition: 'dry', notes: '',
@@ -449,6 +482,7 @@ test('returning to Backups after import refreshes the inventory and reviewed dow
   })
   ctx.go('settings', { section: 'backups' })
   assert.match(plain(root), /1 check-in · 1 photo/)
+  assert.doesNotMatch(plain(root), /no photos in your journal yet/)
   await byId('download').click()
   await button('Download JSON').click()
   assert.equal(document.downloads.length, 2)
@@ -458,44 +492,57 @@ test('returning to Backups after import refreshes the inventory and reviewed dow
   assert.equal(document.downloads.length, 2)
 })
 
-test('grouped index remembers scroll and exposes close, privacy, release notes and review choices', t => {
-  const { root, nav, link, byId, button, calls, find } = page(t, { phone: true })
-  assert.deepEqual(nav.children.map(group => group.children[0].textContent), ['Journal', 'AI', 'App'])
+test('index remembers scroll, old About links open the combined section and close returns once per press', t => {
+  const { root, nav, link, byId, calls, find } = page(t, { phone: true })
   assert.equal(find(el => el.type === 'search'), undefined)
   nav.scrollTop = 120
-  link('About Hair Stills').click()
+  link('Who can see your data').click()
   assert.equal(nav.hidden, true)
   nav.scrollTop = 0
-  button('Privacy & data').click()
-  button('What’s new').click()
   assert.equal(find(el => el.textContent === 'Privacy policy').href, './privacy.html')
   byId('settings-back').click()
   assert.equal(nav.scrollTop, 120)
-  assert.equal(document.activeElement, link('About Hair Stills'))
-  link('Review before sending').click()
-  assert.equal(plain(root).match(/Ask every time/g).length, 3)
-  assert.equal(find(el => el.type === 'checkbox'), undefined)
+  assert.equal(document.activeElement, link('Who can see your data'))
   byId('settings-close').click()
   root.dispatchEvent(key('Escape'))
   root.dispatchEvent(key('Escape'))
-  assert.deepEqual(calls, ['privacy info', 'news', 'close settings', 'close settings'])
+  assert.deepEqual(calls, ['close settings', 'close settings', 'close settings'])
+  assert.equal(page(t, { phone: true, section: 'about' }).byId('hs-setting-title').textContent, 'About & updates')
 })
 
-test('reminder rows update on success and restore the saved value when a write fails', t => {
-  const choices = new Map()
+test('who can see your data follows the actual Drive state', t => {
+  let info = { enabled: false, result: { kind: 'off' } }, listener
+  const { root, byId } = page(t, { section: 'privacy', drive: { connection: {} }, sync: {
+    read: () => info, subscribe(next) { listener = next },
+  } })
+  const block = byId('privacy-drive').parent
+  assert.equal(block.hidden, true)
+  info = { enabled: true, result: { kind: 'offline' } }
+  listener()
+  assert.equal(block.hidden, false)
+  assert.match(plain(block), /encrypted copies it cannot open/)
+  info = { enabled: true, readable: true, result: { kind: 'synced' } }
+  listener()
+  assert.match(byId('privacy-drive').textContent, /Synced/)
+  assert.match(plain(root), /You chose readable photos/)
+})
+
+function browserStorage(t, overrides = {}) {
+  const values = new Map()
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
-    getItem: key => choices.get(key),
-    setItem: (key, value) => choices.set(key, value),
-    removeItem: () => { throw Error('unavailable') },
+    getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), ...overrides,
   } })
-  t.after(() => {
-    if (previous) Object.defineProperty(globalThis, 'localStorage', previous)
-    else delete globalThis.localStorage
-  })
+  t.after(() => previous ? Object.defineProperty(globalThis, 'localStorage', previous) : delete globalThis.localStorage)
+  return values
+}
+
+test('reminder rows update on success and restore the saved value when a write fails', t => {
+  browserStorage(t, { removeItem: () => { throw Error('unavailable') } })
   const { link, byId, root } = page(t, { section: 'reminders', vault: { storageId: 'test' } })
   const field = byId('reminder-days')
   assert.equal(field.value, '0')
+  assert.equal(byId('reminder-calendar').parent.hidden, true)
   field.value = '14'
   field.onchange()
   assert.match(plain(link('Check-in reminders')), /Every 2 weeks/)
@@ -505,43 +552,75 @@ test('reminder rows update on success and restore the saved value when a write f
   assert.match(plain(root), /Could not save this reminder/)
 })
 
-test('storage quality choices keep the local ceiling separate from journal capture quality', async t=>{
-  const values=new Map();
-  const previous=Object.getOwnPropertyDescriptor(globalThis,'localStorage')
-  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
-    getItem:key=>values.get(key)??null, setItem:(key,value)=>values.set(key,value),
-  }})
-  t.after(()=>previous?Object.defineProperty(globalThis,'localStorage',previous):delete globalThis.localStorage)
-  const {ctx,root}=page(t,{section:'storage',vault:{storageId:'fictional-device'}})
-  const [capture,local]=walk(root).filter(item=>item.tag==='select')
-  assert.equal(capture.value,'balanced')
-  assert.equal(local.value,'1024')
-  capture.value='detail'
-  await capture.onchange()
-  local.value='1600'
-  await local.onchange()
-  assert.equal(ctx.get().prefs.quality,'detail')
-  assert.equal(values.get('hair-stills-local-edge-fictional-device'),'1600')
+test('a reminder shows its date and saves a private repeating calendar event', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-25T12:00:00') })
+  const values = browserStorage(t)
+  values.set('hair-stills-reminder-test', '30')
+  const files = []
+  t.mock.method(URL, 'createObjectURL', file => { files.push(file); return 'blob:fixture' })
+  const check = async (date, shown, start) => {
+    const journal = emptyJournal()
+    if (date) journal.sessions = [{ date }, { date: '2025-01-01' }]
+    const { byId } = page(t, { section: 'reminders', vault: { storageId: 'test' }, get: () => journal })
+    assert.equal(byId('reminder-next').textContent, shown)
+    byId('reminder-calendar').click()
+    assert.equal(document.downloads[0].download, 'photo-check-in.ics')
+    const text = await files.at(-1).text()
+    assert.match(text, new RegExp('\r\nDTSTART:' + start + 'T090000\r\n'))
+    assert.match(text, /\r\nRRULE:FREQ=DAILY;INTERVAL=30\r\n/)
+    assert.match(text, /BEGIN:VALARM[^]*TRIGGER:PT0M/)
+    assert.doesNotMatch(text, /hair/i)
+  }
+  await check('2026-12-20', 'Next check-in: January 19, 2027', '20270119')
+  await check('2026-11-01', 'Your next check-in is due now.', '20270124')
+  await check('', 'Next check-in: January 24, 2027', '20270124')
+})
+
+test('local copy size is saved for this device and never enters the journal', t => {
+  const values = browserStorage(t)
+  let changed = 0
+  const { ctx, root } = page(t, { section: 'storage', vault: { storageId: 'fictional-device' }, sync: {
+    read: () => ({ enabled: true, result: { kind: 'waiting' } }), subscribe() {}, mountStatus() {}, changed() { changed++ },
+  } })
+  const [local, extra] = walk(root).filter(item => item.tag === 'select')
+  assert.equal(extra, undefined)
+  assert.equal(local.value, '1024')
+  local.value = '1600'
+  local.onchange()
+  assert.equal(changed, 1)
+  assert.equal(values.get('hair-stills-local-edge-fictional-device'), '1600')
   assert.ok(!JSON.stringify(ctx.get()).includes('1600'))
 })
 
-test('Ask again restores only the chosen group and reports storage failures without claiming success', t => {
+test('each review switch shares its record with the review dialog, explains the change and never sends', t => {
   const { vault, storage, values } = reviewStorage(t)
+  t.mock.method(globalThis, 'fetch', () => assert.fail('A setting sent a request'))
   reviewChoice({ vault }, 'analysis').remember()
-  reviewChoice({ vault }, 'text').remember()
-  const { root, find, link } = page(t, { vault, section: 'review' })
+  const { root, byId, link } = page(t, { vault, section: 'review' })
+  const field = id => byId('review-' + id)
+  const flip = (id, on) => { field(id).checked = on; field(id).onchange() }
+  const skipped = () => ['text', 'photos', 'analysis'].filter(id => reviewChoice({ vault }, id).skip)
+  assert.deepEqual(['text', 'photos', 'analysis'].map(id => field(id).checked), [true, true, false])
+  assert.equal(field('text').attributes.role, 'switch')
   assert.match(plain(link('Review before sending')), /Custom/)
-  const reset = name => find(el => el.attributes['aria-label'] === 'Ask again for ' + name)
-  reset('Text chat').click()
-  assert.equal(document.activeElement.textContent, 'Text chat')
-  assert.equal(reviewChoice({ vault }, 'text').skip, false)
-  assert.equal(reviewChoice({ vault }, 'analysis').skip, true)
+  flip('text', false)
+  assert.deepEqual(skipped(), ['text', 'analysis'])
+  assert.match(byId('review-status').textContent, /Text chat: .*straight to OpenAI.*Nothing has been sent/)
+  flip('photos', false)
+  assert.match(plain(link('Review before sending')), /Off/)
+  flip('analysis', true)
+  assert.deepEqual(skipped(), ['text', 'photos'])
   storage.removeItem = () => { throw Error('Private error') }
-  reset('Photo analysis and follow-ups').click()
-  assert.match(plain(root), /Could not restore review/)
-  assert.equal(values.size, 1)
+  flip('text', true)
+  assert.equal(field('text').checked, false)
+  assert.match(byId('review-status').textContent, /Could not change review/)
+  assert.doesNotMatch(plain(root), /Private error/)
   storage.removeItem = id => values.delete(id)
-  reset('Photo analysis and follow-ups').click()
+  storage.setItem = () => { throw Error('Full') }
+  flip('analysis', false)
+  assert.equal(field('analysis').checked, true)
+  flip('text', true)
+  flip('photos', true)
   assert.equal(values.size, 0)
   assert.match(plain(link('Review before sending')), /Ask first/)
 })

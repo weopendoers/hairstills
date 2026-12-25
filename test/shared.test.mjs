@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  archiveRetakes, cloneJournal, removeHistoryPhoto, emptyJournal, removeSession, writer, TEMPLATES, comparison, esc, today, backgroundLock,
+  archiveRetakes, cloneJournal, removeHistoryPhoto, emptyJournal, removeSession, writer, STANDARD_VIEWS, comparison, esc, today, backgroundLock, idleLock,
 } from '../src/shared.mjs'
 test('create, unlock and restore use the initial hide time even with suspended timers',()=>{
   for (const completed of [0,30000,301000]){
@@ -18,8 +18,31 @@ test('create, unlock and restore use the initial hide time even with suspended t
     assert.equal(open,false)
   }
 })
-test('capture templates and local dates',()=>{
-  assert.deepEqual(Object.values(TEMPLATES).map(t=>t.length),[3,4,9])
+test('an idle page locks once, activity moves the deadline and pending work finishes first',()=>{
+  let time=0, open=true, locks=0, busy=false, minutes=5, pending
+  const idle=idleLock(()=>{locks++;open=false},()=>open,()=>minutes*60000,()=>busy,()=>time,(fn,ms)=>{pending={fn,ms}},()=>{})
+  idle.start()
+  assert.equal(pending.ms,300000)
+  time=200000;idle.active()
+  time=300000;pending.fn()
+  assert.equal(locks,0)
+  assert.equal(pending.ms,200000)
+  time=500000;busy=true;pending.fn()
+  assert.equal(locks,0)
+  busy=false;pending.fn()
+  assert.equal(locks,1)
+  idle.active();pending.fn()
+  assert.equal(locks,1)
+  // Waking a sleeping device must lock before the event counts as activity.
+  open=true;idle.start()
+  time+=900000;idle.active()
+  assert.equal(locks,2)
+  // A shorter choice applies at once.
+  open=true;idle.start();minutes=1;idle.start()
+  assert.equal(pending.ms,60000)
+})
+test('starting angles and local dates',()=>{
+  assert.deepEqual(emptyJournal().prefs.views,STANDARD_VIEWS)
   assert.equal(today(new Date(2026,2,5,23,59)),'2026-03-05')
   assert.equal(esc('<a title="x">&'), '&lt;a title=&quot;x&quot;&gt;&amp;')
 })

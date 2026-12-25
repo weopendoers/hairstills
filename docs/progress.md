@@ -8,6 +8,16 @@ The [handoff](../HANDOFF.md) holds the findings, plan and status. Work is on the
 
 **Baseline.** Two new testers without code access used the 0.10.0 build in the in-app browser, one at 390 × 844 and one at 1280 × 800. Neither would keep using it yet. Both understood the example and trusted the privacy wording. Both found that dragging the split line and photos does nothing, that the Trends arrow moves one day and that the yearly headline shows a shorter change. Both could not add a photo, because their tool set files without opening the picker. The browser suite confirms the normal button works, and direct input now works too. Neither downloaded a backup, used a camera or received a real AI reply.
 
+**Wave one.** Five packages ran in separate branches and are merged in `fix/real-features`. The lead read each diff before merging. Later fixes from tester reports, made during integration:
+
+- An open journal locks after the chosen time without use, on screen or in the background. Two testers in a row expected this.
+- Journal shows hair length, finds areas by plain words such as “hairline”, keeps other dates visible after an earlier check-in is saved and offers only comparisons with a shared angle.
+- AI review on Overview selects both photos shown beside it.
+- Part width can be rated on a Top photo. Its optional ratio and AI reviews still need Center part, because older versions reject other angles there. No stored format changed.
+- The sample’s hair length now fits its photos, and its summary matches the gray hair finding.
+
+The combined build passes 822 unit tests and 86 browser tests at both sizes. Physical phones, cameras, Safari, live Google Drive, live OpenAI and a real CI run remain unverified.
+
 ## Optional reviews for manual AI requests · 2026-12-25
 
 Prepared for 0.10.0 from the independently reviewed local change. Replaced “Always on” and the extra analysis agreement with an explicit send action, optional **Don’t ask again** and [per-action reset](settings.md#review-before-sending). The three choices apply separately to text chat, chat with photos and analysis including follow-ups. A one-time key still requires entry. Existing journals default to review. No migration, key storage change or new network destination.

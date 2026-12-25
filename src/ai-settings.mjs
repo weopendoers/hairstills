@@ -1,5 +1,6 @@
 import { EFFORTS, KEY_PATTERN, MODELS } from './ai-provider.mjs'
 import { button, element, selectField } from './ai-ui.mjs'
+import { usageMonth } from './private-data-store.mjs'
 
 // Only the unlocked journal owns this handle. Keep its contents out of JSON.
 function makeSession(account, demo) {
@@ -79,16 +80,11 @@ export async function prepareAI(ctx) {
   else delete state.key
 }
 
-function requestCount(state) {
-  const n = state.usage.length
-  return (n === 20 ? '20+' : n) + (n === 1 ? ' request' : ' requests')
-}
-
 export function aiSummary(ctx) {
   const state = sessionFor(ctx)
   const status = state.stale || state.keyDamaged || state.keyUnavailable ? 'Check key' :
     state.device ? 'Key saved here' : state.key ? 'Session key' : 'No key'
-  return { status, model: MODELS[state.model][0], usage: requestCount(state) }
+  return { status, model: MODELS[state.model][0] }
 }
 
 export function isCurrent(ctx, state) {
@@ -96,20 +92,37 @@ export function isCurrent(ctx, state) {
     state.account === ctx.drive?.connection?.accountId && state.demo === ctx.demo
 }
 
+const summaryPattern = /^([\d,]+) input tokens and ([\d,]+) output tokens · estimated \$(\d+\.\d{4}) USD$/
+
+// Convert the validated provider summary to counts and millionths of a dollar.
+function readSummary(text) {
+  const match = summaryPattern.exec(text ?? '')
+  if (!match) return null
+  const [input, output] = match.slice(1, 3).map(value => Number(value.replaceAll(',', '')))
+  return { input, output, cost: Math.round(Number(match[3]) * 1_000_000) }
+}
+
+// The session copy covers browsers that cannot open private storage.
 export function trackRequest(ctx, feature, model) {
   const state = sessionFor(ctx)
   const entry = { feature, model, usage: '' }
   state.usage.unshift(entry)
   state.usage.length = Math.min(state.usage.length, 20)
-  return usage => { entry.usage = usage }
+  const log = ctx.demo ? null : ctx.privateData?.usage
+  const id = log?.begin(feature, model)
+  return usage => {
+    entry.usage = usage
+    const spent = readSummary(usage)
+    if (id && spent) void log.complete(id, spent)
+  }
 }
 
 function pricing(model, limit) {
-  const [, input, output, cached] = MODELS[model]
-  return 'Reference USD per million tokens · $' + input.toFixed(2) + ' input · $' +
-    cached.toFixed(2) + ' cached input · $' + output.toFixed(2) + ' output.' +
-    (limit ? ' Up to $' + (limit * output / 1_000_000).toFixed(4) +
-      ' for output at these rates, plus input. Images add input tokens.' : '')
+  const [name, input, output, cached] = MODELS[model]
+  return 'OpenAI charges by the token, a small piece of text or image. Prices for ' + name + ' per million tokens: $' +
+    input.toFixed(2) + ' sent, $' + cached.toFixed(2) + ' sent again soon after, $' + output.toFixed(2) + ' in replies.' +
+    (limit ? ' The reply to this request can cost up to $' + (limit * output / 1_000_000).toFixed(4) +
+      ', plus what you send. Photos add tokens.' : '')
 }
 
 function policies() {
@@ -220,12 +233,16 @@ export function mountAISettings(root, ctx) {
   function busy(value) {
     key.disabled = save.disabled = forget.disabled = remember.disabled = value
   }
+  const getKey = element('p', '', 'ai-policy')
+  const keyLink = element('a', 'Create a key on OpenAI’s website')
+  Object.assign(keyLink, { href: 'https://platform.openai.com/api-keys', target: '_blank', rel: 'noopener noreferrer', referrerPolicy: 'no-referrer' })
+  getKey.append(keyLink)
   const reload = button('Check saved key', () => {
     if (valid()) ctx.go('settings', { section: 'ai' })
   })
   function refresh() {
     if (!valid()) return
-    label.hidden = remember.hidden = !!state.key || !!state.keyDamaged
+    label.hidden = getKey.hidden = remember.hidden = !!state.key || !!state.keyDamaged
     warning.hidden = save.hidden = state.device || state.keyDamaged || !data?.aiKey || state.keyUnavailable || state.stale
     reload.hidden = !!state.key || !(state.stale || state.keyUnavailable)
     forget.hidden = !state.key && !state.keyDamaged
@@ -256,26 +273,122 @@ export function mountAISettings(root, ctx) {
   })
   const actions = element('div', '', 'row ai-key-actions')
   actions.append(remember, save, forget)
-  section.append(status, reload, label, warning, actions,
+  section.append(element('p', 'Chat and photo analysis are optional and use your own OpenAI account. A key is like a password that lets Hair Stills use that account. OpenAI bills you for each request. Everything else works without one.'),
+    status, reload, label, getKey, warning, actions,
     element('p', 'Adding a key sends nothing. A compromised page or extension can read it while unlocked. OpenAI may charge for requests.', 'hint'),
     element('h3', 'Chat and photo defaults'), fields, saved)
   return cleanup
 }
 
+const plural = (n, word) => n.toLocaleString('en-US') + ' ' + word + (n === 1 ? '' : 's')
+const dollars = cost => '$' + (cost / 1_000_000).toFixed(cost < 995_000 ? 4 : 2)
+const modelName = model => MODELS[model]?.[0] ?? model
+const monthName = month => new Date(month + '-01T12:00:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+
+function total(months) {
+  const sum = { requests: 0, priced: 0, input: 0, output: 0, cost: 0 }
+  for (const month of months) for (const name of Object.keys(sum)) sum[name] += month[name]
+  return sum
+}
+
+// A missing cost is unknown, never zero.
+function costText({ requests, priced, cost }) {
+  if (!requests) return 'No requests · $0'
+  const unknown = requests - priced
+  return plural(requests, 'request') + ' · ' + (priced ? 'about ' + dollars(cost) : 'cost unknown') +
+    (priced && unknown ? ' plus ' + unknown + ' with unknown cost' : '')
+}
+
+function usageTotal(title, sum) {
+  const node = element('p', '', 'ai-usage-total')
+  node.append(element('strong', title), element('span', costText(sum)))
+  return node
+}
+
+export function usageLabel({ months }) {
+  const sum = total(months.filter(item => item.month === usageMonth(Date.now())))
+  return sum.requests ? sum.requests + ' this month' : ''
+}
+
 export function mountAIUsage(root, ctx) {
   const state = sessionFor(ctx)
-  const usage = element('details', '', 'ai-details')
-  usage.append(element('summary', 'Usage · ' + requestCount(state) + ' since unlock'))
-  if (state.usage.length === 20) usage.append(element('p', 'Showing the latest 20 requests.', 'hint'))
-  if (!state.usage.length) usage.append(element('p', 'No requests yet.'))
-  for (const { feature, model, usage: summary } of state.usage)
-    usage.append(element('p', feature + ' · ' + MODELS[model][0] + ' · ' + (summary || 'Usage unknown. Check OpenAI billing.'), 'hint'))
-  const rates = element('p', pricing(state.model), 'ai-cost hint')
+  const log = ctx.privateData?.usage
+  const controller = new AbortController()
+  const { signal } = controller
+  const live = () => !signal.aborted && isCurrent(ctx, state)
+  const body = element('div', '', 'stack')
+  const status = element('p', '', 'hint')
+  status.setAttribute('role', 'status')
   const billing = element('details', '', 'ai-details')
-  billing.append(element('summary', 'Pricing and data policies'), rates, policies())
-  root.append(element('p', 'OpenAI · ' + MODELS[state.model][0]),
-    element('p', 'Estimates use reference rates. Check OpenAI billing for actual charges, including any failed or stopped requests.', 'hint'),
-    usage, billing)
+  billing.append(element('summary', 'Pricing and data policies'),
+    element('p', pricing(state.model), 'ai-cost hint'), policies())
+  const scope = element('p', '', 'hint')
+  root.append(scope, body, status, billing)
+
+  function sessionList() {
+    scope.textContent = 'Requests since you unlocked, up to 20. This browser could not open saved usage, so locking clears this list.'
+    body.replaceChildren(...(state.usage.length ? state.usage.map(({ feature, model, usage }) =>
+      element('p', feature + ' · ' + modelName(model) + ' · ' + (usage || 'Cost unknown. Check OpenAI billing.'), 'hint')) :
+      [element('p', 'No requests yet.')]))
+  }
+
+  function clearButton(label, revision, question) {
+    return button(label, async () => {
+      if (!live() || !confirm(question)) return
+      try {
+        await log.clear(revision)
+        if (live()) status.textContent = 'Usage history cleared.'
+      } catch (error) {
+        if (!live()) return
+        status.textContent = error.code === 'CHANGED' ? 'A new request was added. Review the list and try again.' :
+          'Could not clear usage. Check browser storage and try again.'
+        void refresh()
+      }
+    }, 'danger')
+  }
+
+  let version = 0
+  async function refresh() {
+    const request = ++version
+    let saved
+    try { saved = await log.read() } catch (error) {
+      if (!live() || request !== version) return
+      // Another tab can finish a request during decryption. Its notice repeats the read.
+      if (error.code === 'CHANGED') return refresh()
+      if (error.code !== 'DAMAGED') return sessionList()
+      body.replaceChildren(element('p', 'Saved usage is unreadable, so new requests are not being added.', 'problem'),
+        clearButton('Clear and start again', error.revision, 'Clear unreadable usage and start again? This cannot be undone.'))
+      return
+    }
+    if (!live() || request !== version) return
+    const { rows, months, revision, missed } = saved
+    const month = usageMonth(Date.now())
+    body.replaceChildren(usageTotal('This month', total(months.filter(item => item.month === month))),
+      usageTotal('All time', total(months)))
+    if (missed) body.append(element('p', 'Some requests could not be saved here. Check OpenAI billing for the full amount.', 'problem'))
+    if (!rows.length) return
+    const earlier = months.filter(item => item.month !== month)
+    if (earlier.length) {
+      const list = element('details', '', 'ai-details')
+      list.append(element('summary', 'Earlier months'), ...earlier.map(item => usageTotal(monthName(item.month), item)))
+      body.append(list)
+    }
+    const recent = element('details', '', 'ai-details')
+    recent.append(element('summary', 'Recent requests (' + rows.length + ')'),
+      ...rows.map(row => element('p', new Date(row.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) +
+        ' · ' + (row.feature === 'Chat' ? 'Chat' : 'Photo analysis') + ' · ' + modelName(row.model) + ' · ' +
+        (row.cost === undefined ? 'Cost unknown' : dollars(row.cost) + ' · ' + plural(row.input, 'input token') + ', ' +
+          plural(row.output, 'output token')), 'hint')))
+    body.append(recent, clearButton('Clear usage history', revision,
+      'Clear the totals and request list in this browser? This cannot be undone. OpenAI billing stays the same.'))
+  }
+
+  if (log) {
+    scope.textContent = 'Requests from this journal in this browser. The history is encrypted and stays after you lock. Costs are estimates from list prices. Check OpenAI billing for actual charges, including failed or stopped requests.'
+    log.watch(() => { if (live()) void refresh() }, signal)
+    void refresh()
+  } else sessionList()
+  return () => controller.abort()
 }
 
 export function reviewControls(ctx, values, limit, change, keyChanged) {
@@ -306,7 +419,7 @@ export function reviewControls(ctx, values, limit, change, keyChanged) {
   key.addEventListener('input', keyChanged)
   if (!ctx.demo) {
     node.append(modelFields(values, refresh), cost,
-      element('p', 'Hair Stills requests store: false. OpenAI may retain data under its API policies. Rates can change. Check billing even after a failed or stopped request.', 'hint'),
+      element('p', 'Hair Stills asks OpenAI not to store this request. OpenAI may still keep data under its API policies. Prices can change. Check billing even after a failed or stopped request.', 'hint'),
       policies())
     if (sessionKey) node.append(keyStatus, alternate)
     else {

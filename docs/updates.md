@@ -6,7 +6,7 @@ A verified offline copy lets the manual journal open without a network connectio
 
 The browser installs service workers on its own schedule. After the first installation with version choices, closing the last window lets a new worker activate while the selected app files stay in use. A worker from before this mechanism can upgrade once when its windows close. Its cache lacks a manifest for verified rollback.
 
-Open **Settings → Install & updates → Offline files and versions** to verify files, inspect versions or manage available builds.
+Open **Settings → About & updates → Offline files and versions** to verify files, inspect versions or manage available builds.
 
 - Close other Hair Stills windows before switching. A hidden, unfocused window can stay in the background through a confirmed reload if the storage format stays the same and the update is within one version. New or reactivated windows block the switch. Rollback and format changes still require a single window. Finish active work first. The app checks again before reloading. A controller change by itself never requests a reload.
 - **Later** hides the banner for a day. **Skip this build** hides it until a different build arrives. A manual check brings back the choice. These preferences use only a build ID, skip flag and expiry under a scope-specific local storage key. If storage is unavailable, the choice lasts for the window.

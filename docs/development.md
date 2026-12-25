@@ -4,7 +4,7 @@ This document records the original plan. See the [current overview](../README.md
 
 ## What to decide first
 
-1. Can one person reliably photograph the same area again? Prioritize the rear camera, preview orientation, timer, import and an adjustable reference overlay. Test the crown early. If four views are burdensome, prioritize Quick and let people persist a shorter template.
+1. Can one person reliably photograph the same area again? Prioritize the rear camera, preview orientation, timer, import and an adjustable reference overlay. Test the crown early. If four angles are a burden, let people keep a shorter list.
 2. Can they still compare the same evidence after losing a browser profile? Make complete, tested recovery part of the first useful journal.
 3. Will an optional analysis show something the user can check? Start with the [small visual subset](observations.md) and put evidence next to each statement. Defer percentages and automatic grading until repeatability is established.
 

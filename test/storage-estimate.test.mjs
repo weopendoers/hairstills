@@ -189,7 +189,7 @@ for (const phone of [true, false]) test('Settings shows local estimates and keep
   })
   const sync = {
     mountStatus() {},
-    read: () => ({ enabled: false, result: { kind: 'off' } }),
+    read: () => ({ enabled: true, result: { kind: 'waiting' } }),
     subscribe(listener, signal) {
       listeners.add(listener)
       signal.addEventListener('abort', () => listeners.delete(listener))
@@ -211,7 +211,7 @@ for (const phone of [true, false]) test('Settings shows local estimates and keep
   assert.equal(meter.max, JOURNAL_LIMIT)
   assert.equal(meter.value, JOURNAL_LIMIT - 1)
   assert.match(meter.attributes['aria-valuetext'], /1 byte left/)
-  assert.match(text(root), /256 MiB per version/)
+  assert.match(text(root), /256 MB sync limit/)
   assert.match(text(root), /would exceed the sync limit/)
   assert.match(text(root), phone ? /could not estimate the available space/ : /Space is running low/)
   assert.doesNotMatch(text(root), /sensitive failure/)
@@ -230,7 +230,7 @@ for (const phone of [true, false]) test('Settings shows local estimates and keep
   refresh(local)
   assert.ok(meter.value < 1024)
   assert.doesNotMatch(text(root), /too large|just fits/)
-  assert.match(text(root), /2.0 MiB including your draft/)
+  assert.match(text(root), /2.0 MB including your draft/)
   const broken = emptyJournal()
   broken.sessions.push(session({ front: photo(NaN) }))
   refresh(broken)
@@ -239,7 +239,7 @@ for (const phone of [true, false]) test('Settings shows local estimates and keep
   assert.doesNotMatch(text(root), /NaN|Invalid photo size/)
   refresh(atSize(JOURNAL_LIMIT + 1))
   assert.equal(meter.hidden, false)
-  walk(root).find(item => item.tag === 'button' && item.textContent === 'Backups & export').onclick()
+  walk(root).find(item => item.tag === 'button' && text(item).includes('Backups & export')).onclick()
   assert.ok(walk(root).some(item => item.id === 'download' && !item.disabled))
   cleanup()
   assert.equal(listeners.size, 0)

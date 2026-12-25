@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { aiSummary, clearAISession, mountAIUsage, mountAISettings, prepareAI, reviewControls, trackRequest } from '../src/ai-settings.mjs'
+import { usageSummary } from '../src/ai-provider.mjs'
 import { all, mountScreen, withText } from './ai-fixture.mjs'
 import { createPrivateData, mountPrivateData } from '../src/private-data.mjs'
 
@@ -379,7 +380,9 @@ function page(t, data, demo = false, context = {}) {
     return node
   } })
   replace(t, 'URL', { createObjectURL: () => 'blob:fixture', revokeObjectURL: url => revoked.push(url) })
-  const cleanup = mountPrivateData(root, { demo, privateData: data, signal: controller.signal, ...context })
+  const ctx = { demo, privateData: data, signal: controller.signal, ...context }
+  const closers = ['activity', 'chats'].map(kind => mountPrivateData(root, ctx, kind))
+  const cleanup = () => { for (const close of closers) close() }
   t.after(cleanup)
   return Object.assign(ui, {
     closePanel: cleanup,
@@ -605,6 +608,18 @@ test('demo never opens private storage', async t => {
   const { root } = page(t, first, true)
   assert.equal(db.databases.size, 0)
   assert.equal(root.find('select'), undefined)
+})
+
+test('activity and chat history mount alone, each with its own purpose', async t => {
+  const { first } = await setup(t)
+  page(t, first)
+  for (const [kind, own, other] of [['activity', 'Keep an activity log', 'Apply'], ['chats', 'Apply', 'Keep an activity log']]) {
+    const root = new Element('main')
+    const close = mountPrivateData(root, { privateData: first, signal: new AbortController().signal }, kind)
+    await t.waitFor(() => assert.ok(root.find(own)))
+    assert.ok(!root.find(other))
+    close()
+  }
 })
 
 for (const change of ['enable', 'clear', 're-enable']) test('a delayed first open cannot adopt consent from a later ' + change, async t => {
@@ -835,19 +850,111 @@ test('damaged or locked storage never enables a saved key and failed saves keep 
   assert.equal((await first.aiKey.read()).value, null)
 })
 
-test('AI settings summarize bounded usage and keep pricing available without exposing a key', t => {
+test('usage falls back to a labeled session list without private storage and keeps pricing available', t => {
   const ctx = { aiSession: {}, demo: false }
   assert.equal(aiSummary(ctx).status, 'No key')
-  assert.equal(aiSummary(ctx).usage, '0 requests')
   for (let n = 0; n < 21; n++) trackRequest(ctx, 'Chat', 'gpt-6-luna')('Example ' + n)
-  assert.equal(aiSummary(ctx).usage, '20+ requests')
   const { root } = mountScreen(t, mountAIUsage, ctx)
-  const usage = withText(root, 'summary', 'Usage · 20+ requests since unlock').parentNode
-  assert.equal(all(usage, node => node.textContent.includes('Example ')).length, 20)
+  assert.equal(all(root, node => node.textContent.includes('Example ')).length, 20)
+  assert.ok(all(root, node => node.textContent.includes('locking clears this list')).length)
   const rates = withText(root, 'summary', 'Pricing and data policies').parentNode
   assert.equal(rates.tag, 'details')
   assert.ok(!rates.open)
   assert.ok(withText(rates, 'a', 'API pricing'))
   clearAISession(ctx.aiSession)
-  assert.equal(aiSummary(ctx).usage, '0 requests')
+  assert.equal(ctx.aiSession.readAI, undefined)
+})
+
+const spent = (input, output, dollars) => input + ' input tokens and ' + output + ' output tokens · estimated $' + dollars + ' USD'
+
+test('AI usage survives a lock with monthly totals, separates unknown costs and stores no content', async t => {
+  const { first, tab, stored } = await setup(t)
+  const ctx = { aiSession: {}, privateData: first, demo: false }
+  trackRequest(ctx, 'Chat', 'gpt-6-luna')(spent(400, 50, '0.0012'))
+  trackRequest(ctx, 'Analysis', 'gpt-6.2-sol')('')
+  trackRequest(ctx, 'Chat', 'gpt-6-luna')
+  await first.usage.settled()
+  const row = stored().get('ai-usage')
+  assert.deepEqual(Object.keys(row).sort(), ['blob', 'revision'])
+  assert.ok(!(await row.blob.text()).includes('Chat'))
+  first.lock()
+  const next = tab()
+  const { rows, months } = await next.usage.read()
+  assert.deepEqual(rows.map(item => item.feature), ['Chat', 'Analysis', 'Chat'])
+  assert.deepEqual(Object.keys(rows[2]).sort(), ['at', 'cost', 'feature', 'id', 'input', 'model', 'output'])
+  assert.deepEqual(Object.keys(rows[0]).sort(), ['at', 'feature', 'id', 'model'])
+  assert.equal(months.length, 1)
+  assert.deepEqual({ ...months[0], month: '' }, { month: '', requests: 3, priced: 1, input: 400, output: 50, cost: 1200 })
+  assert.deepEqual((await tab('fictional', 'other-profile').usage.read()).rows, [])
+  assert.equal((await next.activity()).rows.length, 0)
+})
+
+test('usage merges across tabs, keeps totals past the list limit and ignores a reply after clearing', async t => {
+  const { first, second } = await setup(t)
+  for (let n = 0; n < 55; n++) {
+    const data = n % 2 ? first : second
+    data.usage.complete(data.usage.begin('Chat', 'gpt-6-luna'), { input: 1, output: 1, cost: 10 })
+  }
+  await Promise.all([first.usage.settled(), second.usage.settled()])
+  const saved = await first.usage.read()
+  assert.equal(saved.rows.length, 50)
+  assert.equal(saved.months[0].requests, 55)
+  assert.equal(saved.months[0].cost, 550)
+  const late = first.usage.begin('Chat', 'gpt-6-luna')
+  await first.usage.settled()
+  await second.usage.clear((await second.usage.read()).revision)
+  first.usage.complete(late, { input: 1, output: 1, cost: 10 })
+  await first.usage.settled()
+  assert.deepEqual((await first.usage.read()).months, [])
+  await assert.rejects(first.usage.clear(saved.revision), { code: 'CHANGED' })
+})
+
+test('unsaved or damaged usage is reported instead of shown as zero', async t => {
+  const { first, second, stored, db } = await setup(t)
+  db.fail = true
+  first.usage.begin('Chat', 'gpt-6-luna')
+  await first.usage.settled()
+  assert.equal((await first.usage.read()).missed, true)
+  db.fail = false
+  assert.equal(first.usage.begin('Unlisted', 'gpt-6-luna'), undefined)
+  first.usage.begin('Chat', 'gpt-6-luna')
+  await first.usage.settled()
+  const row = stored().get('ai-usage')
+  row.blob = new Blob(['damaged'])
+  await assert.rejects(second.usage.read(), { code: 'DAMAGED' })
+  second.usage.begin('Chat', 'gpt-6-luna')
+  await second.usage.settled()
+  assert.equal(stored().get('ai-usage').revision, row.revision)
+  await second.usage.clear(row.revision)
+  assert.deepEqual((await second.usage.read()).months, [])
+})
+
+test('Usage & cost shows saved totals, says when a cost is unknown and clears after confirmation', async t => {
+  const { first, second } = await setup(t)
+  const ctx = { aiSession: {}, privateData: first, demo: false }
+  trackRequest(ctx, 'Chat', 'gpt-6-luna')(usageSummary({ input_tokens: 1400, output_tokens: 50 }, 'gpt-6-luna', 100))
+  trackRequest(ctx, 'Analysis', 'gpt-6.2-sol')
+  await first.usage.settled()
+  const { root } = mountScreen(t, mountAIUsage, ctx)
+  const shown = pattern => all(root, node => pattern.test(node.textContent)).length
+  await t.waitFor(() => assert.equal(shown(/^2 requests · about \$\d\.\d{4} plus 1 with unknown cost$/), 2))
+  assert.ok(shown(/stays after you lock/))
+  assert.ok(shown(/1,400 input tokens, 50 output tokens/))
+  let answer = false
+  replace(t, 'confirm', () => answer)
+  withText(root, 'button', 'Clear usage history').click()
+  assert.equal((await second.usage.read()).rows.length, 2)
+  answer = true
+  withText(root, 'button', 'Clear usage history').click()
+  await t.waitFor(() => assert.equal(shown(/^No requests · \$0$/), 2))
+  assert.deepEqual((await second.usage.read()).rows, [])
+})
+
+test('an unlock is recorded after the first read only while the log is on', async t => {
+  const { first, tab } = await setup(t)
+  const unlock = data => data.activity().then(() => data.record('unlock'))
+  assert.equal(await unlock(tab()), false)
+  await first.setActivity(true, null)
+  assert.equal(await unlock(tab()), true)
+  assert.deepEqual((await first.activity()).rows.map(row => row.action), ['unlock'])
 })

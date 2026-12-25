@@ -52,7 +52,7 @@ async function fixture(t,{configured,existing=false,linked=false,install,photoFa
   root.innerHTML=index
   const get=id=>root.find(id)
   const doc=Object.assign(new EventTarget(),{getElementById:get,createElement:()=>new Element()})
-  const win=Object.assign(new EventTarget(),{scrollTo(){},setInterval(){}})
+  const win=Object.assign(new EventTarget(),{scrollTo(){},setInterval(){},setTimeout(){}})
   const nav={onLine:!linked}
   let openedGoogle=0,openedSync=0,unlockCount=0,changeCount=0,account,googleFlow
   const subscriptions=new Set()
@@ -505,7 +505,7 @@ test('returning users see read-only storage, offline unlock, sample and non-dest
   app.get('cancel-backup').onclick()
   assert.equal(app.get('backup-intent').hidden,true)
   app.get('forgot').onclick()
-  assert.match(app.get('msg-body').markup,/Settings → Journal access → Change password/)
+  assert.match(app.get('msg-body').markup,/unlock with it there and choose Change password in Settings[^]*Nobody can reset it/)
   app.get('backup-help').onclick()
   assert.equal(app.get('restore-options').open,true)
   assert.equal(app.get('repair').hidden,true)

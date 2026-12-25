@@ -84,7 +84,7 @@ export const METRICS = Object.freeze([
   metric('29', 'Change in coverage', change, [...coverageViews, 'back'], 'change', changeLabels, 'history'),
   metric('30', 'Change in hairline indentation', change, hairlineViews, 'change', changeLabels, 'history'),
   metric('31', 'Change in visible gray hair', change, grayViews, 'change', changeLabels, 'history'),
-  metric('32', 'Measured hair length', change, ['ends', ...sides, 'back'], 'length', [], 'history'),
+  metric('32', 'Hair length', change, ['ends', ...sides, 'back'], 'length', [], 'history'),
   metric('33', 'Visible change around a routine', change, [], 'change', changeLabels, 'history'),
 ])
 
@@ -95,6 +95,10 @@ export function validObservationValue(metric, value) {
   if (metric.kind === 'length') return value >= 0
   return Number.isInteger(value) && value >= 0 && value < metric.labels.length
 }
+
+// A photo from above usually shows the parting too, so a person can rate it there.
+// Measurements and reviews keep to metric.views. Older versions reject the rest.
+export const ratingViews = metric => metric.id === '04' ? ['part', 'top'] : metric.views
 
 // Optional manual measurements are stored alongside, never inferred from, a rating.
 // A 5×5 point count samples only the central half of the frame in each dimension.

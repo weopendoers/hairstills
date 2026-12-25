@@ -1,6 +1,7 @@
-import {angleNames, checkInPair, esc, newestFirst, today, VIEWS} from './shared.mjs'
+import {AREAS, angleNames, checkInPair, esc, newestFirst, today, VIEWS} from './shared.mjs'
 import {selectionSource, openSelection} from './compare-selection.mjs'
-import {trendSummaries} from './trends.mjs'
+import {changeLabel, readingLabel, trendSummaries} from './trends.mjs'
+import {showGallery} from './journal-gallery.mjs'
 import {EVENT_NAMES} from './insights-data.mjs'
 import {nextCheckIn,reminderDays} from './journal-home.mjs'
 
@@ -33,7 +34,7 @@ export function filterCheckIns(sessions, names, {query='', from='', to='', inclu
       const [year,m,d] = s.date.split('-')
       return Number(m) === month && Number(d) === Number(date[2]) && (!date[3] || year === date[3])
     }
-    const text = [s.date, title, calendar.format(Date.parse(s.date)), s.condition, includeNotes ? s.notes : '', ...Object.keys(s.photos).map(view => names[view]),
+    const text = [s.date, title, calendar.format(Date.parse(s.date)), s.condition, includeNotes ? s.notes : '', ...Object.keys(s.photos).flatMap(view => [names[view], AREAS[view]]),
       ...(s.events || []).flatMap(event => [event.type, EVENT_NAMES[event.type], includeNotes ? event.note : ''])].join(' ').toLowerCase()
     return terms.every(term => text.includes(term))
   })
@@ -149,6 +150,13 @@ export function mountOverview(root, ctx, icon) {
     const missing = rows.every(row=>!row.photos[view])
     const photos = find('#photos')
     photos.replaceChildren()
+    const gallery = rows.filter(row => row.photos[view]).map(row => ({
+      row, name:labels.get(row.id), remote:row.photos[view].remote,
+    }))
+    const enlarge = row => {
+      for (const item of gallery) item.url = urls.get(item.row.photos[view].blob)
+      showGallery(root, ctx, names[view], gallery, gallery.findIndex(item => item.row === row))
+    }
     for (const row of rows) {
       const item = document.createElement('button')
       const photo = row.photos[view]
@@ -162,7 +170,8 @@ export function mountOverview(root, ctx, icon) {
         item.prepend(placeholder)
       }
       item.disabled = !photo
-      item.onclick = open
+      item.title = 'Enlarge photo'
+      item.onclick = () => enlarge(row)
       photos.append(item)
     }
     const recent = find('.recent-list')
@@ -181,11 +190,14 @@ export function mountOverview(root, ctx, icon) {
       recent.append(button)
     }
     find('#pair-open').disabled = missing
-    find('#pair-open').onclick = open
+    find('#pair-open').onclick = reference ? open : () => enlarge(current)
     const review = find('#review')
-    review.setAttribute('aria-label','AI review · '+names[view]+' · '+labels.get(current.id))
-    review.disabled = !current.photos[view]
-    find('#review').onclick = () => openSelection(ctx,source,'ai',[current],[view])
+    // Review exactly the photos shown beside the button.
+    const shown = rows.filter(row => row.photos[view])
+    review.setAttribute('aria-label','AI review · '+names[view]+' · '+shown.map(row => labels.get(row.id)).join(' and '))
+    review.disabled = missing
+    review.onclick = () => openSelection(ctx,source,'ai',shown,[view],
+      shown.length > 1 ? {baselineId:reference.id} : {})
     const note = missing ? 'No photos for this angle. Choose another angle or date.' :
       !reference ? 'Repeat this angle at your next check-in.' :
       rows.some(row=>!row.photos[view]) ? 'Only one date has this angle.' :
@@ -198,9 +210,9 @@ export function mountOverview(root, ctx, icon) {
   showPhotos()
   for (const item of trends) {
     const button = document.createElement('button')
-    const detail = [names[item.view],item.source,item.date].filter(Boolean).join(' · ')
+    const detail = readingLabel(item,names), change = changeLabel(item)
     button.innerHTML = '<span>'+esc(item.name)+'<small>'+esc(detail)+'</small></span>'+
-      sparkline(item.points)+'<span>'+esc(item.latest)+(item.change==='—'?'':'<small>'+esc(item.change)+'</small>')+'</span>'
+      sparkline(item.points)+'<span>'+esc(item.latest)+(change?'<small>'+esc(change)+'</small>':'')+'</span>'
     button.onclick = go('insights',{metric:item.id,view:item.view})
     find('.reading-list').append(button)
   }

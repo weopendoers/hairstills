@@ -1,0 +1,97 @@
+import { createJournal, expect, importPhotos, openSample, syntheticPhoto, test, visit } from './helpers.mjs';
+
+test('Overview starts the first check-in and Journal explains what it will hold', async ({ page }) => {
+  await createJournal(page);
+  await expect(page.getByRole('heading', { name: 'Your first check-in' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Take or import a photo' })).toBeVisible();
+
+  await visit(page, 'Journal');
+  await expect(page.getByRole('heading', { level: 1, name: 'Journal' })).toBeVisible();
+  await expect(page.getByText('No check-ins yet.')).toBeVisible();
+  await expect(page.getByText('Fictional examples')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Start your first check-in' }).click();
+  await expect(page).toHaveTitle('Hair Stills · Capture');
+});
+
+test('tapping a photo enlarges it on both Overview and Journal', async ({ page }) => {
+  await openSample(page);
+  await page.locator('.overview-photos button').first().click();
+  const gallery = page.locator('dialog.hm-gallery');
+  await expect(gallery).toBeVisible();
+  await expect(gallery.getByRole('status')).toContainText('1 of 2');
+  await gallery.getByRole('button', { name: 'Next photo' }).click();
+  await expect(gallery.getByRole('status')).toContainText('2 of 2');
+  await gallery.getByRole('button', { name: 'Close' }).click();
+  await expect(page).toHaveTitle('Hair Stills · Overview');
+  await page.locator('#pair-open').click();
+  await expect(page).toHaveTitle('Hair Stills · Compare');
+
+  await visit(page, 'Journal');
+  await page.locator('.hm-thumb').first().click();
+  await expect(gallery).toBeVisible();
+});
+
+test('View photo enlarges the only check-in', async ({ page }) => {
+  await createJournal(page);
+  await visit(page, 'Capture');
+  await importPhotos(page, [await syntheticPhoto(page)]);
+  await page.getByRole('button', { name: 'Save check-in' }).click();
+  await expect(page).toHaveTitle('Hair Stills · Journal');
+  await visit(page, 'Overview');
+  await page.getByRole('button', { name: 'View photo' }).click();
+  await expect(page.locator('dialog.hm-gallery img')).toBeVisible();
+});
+
+test('the sample hides the reminder shortcut and search is ready for typing', async ({ page }) => {
+  await openSample(page);
+  await expect(page.locator('#schedule')).toBeHidden();
+  await visit(page, 'Journal');
+  await page.locator('.journal-search summary').click();
+  await expect(page.getByRole('searchbox', { name: 'Search journal' })).toBeFocused();
+  await page.keyboard.type('zzzz');
+  await expect(page.getByText('No matching check-ins.')).toBeVisible();
+});
+
+test('AI review from Overview covers both photos shown beside it', async ({ page }) => {
+  await openSample(page);
+  const review = page.locator('#review');
+  const dates = await page.locator('.overview-photos button > span').allTextContents();
+  expect(dates).toHaveLength(2);
+  for (const date of dates) await expect(review).toHaveAccessibleName(new RegExp(date));
+  await review.click();
+  await expect(page).toHaveTitle('Hair Stills · AI review');
+  await expect(page.locator('main')).toContainText('2 photos');
+});
+
+test('an earlier check-in appears among the others after saving', async ({ page }) => {
+  await createJournal(page);
+  for (const [date, hue] of [['2026-03-01', 30], ['2026-01-01', 200]]) {
+    await visit(page, 'Capture');
+    await importPhotos(page, [await syntheticPhoto(page, { hue })]);
+    await page.locator('details', { has: page.getByLabel('Date', { exact: true }) }).locator('summary').first().click();
+    await page.getByLabel('Date', { exact: true }).fill(date);
+    await page.getByRole('button', { name: 'Save check-in' }).click();
+    await expect(page).toHaveTitle('Hair Stills · Journal');
+  }
+  await expect(page.locator('#records .hm-record')).toHaveCount(2);
+  await expect(page.getByText('Saved in this browser')).toBeInViewport();
+});
+
+test('a saved hair length shows with its check-in', async ({ page }) => {
+  await createJournal(page);
+  await visit(page, 'Capture');
+  await importPhotos(page, [await syntheticPhoto(page)]);
+  const length = page.getByLabel(/Hair length/);
+  if (!await length.isVisible()) await page.locator('details', { has: length }).last().locator('summary').first().click();
+  await length.fill('18.5');
+  await page.getByRole('button', { name: 'Save check-in' }).click();
+  await expect(page.locator('#records')).toContainText('18.5 cm long');
+});
+
+test('Journal search finds plain words for an area', async ({ page }) => {
+  await openSample(page);
+  await visit(page, 'Journal');
+  await page.locator('summary', { has: page.locator('svg') }).filter({ hasNot: page.locator('#home-notes') }).first().click();
+  await page.locator('#journal-query').fill('hairline');
+  await expect(page.locator('#match-count')).toContainText(/^[1-9]\d* of /);
+});

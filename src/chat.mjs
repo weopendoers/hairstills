@@ -134,7 +134,7 @@ export function mountChat(root, ctx) {
     const history = sheet('Chat history')
     history.append(element('p', ctx.demo
       ? 'Sample messages stay here until you start a new chat or exit the sample.'
-      : 'This chat is temporary. Starting a new chat or locking the journal clears it. Find saved text in Settings → Privacy center.', 'hint'))
+      : 'This chat is temporary. Starting a new chat or locking the journal clears it. Find saved text in Settings → AI → Chat history.', 'hint'))
     chat.turns.forEach((turn, index) => {
       const answer = conversation.children[index]
       answer.tabIndex = -1
@@ -287,7 +287,7 @@ export function mountChat(root, ctx) {
       model.append(modelFields(settings, labelModel), element('p', 'Applies until you leave Chat. Your defaults stay unchanged.', 'hint'))
       const privacy = sheet('Temporary chat')
       privacy.append(element('p', 'Your messages stay in memory until you start a new chat, lock or reload.'),
-        element('p', 'To keep an exchange, enable Chat history in Settings → Privacy center, then select Save during review. Only text is saved.'),
+        element('p', 'To keep an exchange, turn on Settings → AI → Chat history, then select Save during review. Only text is saved.'),
         element('p', 'OpenAI may retain requests under its API policies.'))
       controls.append(change, tool('private', 'Temporary chat', () => privacy.showModal()))
       dialogs.push(model, privacy)
@@ -486,7 +486,7 @@ export function mountChat(root, ctx) {
           const report = ctx.sessionNotice ?? ctx.notify
           try {
             const stored = save && await save({ question, answer })
-            if (owned()) report(stored ? 'Text saved in this browser. Manage it in Privacy.' : 'Reply received. Text was not saved.')
+            if (owned()) report(stored ? 'Text saved in this browser. Manage it in Settings → AI → Chat history.' : 'Reply received. Text was not saved.')
           } catch {
             if (owned()) report('Reply received. Could not save text.')
           }

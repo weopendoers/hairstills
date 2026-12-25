@@ -201,7 +201,7 @@ export function createAppUpdates({ workers, blocked, publish, reload, now = Date
         await refresh()
       } catch {
         setup = null
-        status = 'Could not set up updates. Connect to the internet and try again.'
+        status = 'Could not set up offline use and updates in this browser. Check your connection or try another browser.'
       }
       report()
     })

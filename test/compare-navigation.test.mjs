@@ -79,6 +79,7 @@ test('photos start with tools collapsed and shortcuts preserve a later pin', t =
   assert.ok(root.one('.compare-wetness').hidden); // April lacks this custom angle.
   root.button('Dates · 3').click();
   assert.equal(root.button('12 months ago').disabled, true);
+  assert.equal(root.button('3 months ago'), undefined, 'Previous already offers April');
   root.button('Previous').click();
   assert.equal(document.activeElement, root.button('Dates · 2'));
   assert.equal(root.one('.compare-missing').textContent, 'No photo for this angle');
@@ -135,10 +136,8 @@ test('alignment follows only the exact pair across split mode and resets separat
   const original = structuredClone(journal);
   assert.ok(root.button('Ask in chat'));
   assert.equal(root.one('.compare-wetness').hidden, false);
-  root.button('Zoom').click();
-  root.one('.compare-toolbar').one('input').change(150, 'input');
-  assert.equal(root.one('.compare-results').style['--compare-zoom'], '1.5');
-  root.button('Zoom · 150%').click();
+  root.button('+').click();
+  assert.equal(root.one('.compare-results').style['--zoom'], '1.5');
   const alignments = root.querySelectorAll('.compare-alignment');
   assert.equal(alignments[0].one('input'), undefined);
   alignments[0].dispatchEvent(new Event('toggle'));
@@ -153,8 +152,28 @@ test('alignment follows only the exact pair across split mode and resets separat
   assert.equal(target.style['--compare-shift-x'], '17%');
   root.one('.compare-alignment').button('Reset').click();
   assert.equal(target.style['--compare-shift-x'], '0%');
-  assert.equal(root.one('.compare-results').style['--compare-zoom'], '1.5');
+  assert.equal(root.one('.compare-results').style['--zoom'], '1.5');
   assert.deepEqual(journal, original);
+});
+
+test('alignment carries into the timeline and a later visit, and the split warns only about its own dates', t => {
+  const { root, ctx, cleanup } = fixture(t, { sessionIds: ids, views: ['crown'] });
+  const align = root.one('.compare-alignment');
+  align.dispatchEvent(new Event('toggle'));
+  align.one('input').change(17, 'input');
+  root.one('select').change('timeline');
+  assert.equal(root.one('.compare-card').style['--compare-shift-x'], '17%');
+  assert.ok(root.one('.compare-card').querySelectorAll('span').some(node => node.textContent === 'Aligned'));
+  root.one('.compare-playback').one('input').change(3, 'input');
+  assert.equal(root.one('.compare-card').style['--compare-shift-x'], undefined, 'the baseline never moves');
+  root.one('select').change('split');
+  assert.equal(root.one('.compare-wetness').hidden, false, 'wet April is shown');
+  root.querySelectorAll('select').at(-1).change('jan');
+  assert.equal(root.one('.compare-wetness').hidden, true);
+  cleanup();
+  const release = mountCompare(root, ctx);
+  assert.match(root.one('.compare-alignment').one('summary').textContent, /^Adjusted/);
+  release();
 });
 
 test('saved evidence has no history shortcuts or review actions and uses the archived source', t => {
@@ -258,11 +277,12 @@ test('export defaults to a reviewed text-only sheet with the selected gap, pin a
   assert.ok(!dialog.one('input').checked);
   assert.deepEqual(inputs, []);
   assert.deepEqual(downloads, []);
+  assert.equal(dialog.one('.primary').textContent, 'Download without photos');
   assert.deepEqual(dialog.querySelectorAll('figcaption').map(node => node.textContent), [
     'Jan 8, 2026 · dry · Current photo', 'Apr 9, 2026 · wet · No photo', 'Jul 8, 2026 · Baseline · dry · Current photo',
   ]);
   const preview = dialog.one('article').outerHTML;
-  dialog.button('Download report').click();
+  dialog.one('.primary').click();
   await flush();
   const html = await blobs.get(downloads[0]).text();
   assert.ok(html.includes(preview));
@@ -282,12 +302,13 @@ test('photo opt-in re-encodes only cited versions, with original report numbers 
   const include = dialog.one('input');
   include.checked = true;
   include.change('on');
-  assert.ok(dialog.button('Download report').disabled);
+  assert.ok(dialog.one('.primary').disabled);
   await flush();
   assert.deepEqual(inputs, ['archived', 'jul-custom']);
   assert.deepEqual(dialog.querySelectorAll('img').map(img => img.src), copies);
+  assert.equal(dialog.one('.primary').textContent, 'Download with photos');
   assert.deepEqual(downloads, []);
-  dialog.button('Download report').click();
+  dialog.one('.primary').click();
   await flush();
   const html = await blobs.get(downloads[0]).text();
   assert.match(html, /Dec 23, 2025 · damp · P3 · Earlier photo version/);
@@ -303,13 +324,13 @@ test('a changed gap blocks export after review even while confirming the current
   root.button('Export').click();
   await flush();
   const dialog = root.one('dialog');
-  dialog.button('Download report').click();
+  dialog.one('.primary').click();
   journal.sessions[1] = { ...journal.sessions[1], photos: { [custom]: photo('added') } };
   gate.resolve();
   await flush();
   assert.deepEqual(downloads, []);
   assert.equal(dialog.one('article'), undefined);
-  assert.ok(dialog.button('Download report').disabled);
+  assert.ok(dialog.one('.primary').disabled);
 });
 
 test('closing a preview cancels a pending download and supports a fresh review', async t => {
@@ -318,14 +339,14 @@ test('closing a preview cancels a pending download and supports a fresh review',
   ctx.assertCurrent = () => gate.promise;
   root.button('Export').click();
   await flush();
-  root.button('Download report').click();
+  root.one('.primary').click();
   root.button('Close').click();
   gate.resolve();
   await flush();
   assert.deepEqual(downloads, []);
   root.button('Export').click();
   await flush();
-  root.button('Download report').click();
+  root.one('.primary').click();
   controller.abort();
   await flush();
   assert.deepEqual(downloads, []);
@@ -346,7 +367,7 @@ test('unchecking photos discards a late bitmap and downloads only the new previe
   gate.resolve({ close() { released = true; } });
   await flush();
   assert.ok(released);
-  dialog.button('Download report').click();
+  dialog.one('.primary').click();
   await flush();
   assert.doesNotMatch(await blobs.get(downloads[0]).text(), /<img|data:image/);
 });
@@ -361,13 +382,13 @@ test('a decode failure cannot download a partial report and unchecking photos re
   include.change('on');
   await flush();
   assert.equal(dialog.one('article'), undefined);
-  assert.ok(dialog.button('Download report').disabled);
+  assert.ok(dialog.one('.primary').disabled);
   assert.doesNotMatch(dialog.outerHTML, /private decode details/);
   include.checked = false;
   include.change('off');
   await flush();
   assert.ok(dialog.one('article'));
-  assert.equal(dialog.button('Download report').disabled, false);
+  assert.equal(dialog.one('.primary').disabled, false);
   assert.deepEqual(downloads, []);
 });
 
@@ -408,11 +429,11 @@ test('a changed same-ID archived Blob blocks export even after a successful prev
   await flush();
   assert.ok(root.one('article'));
   journal.sessions[0].history[0].photo.blob = photo('archived').blob;
-  root.button('Download report').click();
+  root.one('.primary').click();
   await flush();
   assert.deepEqual(downloads, []);
   assert.equal(root.one('article'), undefined);
-  assert.ok(root.button('Download report').disabled);
+  assert.ok(root.one('.primary').disabled);
 });
 
 test('a rendered label change blocks export even when the selected raw name did not change', async t => {
@@ -421,13 +442,13 @@ test('a rendered label change blocks export even when the selected raw name did 
   await flush();
   assert.ok(root.one('article'));
   journal.prefs.custom.unshift({ id: 'custom-22222222-2222-4222-8222-222222222222', label: 'Crown' });
-  root.button('Download report').click();
+  root.one('.primary').click();
   await flush();
   assert.deepEqual(downloads, []);
   assert.equal(root.one('article'), undefined);
 });
 
-test('full width preserves the selected baseline and shows a shared condition once', t => {
+test('stacked photos preserve the selected baseline and shows a shared condition once', t => {
   const { root, navigation } = fixture(t, { sessionIds: ['jan','jul'], views: [custom] });
   root.one('select').change('stacked');
   const pair = root.one('.compare-stacked');
@@ -439,7 +460,7 @@ test('full width preserves the selected baseline and shows a shared condition on
   assert.deepEqual(navigation, [['ai', {sessionIds: ['jan','jul'], views: [custom], baselineId:'jul'}]]);
 })
 
-test('full width retains a missing photo and per-date conditions for mixed selections', t => {
+test('stacked photos retain a missing photo and per-date conditions for mixed selections', t => {
   const { root } = fixture(t);
   root.one('select').change('stacked');
   assert.equal(root.querySelectorAll('.compare-stacked').length, 2);
@@ -452,26 +473,29 @@ test('full width retains a missing photo and per-date conditions for mixed selec
   assert.equal(root.querySelectorAll('.compare-pair').length, 2);
 })
 
-test('zoom bounds pan to the extra half-frame and recenters at original size without reopening photos', t => {
+test('zoom keeps movement within the photo and returns to the full photo without reopening it', t => {
   const { root } = fixture(t);
-  root.button('Zoom').click();
-  const [zoom, x, y] = root.one('.compare-toolbar').querySelectorAll('input');
+  const bar = root.one('.zoom-bar');
   const results = root.one('.compare-results');
   const original = root.one('img');
-  assert.ok(x.disabled && y.disabled);
-  zoom.change(300, 'input');
-  x.change(-100, 'input');
-  y.change(80, 'input');
-  assert.equal(results.style['--compare-pan-x'], '-100%');
-  zoom.change(150, 'input');
-  assert.deepEqual([Number(x.min), Number(y.max)], [-25, 25]);
-  assert.deepEqual([x.valueAsNumber, y.valueAsNumber], [-25, 25]);
-  assert.equal(results.style['--compare-pan-y'], '25%');
-  zoom.change(100, 'input');
-  assert.equal(results.style['--compare-pan-x'], '0%');
-  assert.equal(results.style['--compare-pan-y'], '0%');
-  assert.ok(x.disabled && y.disabled);
-  assert.ok(root.button('Zoom'));
+  const press = key => {
+    const event = Object.assign(new Event('keydown', { cancelable: true }), { key });
+    Object.defineProperty(event, 'target', { value: { tagName: 'BUTTON' } });
+    root.one('.compare-viewer').dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  assert.equal(press('ArrowRight'), false);
+  assert.ok(bar.button('Full photo').hidden);
+  for (let i = 0; i < 9; i++) bar.button('+').click();
+  assert.equal(results.style['--zoom'], '5');
+  assert.equal(bar.button('+')['aria-disabled'], 'true');
+  for (let i = 0; i < 9; i++) press('ArrowRight');
+  assert.equal(results.style['--zoom-x'], '-200%');
+  bar.button('−').click();
+  assert.ok(parseFloat(results.style['--zoom-x']) > -120);
+  bar.button('Full photo').click();
+  assert.deepEqual([results.style['--zoom'], results.style['--zoom-x']], ['1', '0%']);
+  assert.equal(document.activeElement, bar.button('+'));
   assert.equal(root.one('img'), original);
 });
 
@@ -507,9 +531,11 @@ test('temporarily clearing angles or dates keeps the chosen mode and split posit
   slider.change(77, 'input');
   const choices = root.one('.compare-view-choices');
   const angle = choices.querySelectorAll('input').find(input => input.dataset.view === custom);
+  root.button('+').click();
   angle.checked = false;
   choices.dispatchEvent(new Event('change'));
   assert.ok(mode.hidden && root.button('Export').disabled);
+  assert.equal(root.one('.compare-results').style['--zoom'], '1');
   angle.checked = true;
   choices.dispatchEvent(new Event('change'));
   assert.equal(mode.value, 'split');
@@ -561,7 +587,7 @@ test('same-day archived versions stay distinguishable in the picker, split, prev
   assert.deepEqual(root.one('article').querySelectorAll('figcaption').map(n => n.textContent), [
     labels[0] + ' · damp · Earlier photo version', labels[1] + ' · Baseline · damp · Earlier photo version',
   ]);
-  root.button('Download report').click();
+  root.one('.primary').click();
   await flush();
   const html = await blobs.get(downloads[0]).text();
   for (const label of labels) assert.ok(html.includes(label));
@@ -579,30 +605,28 @@ test('download rechecks the visible photo choice after the journal check, even w
   include.change('on');
   await flush();
   assert.equal(dialog.querySelectorAll('img').length, 2);
-  dialog.button('Download report').click();
+  dialog.one('.primary').click();
   include.checked = false;
   gate.resolve();
   await flush();
   assert.deepEqual(downloads, []);
   assert.equal(dialog.querySelectorAll('img').length, 0);
-  dialog.button('Download report').click();
+  dialog.one('.primary').click();
   await flush();
   assert.doesNotMatch(await blobs.get(downloads[0]).text(), /<img|data:image/);
 });
 
-test('timeline pauses for zoom and reset even if the controls were already open', t => {
+test('timeline pauses for zoom and for returning to the full photo', t => {
   t.mock.timers.enable({ apis: ['setInterval'] });
   const { root } = fixture(t);
   root.one('select').change('timeline');
-  root.button('Zoom').click();
-  const zoomTools = root.one('.compare-toolbar');
   const date = root.one('.compare-playback').one('input');
   root.button('Play').click();
-  zoomTools.one('input').change(170, 'input');
+  root.button('+').click();
   t.mock.timers.tick(1500);
   assert.equal(date.valueAsNumber, 1);
   root.button('Play').click();
-  zoomTools.button('Reset').click();
+  root.button('Full photo').click();
   t.mock.timers.tick(1500);
   assert.equal(date.valueAsNumber, 1);
   assert.ok(root.button('Play'));
@@ -697,4 +721,32 @@ test('manual sync refresh uses the live comparison and its old revision, never t
   release();
   const evidence = {photoIds:['archived'],sessionIds:['jan']};
   assert.equal(comparisonReturn({page:'compare',options:evidence}),evidence);
+});
+
+test('opening Compare again resumes the last view until a check-in is added or another selection is chosen', t => {
+  const { root, ctx, cleanup, journal } = fixture(t, { sessionIds: ['jan', 'apr'], views: ['crown'] });
+  root.one('select').change('stacked');
+  root.button('+').click();
+  root.one('.compare-split-control').one('input').change(72, 'input');
+  cleanup();
+  const reopen = options => {
+    delete ctx.snapshot;
+    ctx.options = options;
+    return mountCompare(root, ctx);
+  };
+  let release = reopen({});
+  assert.ok(root.button('Dates · 2') && root.button('Angles · 1'));
+  assert.equal(root.one('select').value, 'stacked');
+  assert.equal(root.one('.compare-results').style['--zoom'], '1.5');
+  assert.equal(root.one('.compare-results').style['--compare-split'], '72%');
+  release();
+  release = reopen({ sessionIds: ids, views: [custom] });
+  assert.ok(root.button('Dates · 3'));
+  assert.equal(root.one('.compare-results').style['--zoom'], '1');
+  release();
+  journal.sessions.push({ ...journal.sessions[2], id: 'aug', date: '2026-08-08', photos: { crown: photo('aug') } });
+  release = reopen({});
+  assert.equal(root.one('select').value, 'pairs');
+  assert.ok(root.querySelectorAll('img').some(img => /Aug 8/.test(img.alt)));
+  release();
 });
