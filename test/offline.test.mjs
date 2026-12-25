@@ -315,6 +315,36 @@ test('first install counts the real app sender once even when only the privacy p
   }
 });
 
+test('standalone repair only updates an early installation from a visible repair page', async t => {
+  const { deployment } = await fixture(t);
+  const files = await deployment();
+  const scope = 'https://fixture.invalid/';
+  const env = workerEnvironment();
+  env.deploy(scope, files);
+  const next = env.worker(files.worker, scope);
+  await next.lifecycle('install');
+  const repair = { type: 'window', id: 'repair', url: scope + 'update', visibilityState: 'visible' };
+  const tab = { ...repair, id: 'journal', url: scope };
+  const hidden = { ...tab, visibilityState: 'hidden', focused: false };
+  const action = { type: 'hair-stills-install' };
+  const inspect = { type: 'hair-stills-install-info' };
+  const [info] = await next.activateFrom(repair, [repair, hidden], inspect);
+  assert.equal(info.first, true);
+  assert.equal(info.hidden, 1);
+  assert.equal(info.visible, 0);
+  assert.deepEqual(await next.activateFrom(tab, [], action), ['unavailable']);
+  assert.deepEqual(await next.activateFrom({ ...repair, visibilityState: 'hidden' }, [], action), ['unavailable']);
+  for (const blocked of [tab, { ...hidden, focused: true }, { ...hidden, focused: undefined }]) {
+    assert.deepEqual(await next.activateFrom(repair, [repair, blocked], action), ['other-tabs']);
+  }
+  assert.equal(next.activations, 0);
+  assert.deepEqual(await next.activateFrom(repair, [repair, hidden], action), ['activating']);
+  await next.lifecycle('activate');
+  assert.equal((await next.activateFrom(repair, [], inspect))[0].first, false);
+  assert.deepEqual(await next.activateFrom(repair, [], action), ['unavailable']);
+  assert.equal(next.activations, 1);
+});
+
 test('a stored selection requires an explicit switch with the current offer', async t => {
   const { scope, offered, current, message, second: candidate } = await pair(t);
   const tab = { id: 'main', type: 'window', url: scope };

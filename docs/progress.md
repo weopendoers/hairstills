@@ -14,6 +14,9 @@ Removed the generated credential flow, sign-in window, provider script, inactive
 
 ## Production follow-up
 
+The official 8cb54e3 deployment passed file and callback probes. A cached 0.1 client still reported other tabs. Its original updater returns immediately when a worker is waiting. Provide an online [first-install repair](updates.md#upgrading-from-01-to-02) with a fresh check and explicit activation. Never change a saved selection or reload a background journal.
+
+
 The first 0.2.0 upload passed official file checks. A secondary hostname probe failed before OAuth checks. Keep verification on the official origin and validate redirect rules in the isolated upload. On a pre-selection offline client the update banner reported another window despite one visible tab. Count the explicit initial upgrade sender once, ignore independent documents and keep other journal windows blocking. Keep all later switch and recovery proofs unchanged. Track the live outcome in private release evidence.
 
 ## 0.2.0 local review

@@ -18,6 +18,8 @@ Before recording measurements, sync your devices, finish drafts and export a ver
 
 The 0.2 worker can serve the verified format 1 shell until you choose **Update now**. Closing the last window, checking for updates or canceling a reload leaves your selection intact. Once you switch to format 2, **Use previous build** and automatic recovery can only return to another format 2 build. If the change is interrupted before the format marker advances, open the old selection and retry. If the marker changed but the selection did not finish saving, follow **Verify and open the downloaded build** in a single window. Keep the site data intact.
 
+If the earliest 0.1 installation keeps offering a stuck update, save your work, close all journal windows and open [Update Hair Stills](https://hairstills.weopendoers.org/update) online. It refreshes the browser’s pending download even if the old app stopped checking. The action is available only before the first saved build selection. A visible journal blocks it. If the browser retains hidden windows, reopen them before editing. This page never opens a journal or reloads another tab.
+
 ## Shell integration
 
 The [update module](../src/update.mjs) preserves the existing constructor and methods. Set up one controller for the page. Settings and the banner should read the same published state.

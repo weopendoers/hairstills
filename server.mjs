@@ -39,7 +39,7 @@ export async function previewServer(directory, base = '/') {
       if (path.split('/').some(part => !part || part.startsWith('.') || part.includes('\\'))) {
         throw new Error();
       }
-      if (path === 'privacy') path = 'privacy.html';
+      if (path === 'privacy' || path === 'update') path += '.html';
     } catch {
       reply(response, 404);
       return;

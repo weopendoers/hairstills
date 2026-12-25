@@ -180,6 +180,21 @@ async function handleMessage(data, source) {
       offered: identity(offered), offlineReady, updateReady, previousReady, recovered: !!state.recovered,
     };
   }
+  // Only the very first installer lacks a selected build. Its preloaded
+  // pages lock on pagehide and show an update on controllerchange. Never
+  // navigate another window or change an existing build selection here.
+  if (data.type === 'hair-stills-install-info' || data.type === 'hair-stills-install') {
+    if (source.url !== scope + 'update' || source.visibilityState !== 'visible') return 'unavailable';
+    if (state !== initialSelection) return data.type === 'hair-stills-install-info' ? { first: false } : 'unavailable';
+    if (data.type === 'hair-stills-install') await verify(offered);
+    const apps = (await windowsInScope()).filter(appWindow);
+    const hidden = apps.filter(c => c.visibilityState === 'hidden' && c.focused === false).length;
+    const visible = apps.length - hidden;
+    if (data.type === 'hair-stills-install-info') return { first: true, version: manifest.appVersion, hidden, visible };
+    if (visible) return 'other-tabs';
+    await self.skipWaiting();
+    return 'activating';
+  }
   const rollback = data.type === 'hair-stills-rollback';
   const target = rollback ? state.previous : offered;
   // The original client sent activation without an ID on its first upgrade.
@@ -226,6 +241,7 @@ self.addEventListener('message', event => {
     return;
   }
   if (!reply || !['hair-stills-status', 'hair-stills-verify',
+    'hair-stills-install-info', 'hair-stills-install',
     'hair-stills-activate', 'hair-stills-rollback'].includes(data?.type)) return;
   event.waitUntil(serialized(() => handleMessage(data, source))
     .then(result => reply.postMessage(result), () => reply.postMessage('unavailable')));

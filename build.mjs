@@ -91,7 +91,7 @@ async function build() {
     .map(([name, value]) => `  ${name}: ${value}\n`).join('')
     + `\n/*.mjs\n  Content-Type: ${contentTypes['.mjs']}\n`;
   // Pages redirects the privacy document to its clean URL.
-  const assets = [...output].filter(([path]) => path !== 'privacy.html').map(([path, bytes]) => [
+  const assets = [...output].filter(([path]) => !['privacy.html', 'update.html', 'install.mjs'].includes(path)).map(([path, bytes]) => [
     path === 'index.html' ? './' : './' + path.split('/').map(encodeURIComponent).join('/'),
     'sha256-' + hash(bytes, 'base64'),
   ]);
