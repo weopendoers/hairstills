@@ -35,8 +35,11 @@ export function customizeJournal(root, ctx) {
   }
 }
 
-export function syncBadge({ enabled, result, photoBusy, photoStatus, syncing }) {
+export function syncBadge({ enabled, result, photoBusy, photoStatus, syncing, paused, stale }) {
+  if (stale) return ['Reopen', 'Changes in another tab require reopening this journal']
   if (photoBusy) return ['Transferring', photoStatus || 'Photo transfer in progress']
+  if (paused && !enabled && result.kind !== 'error') return ['Sync paused', 'Drive copies are unchanged']
+  if (result.draft && result.kind === 'synced') return ['Local draft', 'Saved check-ins synced. Draft stays here.']
   const labels = {
     loading: 'Checking', error: 'Check sync', conflict: 'Review changes', offline: 'Offline',
     reconnect: 'Reconnect', draft: 'Local draft', busy: 'Syncing', waiting: 'Pending',

@@ -22,3 +22,9 @@ test('display choices are limited to flags, and sample changes never access pref
   inputs['#home-notes'].onchange()
   assert.deepEqual(styles,{'hm-compact':true,'hm-hide-notes':true})
 })
+test('stale tabs, paused sync and unsynced drafts have distinct status even after prior success',()=>{
+  const synced={enabled:true,result:{kind:'synced'}}
+  assert.equal(syncBadge({...synced,stale:true})[0],'Reopen')
+  assert.equal(syncBadge({enabled:false,paused:true,result:{kind:'off'}})[0],'Sync paused')
+  assert.equal(syncBadge({enabled:true,result:{kind:'synced',draft:true}})[0],'Local draft')
+})

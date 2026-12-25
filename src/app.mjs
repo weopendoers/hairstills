@@ -34,6 +34,7 @@ let profile=previousProfile()
 let account,controller,cleanup,existing=false,toastTimer,loginBusy=false
 const checkVisibility=backgroundLock(lock,()=>account&&!account.demo)
 const changes=typeof BroadcastChannel==='function'?new BroadcastChannel('hair-stills-change'):null
+let refreshBadge=()=>{}
 let stale=false,beforeLeave,activeView,pendingJobs=0,updateState={}
 const navNames={journal:'Journal',capture:'Capture',compare:'Compare',insights:'Insights'}
 const updates=createAppUpdates({
@@ -119,19 +120,21 @@ function header(page){
   if(status){
     const button=byId('global-sync'), label=byId('global-sync-label'), sync=account.sync
     button.onclick=()=>{if(page!=='sync')go('sync')}
-    sync.subscribe(()=>{
+    refreshBadge=()=>{
       const state=sync.read()
-      const [short,detail]=syncBadge(state)
+      const [short,detail]=syncBadge({...state,stale})
       label.textContent=short
       button.title=detail
       button.setAttribute('aria-label','Drive sync · '+short+' · '+detail)
-      button.setAttribute('data-state',state.result.kind)
-    },controller.signal)
+      button.setAttribute('data-state',stale?'conflict':state.result.kind)
+    }
+    sync.subscribe(refreshBadge,controller.signal)
   }
   if(account) byId('lock').onclick=()=>leave(lock)
 }
 
 function clearView(){
+  refreshBadge=()=>{}
   beforeLeave=null
   if(dialog.open)dialog.close()
   controller?.abort()
@@ -307,6 +310,7 @@ window.addEventListener('pagehide',lock)
 window.addEventListener('online',()=>void updates.check())
 function conflict(){
   stale=true
+  refreshBadge()
   renderJournalNotice()
 }
 async function leave(action){
@@ -422,7 +426,7 @@ function mountStorageStatus(ctx,mode,status,action){
   action.onclick=()=>ctx.go('sync')
   ctx.sync.mountStatus(status,ctx.signal)
   ctx.sync.subscribe(()=>{
-    const {enabled,result}=ctx.sync.read()
+    const {enabled,result,paused}=ctx.sync.read()
     const connection=ctx.drive.connection
     if(result.kind==='loading'){
       mode.textContent='Checking storage…'
@@ -431,7 +435,7 @@ function mountStorageStatus(ctx,mode,status,action){
     }
     action.hidden=false
     if(!enabled){
-      mode.textContent=result.kind==='error'?result.text:'This browser only'
+      mode.textContent=result.kind==='error'?result.text:paused?'Drive sync paused':'This browser only'
       action.textContent='Set up Drive sync'
       return
     }
