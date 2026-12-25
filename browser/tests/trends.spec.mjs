@@ -119,6 +119,11 @@ test('a rating for a new photo shows at once and a second Add cannot replace it 
   await page.getByRole('button', { name: 'Save reading' }).click();
   const volume = card(page, 'Volume');
   await expect(volume.getByText('Full silhouette', { exact: true })).toBeInViewport();
+  await volume.getByRole('button', { name: 'Add hair condition' }).click();
+  await page.getByLabel('Hair in this photo (optional)').selectOption('Dry');
+  await page.getByRole('button', { name: 'Update reading' }).click();
+  await expect(volume.getByText('Full silhouette', { exact: true })).toBeVisible();
+  await expect(volume.getByRole('button', { name: 'Add hair condition' })).toHaveCount(0);
   await volume.getByRole('button', { name: 'Add a reading · Volume' }).click();
   await expect(page.getByText('Your latest front photo already has this rating.', { exact: false })).toBeVisible();
   await expect(page.getByRole('combobox', { name: /^Check-in/ })).toHaveValue('');

@@ -30,6 +30,8 @@ const issues = {
 }
 const hasValue = item => item.value !== null
 const clarificationLabel = entry => 'Hair condition clarified for this review · ' + conditions[entry.clarifiedCondition]
+const hasReport = ({ reports }, { photos }) => reports.some(({ photoIds }) =>
+  Object.values(photos).some(({ id }) => photoIds.includes(id)))
 const sameEvent = (a, b) => a?.type === b?.type && a?.note === b?.note
 
 function details(title, ...children) {
@@ -461,7 +463,9 @@ export function mountInsights(root, ctx) {
     const inputLabel = node('label', undefined, 'hm-insights-field')
     const photoNote = node('p', 'Today has no photo yet. Your reading is kept here as a note and joins your charts once you add one.', 'hint')
     const existing = node('p', 'This check-in already has a reading. Saving replaces it.', 'hint')
-    const conditionNote = node('p', 'Hair condition was not recorded for this check-in, so this rating gets its own chart.', 'hint')
+    const hair = selectField('Hair in this photo (optional)', [['unknown', 'Not recorded'], ['dry', 'Dry'], ['damp', 'Damp'], ['wet', 'Wet']])
+    const conditionField = control(hair)
+    const conditionNote = node('p', '', 'hint')
     const error = node('p', '', 'problem')
     error.setAttribute('role', 'alert')
     const submit = node('button', 'Save reading', 'primary')
@@ -492,7 +496,13 @@ export function mountInsights(root, ctx) {
     const actions = node('div', undefined, 'row')
     actions.append(submit, remove)
     if (fixedSession && chosenView) content.append(node('p', viewName(chosenView), 'hint'))
-    content.append(control(checkIn), photoNote, existing, conditionNote, inputLabel, measurement, error, actions)
+    content.append(control(checkIn), photoNote, existing, inputLabel)
+    if (!personal) content.append(conditionField, conditionNote)
+    content.append(measurement, error, actions)
+    if (personal && !fixedSession && !blocked) {
+      content.append(node('p', 'For a date that is not listed, add a check-in with a photo from that day. You can enter the reading there.', 'hint'),
+        button(journal.draft ? 'Resume check-in' : 'Add an earlier check-in', () => ctx.go('capture'), 'quiet'))
+    }
 
     // Keep the source in view while classifying or measuring it. The photo
     // belongs only to the selected check-in and angle, including on a retake.
@@ -529,7 +539,7 @@ export function mountInsights(root, ctx) {
       const help = node('p', grid
         ? 'Tap each white dot that sits on ' + grid + '. Judge the dot itself, not the square around it. Each dot counts for 4%. Turn this off if the center is unclear.'
         : 'Measure both distances on this photo with the same ruler or pixel scale. Use the same landmarks each time. Skip if either landmark is hidden.', 'hint')
-      if (!ctx.demo) details.append(node('p', 'Update all devices to Hair Stills 0.2 or later before saving a grid or ratio.', 'hint'))
+      if (!ctx.demo) details.append(node('p', 'If you open this journal on other devices, update Hair Stills there first.', 'hint'))
       let overlay, current
       function recalculate() {
         const value = measuredPercent(id, current())
@@ -599,12 +609,18 @@ export function mountInsights(root, ctx) {
       remove.hidden = !original
       submit.textContent = original ? 'Update reading' : 'Save reading'
       existing.hidden = !original || !!fixedSession
-      conditionNote.hidden = personal || session?.condition !== 'unknown'
+      const unrecorded = !personal && session?.condition === 'unknown'
+      conditionField.hidden = !unrecorded || hasReport(data, session)
+      conditionNote.hidden = !unrecorded
+      conditionNote.textContent = conditionField.hidden
+        ? 'It was not recorded whether hair was dry, damp or wet here, and a saved review uses this photo. This rating gets its own chart.'
+        : 'Hair looks different when wet, so changes are shown only between photos taken in the same condition.'
+      hair.select.value = 'unknown'
       input.disabled = !session
       error.textContent = ''
     }
 
-    function changeObservation(value, measure) {
+    function changeObservation(value, measure, condition = 'unknown') {
       const matches = item => item.metric === metric.id && item.view === chosenView
       const same = item => item?.value === original?.value &&
         JSON.stringify(item?.measure) === JSON.stringify(original?.measure)
@@ -633,7 +649,10 @@ export function mountInsights(root, ctx) {
               draft.photos[chosenView]?.id !== target.photos[chosenView]?.id))) {
           throw openCaptureConflict()
         }
+        // A saved review was made without this detail. Never change it underneath one.
+        if (condition !== 'unknown' && hasReport(next, target)) throw Error('A review now uses this check-in.')
         for (const checkIn of draft ? [target, draft] : [target]) {
+          if (condition !== 'unknown') checkIn.condition = condition
           checkIn.observations = (checkIn.observations ?? []).filter(item => !matches(item))
           if (value !== null) checkIn.observations.push({ ...reading })
         }
@@ -658,13 +677,13 @@ export function mountInsights(root, ctx) {
         error.textContent = 'Check both distances. The reference must be positive and the part cannot be wider than the head.'
         return
       }
-      for (const field of [checkIn.select, input, submit, remove]) field.disabled = true
+      for (const field of [checkIn.select, hair.select, input, submit, remove]) field.disabled = true
       measurement.inert = true
       const saved = metric.kind === 'length' ? number(value) + ' cm' : metric.labels[value]
-      await save(changeObservation(value, measure), metric.name + (session === newCheckIn ? ' noted: ' : ' saved: ') + saved + '.', returnKey, text => { error.textContent = text })
+      await save(changeObservation(value, measure, conditionField.hidden ? undefined : hair.select.value), metric.name + (session === newCheckIn ? ' noted: ' : ' saved: ') + saved + '.', returnKey, text => { error.textContent = text })
       measurement.inert = false
       checkIn.select.disabled = !!fixedSession
-      input.disabled = submit.disabled = remove.disabled = false
+      input.disabled = hair.select.disabled = submit.disabled = remove.disabled = false
     })
     popup(title, content)
     fillValue()
@@ -1153,9 +1172,13 @@ export function mountInsights(root, ctx) {
 
   function setDates(span, from, to) {
     detailGroup = undefined
+    // Keep the dates being viewed in sight when only the length changes.
+    const oldest = data.sessions[0]?.date ?? max
+    const viewed = end < oldest ? oldest : end
     months = span
     steps = 0
     custom = span < 0 ? { from, to } : undefined
+    while (span > 0 && periodFor(steps).start > viewed) steps++
     visible = 6
     render('range-' + span)
   }

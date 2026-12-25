@@ -186,7 +186,8 @@ function graph(series, range, actions) {
   const metric = METRIC_BY_ID[id]
   const top = kind === 'ordinal' ? 5 : paired ? series.unit === 'levels' ? 4 : series.unit === 'pp'
     ? points.reduce((limit, point) => Math.max(limit, Math.ceil(Math.abs(point.value))), 1) : 2 :
-    points.reduce((max, p) => Math.max(max, Math.ceil(p.value ?? 0)), kind === 'percent' ? 100 : 1)
+    // Multiples of four keep the axis in whole centimeters.
+    kind === 'percent' ? 100 : Math.max(4, Math.ceil(Math.max(...points.map(p => p.value ?? 0)) / 4) * 4)
   const axis = node('div', undefined, 'tr-axis')
   const middle = kind === 'ordinal' ? [5, 4, 3, 2, 1, 0] : paired ? ['+' + top, '+' + top / 2, '0', '−' + top / 2, '−' + top] : [top, top * .75, top / 2, top * .25, 0]
   for (const label of middle) axis.append(node('small', String(label)))
@@ -286,7 +287,7 @@ function graph(series, range, actions) {
 export function explain(series) {
   const { kind, id, condition } = series
   if (condition === 'unknown' && !['change', 'category'].includes(kind))
-    return 'Hair condition was not recorded, so readings are shown without a change.'
+    return 'No change is shown because it was not recorded whether hair was dry, damp or wet.'
   if (kind === 'percent') return (GRID_FEATURE[id] ? 'Marked dots out of 25 in the center of each photo.' :
     DISTANCE_FEATURE[id].join(' divided by ') + ', as a percentage.') + ' Match framing across dates.'
   if (kind === 'length') return 'Measure the same section each time. Cuts and styling can affect length.'
@@ -327,8 +328,14 @@ export function trendCard({ id, range, choices, opened, actions }) {
   if (change) headline.append(node('span', change))
   card.append(header, headline, node('p', readingLabel(summary, actions.viewNames), 'tr-caption'))
   if (!change && group.kind !== 'change') card.append(node('p', group.condition === 'unknown'
-    ? 'Hair condition was not recorded, so no change is shown.' :
-    actions.more(id) ? 'One comparable reading in this period. Choose a longer period to see a change.' : 'Add a reading on another date to see a change.', 'hint'))
+    ? 'No change is shown because it was not recorded whether hair was dry, damp or wet.' :
+    actions.more(id) ? 'One comparable reading in this period. Choose a longer period to see a change.' : 'Add this reading to a check-in on another date to see a change.', 'hint'))
+
+  const last = group.points.at(-1).entry
+  if (group.condition === 'unknown' && group.kind !== 'change' && !last.report) {
+    card.append(button('Add hair condition', () =>
+      actions.edit(metric, view, { fixedSession: last.session, requireMeasure: group.kind === 'percent' }), 'tr-newer', 'condition-' + id))
+  }
 
   const controls = node('div', undefined, 'tr-controls')
   function pick(name, key, options, value, choose) {

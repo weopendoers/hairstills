@@ -661,7 +661,7 @@ test('saving a reading opens the period and topic that show it', async t => {
   choose(root, 'Topic', '10')
   choose(root, 'Check-in', 's0')
   const form = root.querySelector('form')
-  form.querySelectorAll('select').at(-1).value = '3'
+  choose(form, 'Description', '3')
   await submitForm(form)
   assert.deepEqual(current().sessions[0].observations.at(-1), { metric: '10', view: 'crown', value: 3 })
   const detail = root.querySelector('.hm-insights-detail')
@@ -762,7 +762,7 @@ test('adding a rating picks the newest unrated photo and shows it even under ano
   assert.equal(picker.value, 'date-2')
   assert.match(picker.options[0].textContent, /Hair condition not recorded/)
   assert.match(picker.options[1].textContent, /Dry hair/)
-  assert.ok(find(form, item => /gets its own chart/.test(item.textContent) && !item.hidden)[0])
+  assert.equal(labeled(form, 'span', 'Hair in this photo (optional)').parentElement.hidden, false)
   value.value = '4'
   await submitForm(form)
   assert.deepEqual(current().sessions.map(item => item.observations[0].value), [0, 1, 4])
@@ -775,6 +775,46 @@ test('adding a rating picks the newest unrated photo and shows it even under ano
   assert.equal(form.querySelector('select').value, '')
   await submitForm(form)
   assert.deepEqual(current().sessions.map(item => item.observations[0].value), [0, 1, 4])
+})
+
+test('a card without a recorded hair condition offers to add it, except under a saved review', async t => {
+  const journal = emptyJournal()
+  journal.prefs.favorites = ['10']
+  journal.sessions = ['dry', 'unknown'].map((condition, i) => ({
+    id: 'date-' + i, date: '2026-02-0' + (i + 1), condition, created: i, photos: { crown: { id: 'crown-' + i, blob: new Blob() } },
+    observations: i ? [{ metric: '10', view: 'crown', value: 3 }] : [],
+  }))
+  const { root, journal: current } = mountFixture(t, journal)
+  click(root, 'Add hair condition')
+  const form = root.querySelector('form')
+  choose(form, 'Hair in this photo (optional)', 'dry')
+  await submitForm(form)
+  assert.equal(current().sessions[1].condition, 'dry')
+  assert.deepEqual(current().sessions[1].observations, [{ metric: '10', view: 'crown', value: 3 }])
+  assert.equal(labeled(root, 'button', 'Add hair condition'), undefined)
+
+  const reviewed = structuredClone(journal)
+  reviewed.reports = [{ id: 'r', created: 1, model: 'm', photoIds: ['crown-1'], text: 'Saved', findings: [] }]
+  const second = mountFixture(t, reviewed)
+  click(second.root, 'Add hair condition')
+  const locked = second.root.querySelector('form')
+  assert.equal(labeled(locked, 'span', 'Hair in this photo (optional)').parentElement.hidden, true)
+  assert.ok(find(locked, item => /a saved review uses this photo/.test(item.textContent) && !item.hidden)[0])
+})
+
+test('choosing a shorter period stays with the dates being viewed', t => {
+  const journal = emptyJournal()
+  journal.sessions = ['2025-07-08', '2025-12-08', '2026-07-08'].map((date, i) => ({
+    id: 's' + i, date, condition: 'dry', created: i, photos: { top: { id: 't' + i, blob: new Blob() } },
+    observations: [{ metric: '32', view: '', value: 10 + i }],
+  }))
+  const { root } = mountFixture(t, journal)
+  click(root, '6M')
+  click(root, '‹')
+  assert.ok(labeled(root, 'button', 'Jul 7, 2025 – Jan 7, 2026'))
+  click(root, '1M')
+  // The month that holds January 7, not the newest one.
+  assert.ok(labeled(root, 'button', 'Jan 3, 2026 – Feb 3, 2026'))
 })
 
 test('a card points to a newer reading kept under another hair condition', t => {
@@ -833,7 +873,7 @@ test('an older journal opens saved readings for all 33 topics and changes nothin
     assert.equal(detail.querySelectorAll('.hm-insights-point').length, 3, name)
     detail.querySelector('.hm-insights-point').dispatchEvent(new Event('click'))
     click(root.querySelector('dialog'), 'Edit reading')
-    const value = root.querySelector('form').querySelectorAll(kind === 'length' ? 'input' : 'select').at(-1).value
+    const value = labeled(root.querySelector('form'), 'span', kind === 'length' ? 'Length in centimeters' : 'Description').parentElement.lastChild.value
     assert.equal(String(value), '2', name)
     click(root.querySelector('dialog'), 'Close')
     click(detail, 'Close')
