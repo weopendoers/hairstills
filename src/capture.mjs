@@ -10,6 +10,8 @@ const PREVIEW_EDGE = 1024
 const CAMERA_PAUSED = "Camera paused. Wait for the preview or choose Library."
 const SELF_REPORTS = METRICS.filter(metric => metric.source === "self")
 const LENGTH_METRIC = "32"
+// Ask about a likely typo without refusing a true measurement.
+const UNLIKELY_LENGTH = 200
 const EVENT_TYPES = [["cut", "Haircut"], ["color", "Color"], ["routine", "Routine change"], ["other", "Other"]]
 export const PHOTO_QUALITY = {
   compact: { label: "Compact", edge: 1600, jpeg: 0.86 },
@@ -1006,6 +1008,9 @@ export function mountCapture(root, ctx) {
     if (!date.validity.valid) warnings.push("Enter a valid date before leaving.")
     else if (date.value > today()) warnings.push("This date is in the future.")
     if (!length.validity.valid) warnings.push("Enter a length of 0 cm or more, or clear the field before leaving.")
+    else if (Number(length.value) > UNLIKELY_LENGTH) {
+      warnings.push("Check the hair length. " + Number(length.value).toLocaleString("en-US") + " cm is longer than most people are tall.")
+    }
     if (affected) warnings.push("Saving these changes removes " + affected +
       (affected === 1 ? " report" : " reports") + " affected by photo removal or a change to the date or hair condition.")
     if (observations) warnings.push("Saving these changes clears " + observations +

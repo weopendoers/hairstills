@@ -55,7 +55,7 @@
 
 .capture-layout :is(button, input, select, textarea, summary),
 .capture-choices .capture-status {
-  scroll-margin-bottom: 9rem;
+  scroll-margin-bottom: 14rem;
   overflow-wrap: anywhere;
 }
 

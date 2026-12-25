@@ -446,6 +446,14 @@ test("length or notes without a photo explain what is missing beside a disabled 
   assert.equal(save.hidden, false)
   assert.equal(save.disabled, true)
   assert.equal(explains(), true)
+  const asks = () => app.root.querySelectorAll("p").some(node => node.textContent.includes("Check the hair length. 8,000 cm"))
+  assert.equal(asks(), false)
+  length.value = "8000"
+  length.dispatchEvent(new Event("input"))
+  assert.equal(asks(), true)
+  length.value = "12"
+  length.dispatchEvent(new Event("input"))
+  assert.equal(asks(), false)
   const leaving = app.leave()
   app.updates[0].commit()
   assert.equal(await leaving, true)

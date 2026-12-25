@@ -132,6 +132,14 @@ test('explains a missing photo, keeps length and notes, and edits the saved chec
 
   await importPhotos(page, [await syntheticPhoto(page)]);
   await expect(save).toBeEnabled();
+  // A field that needs correcting must stay clear of the save bar.
+  const length = page.getByLabel('Hair length in cm');
+  await length.fill('-5');
+  await visit(page, 'Journal');
+  await expect(length).toBeFocused();
+  await expect.poll(() => length.evaluate(node =>
+    node.getBoundingClientRect().bottom <= document.querySelector('.capture-footer').getBoundingClientRect().top)).toBe(true);
+  await length.fill('12.5');
   await save.click();
   await expect(page.locator('#records img')).toHaveCount(1);
 
