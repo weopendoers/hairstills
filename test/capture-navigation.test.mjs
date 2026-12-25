@@ -13,7 +13,7 @@ class TestNode extends EventTarget {
     this.dataset = {}
     this.classList = new Set()
     this.classList.remove = value => this.classList.delete(value)
-    this.style = {}
+    this.style = { setProperty(name, value) { this[name] = value } }
     this.validity = { valid: true }
     this.hidden = false
     this.textContent = ""
@@ -27,6 +27,8 @@ class TestNode extends EventTarget {
   getAttribute(name) { return this.attributes.get(name) }
   focus() { document.focused = this }
   click() { this.dispatchEvent(new Event("click")) }
+  showModal() { this.open = true }
+  close() { this.open = false }
   reportValidity() { return true }
 
   querySelectorAll(selector) {
@@ -174,10 +176,10 @@ function mockLibraryCodec(context, app, decode, encodes = []) {
   })
   const createElement = app.document.createElement
   app.document.createElement = tag => tag === "canvas" ? {
-    getContext: () => ({ fillRect() {}, drawImage() {} }),
+    getContext() { return { fillRect() {}, drawImage: source => { this.encoded = source.encoded } } },
     toBlob(callback, type, quality) {
       encodes.push([this.width, this.height, quality])
-      callback(new Blob(["re-encoded fictional photo"], { type }))
+      callback(new Blob([this.encoded ?? "re-encoded fictional photo"], { type }))
     }
   } : createElement(tag)
 }
@@ -214,7 +216,7 @@ test("navigation waits for a library photo to finish decoding and saving", async
     return bitmap.promise
   })
 
-  app.button("Choose photo").click()
+  app.button("Choose photos").click()
   const picker = app.root.querySelectorAll("input").find(input => input.type === "file")
   picker.files = [file]
   picker.dispatchEvent(new Event("change"))
@@ -547,4 +549,220 @@ test("canceling a timer cannot leave a delayed shot behind", async context => {
       assert.equal(app.button("Cancel timer"), undefined)
     })
   }
+})
+
+function chooseFiles(app, files, button = "Choose photos") {
+  app.button(button).click()
+  const picker = app.root.querySelectorAll("input").find(input => input.type === "file")
+  picker.files = files
+  picker.dispatchEvent(new Event("change"))
+  return app.root.querySelector("dialog")
+}
+
+const file = () => new Blob(["fictional input"], { type: "image/png" })
+
+test("review multiple photos locally, preserve filled angles and undo the group in one write", async context => {
+  const journal = emptyJournal()
+  journal.draft = checkIn()
+  const app = fixture(context, journal)
+  let closed = 0
+  const encodes = []
+  mockLibraryCodec(context, app, async (_file, options) => {
+    assert.equal(options.imageOrientation, "from-image")
+    return { width: 2000, height: 4000, close() { closed++ } }
+  }, encodes)
+  const dialog = chooseFiles(app, [file(), file(), file()])
+  assert.equal(dialog.open, true)
+  assert.equal(await app.leave(), false)
+  await tick()
+  assert.equal(closed, 3)
+  assert.equal(app.updates.length, 0)
+  assert.equal(dialog.querySelectorAll("img").length, 3)
+  assert.deepEqual(encodes.slice(0, 2), [[1280, 2560, 0.9], [160, 320, 0.82]])
+  assert.ok(dialog.querySelectorAll("small").some(node => node.textContent.includes("Duplicate of photo 1")))
+  const add = app.button("Add to draft")
+  assert.equal(add.disabled, true)
+  const choices = dialog.querySelectorAll("select")
+  assert.deepEqual(choices.map(node => node.value), ["", "", ""])
+  assert.deepEqual(choices[0].children.map(node => node.value), ["", "crown", "back"])
+  selectField(app, "Angle for photo 1", "front")
+  add.click()
+  assert.equal(app.updates.length, 0)
+  selectField(app, "Angle for photo 1", "back")
+  selectField(app, "Angle for photo 2", "back")
+  assert.equal(add.disabled, true)
+  add.click()
+  assert.equal(app.updates.length, 0)
+  selectField(app, "Angle for photo 2", "crown")
+  assert.equal(add.disabled, false)
+  add.click()
+  add.click()
+  assert.equal(dialog.open, false)
+  assert.deepEqual(dialog.children, [])
+  const leaving = app.leave()
+  await tick()
+  assert.equal(app.updates.length, 1)
+  app.updates[0].commit()
+  assert.equal(await leaving, true)
+  const draft = app.journal().draft
+  assert.equal(draft.photos.front.id, journal.draft.photos.front.id)
+  assert.equal(draft.photos.top.id, journal.draft.photos.top.id)
+  assert.equal(draft.photos.back.blob.type, "image/jpeg")
+  assert.notEqual(draft.photos.back.id, draft.photos.crown.id)
+  assert.equal(app.activeAngle(), "back")
+  app.button("Undo import").click()
+  app.updates[1].commit()
+  await tick()
+  assert.deepEqual(app.journal().draft, journal.draft)
+})
+
+test("canceling while the first file decodes drops late work and frees the bitmap", async context => {
+  const app = fixture(context)
+  const bitmap = Promise.withResolvers()
+  let closed = false
+  let calls = 0
+  mockLibraryCodec(context, app, () => {
+    calls++
+    return bitmap.promise
+  })
+  const dialog = chooseFiles(app, [file(), file()])
+  assert.equal(app.button("Add to draft").disabled, true)
+  dialog.dispatchEvent(new Event("cancel", { cancelable: true }))
+  bitmap.resolve({ width: 2000, height: 1500, close() { closed = true } })
+  await tick()
+  assert.equal(closed, true)
+  assert.equal(calls, 1)
+  assert.equal(dialog.open, false)
+  assert.equal(dialog.children.length, 0)
+  assert.equal(app.updates.length, 0)
+  assert.equal(await app.leave(), true)
+})
+
+test("only the explicitly assigned JPEGs enter the draft, even in a different order", async context => {
+  const app = fixture(context)
+  const files = [file(), file(), file()]
+  mockLibraryCodec(context, app, async input => ({
+    width: 1500, height: 2100, encoded: "prepared " + files.indexOf(input), close() {}
+  }))
+  chooseFiles(app, files)
+  await tick()
+  selectField(app, "Angle for photo 1", "crown")
+  selectField(app, "Angle for photo 3", "front")
+  app.button("Add to draft").click()
+  await tick()
+  app.updates[0].commit()
+  await tick()
+  const { photos } = app.journal().draft
+  assert.equal(await photos.crown.blob.text(), "prepared 0")
+  assert.equal(await photos.front.blob.text(), "prepared 2")
+  assert.deepEqual(Object.keys(photos).sort(), ["crown", "front"])
+  assert.equal(app.activeAngle(), "back")
+})
+
+test("a broken file can be skipped and a failed batch write retries without reprocessing", async context => {
+  const journal = emptyJournal()
+  journal.draft = checkIn()
+  journal.draft.photos.front.blob = new Blob(["re-encoded fictional photo"], { type: "image/jpeg" })
+  const app = fixture(context, journal)
+  const problem = file()
+  let calls = 0
+  mockLibraryCodec(context, app, async input => {
+    calls++
+    return { width: input === problem ? 0 : 3000, height: 1800, close() {} }
+  })
+  const dialog = chooseFiles(app, [problem, file()])
+  await tick()
+  assert.ok(dialog.querySelectorAll("p").some(node => node.textContent.includes("Photo 1 could not be prepared")))
+  assert.ok(dialog.querySelectorAll("small").some(node => node.textContent.includes("Duplicate of Front")))
+  selectField(app, "Angle for photo 2", "crown")
+  app.button("Add to draft").click()
+  await tick()
+  app.updates[0].reject(new DOMException("Full", "QuotaExceededError"))
+  await tick()
+  assert.equal(await app.leave(), false)
+  assert.equal(app.journal().draft.photos.crown, undefined)
+  assert.equal(app.activeAngle(), "crown")
+  app.button("Retry draft save").click()
+  app.updates[1].commit()
+  await tick()
+  assert.equal(calls, 2)
+  assert.equal(app.activeAngle(), "back")
+  assert.ok(app.journal().draft.photos.crown)
+  assert.equal(app.journal().draft.photos.back, undefined)
+})
+
+test("batch review is bounded and unavailable for a single target or a replacement", async context => {
+  const app = fixture(context)
+  const dialog = chooseFiles(app, Array.from({ length: 17 }, file))
+  assert.ok(!dialog.open)
+  assert.ok(app.root.querySelectorAll("p").some(node => node.textContent.includes("up to 16 photos")))
+  assert.equal(app.updates.length, 0)
+  for (const replace of [true, false]) {
+    await context.test(replace ? "replacement" : "target", child => {
+      const journal = emptyJournal()
+      const previous = checkIn()
+      journal.sessions.push(previous)
+      const options = replace ? { editId: previous.id, view: "front" } : { view: "top" }
+      const target = fixture(child, journal, false, options)
+      const label = replace ? "Replace from library" : "Choose photo"
+      const dialog = chooseFiles(target, [file(), file()], label)
+      assert.ok(!dialog.open)
+      assert.equal(target.updates.length, 0)
+      assert.equal(target.root.querySelectorAll("input").find(node => node.type === "file").multiple, false)
+    })
+  }
+})
+
+test("personal camera keeps portrait dimensions, requests no audio and stops on backgrounding", async context => {
+  context.mock.timers.enable({ apis: ["setInterval"] })
+  const app = fixture(context)
+  const track = new EventTarget()
+  let stopped = 0
+  track.stop = () => { stopped++ }
+  const requests = []
+  const stream = { getVideoTracks: () => [track], getTracks: () => [track] }
+  Object.defineProperty(navigator, "mediaDevices", {
+    configurable: true,
+    value: { async getUserMedia(options) { requests.push(options); return stream } }
+  })
+  context.after(() => { delete navigator.mediaDevices })
+  const encodes = []
+  mockLibraryCodec(context, app, () => assert.fail("Unexpected library decode"), encodes)
+  const create = app.document.createElement
+  app.document.createElement = tag => {
+    const node = create(tag)
+    if (tag === "video") Object.assign(node, {
+      videoWidth: 1080, videoHeight: 1920, readyState: 3, play() {}, pause() {}
+    })
+    return node
+  }
+  app.button("Use camera").click()
+  await tick()
+  assert.equal(requests.length, 1)
+  assert.equal(requests[0].audio, false)
+  assert.deepEqual(requests[0].video.facingMode, { ideal: "environment" })
+  const video = app.root.querySelector("video")
+  const area = app.root.querySelectorAll("div").find(node => node.className === "capture-image-area")
+  assert.equal(area.style["--ratio"], String(1080 / 1920))
+  selectField(app, "Timer", "5")
+  app.button("Take in 5s").click()
+  context.mock.timers.tick(5000)
+  await tick()
+  assert.deepEqual(encodes, [[1080, 1920, 0.9]])
+  app.updates[0].commit()
+  await tick()
+  assert.equal(app.activeAngle(), "top")
+  assert.equal(app.root.querySelector("video"), video)
+  Object.assign(video, { videoWidth: 1920, videoHeight: 1080 })
+  video.dispatchEvent(new Event("resize"))
+  assert.equal(area.style["--ratio"], String(1920 / 1080))
+  app.button("Take in 5s").click()
+  app.document.visibilityState = "hidden"
+  app.document.dispatchEvent(new Event("visibilitychange"))
+  assert.equal(stopped, 1)
+  assert.equal(video.srcObject, null)
+  context.mock.timers.tick(8000)
+  await tick()
+  assert.equal(encodes.length, 1)
+  assert.equal(app.updates.length, 1)
 })

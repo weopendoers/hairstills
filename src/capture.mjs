@@ -1,6 +1,7 @@
 import { VIEWS, TEMPLATES, archiveRetakes, labels, sorted, today, uid } from "./shared.mjs"
 import { METRICS, METRIC_BY_ID, validObservationValue } from "./metrics.mjs"
 import { CAPTURE_TARGETS, MIN_CAPTURE_EDGE, captureQualityHint, recommendedAngles } from "./capture-guidance.mjs"
+import { reviewImports } from "./capture-import.mjs"
 
 const MAX_VIEWS = 16
 const MAX_JPEG_BYTES = 4 * 1024 * 1024
@@ -504,6 +505,7 @@ export function mountCapture(root, ctx) {
   qualityOptions.append(element("summary", "Photo quality"), qualityFields)
   anglePanel.append(qualityOptions)
   let fileView
+  const importDialog = element("dialog", "", "capture-import")
   const fileInput = element("input")
   fileInput.type = "file"
   fileInput.accept = "image/*"
@@ -517,6 +519,7 @@ export function mountCapture(root, ctx) {
       if (sample) void startPhoto(() => prepareImport(sample.blob))
       return
     }
+    if (!date.reportValidity()) return
     fileView = selected
     fileInput.click()
   })
@@ -535,22 +538,26 @@ export function mountCapture(root, ctx) {
     undo.focus()
   }, "quiet")
   const next = button("Skip angle", () => {
+    cancelCountdown?.()
     const nextAngle = nextUnfilledAngle()
     if (nextAngle) chooseAngle(nextAngle, true)
     else date.focus()
   }, "quiet")
   const undo = button("Undo", async () => {
     if (processing || saving || !lastPhotoChange) return
-    const { view, previous, observations } = lastPhotoChange
+    const { view, previous, observations, imported } = lastPhotoChange
     pendingShot = undefined
     lastPhotoChange = undefined
     stopCamera()
-    if (previous) draft.photos[view] = previous
+    if (imported) {
+      for (const angle of imported) delete draft.photos[angle]
+    } else if (previous) draft.photos[view] = previous
     else delete draft.photos[view]
     if (observations.length) draft.observations = [...(draft.observations ?? []), ...observations]
     selected = allAngles().includes(view) ? view : allAngles()[0]
     refresh()
-    shotStatus.textContent = previous ? name(view) + " photo restored in draft." : "Photo removed from draft."
+    shotStatus.textContent = imported ? "Import undone." :
+      previous ? name(view) + " photo restored in draft." : "Photo removed from draft."
     shotHeading.focus()
     await updateDraft()
   }, "quiet")
@@ -579,7 +586,10 @@ export function mountCapture(root, ctx) {
   actions.append(openCamera, importPhoto)
   shotPanel.append(shotHeader, angleList, observationNotice, camera, actions, firstShotHint, shotFeedback,
     preview, instruction, secondary)
-  if (!ctx.demo) shotPanel.append(fileInput)
+  if (!ctx.demo) {
+    shotPanel.append(fileInput)
+    root.append(importDialog)
+  }
 
   const date = element("input")
   date.type = "date"
@@ -722,6 +732,20 @@ export function mountCapture(root, ctx) {
       prepareCapture(source, width, height, preferences.quality), events.signal)
   }
 
+  function prepareForReview(file, signal) {
+    return withDecodedPhoto(file, async (source, width, height) => {
+      const photo = await prepareCapture(source, width, height, preferences.quality)
+      signal.throwIfAborted()
+      const canvas = element("canvas")
+      try {
+        resizeFrame(canvas, source, width, height, 320)
+        return { ...photo, thumbnail: await canvasJpeg(canvas, 0.82) }
+      } finally {
+        releaseCanvas(canvas)
+      }
+    }, signal)
+  }
+
   function draftMessage(message, allowRetry = false) {
     feedback.textContent = message
     retry.hidden = !allowRetry
@@ -766,6 +790,7 @@ export function mountCapture(root, ctx) {
   async function beforeLeave() {
     cancelCountdown?.()
     if (finished || !working()) return true
+    if (importDialog.open) return false
     if (finalization) {
       departureWaitingForFinalization = true
       try {
@@ -982,8 +1007,10 @@ export function mountCapture(root, ctx) {
 
   function refreshAngles() {
     angleList.replaceChildren()
+    let current
     for (const view of allAngles()) {
       const item = element("li")
+      if (view === selected) current = item
       const control = button(name(view), () => chooseAngle(view, true))
       control.dataset.view = view
       control.setAttribute("aria-pressed", String(view === selected))
@@ -994,6 +1021,9 @@ export function mountCapture(root, ctx) {
       }
       item.append(control)
       angleList.append(item)
+    }
+    if (current && angleList.scrollHeight > angleList.clientHeight) {
+      angleList.scrollTop = current.offsetTop - (angleList.clientHeight - current.offsetHeight) / 2
     }
     const count = Object.keys(draft.photos).length
     const total = allAngles().length
@@ -1019,7 +1049,10 @@ export function mountCapture(root, ctx) {
     importPhoto.disabled = busy || sampleMissing
     undo.disabled = busy
     undo.hidden = !lastPhotoChange
-    if (lastPhotoChange) undo.setAttribute("aria-label", "Undo change to " + name(lastPhotoChange.view))
+    undo.textContent = lastPhotoChange?.imported ? "Undo import" : "Undo"
+    if (lastPhotoChange) undo.setAttribute("aria-label", lastPhotoChange.imported ?
+      "Undo import of " + lastPhotoChange.imported.length + (lastPhotoChange.imported.length === 1 ? " photo" : " photos") :
+      "Undo change to " + name(lastPhotoChange.view))
     review.disabled = busy
     review.hidden = !lastPhotoChange || selected === lastPhotoChange.view || !draft.photos[lastPhotoChange.view]
     if (!review.hidden) review.textContent = "Review " + name(lastPhotoChange.view)
@@ -1031,8 +1064,9 @@ export function mountCapture(root, ctx) {
     openCamera.hidden = !camera.hidden
     openCamera.textContent = ctx.demo ? "Try camera" :
       draft.photos[selected] ? "Retake with camera" : "Use camera"
+    fileInput.multiple = !ctx.demo && !draft.photos[selected] && Boolean(nextUnfilledAngle())
     importPhoto.textContent = ctx.demo ? "Add sample photo" :
-      draft.photos[selected] ? "Replace from library" : "Choose photo"
+      draft.photos[selected] ? "Replace from library" : fileInput.multiple ? "Choose photos" : "Choose photo"
     remove.disabled = busy
     remove.hidden = !draft.photos[selected]
     next.disabled = busy
@@ -1371,10 +1405,11 @@ export function mountCapture(root, ctx) {
       }
       refresh()
       if (cameraCapture) cameraCapture.focus({ preventScroll: true })
-      else if (selected !== shot.view) shotHeading.focus()
-      else next.focus()
+      else shotHeading.focus()
     }
-    shotStatus.textContent = name(shot.view) + " photo saved to draft." + (shot.hint ? " " + shot.hint : "")
+    shotStatus.textContent = shot.imported ?
+      "Added to draft · " + shot.imported.map(name).join(", ") + ". Check the date before saving." :
+      name(shot.view) + " photo saved to draft." + (shot.hint ? " " + shot.hint : "")
   }
 
   function takePhotoObservations(view) {
@@ -1397,14 +1432,29 @@ export function mountCapture(root, ctx) {
     shotStatus.textContent = "Preparing photo…"
     let saved = false
     try {
-      const { blob, hint } = await prepare()
+      const { blob, hint, batch } = await prepare()
       if (!working()) return false
-      const previous = draft.photos[view]
-      const id = uid()
-      lastPhotoChange = { view, previous, hint, observations: takePhotoObservations(view) }
-      pendingShot = { view, id, hint }
-      draft.photos[view] = { id, blob }
-      shotStatus.textContent = "Saving " + name(view) + " photo…"
+      if (batch) {
+        const imported = batch.map(item => item.view)
+        const available = allAngles().filter(angle => !draft.photos[angle])
+        if (new Set(imported).size !== imported.length || imported.some(angle => !available.includes(angle))) {
+          shotStatus.textContent = "The available angles changed. Choose the photos again."
+          return false
+        }
+        const additions = batch.map(item => [item.view, { id: uid(), blob: item.blob }])
+        Object.assign(draft.photos, Object.fromEntries(additions))
+        selected = imported[0]
+        lastPhotoChange = { view: selected, imported, observations: [], hint: batch[0].hint }
+        pendingShot = { view: selected, id: draft.photos[selected].id, imported }
+        shotStatus.textContent = "Saving selected photos…"
+      } else {
+        const previous = draft.photos[view]
+        const id = uid()
+        lastPhotoChange = { view, previous, hint, observations: takePhotoObservations(view) }
+        pendingShot = { view, id, hint }
+        draft.photos[view] = { id, blob }
+        shotStatus.textContent = "Saving " + name(view) + " photo…"
+      }
       saved = await updateDraft()
       return saved
     } catch (error) {
@@ -1420,7 +1470,8 @@ export function mountCapture(root, ctx) {
         if (saved) finishShot(pendingShot)
         else if (pendingShot) {
           refresh()
-          shotStatus.textContent = name(view) + " photo is waiting to be saved."
+          shotStatus.textContent = pendingShot.imported ? "Selected photos are waiting to be saved." :
+            name(pendingShot.view) + " photo is waiting to be saved."
           retry.focus()
         } else (cameraCapture ?? importPhoto).focus()
       }
@@ -1522,9 +1573,27 @@ export function mountCapture(root, ctx) {
     setViews([...views])
   }, listenerOptions)
   fileInput.addEventListener("change", () => {
-    const file = fileInput.files?.[0]
+    const files = Array.from(fileInput.files ?? [])
     fileInput.value = ""
-    if (!ctx.demo && file && fileView === selected) void startPhoto(() => prepareImport(file))
+    if (ctx.demo || !working() || processing || saving || !files.length || fileView !== selected) return
+    fileView = undefined
+    if (files.length === 1) {
+      void startPhoto(() => prepareImport(files[0]))
+      return
+    }
+    if (!fileInput.multiple || files.length > MAX_VIEWS) {
+      shotStatus.textContent = fileInput.multiple ? "Choose up to " + MAX_VIEWS + " photos at a time." :
+        "Choose one photo for this angle."
+      importPhoto.focus()
+      return
+    }
+    reviewImports({
+      dialog: importDialog, files, date: date.value,
+      angles: new Map(allAngles().filter(view => !draft.photos[view]).map(view => [view, name(view)])),
+      existing: Object.entries(draft.photos).map(([view, photo]) => ({ label: name(view), blob: photo.blob })),
+      prepare: prepareForReview, signal: events.signal,
+      accept: batch => void startPhoto(() => ({ batch }))
+    })
   }, listenerOptions)
   quality.addEventListener("change", () => {
     if (processing || saving || !working() || !Object.hasOwn(PHOTO_QUALITY, quality.value)) return
@@ -1533,6 +1602,7 @@ export function mountCapture(root, ctx) {
     qualityRevision = ++revision
     void persistDraft()
   }, listenerOptions)
+  date.addEventListener("input", refreshFooter, listenerOptions)
   date.addEventListener("change", () => {
     if (!date.validity.valid || draft.date === date.value) return
     draft.date = date.value
@@ -1560,6 +1630,9 @@ export function mountCapture(root, ctx) {
       cancelCountdown()
       cameraCapture.focus()
     }
+  }, listenerOptions)
+  document.addEventListener("focusin", event => {
+    if (cancelCountdown && !camera.contains(event.target)) cancelCountdown()
   }, listenerOptions)
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") {
