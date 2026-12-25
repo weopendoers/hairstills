@@ -365,6 +365,23 @@ test('rejects mismatched Drive references for a photo ID shared with its draft',
   validate(state)
 })
 
+test('a committed sync projection excludes draft notes and draft-only photos, preserving full local recovery', async () => {
+  const state = journal()
+  state.draft.photos.crown = photo()
+  const vault = await create(PASSWORD, state)
+  const original = vault.revision
+  const { blob, revision } = await vault.committedBackup()
+  assert.notEqual(revision, original)
+  const committed = await vault.readBackup(blob)
+  await assertJournal(committed, { ...state, draft: null })
+  const full = await vault.backup()
+  assert.ok(full.size > blob.size)
+  await assertJournal(await vault.readBackup(full), state)
+  assert.equal(vault.revision, original)
+  vault.close()
+  await assert.rejects(vault.committedBackup(), {code:'CLOSED'})
+})
+
 test('creates encrypted independent photos, locks, and reopens with the same bytes', async () => {
   const source = journal()
   assert.equal(await exists(), false)

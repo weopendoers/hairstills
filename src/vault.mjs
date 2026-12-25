@@ -578,6 +578,34 @@ function vault(db, key, journal, header, refs) {
       }
     },
 
+    // Project only committed records out of the authenticated local manifest.
+    // Reuse their ciphertext, never a draft-only object or the full manifest.
+    async committedBackup() {
+      checkOpen()
+      const expected = header.revision
+      const snapshot = await readSnapshot(db)
+      checkOpen()
+      if (snapshot.header?.revision !== expected || header.revision !== expected) {
+        throw failure('CONFLICT', 'The journal changed before syncing. Reopen it and try again.')
+      }
+      const { manifest } = await readManifest(key, snapshot.header)
+      manifest.draft = null
+      const saved = inspect(manifest, true)
+      const revision = crypto.randomUUID()
+      checkOpen()
+      const ciphertext = await seal(key, 'manifest', revision, encoder.encode(JSON.stringify(manifest)))
+      const parts = [backupHeader({ ...snapshot.header, revision, ciphertext }), ciphertext]
+      for (const { photo } of saved.values()) {
+        checkOpen()
+        const bytes = snapshot.objects.get(photo.key)
+        await readPhoto(key, photo, bytes)
+        parts.push(bytes)
+      }
+      checkOpen()
+      if (header.revision !== expected) throw failure('CONFLICT', 'The journal changed before syncing.')
+      return { revision, blob: new Blob(parts, { type: 'application/octet-stream' }) }
+    },
+
     async backup() {
       checkOpen()
       const expected = header.revision
@@ -670,6 +698,19 @@ async function decodeBackup(key, file, header, offset) {
   return { journal, refs, objects }
 }
 
+// Identify the original installation without reading photos or unlocking it.
+export async function originalId() {
+  const db = await openDatabase()
+  try {
+    const { header } = await readSnapshot(db, false)
+    if (header === undefined) return null
+    if (!usableHeader(header)) throw failure('CORRUPT', 'The original journal header is damaged or unsupported.')
+    return Array.from(header.salt, byte => byte.toString(16).padStart(2, '0')).join('')
+  } finally {
+    db.close()
+  }
+}
+
 export async function exists(options) {
   const db = await openDatabase(options)
   try {
@@ -731,18 +772,5 @@ export async function restore(file, password, options) {
   } catch (error) {
     db.close()
     throw error
-  }
-}
-
-// Identify the original installation without reading photos or unlocking it.
-export async function originalId() {
-  const db = await openDatabase()
-  try {
-    const { header } = await readSnapshot(db, false)
-    if (header === undefined) return null
-    if (!usableHeader(header)) throw failure('CORRUPT', 'The original journal header is damaged or unsupported.')
-    return Array.from(header.salt, byte => byte.toString(16).padStart(2, '0')).join('')
-  } finally {
-    db.close()
   }
 }
