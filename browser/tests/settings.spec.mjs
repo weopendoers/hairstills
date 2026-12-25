@@ -44,7 +44,7 @@ async function saveBackup(page, path) {
   const download = page.waitForEvent('download');
   await panel(page).getByRole('button', { name: 'Download encrypted backup' }).click();
   await (await download).saveAs(path);
-  await panel(page).getByText('Verify a downloaded backup').click();
+  await panel(page).getByText('Verify a downloaded backup', { exact: true }).click();
   await panel(page).getByLabel('Backup file').setInputFiles(path);
   await expect(panel(page).getByText(/File verified · 1 check-in · 1 photo/)).toBeVisible();
 }
