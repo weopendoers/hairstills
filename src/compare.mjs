@@ -295,9 +295,7 @@ export function mountCompare(root, ctx) {
       const frame = target.closest('.compare-split-stage') ?? target.closest('.compare-viewport');
       return frame?.querySelector('img') ? frame : null;
     },
-    drag(frame, position) {
-      if (frame.className === 'compare-split-stage') moveSplit(Math.max(0, Math.min(100, Math.round(position * 1000) / 10)));
-    },
+    drag: position => moveSplit(Math.max(0, Math.min(100, Math.round(position * 1000) / 10))),
     onUse: pause,
     signal,
   });

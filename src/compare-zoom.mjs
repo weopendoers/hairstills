@@ -16,8 +16,8 @@ function element(tag, className, text) {
 }
 
 // frameOf(target) finds the photo frame under a pointer, or nothing.
-// drag(frame, x) takes a sideways drag on an unzoomed photo, or any drag that
-// starts on a [data-divider]. swipe(±1) takes a sideways flick when unzoomed.
+// drag(x) moves a [data-divider] inside the frame. A sideways drag anywhere on an
+// unzoomed frame moves it. A zoomed frame needs the divider itself. swipe(±1) takes a sideways flick when unzoomed.
 export function photoZoom(surface, { frameOf, drag, swipe, wheel = false, onUse = () => {}, signal }) {
   let scale = 1, x = 0, y = 0;
   const pointers = new Map();
@@ -97,7 +97,7 @@ export function photoZoom(surface, { frameOf, drag, swipe, wheel = false, onUse 
     const mouse = event.pointerType === 'mouse';
     if (Math.hypot(dx, dy) < (mouse ? 3 : 8)) return;
     const sideways = Math.abs(dx) > Math.abs(dy);
-    if (drag && (scale === 1 ? mouse || sideways : start.divider)) return 'drag';
+    if (start.divided && (scale === 1 ? mouse || sideways : start.divider)) return 'drag';
     if (scale > 1) return 'zoom';
     return swipe && !mouse && sideways ? 'swipe' : 'none';
   }
@@ -112,7 +112,10 @@ export function photoZoom(surface, { frameOf, drag, swipe, wheel = false, onUse 
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY, rect: frame.getBoundingClientRect() });
     if (pointers.size === 1) {
       owner = undefined;
-      start = { x: event.clientX, y: event.clientY, time: event.timeStamp, frame, divider: !!event.target.closest('[data-divider]') };
+      start = {
+        x: event.clientX, y: event.clientY, time: event.timeStamp, frame,
+        divided: !!frame.querySelector('[data-divider]'), divider: !!event.target.closest('[data-divider]'),
+      };
     } else {
       owner = 'zoom';
       onUse();
@@ -128,7 +131,7 @@ export function photoZoom(surface, { frameOf, drag, swipe, wheel = false, onUse 
       owner = chooseOwner(event);
       if (owner === 'zoom' || owner === 'drag') onUse();
     }
-    if (owner === 'drag') return drag(start.frame, (point.x - point.rect.left) / point.rect.width);
+    if (owner === 'drag') return drag((point.x - point.rect.left) / point.rect.width);
     if (owner !== 'zoom') return;
     ease(false);
     const now = grip();
@@ -171,6 +174,7 @@ export function photoZoom(surface, { frameOf, drag, swipe, wheel = false, onUse 
   // A trackpad pinch arrives as Ctrl and wheel. A plain wheel keeps scrolling the page.
   listen('wheel', event => {
     if (!wheel && !event.ctrlKey && !event.metaKey) return;
+    if (!event.ctrlKey && !event.metaKey && scale === 1 && event.deltaY > 0) return;
     const lines = event.deltaMode ? event.deltaY * 16 : event.deltaY;
     wheelZoom(event, scale * Math.exp(-clamp(lines, 40) * .01));
   }, { passive: false });

@@ -13,7 +13,7 @@ function fixture(t, options = {}) {
   globalThis.document = { createElement: node };
   const surface = node();
   // Two frames side by side, 100 x 200 each.
-  const frame = left => ({ getBoundingClientRect: () => ({ left, top: 0, width: 100, height: 200 }) });
+  const frame = left => ({ querySelector: () => null, getBoundingClientRect: () => ({ left, top: 0, width: 100, height: 200 }) });
   const frames = [frame(0), frame(110)];
   const life = new AbortController();
   photoZoom(surface, { frameOf: target => target.frame, signal: life.signal, ...options });
@@ -50,6 +50,10 @@ test('an unzoomed drag is left to the page and a canceled touch cannot count as 
   send('pointerdown', 50, 100);
   send('pointermove', 52, 60);
   assert.equal(send('touchmove', 52, 60).defaultPrevented, false);
+  send('pointercancel', 52, 60);
+  send('pointerdown', 50, 100);
+  send('pointermove', 80, 100);
+  assert.equal(send('touchmove', 80, 100).defaultPrevented, false, 'nothing here moves sideways');
   send('pointercancel', 52, 60);
   send('pointerdown', 50, 100);
   send('pointerup', 50, 100);
