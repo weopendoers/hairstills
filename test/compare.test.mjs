@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { comparisonPlan, comparisonSessions, evidenceJournal, sessionLabels } from '../src/compare.mjs';
+import { comparisonPlan, comparisonSessions, evidenceJournal, previousCheckIn, sessionLabels } from '../src/compare.mjs';
 import { emptyJournal } from '../src/shared.mjs';
 
 function session(id, date, created, condition, views) {
@@ -123,4 +123,19 @@ test('report evidence resolves exact archived photos with their captured date an
   assert.deepEqual(Object.keys(snapshots[0].photos), ['crown']);
   assert.equal(later.photos.crown.id, 'new-crown');
   assert.deepEqual(evidenceJournal(journal, { sessionIds: [july.id], photoIds: [old.id] }).sessions, []);
+});
+
+test('shortcuts respect check-in order, calendar months, ties and gaps', () => {
+  const sessions = [january, april, july, julyLater];
+  assert.equal(previousCheckIn(sessions, julyLater), july);
+  assert.equal(previousCheckIn(sessions, julyLater, 3), april);
+  assert.equal(previousCheckIn(sessions, julyLater, 6), january);
+  assert.equal(previousCheckIn(sessions, julyLater, 12), undefined);
+  assert.equal(previousCheckIn(sessions, january), undefined);
+  assert.equal(previousCheckIn(sessions, { ...july }), undefined);
+
+  const leap = ['2024-02-28', '2024-02-29', '2024-03-01', '2024-05-31'].map(date => ({ date }));
+  assert.equal(previousCheckIn(leap, leap.at(-1), 3), leap[1]);
+  const tie = ['2025-12-02', '2025-12-04', '2025-12-04', '2026-03-03'].map(date => ({ date }));
+  assert.equal(previousCheckIn(tie, tie.at(-1), 3), tie[2]);
 });
