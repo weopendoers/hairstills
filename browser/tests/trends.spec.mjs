@@ -142,3 +142,36 @@ test('a rating for a new photo shows at once and a second Add cannot replace it 
   await expect(page.getByRole('combobox', { name: /^Check-in/ })).toHaveValue('');
   await expect(page.getByLabel('Description')).toBeDisabled();
 });
+
+test('ratings with different hair conditions all stay on the chart until they can be compared', async ({ page }) => {
+  await createJournal(page);
+  await saveCheckIn(page, 20);
+  await visit(page, 'Trends');
+  await page.getByText(/^More topics/).click();
+  await page.getByRole('button', { name: 'Volume', exact: true }).click();
+  await page.locator('.hm-insights-detail').getByRole('button', { name: 'Add a reading' }).click();
+  await page.getByLabel('Description').selectOption({ label: '4 · Full silhouette' });
+  await page.getByRole('button', { name: 'Save reading' }).click();
+  await expect(page.getByRole('button', { name: 'Add hair condition' })).toBeVisible();
+
+  // An older photo of dry hair joins the journal.
+  await visit(page, 'Capture');
+  await importPhotos(page, [await syntheticPhoto(page, { hue: 80 })]);
+  await page.locator('.capture-details > summary').click();
+  await page.getByLabel('Date', { exact: true }).fill(await page.evaluate(() => new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10)));
+  await page.getByLabel('Hair condition').selectOption('dry');
+  await page.getByRole('button', { name: 'Save check-in' }).click();
+  await expect(page).toHaveTitle('Hair Stills · Journal');
+  await visit(page, 'Trends');
+  const volume = card(page, 'Volume');
+  await volume.getByRole('button', { name: 'Add a reading · Volume' }).click();
+  await page.getByRole('combobox', { name: /^Check-in/ }).selectOption({ index: 2 });
+  await page.getByLabel('Description').selectOption({ index: 3 });
+  await page.getByRole('button', { name: 'Save reading' }).click();
+  await expect(volume.getByRole('button', { name: /Full silhouette · Hair condition not recorded, not compared/ })).toBeVisible();
+  await volume.getByRole('button', { name: 'Add hair condition' }).click();
+  await page.getByRole('dialog').getByRole('combobox').selectOption('Dry');
+  await page.getByRole('button', { name: 'Save hair condition' }).click();
+  await expect(volume.getByText(/^Was “/)).toBeVisible();
+  await expect(volume.getByText(/^Lighter bars/)).toHaveCount(0);
+});

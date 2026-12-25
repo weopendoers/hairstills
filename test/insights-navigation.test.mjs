@@ -174,7 +174,7 @@ test('Trends shows custom-angle findings and discloses the moisture clarificatio
   assert.ok(labeled(root, 'p', 'Hair condition clarified for this review · Dry hair'))
 })
 
-test('Trends uses new Capture for a historical photo and edit Capture for today', t => {
+test('Trends adds a missing angle to today’s check-in and never starts a second one', t => {
   const journal = emptyJournal()
   const custom = 'custom-11111111-1111-4111-8111-111111111111'
   const oldDate = new Date()
@@ -187,11 +187,11 @@ test('Trends uses new Capture for a historical photo and edit Capture for today'
   ]
   const { root, navigation } = mountFixture(t, journal, { metric: '10' })
   choose(root, 'Angle', custom)
-  click(root, 'Capture Crown detail in a new check-in')
+  click(root, 'Add a photo · Crown detail')
   choose(root, 'Angle', 'crown')
   click(root, 'Retake Crown')
   assert.deepEqual(navigation, [
-    ['capture', { view: custom }],
+    ['capture', { editId: 'current', view: custom }],
     ['capture', { editId: 'current', view: 'crown' }],
   ])
 })
@@ -822,9 +822,8 @@ test('choosing a shorter period stays with the dates being viewed', t => {
   assert.ok(labeled(root, 'button', 'Jan 8, 2026 – Feb 8, 2026'))
   click(root, '‹')
   click(root, '1Y')
-  assert.ok(labeled(root, 'button', 'Jan 7, 2025 – Jan 7, 2026'))
-  click(root, '›')
-  assert.ok(labeled(root, 'button', 'Jan 8, 2026 – Jul 8, 2026'))
+  // The newest year already holds those dates.
+  assert.ok(labeled(root, 'button', 'Jul 8, 2025 – Jul 8, 2026'))
   assert.equal(labeled(root, 'button', '›').disabled, true)
 })
 
@@ -835,6 +834,8 @@ test('a card points to a newer reading kept under another hair condition', t => 
     photos: { crown: { id: 'crown-' + i, blob: new Blob() } }, observations: [{ metric: '10', view: 'crown', value: i }],
   }))
   const { root } = mountFixture(t, journal)
+  // The wet rating stays in sight, marked as separate.
+  assert.ok(find(root, item => /Exposure around the whorl · Wet hair, not compared/.test(item['aria-label']))[0])
   click(root, 'Newer reading: Exposure around the whorl · Feb 3, 2026 · Wet hair')
   assert.ok(labeled(root, 'strong', 'Exposure around the whorl'))
   assert.equal(root.querySelector('.tr-newer'), undefined)

@@ -126,6 +126,8 @@
 .tr-negative{border-radius:0 0 6px 6px;background:#8a7956}
 .tr-area strong{position:absolute;width:fit-content;margin-inline:auto;background:var(--white);bottom:calc(var(--position) + 5px);inset-inline:0;color:var(--ink);font-size:.86rem;overflow-wrap:anywhere}
 .tr-area strong.tr-add{color:var(--green);text-decoration:underline;text-underline-offset:3px}
+.tr-other .tr-bar{background:#c3d3c6}
+.tr-legend.tr-legend-plain::before{display:none}
 .tr-tick{display:grid;max-width:100%;overflow-wrap:anywhere;gap:3px;padding:8px 2px 6px;color:var(--muted);font-weight:500}
 .tr-date-detail{display:block;font-weight:400;font-size:.75rem}
 .tr-mark::after{content:"";display:block;margin:4px auto 0;border-radius:50%;width:6px;height:6px;background:#ad843b}

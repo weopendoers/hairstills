@@ -1,5 +1,5 @@
 import { METRICS, METRIC_BY_ID, GRID_FEATURE, DISTANCE_FEATURE } from './metrics.mjs'
-import { chartSeries, chartSummary, changeLabel, dateText, number, pairedLabel, readingLabel } from './trends.mjs'
+import { chartSeries, conditions, chartSummary, changeLabel, dateText, number, pairedLabel, readingLabel } from './trends.mjs'
 import { EVENT_NAMES, reading } from './insights-data.mjs'
 
 export function node(tag, text, classes) {
@@ -161,7 +161,9 @@ export function customizeCharts({ ids, demo, popup, save }) {
   popup('Customize topics', content)
 }
 
-function graph(series, range, actions) {
+// `others` holds my ratings of the same angle under another hair condition.
+// They stay visible in a lighter tone, so a saved rating never seems lost.
+function graph(series, range, actions, others) {
   const { points, kind, id } = series
   const chart = node('div', undefined, 'tr-plot')
   chart.setAttribute('role', 'group')
@@ -206,7 +208,8 @@ function graph(series, range, actions) {
     if (ordinal > 1 || range.sessions[i + 1]?.date === session.date) sameDay.set(session.id, ordinal)
   })
   for (const [session, point] of slots) {
-    const { entry, value } = point ?? {}
+    const other = point ? undefined : others.get(session.id)
+    const { entry, value } = point ?? other ?? {}
     const valid = value != null
     const label = !valid ? '—' : (paired && value > 0 ? '+' : '') + number(value) +
       (kind === 'percent' ? '%' : '')
@@ -219,12 +222,14 @@ function graph(series, range, actions) {
     action.disabled = !entry && !canFill
     const description = valid ? paired ? pairedLabel(entry, value) : kind === 'length' ? label + ' cm' :
       kind === 'percent' ? label + (GRID_FEATURE[id] ? ' of the dots' : ' size ratio') : value + ' of 5 · ' + reading(entry) : entry ? 'Insufficient evidence' : canFill ? 'Add reading' : 'No reading'
+    const separate = other ? ' · ' + conditions[session.condition] + ', not compared' : ''
     const dates = paired ? entry.frames.map(actions.frameName).join(' to ') : actions.sessionName(session)
-    action.setAttribute('aria-label', dates + ' · ' + description)
+    action.setAttribute('aria-label', dates + ' · ' + description + separate)
     const area = node('span', undefined, 'tr-area')
     const height = !valid ? 0 : Math.abs(value) / top * (paired ? 50 : 100)
     const base = paired ? value < 0 ? 50 - height : 50 : 0
     const bar = node('span', undefined, 'tr-bar')
+    if (other) action.classList.add('tr-other')
     if (valid) {
       bar.style.setProperty('--height', height + '%')
       bar.style.setProperty('--base', base + '%')
@@ -329,7 +334,7 @@ export function trendCard({ id, range, choices, opened, actions }) {
   card.append(header, headline, node('p', readingLabel(summary, actions.viewNames), 'tr-caption'))
   const missing = group.kind === 'change' ? 0 : actions.unrecorded(id, view)
   if (group.kind !== 'change' && (!change || missing)) card.append(node('p', group.condition === 'unknown'
-    ? 'No change is shown because it was not recorded whether hair was dry, damp or wet.' :
+    ? missing === 1 && group.points.length === 1 && !actions.more(id) ? 'Record whether hair was dry, damp or wet, so a later photo can be compared.' : 'No change is shown because it was not recorded whether hair was dry, damp or wet.' :
     missing ? 'Ratings without a recorded hair condition are charted separately.' :
     actions.more(id) ? 'One comparable reading in this period. Choose a longer period to see a change.' : 'Add this reading to a check-in on another date to see a change.', 'hint'))
 
@@ -354,7 +359,8 @@ export function trendCard({ id, range, choices, opened, actions }) {
   // The fullest series leads. Point out a later reading kept in another one.
   const newer = available.filter(item => item.kind !== 'change' && item.latestDate > group.latestDate)
     .sort((a, b) => b.latestDate.localeCompare(a.latestDate))[0]
-  if (newer && group.kind !== 'change') {
+  // The lighter bar and the hint above already cover a missing condition.
+  if (newer && group.kind !== 'change' && !(missing && newer.condition === 'unknown')) {
     const latest = chartSummary(newer)
     card.append(button('Newer reading: ' + latest.latest + ' · ' + dateText(latest.date) + ' · ' + newer.source, () => {
       choices.set(id, { view, key: newer.key })
@@ -362,14 +368,20 @@ export function trendCard({ id, range, choices, opened, actions }) {
     }, 'tr-newer'))
   }
 
+  const others = new Map(group.kind !== 'ordinal' || group.about.model ? [] : available
+    .filter(item => item !== group && item.kind === 'ordinal' && !item.points[0].entry.report)
+    .flatMap(item => item.points.filter(point => point.value !== null).map(point => [point.entry.session.id, point])))
+  for (const { entry } of group.points) others.delete(entry.session.id)
+
   // One comparison is already stated in full above. A lone bar adds nothing.
-  if (group.kind !== 'change' || group.points.length > 1) card.append(graph(group, range, actions))
+  if (group.kind !== 'change' || group.points.length > 1) card.append(graph(group, range, actions, others))
   const marked = group.kind === 'category' || group.kind === 'change' ? [] : range.events
   if (marked.length) {
     const days = [...new Set(marked.map(event => event.session.date))]
     card.append(node('p', days.length > 2 ? 'Dots mark check-ins with an event.' : days.map(date =>
       shortDate(date) + ': ' + marked.filter(event => event.session.date === date).map(event => EVENT_NAMES[event.type].toLowerCase()).join(', ')).join(' · '), 'tr-legend'))
   }
+  if (others.size) card.append(node('p', 'Lighter bars have another hair condition and are not part of the change.', 'tr-legend tr-legend-plain'))
   const open = button(opened ? 'Hide readings' : metric.kind === 'change' ? 'Compare dates' : 'View readings',
     () => opened ? actions.close(id) : actions.detail(id, view, group), 'quiet tr-open', 'open-' + id)
   open.setAttribute('aria-expanded', String(opened))

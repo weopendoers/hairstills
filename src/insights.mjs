@@ -369,6 +369,13 @@ export function mountInsights(root, ctx) {
     return draft && !sessions.some(session => session.id === draft.id) ? draft : undefined
   }
 
+  // A missing angle belongs in today's check-in, not in a second one for the day.
+  function captureOptions(angle) {
+    if (journal.draft) return {}
+    const current = data.sessions.findLast(({ date }) => date === today())
+    return current && !current.photos[angle] ? { editId: current.id, view: angle } : { view: angle }
+  }
+
   function recordViews(metric) {
     if (metric.source !== 'photo') return ['', ...metric.views]
     return metric.views.filter(view => data.sessions.some(session => session.photos[view]))
@@ -442,9 +449,10 @@ export function mountInsights(root, ctx) {
     }
     if (!eligible.length) {
       if (!blocked) {
-        content.append(node('p', 'This reading describes a photo. Take one from the ' + viewName(metric.views[0]).toLowerCase() + ' first.'),
+        content.append(node('p', 'This rating uses a ' + viewName(metric.views[0]) + ' photo, and you have none yet.' +
+          (data.sessions.length ? ' If another photo already shows this area clearly, you can add that picture again as ' + viewName(metric.views[0]) + '.' : '')),
           button(journal.draft ? 'Resume check-in' : 'Add a photo', () =>
-            ctx.go('capture', journal.draft ? {} : { view: metric.views[0] }), 'primary'))
+            ctx.go('capture', captureOptions(metric.views[0])), 'primary'))
       }
       popup(title, content)
       return
@@ -456,7 +464,7 @@ export function mountInsights(root, ctx) {
     else if (rated) {
       content.append(node('p', 'Your latest ' + viewName(chosenView).toLowerCase() + ' photo already has this rating. Add a new photo, or choose a check-in to rate or change.'),
         button(journal.draft ? 'Resume check-in' : 'Add a photo', () =>
-          ctx.go('capture', journal.draft ? {} : { view: chosenView })))
+          ctx.go('capture', captureOptions(chosenView))))
     }
     const choose = blocked || rated
     const options = eligible.map(session => [session.id, (session.date === date ? 'Today, ' : '') +
@@ -1131,8 +1139,8 @@ export function mountInsights(root, ctx) {
         }
       }
       if (metric.source === 'photo') {
-        const label = journal.draft ? 'Resume check-in' : 'Capture ' + viewName(view) + ' in a new check-in'
-        actions.append(button(label, () => ctx.go('capture', journal.draft ? {} : { view })))
+        const label = journal.draft ? 'Resume check-in' : 'Add a photo · ' + viewName(view)
+        actions.append(button(label, () => ctx.go('capture', captureOptions(view))))
       }
       section.append(actions)
     }
@@ -1235,13 +1243,15 @@ export function mountInsights(root, ctx) {
 
   function setDates(span, from, to) {
     detailGroup = undefined
-    // A new length ends where the dates being viewed end.
+    // Keep the newest period if it holds all dates being viewed. Otherwise a
+    // new length ends where they end.
     const oldest = data.sessions[0]?.date ?? max
     const viewed = end < oldest ? oldest : end
+    const newest = span > 0 && periodAt({ months: span, max }, 0)
     months = span
     steps = 0
     custom = span < 0 ? { from, to } : undefined
-    anchor = span > 0 && viewed < max ? viewed : undefined
+    anchor = newest && viewed < max && start < newest.start ? viewed : undefined
     visible = 6
     render('range-' + span)
   }
