@@ -20,6 +20,7 @@
 .hs-setting-panel details{padding-top:6px}
 .hs-setting-panel details[open]>summary{margin-bottom:8px}
 .hs-setting-panel details+details{margin-top:-10px}
+.hs-setting-meter{display:block;width:100%;min-width:0;height:1rem;accent-color:var(--green)}
 .hs-setting-status:empty{display:none}
 .hs-setting-status:not(:empty){background:var(--bg);padding:12px;border-radius:10px;color:var(--ink)}
 .hs-setting-choice{display:flex;gap:10px;align-items:flex-start;cursor:pointer}

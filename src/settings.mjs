@@ -1,6 +1,7 @@
 import { GOOGLE_CLIENT_ID } from './config.mjs'
 import { APP_VERSION } from './update.mjs'
 import { today } from './shared.mjs'
+import { estimateStorage } from './storage-estimate.mjs'
 import { readableFile } from './portability.mjs'
 import { deleteReviewed, describe, inventory, storageMode, verifyBackup } from './privacy-center.mjs'
 
@@ -39,6 +40,7 @@ function status(id) {
 }
 
 function size(bytes) {
+  if (bytes === 1) return '1 byte'
   if (bytes < 1024) return bytes + ' bytes'
   if (bytes < 1024 ** 2) return Math.round(bytes / 1024) + ' KiB'
   if (bytes < 1024 ** 3) return (bytes / 1024 ** 2).toFixed(1) + ' MiB'
@@ -59,13 +61,67 @@ function receipt(vault, kind, text, ok = true) {
   return message
 }
 
+function journalSize(journal, { counts, photos, backup, gauge, summary, advice }) {
+  let estimate
+  try {
+    estimate = estimateStorage(journal)
+    const local = inventory(journal)
+    counts.textContent = describe(local)
+    photos.textContent = size(local.bytes) + ' in saved photo data, including draft and earlier photos.'
+  } catch {
+    counts.textContent = photos.textContent = ''
+    gauge.hidden = true
+    advice.hidden = false
+    advice.className = 'hint'
+    summary.textContent = 'Could not estimate the encrypted journal size.'
+    advice.textContent = 'Keep a verified backup before adding more photos.'
+    backup.textContent = ''
+    return
+  }
+  const { snapshotBytes, backupBytes, limitBytes, remainingBytes, averageCheckInBytes, nextMayExceed, level } = estimate
+  backup.textContent = 'Estimated encrypted backup · ' + size(backupBytes) + (journal.draft ? ' including your draft' : '')
+  const limit = limitBytes / 1024 ** 2 + ' MiB'
+  const balance = remainingBytes === 0 ? 'at the limit' :
+    size(Math.abs(remainingBytes)) + (remainingBytes < 0 ? ' over' : ' left')
+  // Near the byte boundary both sides can round to the same displayed size.
+  summary.textContent = Math.abs(remainingBytes) < 1024 ** 2 / 20 ?
+    'Estimated size · ' + balance + ' (' + limit + ' per version)' :
+    'Estimated ' + size(snapshotBytes) + ' of ' + limit + ' per version · ' + balance
+  gauge.hidden = false
+  gauge.max = limitBytes
+  gauge.value = Math.min(snapshotBytes, limitBytes)
+  gauge.setAttribute('aria-valuetext', summary.textContent)
+  advice.className = level === 'normal' ? 'hint' : 'problem'
+  if (level === 'over') {
+    advice.textContent = 'This version is too large to sync. Download and verify an encrypted backup. You can keep working locally while space allows.'
+  } else if (level === 'at') {
+    advice.textContent = 'This version just fits. Adding data can stop sync. Download and verify an encrypted backup now.'
+  } else {
+    const growth = averageCheckInBytes ? 'Your saved check-ins average ' + size(averageCheckInBytes) + ' each. ' : ''
+    const warning = nextMayExceed ? 'Another check-in of that size would exceed the sync limit. ' :
+      level === 'near' ? 'You’re close to the sync limit. ' : ''
+    advice.textContent = growth + warning + (warning ? 'Download and verify an encrypted backup before adding photos.' : '')
+  }
+  advice.hidden = !advice.textContent
+}
+
 function storageDetails(root, ctx, show, signal) {
-  const local = inventory(ctx.get())
+  const counts = node('p'), photos = hint(''), backup = hint('')
+  const gauge = node('meter', '', 'hs-setting-meter')
+  gauge.setAttribute('aria-label', 'Estimated size of one encrypted Drive version')
+  const summary = node('p'), advice = node('p')
+  advice.setAttribute('role', 'status')
+  let snapshot
   const mode = node('strong', '', '', 'storage-mode')
   const state = node('div', '', '', 'sync-status')
   const cloud = button('Manage Drive sync', () => ctx.go('sync'), 'primary', 'cloud')
   const google = !!GOOGLE_CLIENT_ID && !!ctx.sync
   function refresh() {
+    const journal = ctx.get()
+    if (journal !== snapshot) {
+      snapshot = journal
+      journalSize(journal, { counts, photos, backup, gauge, summary, advice })
+    }
     mode.textContent = storageMode(ctx)
     if (!google) return
     const { enabled, result, stale } = ctx.sync.read()
@@ -75,16 +131,17 @@ function storageDetails(root, ctx, show, signal) {
   }
   root.append(mode)
   if (google) {
-    root.append(state, node('p', 'Use Google Drive to sync encrypted check-ins and photos across devices. You can keep working offline. Drafts stay here until saved or discarded.'), row(cloud))
+    root.append(state, node('p', 'Use Google Drive to sync encrypted check-ins and photos across devices. You can keep working offline.'), row(cloud))
     ctx.sync.mountStatus(state, signal)
-    ctx.sync.subscribe(refresh, signal)
   } else {
     root.append(hint('Google Drive is unavailable in this build. You can keep using this browser and transfer an encrypted backup.'))
   }
+  ctx.sync?.subscribe(refresh, signal)
   refresh()
 
   const capacity = status(), persistence = status()
-  const storage = globalThis.navigator?.storage
+  let storage
+  try { storage = globalThis.navigator?.storage } catch { /* Storage APIs can be restricted. */ }
   const keep = button('Request persistent storage', async () => {
     keep.disabled = true
     persistence.textContent = 'Asking this browser…'
@@ -101,13 +158,16 @@ function storageDetails(root, ctx, show, signal) {
     persistence.textContent = granted ? 'Persistent storage granted. Clearing site data still erases this copy.' :
       'This browser may reclaim space. Keep a backup even if you request persistent storage.'
   }
-  root.append(block('This browser', node('p', describe(local)), hint(size(local.bytes) + ' in saved photo data, including draft and earlier photos.'),
-    capacity, persistence, keep,
-    button('Backups & export', () => show('backups'))))
+  root.append(
+    block('Drive sync limit', summary, gauge, advice,
+      hint('Each version includes all saved check-ins, earlier photos and reviews. Drafts stay local.'),
+      button('Backups & export', () => show('backups'))),
+    block('This browser', counts, photos, backup, capacity, persistence, keep),
+  )
   async function estimate() {
     try {
       const { usage, quota } = await storage.estimate()
-      if (!Number.isFinite(usage) || !Number.isFinite(quota) || quota <= 0) throw new Error()
+      if (!Number.isFinite(usage) || usage < 0 || !Number.isFinite(quota) || quota <= 0) throw new Error()
       if (signal.aborted) return
       const low = usage >= .9 * quota
       capacity.className = low ? 'problem' : 'hint'

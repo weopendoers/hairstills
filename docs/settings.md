@@ -9,6 +9,24 @@ On a phone, choose a section and use **Back to Settings** or Escape to return to
 3. Under **Verify a downloaded backup**, choose the saved file. Hair Stills uses the unlocked journal to check the encrypted manifest and photo objects locally. The check works on earlier files from the same journal with the same key. Verification leaves the active journal untouched. It cannot establish that the chosen file contains your latest edits or full-resolution copies.
 4. Before retiring a device, restore a copy in a separate, fresh browser profile. Use the original password and compare dates, photos, notes, drafts and reviews. Keep the original profile until the restored copy is usable.
 
+## Check journal growth
+
+**Settings → Storage & sync → Drive sync limit** estimates one complete encrypted version from the journal open here. It includes earlier photos, saved reviews, preferences and encryption overhead. Each synced version counts toward Drive storage. The meter shows the app’s 256 MiB limit per version. It cannot tell how much space is free in your Google account.
+
+The warning appears at 80% or sooner if another average check-in would exceed the limit. That average includes saved check-ins and their photo history. Your next set may differ. Exactly 256 MiB fits. Above that, the current version cannot sync. Open **Backups & export** to download and verify a copy before adding photos. The warning never deletes, moves or resizes anything.
+
+**This browser** shows the estimated encrypted backup size, including any draft. A draft can make the backup larger than the version sent to Drive. The separate site estimate includes app files and other local storage. Browser limits and available memory can prevent a save or transfer earlier. Journal estimates work offline even when the browser cannot report its quota.
+
+For a synthetic example, six 640 KiB photos every month add 45 MiB of photo data per year. Including metadata and encryption, the [size estimator](../src/storage-estimate.mjs) gives these results for one full version.
+
+| History | Photos | Estimated size | Sync limit |
+| --- | ---: | ---: | --- |
+| 1 year | 72 | 45–46 MiB | Below warning |
+| 5 years | 360 | 225–226 MiB | Near limit |
+| 10 years | 720 | 450–451 MiB | Over limit |
+
+Run `node --test test/storage-estimate.test.mjs` to reproduce the [growth and boundary checks](../test/storage-estimate.test.mjs). The projections use size-only fixtures. A small real vault fixture compares both estimates with encrypted file sizes.
+
 ## Readable files
 
 **Export readable data** offers UTF-8 JSON and CSV. Anyone with the file can read it. Saved dates, observations, measurements, events, photo references and review findings can be sensitive even with the text option off. Enable the checkbox to include notes, event descriptions, custom angle names and review text. These files omit drafts, image bytes, settings, credentials and Drive file references. Use **Export photos** for separate JPEGs. Only the encrypted backup supports full journal recovery.
