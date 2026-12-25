@@ -1589,3 +1589,29 @@ test('Drive guards only actual media as journal dispatch and preserves supersess
     await assert.rejects(api.publishJournal({ ...record, supersedes: 'another-id' }, blob, verify));
   }
 });
+
+for (const confirmed of [1, 12]) {
+  test('overflow resumes with ' + confirmed + ' earlier receipts even if the last reservation never landed', async () => {
+    const cloud = simulatedDrive();
+    const db = globalThis.indexedDB = memoryDatabase();
+    const sender = await device(await create(password, emptyJournal()), db, cloud, null);
+    await sender.sync();
+    const ids = await interruptEdits(cloud, sender, 13);
+    await sender.store.update(next => { next.sessions = []; });
+    await assert.rejects(sender.sync(), { code: 'SUPERSESSION_LIMIT' });
+    sender.vault.close();
+    for (const id of ids.slice(0, confirmed)) cloud.recover(id);
+    const reopened = await device(await unlock(password), db, cloud);
+    assert.equal((await reopened.sync()).kind, 'again');
+    assert.equal((await reopened.sync()).kind, 'synced');
+    const { heads } = await journalGraph(cloud.api(), reopened.vault.journalId);
+    assert.equal(heads.length, 1);
+    assert.deepEqual(heads[0].parents, [ids[confirmed - 1]]);
+    assert.deepEqual(new Set([...heads[0].parents, heads[0].supersedes, ...heads[0].supersededIds]), new Set(ids));
+    cloud.recover();
+    assert.equal((await reopened.sync()).kind, 'synced');
+    assert.deepEqual(reopened.store.get().sessions, []);
+    assert.equal((await journalGraph(cloud.api(), reopened.vault.journalId)).heads.length, 1);
+    reopened.vault.close();
+  });
+}

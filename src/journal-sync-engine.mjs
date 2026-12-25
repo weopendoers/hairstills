@@ -360,8 +360,26 @@ export async function reconcileJournal({
         // parents and publish a replacement even if we reverted to the base.
         // Leave the last reservation intact on overflow so a later confirmed
         // reply can retire its predecessors and let the deletion proceed.
-        if (state.superseded?.length >= replacementLimit) throw tooManyWrites();
-        await save({ pending: null, superseded: [...(state.superseded ?? []), record] });
+        let superseded = state.superseded ?? [];
+        let mergeParents = state.mergeParents;
+        if (superseded.length >= replacementLimit) {
+          // A prior reservation that is now durably visible can become a
+          // required parent. Keep every other uncertain ID optional. The
+          // parent must be an exact upload from this journal and carry the
+          // original ancestry so unrelated remote edits stay independent.
+          const base = mergeParents ?? [state.head, state.equivalentHead].filter(Boolean);
+          const confirmed = superseded.findLast(item => {
+            const visible = graph.files.get(item.id);
+            if (!visible) return false;
+            checkVersion(visible, item);
+            const history = ancestors(graph.files, item.id);
+            return base.every(id => history.has(id));
+          });
+          if (!confirmed) throw tooManyWrites();
+          mergeParents = [confirmed.id];
+          superseded = superseded.filter(item => item.id !== confirmed.id);
+        }
+        await save({ pending: null, mergeParents, superseded: [...superseded, record] });
       }
     } else {
       await publishPending();
