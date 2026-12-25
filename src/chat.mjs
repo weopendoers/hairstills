@@ -270,7 +270,7 @@ export function mountChat(root, ctx) {
       chat.notice = [chat.notice, count(changed.length, 'photo') + ' changed in your journal and ' +
         (changed.length === 1 ? 'was' : 'were') + ' removed. Tap Photos to choose again.'].filter(Boolean).join(' ')
     }
-    page.className = 'chat-page chat-composing'
+    page.className = 'chat-page chat-composing' + (chat.turns.length ? ' chat-started' : '')
 
     const thread = element('div', '', 'chat-thread')
     thread.setAttribute('aria-label', 'Conversation')
@@ -397,7 +397,7 @@ export function mountChat(root, ctx) {
     const composer = element('section', '', 'chat-compose')
     composer.setAttribute('aria-label', 'Write a question')
     const strip = element('div', '', 'chat-strip')
-    const stripNote = element('p', '', 'hint')
+    const stripNote = element('p', '', 'hint chat-strip-note')
     const input = element('textarea')
     Object.assign(input, { rows: 2, value: chat.draft, maxLength: MAX_QUESTION, autocomplete: 'off', placeholder: 'Ask about your photos…' })
     input.setAttribute('aria-label', 'Your question')
@@ -481,7 +481,9 @@ export function mountChat(root, ctx) {
         }, 'chat-remove')
         remove.disabled = running
         label(remove, 'Remove ' + photoCaption(photo))
-        item.append(image, element('figcaption', photoCaption(photo)), remove)
+        const caption = element('figcaption')
+        caption.append(element('span', photo.ref + ' · ' + photo.viewName), element('span', photo.title, 'chat-taken'))
+        item.append(image, caption, remove)
         return item
       }))
       stripNote.textContent = 'Cropped copies go with every question until you remove them.'
