@@ -1,0 +1,213 @@
+# Hair Stills handoff: make every feature real
+
+Written 2026-12-25 against `cb658c2` (0.10.0, live in production that day). For the session that leads the fixes. No product code has changed yet.
+
+## What the owner asked for
+
+The owner finds that Hair Stills has controls that do nothing useful, duplicated features and UI that was never properly finished, and that it falls well short of Menumoir's engineering standard. The two products may differ. The engineering practice should carry over.
+
+They reviewed the findings and approved this work:
+
+1. Fix all of the problems below, step by step. Run independent steps in parallel.
+2. Test after **every** step, with both unit tests and a simulated user test.
+3. The simulated user must be an agent with fresh context that never sees the code and only uses the running app.
+4. One new session leads the work. You are that session.
+
+**Not authorized by this request:** pushing, opening or merging PRs, deploying, deleting branches or worktrees, paid AI requests, or changing Google permissions. Ask first. Local commits on branches are fine.
+
+## Before you start
+
+- Read the [workspace guide](/Volumes/external-ssd/OpenDoers/AGENTS.md), its [engineering](/Volumes/external-ssd/OpenDoers/docs/engineering.md), [principles](/Volumes/external-ssd/OpenDoers/docs/software-development-principles.md) and [parallel work](/Volumes/external-ssd/OpenDoers/docs/parallel.md) guides, then this project's [AGENTS.md](AGENTS.md).
+- Never open `projects/health/menumoir/apps/ios/`. The Menumoir reference is `projects/health/menumoir/apps/pwa-public`. It is read-only here. Adapt ideas and never share modules between the products.
+- Recheck Git state and line numbers. Both may have moved.
+- Baseline on Node 24.13.0: `npm test` passes 765 of 765.
+
+## Findings
+
+**Observed** means it was reproduced in the running app at 390 × 844 with the sample or a new local journal. **Code** means it was read in the source and not exercised.
+
+### A. Features that are not what they claim
+
+| # | Finding | Evidence |
+| --- | --- | --- |
+| A1 | **Chat cannot answer questions.** It invites any question, then makes the paid model pick 1 to 4 of 17 prewritten sentences, plus one of 5 fixed quality labels per photo. | Code. `guidance` and `quality` in [chat-request.mjs](src/chat-request.mjs), `prepareChat`, `readChat` |
+| A2 | Chat forgets everything. Each reply clears the photos and prior exchanges, and the next question includes no earlier turn unless reselected (at most 3). Replies do not stream. | Code. `finish` and `resetContext` in [chat.mjs](src/chat.mjs) |
+| A3 | **Temporary chat** looks like a toggle but opens an explanation. Every chat is temporary. | Code. [chat.mjs:292](src/chat.mjs:292) |
+| A4 | **Chat history** lists only questions in the current temporary conversation. Saving is off by default, set in Privacy center and then chosen again for each reply. | Panel observed. Saving from code: [private-data.mjs](src/private-data.mjs) |
+| A5 | **AI Guided Capture** has no AI. It is 26 checkboxes mapped to angles. | Observed. [capture.mjs:484](src/capture.mjs:484) to 517 |
+| A6 | Trends **‹ ›** move the window by one day, while check-ins are weeks or months apart. Five presses: the first dropped the latest check-in, the next four changed no reading. | Observed. [trends-ui.mjs:87](src/trends-ui.mjs:87), `shift` in [insights.mjs](src/insights.mjs) |
+| A7 | **Settings → Review before sending** has no control by default. It can only undo a choice made elsewhere. | Observed. [settings.mjs:666](src/settings.mjs:666) |
+| A8 | **Usage & cost** covers only requests since unlock, at most 20. Locking clears it. No totals or budget. | Code. [ai-settings.mjs](src/ai-settings.mjs) |
+| A9 | In the sample, 7 of 10 Settings rows show the same "unavailable" paragraph. **Set a reminder** on Overview leads to one of them. | Observed. [settings.mjs:707](src/settings.mjs:707), [overview.mjs:102](src/overview.mjs:102) |
+
+### B. The core task is unfinished
+
+| # | Finding | Evidence |
+| --- | --- | --- |
+| B1 | Dragging the split divider on the photo does nothing. Only a separate slider above the photo works. | Observed with a mouse drag. [compare.mjs:466](src/compare.mjs:466), 638 |
+| B2 | No pinch, double-tap or drag-to-pan in Compare or the gallery. Compare zoom needs three sliders in a panel. The gallery cannot zoom at all. | Code. [compare-adjust.mjs](src/compare-adjust.mjs), [journal-gallery.mjs](src/journal-gallery.mjs) |
+| B3 | Trends offers 33 topics, most needing manual ratings, 25-point grids or landmark ratios. The sample page has 104 buttons and is about 4,700 px tall. An empty journal still shows about 2,000 px of empty chart cards. | Observed. [metrics.mjs](src/metrics.mjs), `chartIds` in [trends.mjs](src/trends.mjs) |
+| B4 | Labels expose internals, such as "Top · Manual change (pp) · Dry · Scalp visibility · Routine 2026-04-09 · 2 · 2026-07-08". | Observed on Overview |
+
+### C. Duplication
+
+| # | Finding |
+| --- | --- |
+| C1 | Three permanent Chat controls open the same Context sheet: filter icon, photo icon and footer link. A selection summary adds a fourth. |
+| C2 | With no check-ins, Overview and Journal are the same screen. |
+| C3 | Storage, backup, privacy, Drive sync and photo export are spread over several pages that link to each other. Privacy center repeats links to four other sections. About and Updates both offer What's new. |
+| C4 | There are two activity records: Settings activity for this session and the optional activity log. |
+| C5 | Tapping a photo enlarges it in Journal but opens Compare from Overview. |
+| C6 | Fourteen source files define their own button or element helper. `capture.mjs` is 2,041 lines, and `app.mjs`, `insights.mjs` and `ai.mjs` each exceed 1,100. |
+
+### D. Process and security
+
+| # | Finding |
+| --- | --- |
+| D1 | UI tests use hand-written fake DOM nodes. No test runs a real browser, so B1 and similar failures pass. Menumoir lacks one too. |
+| D2 | 164 commits and ten minor versions landed in two days. Scope grew faster than anyone used the app. |
+| D3 | Menumoir's CI blocks a release when privacy disclosures or release notes are out of date (`scripts/privacy-diff.mjs`, `scripts/check-release-notes.mjs`). Hair Stills has no equivalent. |
+| D4 | New journals accept 6-character passwords, while encrypted copies can be stored in Drive and attacked offline. PBKDF2 uses 600,000 iterations. |
+| D5 | There are 33 extra worktrees and about 50 local branches. `git cherry main` finds patches absent from `main` on only seven: `feat/optional-ai-review`, `feat/readable-drive-backups`, `fix/shared-drive-parent`, `hs/assistant`, `hs/retention`, `polish/lead` and `release/readable-photos-0.9`. Those may still have landed in another form. |
+
+### Not checked
+
+Physical cameras and touch, installed PWAs, live Google Drive, passkeys, and real AI replies. The local build has no Google client ID, so Drive screens were not seen. Desktop got only a brief look at Overview. Add new findings to this file.
+
+## Target behavior
+
+Defaults for the lead. Raise a question only if evidence contradicts one.
+
+- **Every visible control has an effect the user can see.** Otherwise remove it or rename it to what it does.
+- **Compare and Capture come first.** Everything else supports taking a repeatable photo and seeing what changed.
+- **Removing UI never removes data.** Old journals, backups, readings for all 33 topics and saved reports must still open, sync and export.
+- **Consent stays explicit.** Sending more context, such as earlier turns, must appear in the review and in the documentation.
+
+## Work plan
+
+### Step 0. Foundations (lead, before anything else)
+
+1. Create an integration branch from `main`, such as `fix/real-features`. Give each parallel package its own branch and worktree from it.
+2. Let the preview server take a port, for example `HAIR_STILLS_PORT`, with 47639 as the default. It is hard-coded in [server.mjs](server.mjs). Each origin has its own storage, so parallel testers need separate ports.
+3. Add a small real-browser suite, kept separate from the dependency-free app, the way `.github/deploy` keeps its own lockfile. Playwright is a reasonable choice. Review its license and pin it. Use touch emulation. Start with: open sample, visit each page, save a check-in from a synthetic image, lock and unlock.
+4. Run a baseline user test (below) on the unchanged build. Its report is the "before" evidence.
+
+### Wave 1. Independent packages (parallel)
+
+| Package | Fixes | Owns these files | Done when |
+| --- | --- | --- | --- |
+| **1A Compare and gallery** | B1, B2 | `compare*.mjs`, `compare.css`, `journal-gallery.mjs` | The divider follows a finger or mouse. Pinch, double-tap and pan work in Compare and the gallery, and paired photos move together. Page scrolling still works. The slider remains for keyboards. |
+| **1B Capture** | A5 | `capture*.mjs`, `capture.css` | The false AI claim is gone. Choosing angles is one short, plainly named step, or templates alone if the list adds nothing. |
+| **1C Trends** | A6, B3, B4 | `insights*`, `trends*`, `metrics.mjs` | Three to five default topics, the rest under one "More" entry. No chart cards without data. Arrows move by the selected period. Labels are readable. |
+| **1D Settings and sample** | A7, A8, A9, C3, C4 | `settings*`, `ai-settings.mjs`, `privacy-center.mjs`, `private-data*.mjs` | Four groups: Data & backup, Access & privacy, AI, App. Each task has one home. Review has a real switch per request type. Usage survives locking, or the page says plainly what it covers. The sample shows only working settings. |
+| **1E Release checks** | D3 | `.github/`, `scripts/` | CI fails on an undisclosed data-flow change or a missing release note. Prove it with a failing fixture. |
+
+`app.mjs`, `overview.mjs`, `journal-home.mjs`, `shared.mjs` and `style.css` belong to the lead. Packages send the lead the change they need. The lead also takes the Overview half of A9 and B4, plus C2 and C5.
+
+### Wave 2. After Wave 1 is integrated
+
+| Package | Fixes | Notes |
+| --- | --- | --- |
+| **2A Chat** | A1 to A4, C1 | Needs 1D's settings and storage. Let the model write its own answer. Include recent turns by default (Menumoir uses 5) and show them in the review. Stream the reply and support Stop. Keep one Context entry and one photo entry. Make Temporary a real toggle and History a real list of saved conversations. Decide the history default from the privacy principles and state it on the panel. |
+| **2B Passwords** | D4 | Raise the minimum for **new and changed** passwords, suggest 12 or more, and offer a generated one. `requirePassword` in [vault.mjs](src/vault.mjs) is shared with unlocking, and `minLength = 6` also appears on unlock and merge fields. Existing 6-character journals and backups must still open. |
+
+For 2A, fixed phrases were a guard against medical claims and prompt injection. Replacing them needs an equal safeguard: no diagnosis, treatment or cause, a clear pointer to a clinician, untrusted text in photos ignored, and replies rendered as inert text or restricted Markdown. Menumoir's `src/chat-answer.mjs`, `src/chat-stream.mjs` and `CHAT.md` are good references. Use mocked replies. A live check needs the owner's approval because it costs money.
+
+If a release is approved before 2A is done, hide the Chat tab and every "Ask in chat" entry in it.
+
+### Wave 3. Cleanup (serial, last)
+
+- **3A Code structure (C6).** One shared UI helper module. Split `capture.mjs` by responsibility: camera, import, draft, form. No behavior change, so tests should need only import updates. Do not mix this into feature work.
+- **3B Leftovers.** Remove styles, helpers, tests and documentation for retired behavior. Bring `README.md` and `docs/` in line with the app.
+- **3C Branches and worktrees (D5).** Confirm where each unmatched patch went, then give the owner a deletion list. Delete only after a clear yes.
+
+## Test gate for every step
+
+A step is a package or a lead change. Do not start work that depends on it until all four pass.
+
+1. **Unit tests.** Reproduce the problem in a failing test where practical, then fix it. Run `npm run verify`.
+2. **Real browser.** Add the affected workflow to the browser suite. Run at 390 × 844 and 1280 × 800.
+3. **Simulated user.** A new agent, as described below.
+4. **Lead review.** Read the diff, reproduce the tester's main observations and record the result.
+
+After each wave, integrate, rerun everything and send another new tester through all the tasks. Passing in a package branch does not count for the combined build.
+
+### Simulated user rules
+
+- Start a **new agent with no inherited context** each time. Never use a fork, and never reuse a tester, even to confirm a fix.
+- It gets only the URL, a persona, tasks and the report format. Do not mention code, this file, the change being tested, known problems or the expected result.
+- It may look, click, type, scroll and drag. It may not read project files, page source, scripts, network traffic or developer tools.
+- Give each tester its own port and a clean browser profile or origin. Use synthetic photos and a throwaway password. Never real accounts or keys.
+- If the tester's tools cannot do something, such as pinch, it reports "could not test". Cover that with touch emulation or the iOS Simulator, and list physical devices as still open.
+- Sort findings into blocker, major and minor. Fix blockers and majors, then run a new tester. Record why any minor item is left.
+- Keep the pass criteria on your side. If the tester succeeds only by luck or after confusion, the step has not passed.
+
+### Tester prompt
+
+Replace the bracketed parts. Send nothing else.
+
+```text
+You are testing a hair photo journal as an ordinary user. You have never seen it before.
+
+App: [URL]
+You are: [for example, a 34-year-old who is worried about a wider part, uses a phone every day and has no technical background]
+Screen: [390 × 844 phone or 1280 × 800 desktop]
+Test photos: [paths to synthetic images, if needed]
+
+Use only the app itself: look, click, tap, type, scroll and drag. Do not read any project files, page source, scripts, network traffic or developer tools. Do not run JavaScript in the page. Make up any password you need. Do not enter real personal information, accounts or keys.
+
+Try to do these things in your own way:
+[3 to 6 goals in plain words, with no names of buttons or screens]
+
+Then spend a few minutes exploring. Try the controls you notice and check whether each one does what you expected.
+
+Report:
+1. For each goal: done, done with difficulty, or not done. Say what you did and what you saw.
+2. Every control that did nothing, did something unexpected or seemed to repeat another one.
+3. Anything confusing, slow, ugly, cut off or untrustworthy. Quote the words on screen.
+4. For each problem: blocker, major or minor, steps to repeat it and a screenshot if you can.
+5. What you could not test and why.
+6. Would you keep using this app? Why or why not?
+
+Describe only what you saw. Do not guess about the cause.
+```
+
+### Goals to draw from
+
+| Step | Goals to give the tester |
+| --- | --- |
+| Every full round | Look around the example. Start your own journal, add a photo and find it again. Close the journal and get back in. |
+| 1A | See how the front hairline changed between January and July. Look closely at one spot in both photos. |
+| 1B | Set the app up to track your crown and hairline, then add photos of both. |
+| 1C | Find out whether your hair got longer this year. Look at an earlier period. Note today's length. |
+| 1D | Make a copy of your journal in case you lose your phone. Find out who can see your photos. Get a reminder for next month. |
+| 2A | Ask why your part looks wider, then ask a follow-up that relies on the first answer. Find that conversation later. Have one that is not kept. Use a mocked reply service that returns varied, relevant text. |
+| 2B | Start a journal with a password you would normally choose. Change it, then get back in. |
+
+## Working record
+
+Update this after each step. Put evidence in [docs/progress.md](docs/progress.md) and keep this table short.
+
+| Step | Status | Branch and commit | Unit and browser tests | User test | Open items |
+| --- | --- | --- | --- | --- | --- |
+| 0 Foundations | Not started | | | | |
+| 1A Compare and gallery | Not started | | | | |
+| 1B Capture | Not started | | | | |
+| 1C Trends | Not started | | | | |
+| 1D Settings and sample | Not started | | | | |
+| 1E Release checks | Not started | | | | |
+| 1 Lead items and integration | Not started | | | | |
+| 2A Chat | Not started | | | | |
+| 2B Passwords | Not started | | | | |
+| 2 Integration | Not started | | | | |
+| 3A Code structure | Not started | | | | |
+| 3B Leftovers | Not started | | | | |
+| 3C Branches and worktrees | Not started | | | | |
+
+## Finished when
+
+- Every finding A1 to D5 is fixed, or the owner has agreed to leave it.
+- A new tester completes all the goals on phone and desktop with no blocker or major problem, and reports no control that does nothing.
+- An older journal and backup, including readings from topics now under "More", open and export correctly.
+- `npm run verify` and the browser suite pass on the integrated commit.
+- The owner has a summary of what changed, what was removed and what still needs a physical device or live service. Then ask about release.
