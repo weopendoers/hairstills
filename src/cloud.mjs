@@ -564,6 +564,12 @@ function journalCloud({ call, find, fileURL, signal }) {
   // Onboarding can offer other journals even when one descriptor is
   // damaged. The sync engine always uses the strict, scoped list above.
   async function discoverJournals() {
+    // A reader that overrides listJournals but inherits this method may see
+    // additional formats. Use its strict list until it supplies its own
+    // per-journal discovery. Never report an empty account from a partial scan.
+    if (this?.listJournals && this.listJournals !== listJournals) {
+      return { files: await this.listJournals(), incomplete: new Set() };
+    }
     const files = [], incomplete = new Set();
     for (const file of await find(markerQuery, JOURNAL_FIELDS, journalError)) {
       try {

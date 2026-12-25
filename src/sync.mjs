@@ -525,8 +525,8 @@ export function mountGoogleStart(root,{
       groups.get(file.journalId).push(file)
     }
     const current=[], snapshots=[]
-    // A private snapshot contains all of its photos. Only a complete history
-    // can authorize sync. Keep the sync engine's strict parent checks intact.
+    let hasObjectHistory=false
+    // Keep the sync engine's strict parent checks for each journal.
     for(const [id,group] of groups){
       pending.throwIfAborted()
       if(!incomplete.has(id)){
@@ -534,7 +534,12 @@ export function mountGoogleStart(root,{
           const graph=await journalGraph({
             listJournals:async()=>group,journalFile:key=>api.journalFile?.(key),
           },id)
-          current.push(...graph.heads)
+          // A snapshot head can descend from an incremental version that
+          // the legacy writer cannot see. Permit only disconnected recovery.
+          if([...graph.files.values()].some(file=>file.objectVersion!==undefined)){
+            hasObjectHistory=true
+            snapshots.push(...graph.heads)
+          }else current.push(...graph.heads)
           continue
         }catch(error){
           const deniedParent=error.status===403 && error.filePermission===true
@@ -559,15 +564,18 @@ export function mountGoogleStart(root,{
     if(incomplete.size){
       content.append(el('h2','Incomplete Drive history'),
         hint('Some versions are missing or unavailable. Check Drive Trash and sharing to resume sync.'))
-      if(snapshots.length){
-        content.append(button('Recover a local copy',()=>{
-          content.replaceChildren(el('strong',account.email))
-          showForm(snapshots.sort(latest),true)
-          content.append(button('Back to journals',()=>open('Checking journals…',findVersions),'quiet'),change)
-        }))
-      }
-      content.append(button('Check again',()=>open('Checking journals…',findVersions)))
     }
+    if(hasObjectHistory){
+      content.append(hint('Some journals use a different Drive format. You can recover a local copy with sync off.'))
+    }
+    if(snapshots.length){
+      content.append(button('Recover a local copy',()=>{
+        content.replaceChildren(el('strong',account.email))
+        showForm(snapshots.sort(latest),true)
+        content.append(button('Back to journals',()=>open('Checking journals…',findVersions),'quiet'),change)
+      }))
+    }
+    if(incomplete.size)content.append(button('Check again',()=>open('Checking journals…',findVersions)))
     content.append(change)
   }
   function input(form,labelText,autocomplete){

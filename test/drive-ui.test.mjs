@@ -704,3 +704,50 @@ test('only an explicit file permission denial isolates a parent lookup to its ow
     }
   }
 });
+
+test('Google restore discovers extended Drive histories and keeps the legacy writer off for the entire journal', async t => {
+  mockGlobal(t, 'document', { createElement: tag => new Element(tag) });
+  const identity = await backupIdentity(initialBackup);
+  const version = { ...identity, id: 'version', created: 1, parents: [] };
+  const incremental = { ...version, objectVersion: 1 };
+  const legacyHead = { ...version, id: 'legacy-head', parents: [incremental.id], created: 2 };
+  const other = { ...version, journalId: 'b'.repeat(32), id: 'other' };
+  for (const scenario of ['extended list', 'mixed discovery', 'fetched ancestor']) {
+    const { root } = rootAndHead();
+    let opened, selected, writes = 0;
+    const head = scenario === 'extended list' ? incremental : legacyHead;
+    const adapter = {
+      ...createCloud('fictional', new AbortController().signal, async () => Response.json({ files: [] })),
+      listJournals: async () => [incremental],
+      journalFile: async id => id === incremental.id ? incremental : null,
+      downloadJournal: async item => { selected = item; return initialBackup; },
+    };
+    if (scenario !== 'extended list') {
+      adapter.discoverJournals = async () => ({
+        files: scenario === 'mixed discovery' ? [other, incremental, legacyHead] : [other, legacyHead],
+        incomplete: new Set(),
+      });
+    }
+    const cleanup = mountGoogleStart(root, {
+      client: 'fictional', signal: new AbortController().signal, authorize: async () => fictionalAccount(),
+      connect: () => adapter, restoreVault: async () => ({ ...identity, journal: emptyJournal() }),
+      getCheckpoint: () => ({ read: async () => null, write: async () => { writes++; } }),
+      onOpen: (...args) => { opened = args; },
+    });
+    try {
+      await activate(button(root, 'Choose Google account'));
+      assert.equal(button(root, 'Create and sync journal'), undefined);
+      assert.deepEqual(walk(root).filter(el => el.tagName === 'option').map(el => el.value),
+        scenario === 'extended list' ? [] : [other.id]);
+      await activate(button(root, 'Recover a local copy'));
+      assert.deepEqual(walk(root).filter(el => el.tagName === 'option').map(el => el.value), [head.id]);
+      assert.ok(button(root, 'Verify and save locally'));
+      await submit(root);
+      assert.equal(selected.id, head.id);
+      assert.equal(opened[1], null);
+      assert.equal(writes, 0);
+    } finally {
+      cleanup();
+    }
+  }
+});
