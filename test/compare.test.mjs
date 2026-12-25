@@ -99,3 +99,28 @@ test('empty angles and missing photos leave no photos for AI review', () => {
   assert.equal(plan.photoCount, 0);
   assert.deepEqual(plan.angles[0].pairs[0].map(({ photo }) => photo), [null, null]);
 });
+
+test('report evidence resolves exact archived photos with their captured date and condition', () => {
+  const old = january.photos.crown;
+  const later = {
+    ...january, date: '2026-02-01', condition: 'damp',
+    photos: { ...january.photos, crown: { ...old, id: 'new-crown' } },
+    history: [{ view: 'crown', photo: old, date: january.date, condition: january.condition }],
+  };
+  const journal = { ...emptyJournal(), sessions: [later, july] };
+  const evidence = evidenceJournal(journal, {
+    sessionIds: [later.id, july.id],
+    photoIds: [old.id, 'new-crown', july.photos.crown.id],
+  });
+  const snapshots = comparisonSessions(evidence, evidence.sessions.map(session => session.id));
+  assert.deepEqual(snapshots.map(({ sourceSessionId, date, condition }) => [sourceSessionId, date, condition]), [
+    [january.id, january.date, january.condition],
+    [january.id, later.date, later.condition],
+    [july.id, july.date, july.condition],
+  ]);
+  assert.deepEqual(snapshots.map(snapshot => snapshot.photos.crown.id), [old.id, 'new-crown', july.photos.crown.id]);
+  assert.deepEqual(snapshots[0].archivedIds, [old.id]);
+  assert.deepEqual(Object.keys(snapshots[0].photos), ['crown']);
+  assert.equal(later.photos.crown.id, 'new-crown');
+  assert.deepEqual(evidenceJournal(journal, { sessionIds: [july.id], photoIds: [old.id] }).sessions, []);
+});

@@ -4,8 +4,11 @@ import {mountCapture} from './capture.mjs'
 import {mountCompare} from './compare.mjs'
 import {mountAI} from './ai.mjs'
 import {mountDrive} from './drive.mjs'
-import {mountSync} from './sync.mjs'
+import {createJournalSync,mountGoogleStart,mountSync} from './sync.mjs'
+import {mountInsights} from './insights.mjs'
 import {sample,study} from './sample.mjs'
+import {GOOGLE_CLIENT_ID} from './config.mjs'
+import {APP_VERSION,RELEASE_NOTES,createAppUpdates,updateBlock} from './update.mjs'
 
 const byId=id=>document.getElementById(id)
 const bar=byId('bar'), main=byId('main'), dialog=byId('message')
@@ -23,8 +26,45 @@ const dateLabel=date=>new Date(date+'T12:00:00').toLocaleDateString('en-US',{mon
 let account,controller,cleanup,existing=false,toastTimer,loginBusy=false
 const checkVisibility=backgroundLock(lock,()=>account&&!account.demo)
 const changes=typeof BroadcastChannel==='function'?new BroadcastChannel('hairmoir-change'):null
-let offlineReady=false,stale=false,beforeLeave
+let stale=false,beforeLeave,activeView,pendingJobs=0,updateState={}
 const navNames={journal:'Journal',capture:'Capture',compare:'Compare',insights:'Insights'}
+const updates=createAppUpdates({
+  workers:navigator.serviceWorker,
+  blocked:()=>updateBlock({
+    page:activeView?.page,
+    draft:!!account?.store.get().draft,
+    saving:pendingJobs>0,
+    signingIn:loginBusy||activeView?.gate==='google',
+    dialogOpen:dialog.open,
+    syncing:account?.sync?.busy(),
+    demo:account?.demo,
+    entering:!!(byId('password')?.value||byId('repeat')?.value||byId('file')?.files?.length),
+  }),
+  publish:state=>{updateState=state;renderUpdates()},
+  reload:()=>location.reload(),
+})
+function renderUpdates(){
+  const {supported,offlineReady,ready,visible,checking,applying,status}=updateState
+  bar.inert=main.inert=!!applying
+  byId('app-update').hidden=!visible
+  byId('update-now').disabled=byId('update-later').disabled=!!applying
+  byId('update-banner-status').textContent=status||''
+  const offline=byId('offline'),check=byId('update-check'),settingsUpdate=byId('settings-update-now')
+  if(offline)offline.textContent=offlineReady?'The offline app is ready on this browser.':'Connect to the internet to finish offline setup.'
+  if(check){
+    check.disabled=!!(checking||applying)
+    check.hidden=supported===false
+    settingsUpdate.hidden=!ready
+    byId('update-settings-status').textContent=supported===false?'This browser does not support app updates.':status||''
+  }
+}
+function whatsNew(){
+  message('What’s new in Hairmoir '+APP_VERSION,'<ul>'+RELEASE_NOTES.map(note=>'<li>'+esc(note)+'</li>').join('')+'</ul>')
+}
+byId('version').textContent=APP_VERSION+' · by OpenDoers'
+byId('whats-new').onclick=whatsNew
+byId('update-now').onclick=updates.updateNow
+byId('update-later').onclick=updates.later
 function notify(text){
   clearTimeout(toastTimer)
   byId('toast').textContent=text
@@ -44,9 +84,10 @@ function message(title,html,action,fn){
 byId('dismiss').onclick=()=>dialog.close()
 dialog.onclose=()=>{if(!dialog.open){byId('msg-body').replaceChildren();byId('accept').onclick=null}}
 byId('privacy').onclick=()=>message('Your photos and data',
-  '<p>Hairmoir stores an encrypted journal in this browser. No account, ads or analytics. The hosting service receives web requests when you load or update the app.</p>'+
+  '<p>Hairmoir stores an encrypted journal in this browser. You can use it without an account. The hosting service receives web requests when you load or update the app.</p>'+
   '<p>Use a password you can keep. OpenDoers cannot recover it. Clearing site data, changing the web address or losing this device can make the journal unavailable. Keep an encrypted backup elsewhere.</p>'+
-  '<p>Google Drive is optional. When you connect, Google handles sign-in. Uploads are readable JPEGs filed by date and angle. Notes, reports and passwords stay out of photo sync. Deleting a local entry leaves its Drive copies in place.</p>'+
+  '<p>Optional journal sync stores encrypted journal versions in your Google Drive. They can include saved photos, notes and reviews. Drafts stay in this browser until saved or discarded. Your journal password unlocks them. Deletions sync to other devices, and older Drive versions can still contain deleted data.</p>'+
+  '<p>Photo exports make readable JPEG copies in the destination you choose. Deleting a check-in leaves separately exported files and downloaded backups in place.</p>'+
   '<p>Optional AI sends only the reviewed selection to OpenAI using your own key. Charges and provider retention can apply. The app does not save the key. No automatic analysis.</p>'+
   '<p>For personal observation. For sudden hair loss, painful or inflamed skin, seek professional care.</p>')
 function header(page){
@@ -58,10 +99,10 @@ function header(page){
     '<nav class="hm-nav" aria-label="Main">'+nav+'</nav><div class="hm-tools"><button data-page="settings" aria-label="Settings"'+
     (['settings','drive','sync'].includes(page)?' aria-current="page"':'')+'>'+icon('settings')+'<span>Settings</span></button>'+
     '<button id="lock" aria-label="'+(demo?'Exit sample':'Lock journal')+'">'+(demo?'Exit sample':icon('lock')+'<span>Lock</span>')+'</button></div>':
-    '<span class="hm-tag">'+icon('lock')+' Local journal</span>')+'</div>'+
+    '<span class="hm-tag">'+icon('lock')+' Encrypted journal</span>')+'</div>'+
     (demo?'<div class="hm-banner">Sample journal · Fictional illustrations only. Changes disappear when you exit.</div>':'')
   bar.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>{
-    if(loginBusy)return
+    if(loginBusy||activeView?.gate==='google')return
     if(!account) return gate()
     if(b.getAttribute('aria-current') && b.dataset.page===page)return
     go(b.dataset.page)
@@ -81,16 +122,20 @@ function clearView(){
 }
 function gate(mode=existing?'unlock':'home'){
   clearView()
+  activeView={gate:mode}
   header()
   const home=mode==='home', fresh=mode==='create', importing=mode==='restore'
   const content=home?
     '<div class="hm-eyebrow">Personal photo journal</div><h1>See your hair change over time.</h1>'+
     '<p>Take a photo from the same angle each time. Compare your hairline, part or crown side by side, at your own pace.</p>'+
-    '<div class="hm-actions"><button class="primary" id="start">Start a journal '+icon('arrow')+'</button><button id="sample">Try a sample</button></div>'+
-    '<div class="hm-note">'+icon('lock')+'<p class="hint">Encrypted in this browser. No account required. AI is optional.</p></div>'+
-    '<button class="quiet" id="restore">Restore an encrypted backup</button>':
+    '<div class="hm-note">'+icon('lock')+'<p class="hint">'+(GOOGLE_CLIENT_ID?
+      'Sign in with Google to open a journal from Drive or set up sync. If you turn on sync, Drive stores an encrypted copy that you open with your journal password.':
+      'Google Drive is unavailable in this version. You can keep an encrypted journal in this browser and download backups.')+'</p></div>'+
+    '<div class="hm-actions">'+(GOOGLE_CLIENT_ID?'<button class="primary" id="google">Continue with Google</button><button id="start">This browser only</button>':
+      '<button class="primary" id="start">Start a journal '+icon('arrow')+'</button>')+'</div>'+
+    '<div class="row hm-start-links"><button class="quiet" id="sample">Try a sample</button><button class="quiet" id="restore">Restore an encrypted backup</button></div>':
     '<h1>'+(fresh?'Create your journal':importing?'Restore your journal':'Welcome back')+'</h1>'+
-    '<p>'+(fresh?'Your photos stay encrypted in this browser. Keep your password safe. It cannot be reset.':importing?'Choose the encrypted backup and enter the password you used to make it.':'Enter your password to open this browser’s journal.')+'</p>'+
+    '<p>'+(fresh?'Your journal stays encrypted in this browser. Keep your password safe. It cannot be reset.':importing?'Choose the encrypted backup and enter the password you used to make it.':'Enter your journal password to open the copy in this browser. You can unlock it offline.')+'</p>'+
     '<form id="auth" class="stack">'+
     (importing?'<label>Backup file<input type="file" required id="file"></label>':'')+
     '<label>Password<input type="password" autocomplete="'+(fresh?'new':'current')+'-password" id="password" required minlength="6" maxlength="256" placeholder="At least 6 characters"></label>'+
@@ -105,6 +150,7 @@ function gate(mode=existing?'unlock':'home'){
   if(home){
     byId('start').onclick=()=>{if(!loginBusy)gate('create')}
     byId('restore').onclick=()=>{if(!loginBusy)gate('restore')}
+    if(byId('google'))byId('google').onclick=()=>{if(!loginBusy)googleStart()}
   }
   if(byId('back'))byId('back').onclick=()=>{if(!loginBusy)gate()}
   async function attempt(task){
@@ -136,11 +182,44 @@ function gate(mode=existing?'unlock':'home'){
   main.focus({preventScroll:true})
 }
 
-function enter(vault,journal){
-  const current={vault,demo:!vault,drive:{}}
+function googleStart(){
+  clearView()
+  activeView={gate:'google'}
+  header()
+  const signal=controller.signal
+  const outlet=document.createElement('div')
+  main.append(outlet)
+  cleanup=mountGoogleStart(outlet,{
+    signal,
+    onBack:()=>{if(!signal.aborted)gate()},
+    onOpen:(vault,connection)=>{
+      if(signal.aborted){vault.close();return}
+      existing=true
+      enter(vault,vault.journal,connection)
+      navigator.storage?.persist?.().catch(()=>{})
+    },
+  })
+  main.focus({preventScroll:true})
+}
+
+function enter(vault,journal,connection){
+  const lifetime=new AbortController()
+  const current={vault,demo:!vault,drive:{connection},lifetime,remoteRevision:0}
   account=current
   stale=false
   current.store=writer(vault,journal,()=>account===current&&!stale)
+  if(vault){
+    current.sync=createJournalSync({
+      vault,store:current.store,drive:current.drive,signal:lifetime.signal,
+      notify:text=>{if(account===current)notify(text)},
+      onRemoteChange:()=>{
+        if(account!==current)return
+        current.remoteRevision++
+        changes?.postMessage('changed')
+        renderJournalNotice()
+      },
+    })
+  }
   checkVisibility(document.hidden)
   go('journal')
 }
@@ -149,16 +228,22 @@ function lock(){
   if(!old)return
   account=null
   checkVisibility(document.hidden)
+  old.lifetime.abort()
+  old.sync?.close()
   old.vault?.close()
   old.drive.connection=null
   notify('')
   gate()
 }
-document.addEventListener('visibilitychange',()=>checkVisibility(document.hidden))
+document.addEventListener('visibilitychange',()=>{
+  checkVisibility(document.hidden)
+  if(!document.hidden)void updates.check()
+})
 window.addEventListener('pagehide',lock)
+window.addEventListener('online',()=>void updates.check())
 function conflict(){
   stale=true
-  message('Journal changed elsewhere','<p>Lock and reopen to load changes from the other tab. This tab cannot overwrite them. Keep a copy of any unsaved notes first.</p>')
+  renderJournalNotice()
 }
 async function leave(action){
   const signal=controller.signal
@@ -175,49 +260,120 @@ function showPage(page,options){
   if(!account)return
   clearView()
   const current=account,signal=controller.signal
+  const revision=current.remoteRevision
+  activeView={page,revision,options}
+  const changedHere=()=>revision!==current.remoteRevision
+  const outdated=()=>Object.assign(new Error('Refresh this view to load the latest synced check-ins.'),{code:'VIEW_STALE'})
   async function assertCurrent(){
     signal.throwIfAborted()
     if(current.demo)return
-    await current.store.settled()
-    signal.throwIfAborted()
-    try{
-      await current.vault.assertCurrent()
+    for(;;){
+      await current.store.settled()
       signal.throwIfAborted()
-    }catch(error){
-      if(!signal.aborted){
-        lock()
-        notify('Journal locked. Reopen to verify the latest photos before sharing.')
+      const revisionBeforeCheck=current.vault.revision
+      try{
+        await current.vault.assertCurrent()
+      }catch(error){
+        if(error.code!=='CONFLICT'||signal.aborted)throw error
+        await current.store.settled()
+        signal.throwIfAborted()
+        // This tab can finish applying a sync while the vault verifies the snapshot.
+        if(current.vault.revision!==revisionBeforeCheck)continue
+        conflict()
+        throw error
       }
-      throw error
+      signal.throwIfAborted()
+      if(changedHere()&&['ai','drive'].includes(page))throw outdated()
+      return
     }
   }
-  if(!current.demo&&['ai','drive','sync'].includes(page)){
+  if(!current.demo){
     const recheck=()=>assertCurrent().catch(()=>{})
     changes?.addEventListener('message',recheck,{signal})
     window.addEventListener('focus',recheck,{signal})
-    recheck()
   }
   const ctx={demo:current.demo,signal,options,get:current.store.get,
-    assertCurrent,drive:current.drive,
+    assertCurrent,drive:current.drive,sync:current.sync,
     notify:text=>{if(!signal.aborted)notify(text)},
     go:(page,options)=>{if(!signal.aborted)go(page,options)},
-    beforeLeave:fn=>{if(!signal.aborted)beforeLeave=fn},
+    beforeLeave:fn=>{
+      if(!signal.aborted)beforeLeave=fn
+      return ()=>{if(beforeLeave===fn)beforeLeave=null}
+    },
     update:async (mutator,{finishOnNavigation=false}={})=>{
+      pendingJobs++
       try {
-        await current.store.update(mutator,finishOnNavigation?undefined:signal)
-        if(!current.demo)changes?.postMessage('changed')
+        await current.store.update(next=>{
+          if(changedHere()&&['journal','insights','ai','drive'].includes(page))throw outdated()
+          return mutator(next)
+        },finishOnNavigation?undefined:signal)
+        if(account===current&&!current.demo){
+          changes?.postMessage('changed')
+          current.sync.changed()
+        }
       }
       catch(e){if(account===current&&e.code==='CONFLICT')conflict();throw e}
+      finally{pendingJobs--}
     }}
   header(page)
+  const notice=document.createElement('aside')
+  notice.id='journal-change'
+  notice.className='hm-journal-change hm-heading'
+  notice.hidden=true
+  const description=document.createElement('p')
+  description.setAttribute('role','status')
+  const refresh=document.createElement('button')
+  refresh.textContent='Refresh view'
+  refresh.onclick=()=>go(page,options)
+  notice.append(description,refresh)
+  main.append(notice)
   const outlet=document.createElement('div')
   main.append(outlet)
   const mount={journal:mountJournal,capture:mountCapture,compare:mountCompare,ai:mountAI,drive:mountDrive,sync:mountSync,settings:mountSettings,insights:mountInsights}[page]
   cleanup=mount(outlet,ctx)
+  renderJournalNotice()
+  renderUpdates()
   main.focus({preventScroll:true})
 }
+function renderJournalNotice(){
+  const notice=byId('journal-change')
+  if(!notice||!account||!activeView?.page)return
+  const changed=activeView.revision!==account.remoteRevision
+  notice.hidden=!stale&&!changed
+  if(notice.hidden)return
+  const description=notice.firstElementChild
+  const text=stale?'Journal changed in another tab. Keep any unsaved notes, then lock and reopen.':
+    activeView.page==='capture'?'The journal changed while this draft was open.':'Refresh this view to see the latest saved changes.'
+  if(description.textContent!==text)description.textContent=text
+  notice.lastElementChild.hidden=stale||activeView.page==='capture'
+}
 function mutate(ctx,fn,next){
-  ctx.update(fn).then(()=>ctx.go(next)).catch(()=>ctx.notify('Could not save. Check your storage or reopen the journal.'))
+  ctx.update(fn).then(()=>ctx.go(next)).catch(error=>ctx.notify(error.code==='VIEW_STALE'?error.message:'Could not save. Check your storage or reopen the journal.'))
+}
+function mountStorageStatus(ctx,mode,status,action){
+  if(!GOOGLE_CLIENT_ID){
+    mode.textContent='This browser only'
+    return
+  }
+  action.onclick=()=>ctx.go('sync')
+  ctx.sync.mountStatus(status,ctx.signal)
+  ctx.sync.subscribe(()=>{
+    const {enabled,result}=ctx.sync.read()
+    const connection=ctx.drive.connection
+    if(result.kind==='loading'){
+      mode.textContent='Checking storage…'
+      action.hidden=true
+      return
+    }
+    action.hidden=false
+    if(!enabled){
+      mode.textContent=result.kind==='error'?result.text:'This browser only'
+      action.textContent='Set up Drive sync'
+      return
+    }
+    mode.textContent=connection?'Google Drive · '+connection.email:'Google Drive · Sync paused'
+    action.textContent=connection?'Manage Drive sync':'Reconnect Google Drive'
+  },ctx.signal)
 }
 function mountJournal(root,ctx){
   const j=ctx.get(),sessions=sorted(j),names=labels(j)
@@ -229,16 +385,16 @@ function mountJournal(root,ctx){
     sessions.length+' check-in'+(sessions.length===1?'':'s')+' · '+(ctx.demo?'Sample data':'Saved in this browser'):'Start with one photo or a full set.')+'</p></div>'+
     '<button id="new" class="primary">'+icon('plus')+(resume?'Resume draft':'New check-in')+'</button></div>'+
     (resume?'<div class="panel hm-overview"><strong>Draft · '+dateLabel(j.draft.date)+'</strong><button id="discard">Discard draft</button></div>':'')+
+    (!ctx.demo?'<div class="hm-heading"><div><small id="storage-mode"></small><div id="sync-status"></div></div><div class="row">'+(GOOGLE_CLIENT_ID?'<button id="cloud" hidden></button>':'')+(sessions.length?'<button id="copies">Export photos</button>':'')+'<button id="backup">Backup</button></div></div>':'')+
     (!sessions.length?'<div class="hm-empty stack"><h2>Your first check-in</h2><p>Use the same light and part each time. Try these four views or choose your own. You can skip any angle.</p><div class="hm-pair">'+
       Object.keys(labels(j)).slice(0,4).map(v=>'<figure><canvas data-study="'+v+'"></canvas><figcaption>'+names[v]+'</figcaption></figure>').join('')+
       '</div><button class="primary" id="begin">'+(resume?'Continue':'Take or import a photo')+'</button></div>':'')+
-    (!ctx.demo?'<div class="hm-heading"><p class="hint">Keep a backup before changing devices.</p><div class="row"><button id="cloud">Drive sync</button>'+(sessions.length?'<button id="copies">Export photos</button>':'')+'<button id="backup">Backup</button></div></div>':'')+
     '<div id="records" class="stack"></div><button id="more" hidden>Show more dates</button>'
   root.querySelectorAll('canvas').forEach(c=>study(c,c.dataset.study))
   byId('new').onclick=()=>ctx.go('capture')
   if(byId('begin'))byId('begin').onclick=byId('new').onclick
-  if(byId('cloud')){
-    byId('cloud').onclick=()=>ctx.go('sync')
+  if(!ctx.demo){
+    mountStorageStatus(ctx,byId('storage-mode'),byId('sync-status'),byId('cloud'))
     if(byId('copies'))byId('copies').onclick=()=>ctx.go('drive')
     byId('backup').onclick=()=>ctx.go('settings')
   }
@@ -269,7 +425,7 @@ function mountJournal(root,ctx){
       ai:()=>ctx.go('ai',{sessionIds:[s.id]}),
       edit:()=>resume&&s.id!==j.draft.id?notify('Finish or discard your current draft before editing another date.'):ctx.go('capture',{editId:s.id}),
       pin:()=>mutate(ctx,next=>{next.prefs.baseline=pinned?null:s.id},'journal'),
-      remove:()=>message('Delete this check-in?','<p>This removes the photos, notes, linked draft and reports for '+dateLabel(s.date)+' from this browser. Existing exports and backups remain. This cannot be undone.</p>','Delete',()=>mutate(ctx,next=>removeSession(next,s.id),'journal'))
+      remove:()=>message('Delete this check-in?','<p>This removes the photos, earlier versions, notes and linked reviews for '+dateLabel(s.date)+'. If journal sync is enabled, the deletion syncs to your other devices.</p><p>Older Drive versions, exported photos and downloaded backups can still contain this check-in. This cannot be undone in the journal.</p>','Delete',()=>mutate(ctx,next=>removeSession(next,s.id),'journal'))
     }
     el.querySelectorAll('[data-action]').forEach(b=>b.onclick=actions[b.dataset.action])
     byId('records').append(el)
@@ -280,45 +436,30 @@ function mountJournal(root,ctx){
   more.onclick=()=>{sessions.slice(limit,limit+8).forEach(add);limit+=8;more.hidden=limit>=sessions.length}
   return ()=>urls.forEach(url=>URL.revokeObjectURL(url))
 }
-function mountInsights(root,ctx){
-  const j=ctx.get()
-  root.className='stack hm-settings'
-  root.innerHTML='<div class="hm-heading"><h1>Insights</h1><button class="primary" id="analyze">New AI review</button></div>'+
-    '<div class="panel stack"><h2>Look for visible changes</h2><p>Choose photos and a focus. Review what would go to OpenAI before you decide. Your key and API charges are separate from a ChatGPT subscription.</p>'+
-    '<p class="hint">AI observations can be wrong. For sudden hair loss or scalp pain, seek medical advice.</p><button id="manual">Compare without AI</button></div>'+
-    '<h2>Saved reviews</h2>'+(j.reports.length?'':'<p>No saved reviews yet.</p>')
-  byId('manual').onclick=()=>ctx.go('compare')
-  byId('analyze').onclick=()=>ctx.go('ai')
-  for(const report of [...j.reports].sort((a,b)=>b.created-a.created)){
-    const panel=document.createElement('section')
-    panel.className='panel stack'
-    panel.innerHTML='<h3>'+new Date(report.created).toLocaleDateString('en-US',{dateStyle:'medium'})+'</h3><p class="hm-text">'+esc(report.text)+'</p><div class="row"><button>View source photos</button><button class="danger">Delete review</button></div>'
-    const views=new Set()
-    for(const s of j.sessions)for(const [id,p] of Object.entries(s.photos))if(report.photoIds.includes(p.id))views.add(id)
-    panel.querySelector('button').onclick=()=>ctx.go('compare',{sessionIds:report.sessionIds,views:[...views],photoIds:report.photoIds})
-    panel.querySelector('.danger').onclick=()=>message('Delete this review?','<p>The selected photos will stay in your journal. This cannot be undone.</p>','Delete',()=>mutate(ctx,next=>{next.reports=next.reports.filter(r=>r.id!==report.id)},'insights'))
-    root.append(panel)
-  }
-}
 function mountSettings(root,ctx){
   const current=account
   root.className='stack hm-settings'
   root.innerHTML='<h1>Settings</h1><section class="panel stack"><h2>Private journal</h2>'+
     '<p>'+(ctx.demo?'You are exploring fictional entries held in memory. Exit the sample to open a personal journal.':'Your password encrypts this browser’s journal. Lock it when you finish. Hairmoir locks after five minutes in the background.')+'</p>'+
     '<button id="settings-lock">'+(ctx.demo?'Exit sample':'Lock journal')+'</button></section>'+
-    '<section class="panel stack"><h2>Google Drive</h2><p>Upload new photos by date. Browse the list first and download only the photos you choose. Your notes and reviews stay in this browser.</p>'+
-    (ctx.demo?'<p class="hint">Sample photos stay in memory. Drive is available in a personal journal.</p>':'<button id="cloud">Drive sync</button>')+'</section>'+
-    '<section class="panel stack"><h2>Encrypted backup</h2><p>Includes local photos, notes, drafts and reviews. If you keep previews, only those previews go in the backup. Get HD from Drive first for a full copy. Keep your password separately. It cannot be reset.</p>'+
+    (!ctx.demo?'<section class="panel stack"><h2>Storage and sync</h2><div><strong id="storage-mode"></strong><div id="sync-status"></div></div>'+
+      (GOOGLE_CLIENT_ID?'<p>Use Google Drive to open your encrypted journal on another device with the same Google account and journal password.</p><button id="cloud" hidden></button>':
+        '<p>Google Drive is unavailable in this version. You can still download an encrypted backup.</p>')+'</section>':'')+
+    '<section class="panel stack"><h2>Encrypted backup</h2><p>Download a separate copy of your local journal, including earlier photos, drafts and reviews. Backups use the photo quality stored on this device. Keep your password separately. It cannot be reset.</p>'+
     '<p class="hint">Before switching devices, browsers or app addresses, download a backup. In a fresh browser profile, choose Restore an encrypted backup and use the original password.</p>'+
     '<button id="download" class="primary" '+(ctx.demo?'disabled':'')+'>Download encrypted backup</button><p id="backup-status" role="status" hidden></p></section>'+
-    '<section class="panel stack"><h2>Browse photos by date</h2><p>Make readable copies organized by year, month, check-in and angle. Keep them in a local folder or Google Drive. These copies are separate from encrypted backups.</p><button id="drive">Export photos</button></section>'+
-    '<section class="panel stack"><h2>Offline use</h2><p id="offline">'+(offlineReady?'The offline app is ready on this browser.':'Connect to the internet to finish offline setup, then reopen this page.')+'</p><p class="hint">To add Hairmoir to your phone, open the browser menu or Share and choose Add to Home Screen. Check for an existing journal before adding photos. Different browser profiles may have separate storage.</p></section>'
+    '<section class="panel stack"><h2>Photo exports</h2><p>Make readable JPEGs organized by year, month, check-in and angle. Anyone who can access the destination can view them.</p><button id="drive">Export photos</button></section>'+
+    '<section class="panel stack"><h2>App and offline use</h2><p>Hairmoir '+APP_VERSION+'</p><p id="offline"></p><div class="row"><button id="update-check">Check for updates</button><button class="primary" id="settings-update-now" hidden>Update now</button><button class="quiet" id="settings-whats-new">What’s new</button></div><p id="update-settings-status" class="hint hm-update-status" role="status"></p><p class="hint">To add Hairmoir to your phone, open the browser menu or Share and choose Add to Home Screen. Different browser profiles may have separate storage.</p></section>'
   byId('settings-lock').onclick=()=>leave(lock)
-  if(byId('cloud'))byId('cloud').onclick=()=>ctx.go('sync')
+  if(!ctx.demo)mountStorageStatus(ctx,byId('storage-mode'),byId('sync-status'),byId('cloud'))
   byId('drive').onclick=()=>ctx.go('drive')
+  byId('update-check').onclick=()=>void updates.check({manual:true})
+  byId('settings-update-now').onclick=updates.updateNow
+  byId('settings-whats-new').onclick=whatsNew
   byId('download').onclick=async e=>{
     const button=e.currentTarget,status=byId('backup-status')
     status.hidden=false;status.textContent='Preparing your encrypted backup…';button.disabled=true
+    pendingJobs++
     try{
       await current.store.settled()
       const data=await current.vault.backup()
@@ -332,15 +473,11 @@ function mountSettings(root,ctx){
     }catch(e){
       if(!ctx.signal.aborted&&e.code==='CONFLICT')conflict()
       status.textContent='Could not make a backup. Your local journal is unchanged.'
-    }finally{button.disabled=false}
+    }finally{pendingJobs--;button.disabled=false}
   }
 }
-if('serviceWorker' in navigator){
-  navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{
-    offlineReady=true
-    if(byId('offline'))byId('offline').textContent='The offline app is ready on this browser.'
-  }).catch(()=>{})
-}
+void updates.check()
+window.setInterval(()=>{if(!document.hidden)void updates.check()},60*60*1000)
 exists().then(value=>{existing=value;gate()}).catch(()=>{
   main.innerHTML='<h1>Storage is unavailable</h1><p>Allow local site data or use a regular browser window, then reload. Your data has not been replaced.</p><button>Retry</button>'
   main.querySelector('button').onclick=()=>location.reload()

@@ -1,7 +1,10 @@
 import assert from "node:assert/strict"
 import test from "node:test"
+import { readFile } from "node:fs/promises"
 import { captureReferences, commitCapture, encodeCaptureJpeg, makePreview, photoEdge, saveCaptureDraft } from "../src/capture.mjs"
-import { emptyJournal, removeSession, uid } from "../src/shared.mjs"
+import { qualityHintForPixels, recommendedAngles } from "../src/capture-guidance.mjs"
+import { insightsData } from "../src/insights-data.mjs"
+import { VIEWS, emptyJournal, removeSession, uid } from "../src/shared.mjs"
 import { validate } from "../src/vault.mjs"
 
 const fictitiousPhoto = () => ({ id: uid(), blob: new Blob(["sample"], { type: "image/jpeg" }) })
@@ -70,13 +73,18 @@ test("a draft retake preserves the original and reports until the edit is commit
   validate(journal)
   assert.equal(journal.sessions[0].photos.front.id, original.photos.front.id)
   assert.equal(journal.reports.length, 4)
+  const history = [{
+    view: "front", photo: original.photos.front, date: original.date, condition: original.condition
+  }]
+  assert.deepEqual(journal.draft.history, history)
 
   const reopened = structuredClone(journal)
   commitCapture(reopened, reopened.draft, reopened.sessions[0])
   validate(reopened)
   assert.equal(reopened.draft, null)
   assert.equal(reopened.sessions[0].photos.front.id, edited.photos.front.id)
-  assert.deepEqual(reopened.reports.map(item => item.id), reports.slice(2).map(item => item.id))
+  assert.deepEqual(reopened.sessions[0].history, history)
+  assert.deepEqual(reopened.reports.map(item => item.id), [reports[0].id, reports[2].id, reports[3].id])
 })
 
 test("changed dates and hair conditions invalidate their reports while notes are independent", () => {
@@ -252,4 +260,114 @@ test("photoEdge reads decoded dimensions and makePreview leaves small originals 
   assert.equal(await makePreview(large), encoded)
   assert.deepEqual(calls.filter(call => call[0] === "encode"), [["encode", 512, 1024, 0.84]])
   assert.equal(closed, 3)
+})
+
+test("a retake preserves old evidence metadata when the current date and hair condition change", () => {
+  const journal = emptyJournal()
+  const original = checkIn({ photos: { front: fictitiousPhoto(), crown: fictitiousPhoto() } })
+  journal.sessions.push(original)
+  const retained = report(original, "front")
+  journal.reports.push(retained, report(original, "crown"))
+  const edited = {
+    ...original, date: "2026-04-08", condition: "dry",
+    photos: { ...original.photos, front: fictitiousPhoto() }
+  }
+  saveCaptureDraft(journal, edited, original)
+  commitCapture(journal, journal.draft, original)
+  validate(journal)
+  assert.deepEqual(journal.reports, [retained])
+  assert.deepEqual(journal.sessions[0].history, [{
+    view: "front", photo: original.photos.front, date: original.date, condition: original.condition
+  }])
+})
+
+test("undoing an interrupted retake clears its provisional history without deleting saved history", () => {
+  const journal = emptyJournal()
+  const original = checkIn({ photos: { front: fictitiousPhoto() } })
+  original.history = [{
+    view: "front", photo: fictitiousPhoto(), date: original.date, condition: original.condition
+  }]
+  journal.sessions.push(original)
+  saveCaptureDraft(journal, { ...original, photos: { front: fictitiousPhoto() } }, original)
+  assert.equal(journal.draft.history.length, 2)
+  saveCaptureDraft(journal, { ...journal.draft, photos: original.photos }, original)
+  validate(journal)
+  assert.deepEqual(journal.draft.history, original.history)
+  commitCapture(journal, journal.draft, original)
+  assert.deepEqual(journal.sessions[0].history, original.history)
+})
+
+test("capture recommendations are deterministic, deduplicate views and skip manual-only observations", () => {
+  assert.deepEqual(recommendedAngles(["08", "04", "12", "32", "02", "33", "02", "__proto__"]),
+    ["top", "crown", "left-temple", "right-temple", "part", "scalp"])
+})
+
+test("each built-in angle has distinct original phone placement and target artwork", async () => {
+  const assets = await Promise.all(Object.keys(VIEWS).map(view =>
+    readFile(new URL("../src/capture-guides/" + view + ".svg", import.meta.url), "utf8")))
+  const placements = assets.map(svg => svg.match(/<path class="aim" d="([^"]+)"/)?.[1])
+  const targets = assets.map(svg => svg.match(/<(?:path|circle|ellipse|rect) class="target" [^>]+/)?.[0])
+  assert.ok(placements.every(Boolean))
+  assert.ok(targets.every(Boolean))
+  assert.equal(new Set(placements).size, Object.keys(VIEWS).length)
+  assert.equal(new Set(targets).size, Object.keys(VIEWS).length)
+})
+
+test("local exposure and focus tips abstain on sharp details and inconclusive flat images", () => {
+  function pixels(luma) {
+    const width = 80
+    const height = 60
+    const data = new Uint8ClampedArray(width * height * 4)
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const value = luma(x, y)
+        data.set([value, value, value, 255], (y * width + x) * 4)
+      }
+    }
+    return { data, width, height }
+  }
+
+  assert.match(qualityHintForPixels(pixels(() => 4)), /very dark/)
+  assert.match(qualityHintForPixels(pixels(() => 252)), /very bright/)
+  assert.match(qualityHintForPixels(pixels(x => 42 + 5 * (x % 30 < 15 ? x % 15 : 15 - x % 15))), /looks soft/)
+  assert.equal(qualityHintForPixels(pixels((x, y) => ((Math.floor(x / 4) + Math.floor(y / 4)) % 2) * 170 + 40)), "")
+  assert.equal(qualityHintForPixels(pixels(() => 135)), "")
+})
+
+test("retakes and explicit removals clear photo observations for changed evidence only", async context => {
+  for (const action of ["retake", "remove"]) {
+    await context.test(action, () => {
+      const journal = emptyJournal()
+      const original = checkIn({ photos: { top: fictitiousPhoto(), crown: fictitiousPhoto() } })
+      const removed = { metric: "01", view: "top", value: 0 }
+      const preserved = [
+        { metric: "01", view: "crown", value: 1 },
+        { metric: "32", view: "", value: 12 },
+        { metric: "12", view: "", value: 2 }
+      ]
+      original.observations = [removed, ...preserved]
+      journal.sessions.push(original)
+      const edited = { ...original, photos: { ...original.photos } }
+      if (action === "retake") edited.photos.top = fictitiousPhoto()
+      else delete edited.photos.top
+      assert.equal(insightsData(journal).entries[0].frames[0].photo.id, original.photos.top.id)
+      saveCaptureDraft(journal, edited, original)
+      validate(journal)
+      assert.deepEqual(journal.draft.observations, preserved)
+      assert.deepEqual(journal.sessions[0].observations, original.observations)
+
+      const reopened = structuredClone(journal)
+      commitCapture(reopened, reopened.draft, reopened.sessions[0])
+      validate(reopened)
+      const readings = insightsData(reopened).entries
+      assert.ok(readings.every(item => item.view !== "top"))
+      assert.equal(readings.find(item => item.view === "crown").frames[0].photo.id, original.photos.crown.id)
+      assert.deepEqual(reopened.sessions[0].observations, preserved)
+
+      const direct = emptyJournal()
+      direct.sessions.push(original)
+      commitCapture(direct, edited, original)
+      assert.deepEqual(direct.sessions[0].observations, preserved)
+    })
+  }
 })

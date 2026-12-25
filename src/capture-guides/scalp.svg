@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 286 150">
+<style>
+.skin{fill:#e5ba9b;stroke:#694e41;stroke-width:1.5}
+.hair{fill:#543e39;stroke:#3b2c29;stroke-width:1.5}
+.detail,.strands,.target,.aim{fill:none;stroke-linecap:round;stroke-linejoin:round}
+.detail{stroke:#694e41;stroke-width:1.5}
+.strands{stroke:#b28e7c;stroke-width:1.4;opacity:.72}
+.target{stroke:#c7ed7e;stroke-width:3;paint-order:stroke;filter:url(#outline)}
+.aim{stroke:#28513f;stroke-width:2;marker-end:url(#arrow)}
+</style>
+<defs>
+<marker id="arrow" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="4" markerHeight="4" orient="auto"><path fill="#28513f" d="M0 0l8 4-8 4z"/></marker>
+<filter id="outline" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="0" stdDeviation="1" flood-color="#20392e"/></filter>
+</defs>
+<rect width="286" height="150" rx="14" fill="#edf2e9"/>
+<path class="hair" d="M88 114q14-62 80-78 30-7 52 1-17 35-7 74l-24 19q-49 7-101-16z"/>
+<path class="skin" d="M97 105c21-23 51-45 113-60l-8 14c-40 8-76 24-93 52z"/>
+<path class="strands" d="M110 88q19-38 68-46m-42 57q28-16 59-25m-63 36q23-10 63-21m-47 32q18-8 47-17"/>
+<circle cx="164" cy="75" r="2" fill="#7a4630"/><circle cx="171" cy="70" r="1.5" fill="#7a4630"/>
+<circle class="target" cx="165" cy="75" r="18"/>
+<path class="aim" d="M191 32l-14 25"/>
+<g transform="translate(200 18) rotate(35)"><rect x="-12" y="-20" width="24" height="40" rx="5" fill="#284e3e" stroke="#17382d" stroke-width="1.5"/>
+<rect x="-8" y="-15" width="16" height="27" rx="2.5" fill="#eef5ea"/>
+<circle cx="0" cy="-17.5" r="1" fill="#eef5ea"/>
+<circle cy="16" r="1.3" fill="#eef5ea"/></g>
+</svg>

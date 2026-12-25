@@ -1,6 +1,6 @@
 # Observation catalog and research notes
 
-The six groups contain 28 single-session topics and five longitudinal questions. The 33 entries describe a proposed product vocabulary. They overlap and have no validated combined score. A smaller first release can cover the most repeatable questions without asking the user to fill 33 fields.
+The six groups contain 28 single-session topics and five longitudinal questions. Hairmoir 0.1.0 defines the 33 topics and their response labels in the [metric catalog](../src/metrics.mjs). Topics can overlap. Each describes a specific appearance, personal observation or measurement.
 
 **Start with five comparison topics.** Prioritize scalp visibility, part width, frontal outline, temple contours and crown coverage. The two temples share one observation definition with separate evidence. In a first session, describe visible features only. Reserve words like "receding" for a comparison with usable prior evidence. Present the photo alongside every observation.
 
@@ -59,7 +59,15 @@ The suggested views are the minimum useful context to try, subject to adequate q
 | 32 | Growth observations | Use repeated manual lengths and cut history if available. Short strands alone cannot establish regrowth. |
 | 33 | Changes around a routine | Compare selected views before and after an explicitly selected event. Report association only. |
 
-Tag sources as observed, self-reported, measured, AI-estimated or clinician-provided. Separate an unknown value from a zero. A user may correct a label or disagree with an interpretation without changing the evidence. See [optional symptoms, shedding and context](product.md#context-without-a-daily-questionnaire).
+## Reading saved values
+
+- The photo topics describe visible features in the stated view. Five-level labels name the visible anchors for ordinal topics. Category indices identify a label with no rank.
+- Curl pattern, hair dryness, dandruff concern, scalp oiliness and scalp dryness are personal observations. A whole-session entry uses an empty view. Hair length is a manual measurement in centimeters. Use the same area and method for repeat measurements and record cuts alongside them.
+- A paired finding uses five ordered labels from less through no clear difference to more, applied to the specific feature named in the comparison. A finding can have a null value when the evidence is insufficient. Zero is a valid label index or measurement.
+- Saved findings identify the exact photo IDs in chronological order. On a retake, the older photo keeps its original date and condition. Removing a photo also removes reports that cite it. Manual observations and AI findings are recorded separately.
+- The longitudinal topics draw from dated observations or comparisons. Routine events mark timing so that changes can be reviewed in context.
+
+See [optional symptoms, shedding and context](product.md#context-without-a-daily-questionnaire).
 
 ## Hair Snap crosswalk
 

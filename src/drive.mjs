@@ -1,3 +1,4 @@
+import { GOOGLE_CLIENT_ID } from './config.mjs';
 import { labels, VIEWS } from './shared.mjs';
 
 const MiB = 1024 * 1024;
@@ -439,11 +440,11 @@ export function mountDrive(root, ctx) {
   }
 
   if (demo) destinations.append(node('p', 'The demo offers ZIP downloads only.', 'hint'));
-  else {
-    const sync = button('Sync selected dates with Drive', () => {
+  else if (GOOGLE_CLIENT_ID) {
+    const sync = button('Choose JPEGs for Google Drive', () => {
       if (entries.length && !operation) ctx.go('sync', { dates: [...selected] });
     });
-    destinations.append(sync);
+    destinations.append(node('p', 'Drive photo copies are readable JPEGs. You confirm the selection before upload.', 'hint'), sync);
   }
   destinations.append(node('div', '', 'row drive-feedback'));
   destinations.lastElementChild.append(status, stop);

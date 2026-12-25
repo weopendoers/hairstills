@@ -140,3 +140,24 @@
     justify-content: flex-start;
   }
 }
+
+.hm-journal-sync-choice {
+  display: flex;
+  align-items: start;
+  gap: 10px;
+  min-height: 44px;
+  padding-block: 8px;
+}
+
+.hm-journal-sync-choice[hidden] {
+  display: none;
+}
+
+.hm-journal-sync-choice input {
+  flex: none;
+  margin-top: 3px;
+}
+
+.hm-journal-sync-status {
+  overflow-wrap: anywhere;
+}

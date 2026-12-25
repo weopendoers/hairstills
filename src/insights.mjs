@@ -1,0 +1,897 @@
+import { METRICS, METRIC_BY_ID, validObservationValue } from './metrics.mjs'
+import { today, labels, removeHistoryPhoto } from './shared.mjs'
+import { directionFor, metricApplies } from './ai-observations.mjs'
+import {
+  CHANGE_TOPICS, EVENT_NAMES, contextBetween, insightsData, insightsRange,
+  latestLengthInterval, manualDifference, reading,
+} from './insights-data.mjs'
+
+const groups = [...new Set(METRICS.map(({ group }) => group))]
+const ranges = [[3, '3 months'], [6, '6 months'], [12, '12 months'], [0, 'All']]
+const dateFormat = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' })
+const dateLabel = date => dateFormat.format(new Date(date + 'T00:00:00Z'))
+const createdLabel = created => {
+  const date = new Date(created)
+  return Number.isFinite(date.valueOf()) ? dateFormat.format(date) : 'Date unavailable'
+}
+const conditions = { dry: 'Dry hair', damp: 'Damp hair', wet: 'Wet hair', unknown: 'Condition unrecorded' }
+const comparabilityLabels = { matched: 'Matched photos', limited: 'Limited comparison', unusable: 'Cannot compare', single: 'Single photo' }
+const issues = {
+  lighting: 'Different lighting or glare', framing: 'Different framing, scale or tilt',
+  styling: 'Different styling or hair position', focus: 'Blurry or low-detail image',
+  hidden: 'Area hidden or outside frame', condition: 'Different hair conditions', unclear: 'Unclear appearance',
+}
+const aiHistoryTopics = { '29': [...CHANGE_TOPICS['29'], '10'], '30': ['07', '08', '09'], '31': ['16'] }
+const hasValue = item => item.value !== null
+const clarificationLabel = entry => 'Hair condition clarified for this review · ' + conditions[entry.clarifiedCondition]
+const sameEvent = (a, b) => a?.type === b?.type && a?.note === b?.note
+
+function node(tag, text, classes) {
+  const el = document.createElement(tag)
+  if (text !== undefined) el.textContent = text
+  if (classes) el.className = classes
+  return el
+}
+
+function button(text, onClick, classes, key) {
+  const el = node('button', text, classes)
+  el.type = 'button'
+  if (key) el.dataset.insightsFocus = key
+  el.addEventListener('click', onClick)
+  return el
+}
+
+function selectField(name, choices, value = '', empty) {
+  const select = node('select')
+  const options = empty === undefined ? choices : [['', empty], ...choices]
+  for (const [id, label] of options) {
+    const option = node('option', label)
+    option.value = id
+    select.append(option)
+  }
+  select.value = value
+  return { select, field: node('label', undefined, 'hm-insights-field'), name }
+}
+
+function control(field) {
+  field.field.append(node('span', field.name), field.select)
+  return field.field
+}
+
+function details(title, ...children) {
+  const el = node('details', undefined, 'panel hm-insights-disclosure')
+  el.append(node('summary', title), ...children)
+  return el
+}
+
+function heading(text, level = 'h2') {
+  const el = node(level, text)
+  el.tabIndex = -1
+  return el
+}
+
+function list(items) {
+  const el = node('ul', undefined, 'hm-insights-list')
+  for (const item of items) {
+    const li = node('li')
+    li.append(item)
+    el.append(li)
+  }
+  return el
+}
+
+function pointCaption(entry, formatSession) {
+  if (entry.frames.length === 2) return entry.frames.map(({ date }) => dateLabel(date)).join(' → ')
+  return formatSession(entry.session)
+}
+
+function sourceName(metric) {
+  if (metric.kind === 'length') return 'Measurement'
+  return metric.source === 'self' ? 'Self-report' : 'Manual photo observation'
+}
+
+function matchingTopics(metric) {
+  return aiHistoryTopics[metric.id] ?? []
+}
+
+export function mountInsights(root, ctx) {
+  root.className = 'stack hm-insights'
+  const body = node('div', undefined, 'stack hm-insights-body')
+  const dialog = node('dialog', undefined, 'hm-insights-dialog')
+  dialog.setAttribute('aria-labelledby', 'insights-dialog-title')
+  root.append(body, dialog)
+  const dialogUrls = new Set()
+  let dialogTrigger
+  let dialogGeneration = 0
+  let data, range, journal, viewNames, sessionNames
+  let months = 12
+  let group = groups[0]
+  let metricId
+  let view
+  let visible = 6
+  let saving = false
+
+  function reload() {
+    journal = ctx.get()
+    data = insightsData(journal)
+    const end = ctx.demo && data.sessions.length ? data.sessions.at(-1).date : today()
+    range = insightsRange(data, end, months)
+    viewNames = labels(journal)
+    sessionNames = new Map()
+    const totals = new Map()
+    const seen = new Map()
+    for (const { date } of data.sessions) totals.set(date, (totals.get(date) ?? 0) + 1)
+    for (const { id, date } of data.sessions) {
+      const count = (seen.get(date) ?? 0) + 1
+      seen.set(date, count)
+      sessionNames.set(id, dateLabel(date) + (totals.get(date) > 1 ? ' · Check-in ' + count : ''))
+    }
+  }
+
+  const viewName = id => id ? viewNames[id] ?? id : 'Overall'
+  const sessionName = session => sessionNames.get(session.id) ?? dateLabel(session.date)
+  const frameName = frame => frame.archived ? dateLabel(frame.date) + ' · Earlier version' :
+    sessionNames.get(frame.sessionId) ?? dateLabel(frame.date)
+  const evidenceFor = report => report.photoIds.map(id => data.photos.get(id)).filter(Boolean)
+
+  function focusKey(key) {
+    const target = [...root.querySelectorAll('[data-insights-focus]')].find(el => el.dataset.insightsFocus === key)
+    const focus = target ?? body.querySelector('h1')
+    focus.focus({ preventScroll: true })
+  }
+
+  function resetDialog() {
+    for (const url of dialogUrls) URL.revokeObjectURL(url)
+    dialogUrls.clear()
+    dialog.replaceChildren()
+    dialog.classList.remove('hm-insights-dialog-wide')
+  }
+
+  dialog.addEventListener('close', () => {
+    if (dialog.open) return
+    resetDialog()
+    dialogTrigger?.focus({ preventScroll: true })
+  })
+
+  function popup(title, content, wide = false) {
+    if (!dialog.open) dialogTrigger = document.activeElement
+    const generation = ++dialogGeneration
+    resetDialog()
+    dialog.classList.toggle('hm-insights-dialog-wide', wide)
+    const titleEl = heading(title)
+    titleEl.id = 'insights-dialog-title'
+    const close = button('Close', () => dialog.close(), 'quiet')
+    dialog.append(node('div', undefined, 'hm-insights-dialog-head'))
+    dialog.firstChild.append(titleEl, close)
+    dialog.append(content)
+    if (!dialog.open) dialog.showModal()
+    titleEl.focus({ preventScroll: true })
+    return generation
+  }
+
+  async function save(mutator, message, key, onError, generation = dialogGeneration) {
+    if (saving) return
+    saving = true
+    try {
+      await ctx.update(mutator)
+      if (ctx.signal.aborted) return
+      if (dialog.open && dialogGeneration === generation) dialog.close()
+      ctx.notify(message)
+      render(key)
+    } catch (failure) {
+      if (!ctx.signal.aborted) {
+        const error = failure.code === 'VIEW_STALE' || failure.code === 'OPEN_CAPTURE'
+          ? failure.message : 'Could not save this change. Reopen the entry and try again.'
+        if (onError) onError(error)
+        else ctx.notify(error)
+      }
+    } finally {
+      saving = false
+    }
+  }
+
+  function photoFigure(frame) {
+    const figure = node('figure', undefined, 'hm-insights-photo')
+    const caption = node('figcaption')
+    caption.append(node('strong', viewName(frame.view) + ' · ' + frameName(frame)),
+      node('small', conditions[frame.condition] + (frame.photo.remote?.preview ? ' · Local preview' : '')))
+    const img = node('img')
+    img.alt = viewName(frame.view) + ' on ' + frameName(frame)
+    img.loading = 'lazy'
+    img.decoding = 'async'
+    const url = URL.createObjectURL(frame.photo.blob)
+    dialogUrls.add(url)
+    img.src = url
+    figure.append(img, caption)
+    return figure
+  }
+
+  function evidenceActions(frames) {
+    const actions = node('div', undefined, 'row')
+    if (frames.length) {
+      actions.append(button(frames.length > 1 ? 'Open in Compare' : 'Open source photo', () =>
+        ctx.go('compare', {
+          sessionIds: [...new Set(frames.map(frame => frame.sessionId))],
+          views: [...new Set(frames.map(frame => frame.view))],
+          photoIds: frames.map(frame => frame.photo.id),
+        })))
+    }
+    return actions
+  }
+
+  function showEvidence(frames, title) {
+    const content = node('div', undefined, 'stack')
+    if (frames.length) content.append(node('div', undefined, 'hm-insights-photos'), evidenceActions(frames))
+    else content.append(node('p', 'No source photo is available.'))
+    popup(title, content, true)
+    if (frames.length) content.firstChild.append(...frames.map(photoFigure))
+  }
+
+  function showEntry(entry) {
+    const metric = METRIC_BY_ID[entry.metric]
+    const paired = entry.frames.length === 2
+    const content = node('div', undefined, 'stack')
+    content.append(node('p', pointCaption(entry, sessionName) + ' · ' + viewName(entry.view)),
+      node('strong', reading(entry, paired)), node('p', entry.source +
+        (paired && metric.source === 'photo' && hasValue(entry) ? ' · ' + directionFor(metric.id) : ''), 'hint'))
+    if (entry.report) {
+      const quality = [comparabilityLabels[entry.comparability], entry.uncertainty + ' uncertainty',
+        ...entry.issues.map(issue => issues[issue] ?? issue)]
+      content.append(node('p', quality.filter(Boolean).join(' · '), 'hint'))
+      if (entry.clarifiedCondition) content.append(node('p', clarificationLabel(entry), 'hint'))
+      if (entry.report.model) content.append(node('p', entry.report.model, 'hint'))
+    }
+    if (entry.frames.length) content.append(node('div', undefined, 'hm-insights-photos'))
+    const actions = evidenceActions(entry.frames)
+    if (entry.report) actions.append(button('Read saved review', () => showReport(entry.report)))
+    else actions.append(button('Edit entry', () => editObservation(metric, entry.view, entry)))
+    content.append(actions)
+    popup(metric.name, content, entry.frames.length > 0)
+    content.querySelector('.hm-insights-photos')?.append(...entry.frames.map(photoFigure))
+  }
+
+  function confirm(title, explanation, label, action) {
+    const content = node('div', undefined, 'stack')
+    const error = node('p', '', 'problem')
+    error.setAttribute('role', 'alert')
+    const remove = button(label, async () => {
+      remove.disabled = true
+      await action(text => { error.textContent = text })
+      remove.disabled = false
+    }, 'danger')
+    content.append(node('p', explanation), error, node('div', undefined, 'row'))
+    content.lastChild.append(remove, button('Cancel', () => dialog.close()))
+    popup(title, content)
+  }
+
+  function showReport(report) {
+    const content = node('div', undefined, 'stack')
+    const frames = evidenceFor(report)
+    content.append(node('p', createdLabel(report.created) + (report.model ? ' · ' + report.model : ''), 'hint'))
+    if (frames.some(frame => frame.archived)) {
+      content.append(node('p', 'This review uses earlier photo versions. Their original dates and conditions are shown with the source photos.'))
+    }
+    content.append(node('p', report.text, 'hm-text'))
+    const actions = node('div', undefined, 'row')
+    if (frames.length) {
+      actions.append(button(frames.length > 1 ? 'Compare source photos' : 'View source photo',
+        () => ctx.go('compare', {
+          sessionIds: report.sessionIds, views: [...new Set(frames.map(frame => frame.view))],
+          photoIds: frames.map(frame => frame.photo.id),
+        })))
+    }
+    actions.append(button('Delete review', () => confirm('Delete this review?',
+      'This permanently deletes the review from this journal. Its source photos stay in the journal.',
+      'Delete review', onError => save(next => {
+        next.reports = next.reports.filter(item => item.id !== report.id)
+      }, 'Review deleted.', 'saved-reviews', onError)), 'danger'))
+    content.append(actions)
+    popup('Saved review', content)
+  }
+
+  function showHistory(frame) {
+    const content = node('div', undefined, 'stack')
+    const current = data.sessions.find(session => session.id === frame.sessionId)
+    content.append(node('p', 'Earlier versions stay linked to the reviews that used them.'), node('div', undefined, 'hm-insights-photos'))
+    const actions = node('div', undefined, 'row')
+    if (!journal.draft) actions.append(button('Capture a new check-in', () => ctx.go('capture', { view: frame.view })))
+    actions.append(button('Remove earlier photo', () => {
+      const count = data.reports.filter(report => report.photoIds.includes(frame.photo.id)).length
+      const impact = count ? ' It also deletes ' + count + (count === 1 ? ' saved review' : ' saved reviews') + ' that used it.' : ''
+      confirm('Remove earlier photo?', 'This permanently removes this photo from the journal.' + impact,
+        'Remove photo', onError => save(next => {
+          if (!removeHistoryPhoto(next, frame.sessionId, frame.photo.id)) throw Error('Earlier photo changed.')
+        }, 'Earlier photo removed.', 'photo-history', onError))
+    }, 'danger'))
+    content.append(actions)
+    popup(viewName(frame.view) + ' · Earlier photo', content, true)
+    const photos = content.querySelector('.hm-insights-photos')
+    photos.append(photoFigure(frame))
+    if (current?.photos[frame.view]) photos.append(photoFigure(data.photos.get(current.photos[frame.view].id)))
+  }
+
+  function openCaptureConflict() {
+    return Object.assign(Error('This entry has changes in Capture. Resume the check-in to finish editing.'), { code: 'OPEN_CAPTURE' })
+  }
+
+  function topicViews(metric, session) {
+    if (metric.source === 'photo') return metric.views.filter(id => session.photos[id])
+    return metric.kind === 'length' || metric.source === 'self' ? ['', ...metric.views] : []
+  }
+
+  function editObservation(metric, preferredView, entry) {
+    const eligible = [...data.sessions].reverse().filter(session => topicViews(metric, session).length)
+    if (!eligible.length) return
+    const content = node('form', undefined, 'stack')
+    const date = selectField('Check-in', eligible.map(session => [session.id, sessionName(session)]),
+      entry?.session.id ?? eligible.find(session => topicViews(metric, session).includes(preferredView))?.id ?? eligible[0].id)
+    const angle = selectField(metric.kind === 'length' ? 'Measurement area' : 'Angle', [])
+    const inputLabel = node('label', undefined, 'hm-insights-field')
+    const error = node('p', '', 'problem')
+    error.setAttribute('role', 'alert')
+    const submit = node('button', 'Save entry', 'primary')
+    submit.type = 'submit'
+    const remove = button('Remove entry', () => confirm('Remove manual entry?',
+      'This removes your value from this check-in.', 'Remove entry',
+      onError => save(changeObservation(null), 'Entry removed.', 'add-reading', onError)), 'danger')
+    let session, original, input, chosenView
+    date.select.disabled = !!entry
+    angle.select.disabled = !!entry
+    const actions = node('div', undefined, 'row')
+    actions.append(submit, remove)
+    content.append(node('p', sourceName(metric), 'hint'), control(date), control(angle), inputLabel, error, actions)
+
+    function fillAngles() {
+      session = eligible.find(item => item.id === date.select.value)
+      const options = topicViews(metric, session)
+      const selected = options.includes(preferredView) ? preferredView : options[0]
+      const next = selectField(angle.name, options.map(id => [id, viewName(id)]), selected)
+      angle.select.replaceChildren(...next.select.options)
+      angle.select.value = selected
+      angle.field.hidden = options.length === 1 && selected === ''
+      fillValue()
+    }
+
+    function fillValue() {
+      chosenView = angle.select.value
+      original = session.observations?.find(item => item.metric === metric.id && item.view === chosenView)
+      if (metric.kind === 'length') {
+        input = node('input')
+        Object.assign(input, { type: 'number', min: '0', step: 'any', inputMode: 'decimal', value: original?.value ?? '' })
+      } else {
+        input = selectField('Observation', metric.labels.map((label, i) => [String(i), label]),
+          original ? String(original.value) : '', 'Choose a description').select
+      }
+      input.required = true
+      inputLabel.replaceChildren(node('span', metric.kind === 'length' ? 'Length in centimeters' : metric.name), input)
+      remove.hidden = !original
+      error.textContent = ''
+    }
+
+    function changeObservation(value) {
+      return next => {
+        const target = next.sessions.find(item => item.id === session.id)
+        if (!target || target.date !== session.date || target.condition !== session.condition ||
+            target.photos[chosenView]?.id !== session.photos[chosenView]?.id) throw Error('Check-in changed.')
+        const draft = next.draft?.id === target.id ? next.draft : null
+        const matches = item => item.metric === metric.id && item.view === chosenView
+        if ((target.observations ?? []).find(matches)?.value !== original?.value) throw Error('Entry changed.')
+        if (draft && ((draft.observations ?? []).find(matches)?.value !== original?.value ||
+            metric.source === 'photo' && draft.photos[chosenView]?.id !== target.photos[chosenView]?.id)) {
+          throw openCaptureConflict()
+        }
+        for (const checkIn of draft ? [target, draft] : [target]) {
+          checkIn.observations = (checkIn.observations ?? []).filter(item => !matches(item))
+          if (value !== null) checkIn.observations.push({ metric: metric.id, view: chosenView, value })
+        }
+      }
+    }
+
+    date.select.addEventListener('change', fillAngles)
+    angle.select.addEventListener('change', fillValue)
+    content.addEventListener('submit', async event => {
+      event.preventDefault()
+      const value = input.value === '' ? NaN : Number(input.value)
+      if (!validObservationValue(metric, value)) {
+        error.textContent = 'Enter a valid observation.'
+        return
+      }
+      for (const field of [date.select, angle.select, input, submit, remove]) field.disabled = true
+      await save(changeObservation(value), 'Entry saved.', 'add-reading', text => { error.textContent = text })
+      date.select.disabled = angle.select.disabled = !!entry
+      input.disabled = submit.disabled = remove.disabled = false
+    })
+    fillAngles()
+    popup(metric.name, content)
+  }
+
+  function editEvent(existing, preferredType = '') {
+    if (!data.sessions.length) return
+    const content = node('form', undefined, 'stack')
+    const date = selectField('Check-in', [...data.sessions].reverse().map(session => [session.id, sessionName(session)]),
+      existing?.session.id ?? data.sessions.at(-1).id)
+    date.select.disabled = !!existing
+    const type = selectField('Event', Object.entries(EVENT_NAMES), existing?.type ?? preferredType, 'Choose an event')
+    type.select.required = true
+    const note = node('textarea')
+    Object.assign(note, { maxLength: 200, rows: 3, value: existing?.note ?? '' })
+    const noteField = node('label', undefined, 'hm-insights-field')
+    noteField.append(node('span', 'Note (optional)'), note)
+    const submit = node('button', 'Save event', 'primary')
+    const error = node('p', '', 'problem')
+    error.setAttribute('role', 'alert')
+    const actions = node('div', undefined, 'row')
+    actions.append(submit)
+    if (existing) actions.append(button('Remove event', () => confirm('Remove this event?',
+      'This removes the event and its note from the check-in.', 'Remove event',
+      onError => save(changeEvent(null), 'Event removed.', 'context-events', onError)), 'danger'))
+    content.append(control(date), control(type), noteField, error, actions)
+
+    function changeEvent(event) {
+      const snapshot = data.sessions.find(item => item.id === date.select.value)
+      return next => {
+        const session = next.sessions.find(({ id }) => id === snapshot.id)
+        if (!session || session.date !== snapshot.date) throw Error('Check-in changed.')
+        const draft = next.draft?.id === session.id ? next.draft : null
+        if (existing && !sameEvent(session.events?.[existing.index], existing)) throw Error('Event changed.')
+        if (draft && existing && !sameEvent(draft.events?.[existing.index], existing)) throw openCaptureConflict()
+        for (const checkIn of draft ? [session, draft] : [session]) {
+          checkIn.events ??= []
+          if (!existing) checkIn.events.push(event)
+          else if (event) checkIn.events.splice(existing.index, 1, event)
+          else checkIn.events.splice(existing.index, 1)
+        }
+      }
+    }
+
+    content.addEventListener('submit', async event => {
+      event.preventDefault()
+      if (!Object.hasOwn(EVENT_NAMES, type.select.value)) return
+      submit.disabled = type.select.disabled = date.select.disabled = note.disabled = true
+      const value = { type: type.select.value, note: note.value.trim() }
+      await save(changeEvent(value), 'Event saved.', 'context-events', text => { error.textContent = text })
+      submit.disabled = type.select.disabled = note.disabled = false
+      date.select.disabled = !!existing
+    })
+    popup(existing ? 'Edit event' : 'Add event', content)
+  }
+
+  function pairReview(metric, fixedView) {
+    const routine = metric.id === '33'
+    const section = node('section', undefined, 'hm-insights-pair-review')
+    section.append(heading(routine ? 'Before and after a routine' : 'Review matching dates', 'h3'))
+    const routines = range.events.filter(event => event.type === 'routine')
+    if (routine && !routines.length) {
+      section.append(node('p', 'Add a routine event to mark a point between two matching check-ins.'))
+      if (data.sessions.length) section.append(button('Add routine event', () => editEvent(null, 'routine')))
+      return section
+    }
+
+    const eventField = routine ? selectField('Routine event', routines.map((event, i) =>
+      [String(i), sessionName(event.session) + (event.note ? ' · ' + event.note : '')]), '', 'Choose an event') : null
+    const metrics = routine ? METRICS.filter(item => item.source === 'photo')
+      : matchingTopics(metric).map(id => METRIC_BY_ID[id]).filter(item => metricApplies(item, fixedView))
+    if (!metrics.length) {
+      section.append(node('p', 'Choose an angle with matching coverage, hairline or gray-hair evidence.'))
+      return section
+    }
+    const topic = selectField('Evidence topic', metrics.map(item => [item.id, item.name]), metrics[0].id)
+    const angle = routine ? selectField('Matching angle', []) : null
+    const before = selectField('Earlier check-in', [], '', 'Choose an earlier date')
+    const after = selectField('Later check-in', [], '', 'Choose a later date')
+    const controls = node('div', undefined, 'hm-insights-fields')
+    const result = node('div', undefined, 'stack hm-insights-pair-result')
+    result.setAttribute('aria-live', 'polite')
+    if (eventField) controls.append(control(eventField))
+    controls.append(control(topic))
+    if (angle) controls.append(control(angle))
+    controls.append(control(before), control(after))
+    section.append(node('p', routine
+      ? 'Choose photos from opposite sides of the event date. The comparison can show a visible difference around that date.'
+      : 'Choose the same angle on two dates to inspect the photos and any saved observations.', 'hint'), controls, result)
+
+    function currentEvent() {
+      return eventField?.select.value ? routines[Number(eventField.select.value)] : null
+    }
+
+    function resetDates() {
+      const selected = angle?.select.value ?? fixedView
+      const event = currentEvent()
+      const candidates = range.sessions.filter(session => session.photos[selected] && (!routine || event))
+      for (const [field, isEarlier] of [[before, true], [after, false]]) {
+        const dates = candidates.filter(session => !event ||
+          (isEarlier ? session.date < event.session.date : session.date > event.session.date))
+        const previous = field.select.value
+        const available = dates.map(session => [session.id, sessionName(session)])
+        const chosen = available.some(([id]) => id === previous) ? previous : ''
+        const next = selectField(field.name, available, chosen, dates.length ? 'Choose a date' : 'No matching photos')
+        field.select.replaceChildren(...next.select.options)
+        field.select.value = chosen
+        field.select.disabled = !dates.length
+      }
+      renderResult()
+    }
+
+    function renderResult() {
+      result.replaceChildren()
+      const first = data.sessions.find(({ id }) => id === before.select.value)
+      const second = data.sessions.find(({ id }) => id === after.select.value)
+      const selectedView = angle?.select.value ?? fixedView
+      const topicId = topic.select.value
+      if (!first || !second) {
+        if (routine && !currentEvent()) result.append(node('p', 'Select the routine event to find the available dates.', 'hint'))
+        else if (before.select.disabled || after.select.disabled) {
+          result.append(node('p', 'There is a gap in the matching photos in this date range.', 'hint'))
+          result.append(button(journal.draft ? 'Resume check-in' : 'Capture this angle',
+            () => ctx.go('capture', journal.draft ? {} : { view: selectedView })))
+        }
+        return
+      }
+      if (first.date >= second.date) {
+        result.append(node('p', 'Choose different dates in chronological order.', 'problem'))
+        return
+      }
+      const ids = [first.photos[selectedView].id, second.photos[selectedView].id]
+      const frames = ids.map(id => data.photos.get(id))
+      const comparable = first.condition === second.condition && first.condition !== 'unknown'
+      const manual = manualDifference(topicId, selectedView, first, second, range.entries)
+      const matchesPair = item => item.photoIds.every((id, index) => id === ids[index])
+      const ai = range.changes.find(item => item.metric === topicId && matchesPair(item))
+      const savedRoutine = routine ? range.changes.find(item => item.metric === '33' && matchesPair(item)) : null
+      const context = contextBetween(data.events, first.date, second.date, ['cut', 'color', 'routine', 'other'])
+      const clarifiedReview = [ai, savedRoutine].find(entry => entry?.clarifiedCondition)
+      if (clarifiedReview) result.append(node('p', clarificationLabel(clarifiedReview), 'hint'))
+      else if (!comparable) result.append(node('p',
+        'Recorded hair conditions differ or are missing. Check the photos before interpreting a difference.', 'hint'))
+      if (manual) result.append(node('p', 'Manual observations · ' + reading(manual.first) + ' → ' + reading(manual.second)))
+      if (ai) result.append(button('AI estimate · ' + reading(ai, true), () => showEntry(ai)))
+      if (savedRoutine) result.append(button('Saved routine estimate · ' + reading(savedRoutine, true), () => showEntry(savedRoutine)))
+      if (!manual && !ai && !savedRoutine && comparable) result.append(node('p', 'These photos have no saved assessment for this topic.', 'hint'))
+      if (context.length) result.append(node('p', 'Events in this interval · ' +
+        context.map(event => EVENT_NAMES[event.type] + ' (' + dateLabel(event.session.date) + ')').join(', '), 'hint'))
+      if (routine) result.append(node('p', 'Other changes may have happened in the same interval. The photos alone cannot establish a cause.', 'hint'))
+      const actions = node('div', undefined, 'row')
+      actions.append(button('Compare source photos', () => showEvidence(frames, 'Source photos')),
+        button('Prepare AI review', () => ctx.go('ai', { sessionIds: [first.id, second.id],
+          views: [selectedView], metrics: [topicId], baselineId: first.id })))
+      result.append(actions)
+    }
+
+    function resetAngle() {
+      if (angle) {
+        const options = availableViews(METRIC_BY_ID[topic.select.value])
+        const previous = angle.select.value
+        const selected = options.includes(previous) ? previous : options[0]
+        const next = selectField(angle.name, options.map(id => [id, viewName(id)]), selected)
+        angle.select.replaceChildren(...next.select.options)
+        angle.select.value = selected
+      }
+      resetDates()
+    }
+
+    eventField?.select.addEventListener('change', resetDates)
+    angle?.select.addEventListener('change', resetDates)
+    topic.select.addEventListener('change', resetAngle)
+    before.select.addEventListener('change', renderResult)
+    after.select.addEventListener('change', renderResult)
+    resetAngle()
+    return section
+  }
+
+  function trendRows(metric, points, paired = false, scale = 0) {
+    const el = node('ul', undefined, 'hm-insights-trend')
+    for (const entry of points) {
+      const row = node('li')
+      const topic = METRIC_BY_ID[entry.metric]
+      const title = node('span', pointCaption(entry, sessionName), 'hm-insights-point-date')
+      const description = node('span', reading(entry, paired), 'hm-insights-point-value')
+      const condition = !paired && topic.source === 'photo' && entry.frames[0] ? ' · ' + conditions[entry.frames[0].condition] : ''
+      const direction = paired && topic.source === 'photo' && hasValue(entry) ? ' · ' + directionFor(topic.id) : ''
+      const clarification = entry.clarifiedCondition ? ' · ' + conditions[entry.clarifiedCondition] + ' clarified' : ''
+      const source = node('span', entry.source + condition + direction + clarification, 'hm-insights-point-source')
+      const tile = button('', () => showEntry(entry), 'hm-insights-point')
+      tile.append(title, description, source)
+      if (hasValue(entry) && !paired && (metric.kind === 'ordinal' || metric.kind === 'length')) {
+        const track = node('span', undefined, 'hm-insights-track')
+        track.setAttribute('aria-hidden', 'true')
+        if (metric.kind === 'length') {
+          track.classList.add('hm-insights-length-track')
+          const marker = node('span', undefined, 'hm-insights-length-fill')
+          marker.style.setProperty('--length', (scale ? entry.value / scale * 100 : 0) + '%')
+          track.append(marker)
+        } else {
+          for (let step = 0; step < 5; step++) {
+            const tick = node('span', undefined, 'hm-insights-tick')
+            if (step === entry.value) tick.classList.add(entry.report ? 'hm-insights-ai-dot' : 'hm-insights-manual-dot')
+            track.append(tick)
+          }
+        }
+        tile.append(track)
+      }
+      row.append(tile)
+      el.append(row)
+    }
+    return el
+  }
+
+  function observationsPanel(metric, selectedView) {
+    const paired = metric.kind === 'change'
+    const allChanges = range.changes.filter(item => item.metric === metric.id ||
+      paired && matchingTopics(metric).includes(item.metric))
+    const points = (paired ? allChanges : range.entries.filter(item => item.metric === metric.id))
+      .filter(item => item.view === selectedView).reverse()
+    const chosen = points.slice(0, visible)
+    const scale = metric.kind === 'length' ? points.reduce((max, item) => Math.max(max, item.value), 0) : 0
+    const section = node('section', undefined, 'hm-insights-series')
+    if (points.length) {
+      section.append(heading(paired ? 'Saved comparisons' : 'Recorded observations', 'h3'))
+      if (metric.kind === 'ordinal' || paired) {
+        section.append(node('p', paired
+          ? 'Each row compares two exact photos for its named topic.'
+          : 'Dots mark descriptive levels. Select a row to see what was recorded.', 'hint'))
+      }
+      if (metric.kind === 'length' && scale > 0) {
+        section.append(node('p', 'Measurement bars start at 0 cm and share the same scale.', 'hint'))
+      }
+      section.append(trendRows(metric, chosen, paired, scale))
+      if (chosen.length < points.length) section.append(button('Show older entries', () => {
+        visible += 6
+        render('older-entries')
+      }, undefined, 'older-entries'))
+    } else section.append(node('p', paired
+      ? 'No saved comparisons for this angle in the selected period.'
+      : 'No observations recorded for this selection.'))
+
+    if (!paired) {
+      const photoCount = selectedView ? range.sessions.filter(session => session.photos[selectedView]).length : 0
+      const recorded = new Set(points.filter(hasValue).map(point => point.session.id)).size
+      const dateCount = new Set(points.filter(hasValue).map(point => point.session.date)).size
+      const usablePairs = allChanges.filter(item => item.view === selectedView)
+      const coverage = [recorded + ' of ' + range.sessions.length + ' check-ins with an observation']
+      if (metric.source === 'photo') coverage.push(photoCount + ' with this angle')
+      if (dateCount < 2) coverage.push('Record on two different dates to see a trend')
+      section.append(node('p', coverage.join(' · '), 'hint'))
+      if (usablePairs.length) {
+        section.append(details('Saved AI comparisons (' + usablePairs.length + ')',
+          trendRows(metric, [...usablePairs].reverse(), true)))
+      }
+    }
+    if (metric.kind === 'length') {
+      const interval = latestLengthInterval(range.entries, data.events, selectedView)
+      const settings = 'Use the same section of hair and measuring method across dates.'
+      section.append(node('p', settings, 'hint'))
+      if (interval) {
+        const { first, second, difference, cuts } = interval
+        const dateSpan = dateLabel(first.session.date) + ' → ' + dateLabel(second.session.date)
+        const change = (difference > 0 ? '+' : '') + difference.toLocaleString('en', { maximumSignificantDigits: 12 }) + ' cm'
+        section.append(node('p', dateSpan + ' · ' + change + ' in measured length' +
+          (cuts.length ? ' · Haircut recorded in this interval' : '')))
+      }
+    }
+    return section
+  }
+
+  function availableViews(metric) {
+    if (metric.source === 'self' || metric.kind === 'length') return ['', ...metric.views]
+    const custom = Object.keys(viewNames).filter(id => id.startsWith('custom-'))
+    return [...metric.views, ...custom]
+  }
+
+  function detailPanel(metric, favorite) {
+    const section = node('section', undefined, 'panel stack hm-insights-detail')
+    const header = node('div', undefined, 'hm-insights-heading')
+    const title = heading(metric.name)
+    title.dataset.insightsFocus = 'metric-detail'
+    const star = button(favorite ? '★ Favorited' : '☆ Favorite', async () => {
+      if (saving) return
+      star.disabled = true
+      await save(next => {
+        const ids = next.prefs.favorites ?? []
+        next.prefs.favorites = ids.includes(metric.id) ? ids.filter(id => id !== metric.id) : [...ids, metric.id]
+      }, favorite ? 'Removed from favorites.' : 'Added to favorites.', 'favorite')
+      star.disabled = false
+    }, undefined, 'favorite')
+    star.setAttribute('aria-pressed', String(favorite))
+    header.append(title, star)
+    section.append(header)
+
+    if (metric.id === '33') {
+      section.append(pairReview(metric))
+      return section
+    }
+
+    const views = availableViews(metric)
+    if (!views.includes(view)) {
+      const evidence = [...range.entries, ...range.changes]
+        .filter(item => views.includes(item.view) && (item.metric === metric.id || matchingTopics(metric).includes(item.metric)))
+      const first = evidence.find(hasValue) ?? evidence[0]
+      view = first?.view ?? views.find(id => range.sessions.some(session => session.photos[id])) ?? views[0]
+    }
+    if (views.length > 1) {
+      const field = selectField(metric.kind === 'length' ? 'Measurement area' : 'Angle',
+        views.map(id => [id, viewName(id)]), view)
+      field.select.dataset.insightsFocus = 'view'
+      field.select.addEventListener('change', () => {
+        view = field.select.value
+        visible = 6
+        render('view')
+      })
+      section.append(control(field))
+    }
+
+    section.append(observationsPanel(metric, view))
+    if (metric.kind === 'change') {
+      section.append(pairReview(metric, view))
+    } else {
+      const actions = node('div', undefined, 'row hm-insights-detail-actions')
+      const manualAvailable = data.sessions.some(session => topicViews(metric, session).includes(view))
+      if (manualAvailable) actions.append(button('Add entry', () => editObservation(metric, view), 'primary', 'add-reading'))
+      if (metric.source === 'photo') {
+        const withAngle = range.sessions.filter(session => session.photos[view])
+        if (withAngle.length) {
+          const latest = withAngle.at(-1)
+          actions.append(button('Review ' + dateLabel(latest.date) + ' with AI', () => ctx.go('ai', {
+            sessionIds: [latest.id], views: [view], metrics: [metric.id],
+          })))
+          if (!journal.draft && latest.date === today()) {
+            actions.append(button('Retake ' + viewName(view), () => ctx.go('capture',
+              latest.date === today() ? { editId: latest.id, view } : { view }), 'quiet'))
+          }
+        }
+      }
+      if (!manualAvailable || metric.source === 'photo') {
+        const focused = metric.source === 'photo' && !journal.draft
+        const label = journal.draft ? 'Resume check-in' :
+          focused ? 'Capture ' + viewName(view) + ' in a new check-in' : 'Capture a check-in'
+        actions.append(button(label, () => ctx.go('capture', focused ? { view } : {})))
+      }
+      section.append(actions)
+    }
+    return section
+  }
+
+  function selectTopic(id, angle) {
+    metricId = id
+    group = METRIC_BY_ID[id].group
+    view = angle
+    visible = 6
+    render('metric-detail', true)
+  }
+
+  function previews() {
+    const grid = node('div', undefined, 'hm-insights-overview')
+    const favorite = node('section', undefined, 'panel hm-insights-summary')
+    const recent = node('section', undefined, 'panel hm-insights-summary')
+    favorite.append(heading('Favorites'))
+    recent.append(heading('Recent changes'))
+    const favoriteIds = journal.prefs.favorites ?? []
+    if (!favoriteIds.length) favorite.append(node('p', 'Favorite a topic for quick access.', 'hint'))
+    else favorite.append(list(favoriteIds.map(id =>
+      button(METRIC_BY_ID[id].name, () => selectTopic(id), 'hm-insights-link'))))
+    const changes = range.changes.filter(item => hasValue(item) && item.value !== 2).map(item => ({
+      date: item.session.date,
+      link() {
+        const link = button('', () => showEntry(item), 'hm-insights-link')
+        link.append(node('strong', METRIC_BY_ID[item.metric].name),
+          node('small', reading(item, true) + ' · ' + viewName(item.view) + ' · ' + item.source + ' · ' + dateLabel(item.session.date)))
+        return link
+      },
+    }))
+    for (const area of new Set(range.entries.filter(item => item.metric === '32').map(item => item.view))) {
+      const interval = latestLengthInterval(range.entries, data.events, area)
+      if (!interval?.difference) continue
+      const { first, second, cuts } = interval
+      changes.push({
+        date: second.session.date,
+        link() {
+          const link = button('', () => selectTopic('32', area), 'hm-insights-link')
+          link.append(node('strong', 'Measured hair length'),
+            node('small', reading(first) + ' → ' + reading(second) + ' · ' + dateLabel(second.session.date) +
+              (cuts.length ? ' · Haircut in interval' : '')))
+          return link
+        },
+      })
+    }
+    changes.sort((a, b) => b.date.localeCompare(a.date))
+    if (!changes.length) recent.append(node('p', 'Saved comparisons and repeat measurements appear here.', 'hint'))
+    else recent.append(list(changes.slice(0, 3).map(item => item.link())))
+    grid.append(favorite, recent)
+    return grid
+  }
+
+  function topicBrowser() {
+    const browser = node('section', undefined, 'panel hm-insights-topics')
+    const title = heading('Browse topics')
+    const controls = node('div', undefined, 'row hm-insights-groups')
+    controls.setAttribute('aria-label', 'Observation groups')
+    controls.setAttribute('role', 'group')
+    for (const name of groups) {
+      const tab = button(name, () => {
+        group = name
+        metricId = undefined
+        render('group-' + name)
+      }, undefined, 'group-' + name)
+      tab.setAttribute('aria-pressed', String(group === name))
+      controls.append(tab)
+    }
+    const topics = list(METRICS.filter(metric => metric.group === group).map(metric => {
+      const link = button(metric.name, () => selectTopic(metric.id), 'hm-insights-link')
+      if (metricId === metric.id) link.setAttribute('aria-current', 'true')
+      return link
+    }))
+    topics.classList.add('hm-insights-topic-list')
+    browser.append(title, controls, topics)
+    return browser
+  }
+
+  function journalExtras() {
+    const extras = node('div', undefined, 'stack')
+    const events = details('Context events' + (range.events.length ? ' (' + range.events.length + ')' : ''))
+    const reports = details('Saved reviews' + (data.reports.length ? ' (' + data.reports.length + ')' : ''))
+    const history = details('Earlier photos' + (data.history.length ? ' (' + data.history.length + ')' : ''))
+    events.firstChild.dataset.insightsFocus = 'context-events'
+    reports.firstChild.dataset.insightsFocus = 'saved-reviews'
+    history.firstChild.dataset.insightsFocus = 'photo-history'
+    if (range.events.length) events.append(list([...range.events].reverse().map(event => {
+      const link = button('', () => editEvent(event), 'hm-insights-link')
+      link.append(node('strong', EVENT_NAMES[event.type] + ' · ' + sessionName(event.session)))
+      if (event.note) link.append(node('small', event.note))
+      return link
+    })))
+    else events.append(node('p', 'No events in this date range.'))
+    events.append(data.sessions.length ? button('Add event', () => editEvent(null))
+      : button('Capture a check-in', () => ctx.go('capture')))
+    if (data.reports.length) reports.append(list(data.reports.map(report => {
+      const link = button('', () => showReport(report), 'hm-insights-link')
+      link.append(node('strong', 'Review saved ' + createdLabel(report.created)),
+        node('small', report.photoIds.length + (report.photoIds.length === 1 ? ' photo' : ' photos') +
+          (evidenceFor(report).some(frame => frame.archived) ? ' · Earlier photo versions' : '')))
+      return link
+    })))
+    else reports.append(node('p', 'No saved reviews yet.'))
+    if (data.history.length) history.append(list(data.history.map(frame =>
+      button(viewName(frame.view) + ' · ' + dateLabel(frame.date), () => showHistory(frame), 'hm-insights-link'))))
+    else history.append(node('p', 'No earlier photo versions.'))
+    extras.append(events, reports, history)
+    return extras
+  }
+
+  function render(key, scroll = false) {
+    const opened = [...body.querySelectorAll('.hm-insights-disclosure[open] > summary[data-insights-focus]')]
+      .map(el => el.dataset.insightsFocus)
+    reload()
+    const header = node('div', undefined, 'hm-insights-heading')
+    const title = heading('Insights', 'h1')
+    header.append(title, button('New AI review', () => ctx.go('ai'), 'primary'))
+    const rangeBar = node('div', undefined, 'hm-insights-filter')
+    const rangeButtons = node('div', undefined, 'hm-insights-range')
+    rangeButtons.setAttribute('role', 'group')
+    rangeButtons.setAttribute('aria-label', 'Trend date range')
+    for (const [span, label] of ranges) {
+      const filter = button(label, () => {
+        months = span
+        visible = 6
+        render('range-' + span)
+      }, undefined, 'range-' + span)
+      filter.setAttribute('aria-pressed', String(months === span))
+      rangeButtons.append(filter)
+    }
+    rangeBar.append(rangeButtons, node('p', range.sessions.length +
+      (range.sessions.length === 1 ? ' check-in' : ' check-ins') + ' in range', 'hint'))
+    body.replaceChildren(header, rangeBar, previews(), topicBrowser())
+    if (metricId) body.append(detailPanel(METRIC_BY_ID[metricId], journal.prefs.favorites?.includes(metricId) ?? false))
+    body.append(journalExtras())
+    for (const el of body.querySelectorAll('summary[data-insights-focus]')) {
+      if (opened.includes(el.dataset.insightsFocus) || key === el.dataset.insightsFocus) el.parentElement.open = true
+    }
+    if (key) focusKey(key)
+    if (scroll) body.querySelector('.hm-insights-detail')?.scrollIntoView({ block: 'start' })
+  }
+
+  render()
+  return () => {
+    dialogTrigger = undefined
+    if (dialog.open) dialog.close()
+    resetDialog()
+  }
+}

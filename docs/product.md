@@ -24,7 +24,9 @@ The four-view default is a product hypothesis. Test whether users can reproduce 
 
 ### Repeatability
 
-Offer a translucent previous frame with adjustable opacity, a pinned baseline or no overlay. Show framing guides, a 3 or 5 second timer, optional short bursts and single-angle retakes. Keep an import fallback if camera permission is denied. Check blur, exposure, glare, orientation, scale, framing and occlusion on device. Show one useful correction at a time. Allow saving imperfect shots.
+Capture uses an instant shutter with an import fallback. Each built-in angle includes a placement diagram, and the current placement diagram stays available below the shutter as the camera advances. The camera offers framing guides and an adjustable overlay from the previous matching check-in, pinned baseline or photo being replaced. Use zero opacity to hide the reference. Once a photo is saved to the draft, Capture moves to the next unfilled angle. Review or undo the last shot, or select any angle to retake it. Local checks can suggest better light, a focus check or a check of an unusually narrow frame. Check the target area against the guide. You can save any usable frame.
+
+AI Guided Capture matches selected tracking goals to the standard angles in the observation catalog. It suggests a template on the device without sending photos or making an AI request. A retake keeps the previous saved photo with its original date, condition and linked reports. Replacing or removing a photo clears its manual photo observations when you save. Undo restores both the photo and its observations before saving. Removing a photo or changing the recorded date or condition can remove affected reports. Capture a new check-in for a historical retake so both dates stay visible.
 
 Prefer dry hair, similar time since washing, the same light, lens, distance, head tilt, part and styling. Reuse optional context with explicit confirmation of variable conditions. Record dry/damp/wet, wash interval, light, product, part and recent cut. A changed haircut or wet hair can expose more scalp. Flag differences before interpretation. Offer an optional monthly reminder, quick weekly notes and 3, 6 and 12 month comparisons. These are usability defaults, with no medical schedule implied.
 
@@ -56,9 +58,9 @@ Example outcome for fictional images. January and July show a similar crown outl
 
 ## Context without a daily questionnaire
 
-Offer optional relative shedding (much less, less, usual, more, much more), wash-day and brushing observations, days since washing, optional counts or separate shed-hair photos, length, ponytail circumference, short hairs, breakage, itch, tenderness and burning. Keep unreported values unknown. Never infer shedding from a single headshot.
+Capture can record curl pattern, hair dryness, dandruff concern, scalp oiliness, scalp dryness and measured hair length in centimeters. Add a haircut, color, routine change or other event with an optional note. These fields are optional and save with the draft. Repeat a length measurement on the same section of hair.
 
-Mark cuts, color, perms, new products, routines, medications, procedures or transplants on the timeline. Allow optional personal context such as illness, stress, sleep, major weight or dietary changes and postpartum events. Default all sensitive context to excluded from AI. Keep this journal independent from Menumoir. Compare before and after an event without assigning cause.
+Possible later context includes shedding, wash and brushing observations, ponytail circumference, breakage and scalp symptoms. Keep unreported values unknown. Never infer shedding from a single headshot. Keep sensitive context out of AI by default. Compare before and after an event without assigning cause.
 
 A sudden patch, unusual rapid shedding, marked pain, burning, swelling or pus warrants timely professional assessment. Give plain guidance without waiting for an AI scan. See the [AAD symptom guide](https://www.aad.org/public/diseases/hair-loss/insider/begin). No diagnosis, treatment selection or medication changes.
 

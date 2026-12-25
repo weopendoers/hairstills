@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import { mountCapture } from "../src/capture.mjs"
 import { emptyJournal, uid } from "../src/shared.mjs"
+import { validate } from "../src/vault.mjs"
 
 class TestNode extends EventTarget {
   constructor(tag) {
@@ -42,18 +43,19 @@ class TestNode extends EventTarget {
 }
 
 function checkIn() {
-  const photo = { id: uid(), blob: new Blob(["fictional"], { type: "image/jpeg" }) }
+  const photo = () => ({ id: uid(), blob: new Blob(["fictional"], { type: "image/jpeg" }) })
   return {
     id: uid(), date: "2026-04-12", created: 1, condition: "unknown",
-    notes: "", photos: { front: photo, top: photo }
+    notes: "", photos: { front: photo(), top: photo() }
   }
 }
 
-function fixture(context, initial = emptyJournal(), demo = false) {
+function fixture(context, initial = emptyJournal(), demo = false, options = {}) {
   let journal = initial
   let beforeLeave
   const updates = []
   const destinations = []
+  const navigation = []
   const root = new TestNode("root")
   const document = new TestNode("document")
   document.createElement = tag => new TestNode(tag)
@@ -61,10 +63,14 @@ function fixture(context, initial = emptyJournal(), demo = false) {
   globalThis.document = document
   const cleanup = mountCapture(root, {
     demo,
+    options,
     get: () => journal,
     beforeLeave: handler => { beforeLeave = handler },
-    go: async page => {
-      if (await beforeLeave()) destinations.push(page)
+    go: async (page, options) => {
+      if (await beforeLeave()) {
+        destinations.push(page)
+        navigation.push({ page, options })
+      }
     },
     notify: () => {},
     update: (mutate, options) => new Promise((resolve, reject) => {
@@ -74,6 +80,7 @@ function fixture(context, initial = emptyJournal(), demo = false) {
         commit() {
           const next = structuredClone(journal)
           mutate(next)
+          validate(next)
           journal = next
           resolve()
         }
@@ -86,7 +93,7 @@ function fixture(context, initial = emptyJournal(), demo = false) {
     else delete globalThis.document
   })
   return {
-    updates, destinations, root, document,
+    updates, destinations, navigation, root, document,
     journal: () => journal,
     leave: () => beforeLeave(),
     enterNotes(value) {
@@ -94,7 +101,8 @@ function fixture(context, initial = emptyJournal(), demo = false) {
       notes.value = value
       notes.dispatchEvent(new Event("input"))
     },
-    button: label => root.querySelectorAll("button").find(button => button.textContent === label)
+    button: label => root.querySelectorAll("button").find(button => button.textContent === label),
+    activeAngle: () => root.querySelectorAll("button").find(button => button.getAttribute("aria-pressed") === "true")?.dataset.view
   }
 }
 
@@ -206,6 +214,7 @@ test("navigation waits for a library photo to finish decoding and saving", async
     return bitmap.promise
   })
 
+  app.button("Choose photo").click()
   const picker = app.root.querySelectorAll("input").find(input => input.type === "file")
   picker.files = [file]
   picker.dispatchEvent(new Event("change"))
@@ -250,4 +259,170 @@ test("successful save and discard let the guard leave without resurrecting a dra
       assert.equal(app.journal().sessions.length, action === "save" ? 1 : 0)
     })
   }
+})
+
+test("the shutter saves immediately, waits before advancing, and can undo and retake the last angle", async context => {
+  const journal = emptyJournal()
+  journal.sessions.push(checkIn())
+  const app = fixture(context, journal, true)
+  mockLibraryCodec(context, app, async () => ({ width: 720, height: 540, close() {} }))
+
+  app.button("Try camera").click()
+  const shutter = app.button("Take photo")
+  assert.equal(app.document.focused, shutter)
+  const guide = app.root.querySelectorAll("details").find(item => item.firstElementChild.textContent === "Front guide")
+  assert.ok(guide)
+  const camera = app.root.querySelectorAll("div").find(node => node.children.includes(guide))
+  const controls = camera.children.find(node => node.children.includes(shutter))
+  assert.ok(controls)
+  assert.ok(camera.children.indexOf(controls) < camera.children.indexOf(guide))
+  assert.match(guide.querySelector("img").src, /front\.svg$/)
+  guide.open = true
+  shutter.click()
+  await tick()
+  assert.equal(app.activeAngle(), "front")
+  assert.equal(guide.firstElementChild.textContent, "Front guide")
+  assert.equal(app.updates.length, 1)
+  app.updates[0].commit()
+  await tick()
+  assert.equal(app.activeAngle(), "top")
+  assert.equal(app.button("Take photo"), shutter)
+  assert.equal(guide.open, true)
+  assert.equal(guide.firstElementChild.textContent, "Top guide")
+  assert.match(guide.querySelector("img").src, /top\.svg$/)
+  assert.match(guide.querySelector("p").textContent, /directly above/)
+  assert.equal(app.document.focused, shutter)
+
+  app.button("Review Front").click()
+  assert.equal(app.activeAngle(), "front")
+  assert.ok(app.button("Add sample photo"))
+  assert.ok(!app.root.querySelectorAll("details").includes(guide))
+  app.button("Undo").click()
+  app.updates[1].commit()
+  await tick()
+  assert.equal(app.activeAngle(), "front")
+  assert.deepEqual(app.journal().draft.photos, {})
+})
+
+test("failed shot persistence keeps the current angle until a successful retry", async context => {
+  const journal = emptyJournal()
+  journal.sessions.push(checkIn())
+  const app = fixture(context, journal, true)
+  mockLibraryCodec(context, app, async () => ({ width: 720, height: 540, close() {} }))
+  app.button("Add sample photo").click()
+  await tick()
+  app.updates[0].reject(new DOMException("Full", "QuotaExceededError"))
+  await tick()
+  assert.equal(app.activeAngle(), "front")
+  assert.equal(app.journal().draft, null)
+  const retry = app.button("Retry draft save")
+  assert.equal(app.document.focused, retry)
+  retry.click()
+  app.updates[1].commit()
+  await tick()
+  assert.equal(app.activeAngle(), "top")
+  assert.ok(app.journal().draft.photos.front)
+})
+
+test("guided capture applies the angles for the selected local metrics", async context => {
+  const app = fixture(context)
+  const goals = app.root.querySelectorAll("input").filter(input => input.type === "checkbox")
+  for (const id of ["04", "08"]) {
+    const goal = goals.find(input => input.value === id)
+    goal.checked = true
+    goal.dispatchEvent(new Event("change"))
+  }
+  app.button("Use angles as a template").click()
+  assert.equal(app.activeAngle(), "left-temple")
+  app.updates[0].commit()
+  assert.equal(await app.leave(), true)
+  assert.deepEqual(app.journal().prefs.views, ["left-temple", "right-temple", "part"])
+  assert.deepEqual(app.journal().draft.photos, {})
+})
+
+test("optional observations and events use the journal format and survive an interrupted capture", async context => {
+  const app = fixture(context)
+  const curl = app.root.querySelectorAll("label").find(label => label.firstElementChild.textContent === "Curl pattern")
+  const curlControl = curl.querySelector("select")
+  curlControl.value = "0"
+  curlControl.dispatchEvent(new Event("change"))
+  const length = app.root.querySelectorAll("input").find(input => input.type === "number")
+  length.value = "13.75"
+  length.dispatchEvent(new Event("input"))
+  const eventChoice = app.root.querySelectorAll("label").find(label => label.firstElementChild.textContent === "Add event")
+    .querySelector("select")
+  eventChoice.value = "cut"
+  eventChoice.dispatchEvent(new Event("change"))
+  app.updates[0].commit()
+  await tick()
+  const note = app.root.querySelectorAll("label").find(label => label.firstElementChild.textContent === "Event note (optional)")
+    .querySelector("input")
+  note.value = "Fictional haircut"
+  note.dispatchEvent(new Event("input"))
+  const leaving = app.leave()
+  app.updates[1].commit()
+  assert.equal(await leaving, true)
+  assert.deepEqual(app.journal().draft.observations, [
+    { metric: "12", view: "", value: 0 },
+    { metric: "32", view: "", value: 13.75 }
+  ])
+  assert.deepEqual(app.journal().draft.events, [{ type: "cut", note: "Fictional haircut" }])
+})
+
+test("a targeted capture opens the requested angle and returns to AI with the newly saved check-in", async context => {
+  const journal = emptyJournal()
+  const previous = checkIn()
+  journal.sessions.push(previous)
+  const options = {
+    view: "top",
+    returnToAI: { sessionIds: [previous.id], views: ["top"], metrics: ["01"], baselineId: previous.id }
+  }
+  const app = fixture(context, journal, true, options)
+  mockLibraryCodec(context, app, async () => ({ width: 720, height: 540, close() {} }))
+  assert.equal(app.activeAngle(), "top")
+  app.button("Add sample photo").click()
+  await tick()
+  app.updates[0].commit()
+  await tick()
+  assert.equal(app.activeAngle(), "top")
+  const id = app.journal().draft.id
+  app.root.querySelector("form").dispatchEvent(new Event("submit", { cancelable: true }))
+  app.updates[1].commit()
+  await tick()
+  assert.equal(app.journal().draft, null)
+  assert.deepEqual(app.journal().prefs.views, journal.prefs.views)
+  assert.deepEqual(app.navigation, [{
+    page: "ai", options: { ...options.returnToAI, sessionIds: [previous.id, id] }
+  }])
+})
+
+test("the retake notice explains manual observation removal and undo restores the exact reading", async context => {
+  const journal = emptyJournal()
+  const original = checkIn()
+  original.observations = [
+    { metric: "01", view: "top", value: 0 },
+    { metric: "12", view: "", value: 3 }
+  ]
+  journal.sessions.push(original)
+  const app = fixture(context, journal, true, { editId: original.id, view: "top" })
+  mockLibraryCodec(context, app, async () => ({ width: 720, height: 540, close() {} }))
+
+  const notice = app.root.querySelectorAll("p").find(node => node.textContent.includes("clears its manual observations"))
+  assert.equal(notice?.hidden, false)
+  app.button("Add sample photo").click()
+  await tick()
+  app.updates[0].commit()
+  await tick()
+  const persisted = app.journal()
+  assert.notEqual(persisted.draft.photos.top.id, original.photos.top.id)
+  assert.deepEqual(persisted.draft.observations, [original.observations[1]])
+  assert.deepEqual(persisted.sessions[0].observations, original.observations)
+  assert.ok(app.root.querySelectorAll("p").some(node => node.textContent.includes("clears 1 manual observation")))
+
+  app.button("Undo").click()
+  app.updates[1].commit()
+  await tick()
+  assert.equal(app.journal().draft.photos.top.id, original.photos.top.id)
+  assert.deepEqual(app.journal().draft.observations, [...original.observations].reverse())
+  assert.equal(notice.hidden, false)
 })

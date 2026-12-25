@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mountSync } from '../src/sync.mjs';
+import { mountGoogleStart, mountSync } from '../src/sync.mjs';
 import { connectWindow, loadGoogle, signIn } from '../src/google.mjs';
 import { mountDrive } from '../src/drive.mjs';
 import { emptyJournal } from '../src/shared.mjs';
@@ -50,7 +50,7 @@ class Element {
     }
   }
 
-  replaceChildren() { this.children = []; }
+  replaceChildren(...children) { this.children = []; this.append(...children); }
   setAttribute() {}
   removeAttribute(attribute) { delete this[attribute]; }
   addEventListener(event, handler) { this.events.set(event, handler); }
@@ -182,7 +182,7 @@ test('enabling sign-in loads GIS, signing in checks the account, and only a sepa
   mockGlobal(t, 'fetch', async url => {
     requests.push(String(url));
     if (String(url).includes('/about?')) {
-      return Response.json({ user: { emailAddress: 'fictional@example.invalid' } });
+      return Response.json({ user: { emailAddress: 'fictional@example.invalid', permissionId: 'fictional-account' } });
     }
     return Response.json({files:[]});
   });
@@ -222,4 +222,87 @@ test('enabling sign-in loads GIS, signing in checks the account, and only a sepa
   assert.equal(drive.connection, null);
   assert.doesNotMatch(text(root), /fictional@example[.]invalid/);
   assert.equal(button(root, 'Upload 1 photo'), undefined);
+});
+
+test('Google onboarding creates or restores a linked journal with consent in the password form', async t => {
+  const { root } = rootAndHead();
+  mockGlobal(t, 'document', { createElement: tag => new Element(tag) });
+  const account = { email: 'fictional@example.invalid', accountId: 'permission-id',
+    token: 'fictional-token', expires: Date.now() + 10000 };
+  const vault = { journal: emptyJournal(), journalId: 'a'.repeat(32), revision: 'fictional-revision', close() {} };
+  const version = { id: 'fixture-version', journalId: vault.journalId, revision: vault.revision, parents: [],
+    created: Date.UTC(2026, 11, 2) };
+  for (const fresh of [true, false]) {
+    const pending = new AbortController();
+    let opened, optIn, providerCalls = 0;
+    const done = new Promise(resolve => { opened = resolve; });
+    const api = {
+      async listJournals() { return fresh ? [] : [version]; },
+      async downloadJournal(row) {
+        assert.equal(row.id, version.id);
+        return new Blob(['fictional encrypted journal'], { type: 'application/octet-stream' });
+      },
+    };
+    const cleanup = mountGoogleStart(root, {
+      signal: pending.signal, client: 'fictional-client', onBack() {},
+      authorize: async () => { providerCalls++; return account; },
+      connect: token => { assert.equal(token, account.token); return api; },
+      getCheckpoint: id => {
+        assert.equal(id, vault.journalId);
+        return { read: async () => null, write: async (_, value) => { optIn = value; } };
+      },
+      async createVault(password) {
+        assert.ok(fresh);
+        assert.equal(password, 'fictional password');
+        return vault;
+      },
+      async restoreVault(blob, password) {
+        assert.ok(!fresh);
+        assert.equal(password, 'fictional password');
+        assert.equal(await blob.text(), 'fictional encrypted journal');
+        return vault;
+      },
+      onOpen: (...args) => opened(args),
+    });
+    assert.equal(providerCalls, 0);
+    await activate(button(root, 'Choose Google account'));
+    await new Promise(setImmediate);
+    assert.match(text(root), /fictional@example\.invalid/);
+    assert.match(text(root), /turns on encrypted sync/);
+    assert.ok(button(root, fresh ? 'Create and sync journal' : 'Restore and sync journal'));
+    for (const input of walk(root).filter(element => element.type === 'password')) input.value = 'fictional password';
+    walk(root).find(element => element.tagName === 'form').onsubmit({ preventDefault() {} });
+    assert.deepEqual(await done, [vault, account]);
+    assert.equal(optIn.enabled, true);
+    assert.equal(optIn.head, fresh ? null : version.id);
+    assert.equal(optIn.accountId, account.accountId);
+    assert.ok(!JSON.stringify(optIn).includes(account.token));
+    cleanup();
+  }
+});
+
+test('replacing a full photo requires a per-photo confirmation with cross-device and backup disclosure', async t => {
+  const { root } = rootAndHead();
+  mockGlobal(t, 'document', { createElement: tag => new Element(tag) });
+  const journal = emptyJournal();
+  const photo = { id: 'fictional-photo', blob: new Blob(['fictional'], { type: 'image/jpeg' }) };
+  const session = { id: 'fictional-session', date: '2026-11-10', created: Date.UTC(2026, 10, 10),
+    condition: 'dry', notes: '', photos: { front: photo } };
+  journal.sessions.push(session);
+  const row = { photoId: photo.id, sessionId: session.id, date: session.date, created: session.created,
+    viewId: 'front', size: photo.blob.size, edge: 2000, fileId: 'fictional-file' };
+  const controller = new AbortController();
+  const drive = { connection: { token: 'fictional-token', expires: Date.now() + 60_000, email: 'fictional@example.invalid' } };
+  const cleanup = mountSync(root, {
+    drive, get: () => journal, options: {}, signal: controller.signal, async assertCurrent() {},
+  }, { client: 'fictional-client', connect: () => ({ list: async () => [row] }) });
+  t.after(cleanup);
+  await new Promise(setImmediate);
+  const action = button(root, 'Replace full photo with preview');
+  assert.ok(action);
+  assert.equal(action.parent.tagName, 'details');
+  assert.match(text(action.parent), /linked devices when they sync, including if you enable sync later/);
+  assert.match(text(action.parent), /New backups there will contain the preview/);
+  assert.ok(walk(root).some(element => element.tagName === 'summary' &&
+    element.textContent === 'Replace full photos with previews'));
 });

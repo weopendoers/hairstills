@@ -36,7 +36,7 @@ function file(item = photo(), fileId = 'fixture-photo', bytes = 'fictional JPEG 
 function mockDrive({ initial = [], pageSize = 1000 } = {}) {
   const files = new Map(initial.map(entry => [entry.id, entry]));
   const state = {
-    calls: [], writes: [], events: [], failAuth: false, loseUploadReply: false, nextId: 0,
+    calls: [], writes: [], events: [], failAuth: false, loseUploadReply: false, nextId: 0, hidden: new Set(),
   };
   const verify = async () => { state.events.push('verify'); };
 
@@ -57,6 +57,7 @@ function mockDrive({ initial = [], pageSize = 1000 } = {}) {
     state.calls.push({ url, method });
     state.events.push(method);
     if (state.failAuth) return new Response('', { status: 401 });
+    if (url.pathname.endsWith('/generateIds')) return Response.json({ ids: ['reserved-' + ++state.nextId] });
 
     if (url.searchParams.has('q')) {
       const q = url.searchParams.get('q');
@@ -66,7 +67,7 @@ function mockDrive({ initial = [], pageSize = 1000 } = {}) {
       const marker = q.match(/appProperties has \{ key='hairmoir' and value='([^']+)' \}/)?.[1];
       const type = q.match(/mimeType = '([^']+)'/)?.[1];
       const start = Number(url.searchParams.get('pageToken') || 0);
-      const result = [...files.values()].filter(file => !file.trashed &&
+      const result = [...files.values()].filter(file => !file.trashed && !state.hidden.has(file.id) &&
         (!marker || file.appProperties?.hairmoir === marker) && (!name || file.name === name) &&
         (!parent || file.parents?.includes(parent)) && (!type || file.mimeType === type));
       const cursor = start + pageSize;
@@ -79,7 +80,7 @@ function mockDrive({ initial = [], pageSize = 1000 } = {}) {
     const fileId = url.pathname.match(/^\/drive\/v3\/files\/([\w-]+)$/)?.[1];
     const current = files.get(fileId);
     if (method === 'GET') {
-      if (!current) return new Response('', { status: 404 });
+      if (!current || state.hidden.has(fileId)) return new Response('', { status: 404 });
       if (url.searchParams.get('alt') === 'media') {
         return new Response(current.mediaBytes ?? current.bytes, { headers: { 'Content-Type': current.mediaType ?? jpeg } });
       }
@@ -108,9 +109,11 @@ function mockDrive({ initial = [], pageSize = 1000 } = {}) {
       const bytes = mediaPart.split('\r\n\r\n')[1].split('\r\n--' + boundary)[0];
       const entry = { ...base, ...metadata, bytes, size: String(Buffer.byteLength(bytes)), sha256Checksum: hash(bytes) };
       state.writes.push({ method, body: metadata, bytes });
+      assert.equal(files.has(entry.id), false, 'the same Drive ID is never created twice');
       files.set(entry.id, entry);
       if (state.loseUploadReply) {
         state.loseUploadReply = false;
+        if (metadata.id) state.hidden.add(metadata.id);
         throw Error('Fictional lost upload reply');
       }
       return Response.json(record(entry));
@@ -366,4 +369,30 @@ test('downloads only the selected, still-private JPEG and verifies live metadata
 
   assert.ok(drive.state.calls.filter(({ url }) => url.searchParams.get('alt') === 'media')
     .every(({ url }) => url.pathname === '/drive/v3/files/' + selected.fileId));
+});
+
+test('persists each JPEG confirmation and checks the same reserved ID after an unknown outcome', async () => {
+  const drive = mockDrive();
+  const cloud = client(drive);
+  const first = photo();
+  const second = photo({ photoId: id(21), viewId: 'top' });
+  const reservations = new Map();
+  const confirmed = [];
+  const reserve = async (photoId, generate) => {
+    if (!reservations.has(photoId)) reservations.set(photoId, await generate());
+    return reservations.get(photoId);
+  };
+  const confirmFirst = async item => {
+    confirmed.push(item.photoId);
+    drive.state.loseUploadReply = true;
+  };
+  await assert.rejects(cloud.upload([first, second], drive.verify, () => {}, confirmFirst, reserve),
+    { code: 'REQUEST_FAILED' });
+  assert.deepEqual(confirmed, [first.photoId]);
+  const secondFile = reservations.get(second.photoId);
+  assert.ok(drive.files.has(secondFile));
+  drive.state.hidden.clear();
+  await cloud.upload([second], drive.verify, () => {}, item => confirmed.push(item.photoId), reserve);
+  assert.deepEqual(confirmed, [first.photoId, second.photoId]);
+  assert.equal(drive.state.writes.filter(row => row.body.mimeType === jpeg).length, 2);
 });

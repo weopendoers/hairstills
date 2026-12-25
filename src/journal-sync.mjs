@@ -1,0 +1,391 @@
+import { createCloud, CloudError } from './cloud.mjs';
+import { SyncError } from './photo-sync.mjs';
+import { reconcileJournal } from './journal-sync-engine.mjs';
+import { checkpoint, initialCheckpoint, JournalSyncError } from './journal-sync-state.mjs';
+
+const pollInterval = 120_000;
+const editDelay = 8000;
+const retryDelays = [15_000, 60_000, 180_000];
+const noOp = () => {};
+const availability = () => globalThis.navigator?.onLine !== false;
+const stopMessage = 'Drive transfer stopped. You can reconnect to check its progress.';
+
+export function createJournalSync({
+  vault, store, drive, signal, notify = noOp, onRemoteChange = noOp,
+  persistence = checkpoint(vault.journalId), connect = createCloud,
+}) {
+  const lifetime = new AbortController();
+  const active = signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal;
+  const listeners = new Set();
+  let state, inventory, result = { kind: 'loading' }, job, photoJob, photoStatus = '', queued = false;
+  let timer, expiry, editedAt = 0, failures = 0, later = null, configuring = false;
+  const channel = typeof BroadcastChannel === 'function' ?
+    new BroadcastChannel('hairmoir-sync-settings-' + vault.journalId) : null;
+  let connectionController = new AbortController();
+  let journalController = new AbortController();
+
+  function pendingResult() {
+    if (!state?.enabled) return { kind: 'off' };
+    if (!drive.connection || drive.connection.accountId !== state.accountId) return { kind: 'reconnect' };
+    if (!availability()) return { kind: 'offline' };
+    if (store.get().draft) return { kind: 'draft' };
+    return { kind: 'waiting' };
+  }
+  function hasLocalChanges() {
+    return Boolean(state?.enabled && vault.revision !== state.revision);
+  }
+  function statusText() {
+    const text = journalStatus(result);
+    return result.kind === 'busy' && queued && hasLocalChanges() ?
+      text + ' More local changes are pending.' : text;
+  }
+
+  function emit() {
+    if (active.aborted) return;
+    for (const listener of listeners) listener();
+  }
+  function set(next) {
+    result = next;
+    emit();
+  }
+  function subscribe(listener, pageSignal) {
+    if (pageSignal?.aborted || active.aborted) return noOp;
+    listeners.add(listener);
+    listener();
+    const remove = () => listeners.delete(listener);
+    pageSignal?.addEventListener('abort', remove, { once: true });
+    return remove;
+  }
+  function schedule(delay = 0) {
+    clearTimeout(timer);
+    if (!active.aborted) timer = setTimeout(() => { void runNow(); }, delay);
+  }
+  function startExpiry() {
+    clearTimeout(expiry);
+    const account = drive.connection;
+    if (account) expiry = setTimeout(() => {
+      if (drive.connection === account) disconnect();
+    }, Math.max(0, account.expires - Date.now()));
+  }
+  function disconnect() {
+    clearTimeout(expiry);
+    clearTimeout(timer);
+    connectionController.abort();
+    connectionController = new AbortController();
+    drive.connection = null;
+    inventory = undefined;
+    set(state?.enabled ? { kind: 'reconnect' } : { kind: 'off' });
+  }
+  async function connected(account) {
+    active.throwIfAborted();
+    state = await persistence.read();
+    active.throwIfAborted();
+    if (state?.enabled && state.accountId !== account.accountId) {
+      throw new JournalSyncError('ACCOUNT', 'Choose the Google account you originally used for journal sync.');
+    }
+    connectionController.abort();
+    connectionController = new AbortController();
+    if (drive.connection?.accountId !== account.accountId) inventory = undefined;
+    drive.connection = account;
+    startExpiry();
+    failures = 0;
+    set(pendingResult());
+    if (state?.enabled) schedule();
+  }
+
+  async function configure(enabled, consent = active) {
+    await ready;
+    const pending = AbortSignal.any([active, consent]);
+    pending.throwIfAborted();
+    if (configuring) return;
+    configuring = true;
+    try {
+      if (!enabled) {
+        clearTimeout(timer);
+        journalController.abort();
+        await job;
+        journalController = new AbortController();
+        pending.throwIfAborted();
+      }
+      const current = drive.connection;
+      if (enabled && (!current?.accountId || current.expires <= Date.now())) {
+        throw new JournalSyncError('ACCOUNT', 'Connect your Google account first.');
+      }
+      const previous = await persistence.read();
+      if (enabled && previous && previous.accountId !== current.accountId) {
+        throw new JournalSyncError('ACCOUNT', 'Reconnect the Google account this journal used before.');
+      }
+      pending.throwIfAborted();
+      if (previous || enabled) {
+        state = await persistence.write(previous, previous ? { ...previous, enabled } :
+          initialCheckpoint(current.accountId), pending);
+      }
+      channel?.postMessage('configuration changed');
+      failures = 0;
+      set(pendingResult());
+    } finally {
+      configuring = false;
+      if (state?.enabled) changedSoon();
+    }
+  }
+  function changed() {
+    if (!state?.enabled) return;
+    failures = 0;
+    editedAt = Date.now();
+    if (job) queued = true;
+    set(pendingResult());
+    if (drive.connection && !job && !photoJob && !store.get().draft) schedule(editDelay);
+  }
+  function resume() {
+    if (!globalThis.document?.hidden && failures <= retryDelays.length) changedSoon();
+  }
+  function changedSoon() {
+    if (state?.enabled && drive.connection && !photoJob) schedule(Math.max(0, editedAt + editDelay - Date.now()));
+  }
+  function online() {
+    failures = 0;
+    set(pendingResult());
+    changedSoon();
+  }
+  async function reloadConsent() {
+    journalController.abort();
+    try {
+      await job;
+      const updated = await persistence.read();
+      if (active.aborted) return;
+      state = updated;
+      journalController = new AbortController();
+      failures = 0;
+      set(pendingResult());
+      changedSoon();
+    } catch {
+      set({ kind: 'error', text: 'Could not read journal sync settings. Open Drive sync to retry.' });
+    }
+  }
+  if (channel) channel.onmessage = () => { void reloadConsent(); };
+  async function runNow(resolution) {
+    await ready;
+    if (active.aborted || configuring) return;
+    clearTimeout(timer);
+    if (job) {
+      queued = true;
+      return job;
+    }
+
+    const account = drive.connection;
+    later = null;
+    const operation = AbortSignal.any([active, connectionController.signal, journalController.signal]);
+    async function work() {
+      try {
+        state = await persistence.read();
+        operation.throwIfAborted();
+        if (!state?.enabled) return set({ kind: 'off' });
+        if (!account || account.expires <= Date.now() || state.accountId !== account.accountId) {
+          return set({ kind: 'reconnect' });
+        }
+        if (!availability()) return set({ kind: 'offline' });
+        if (store.get().draft) return set({ kind: 'draft' });
+        if (photoJob && !resolution) return set({ kind: 'waiting' });
+        set({ kind: 'busy', text: 'Checking for journal changes…' });
+        const step = await reconcileJournal({
+          vault, store, api: connect(account.token, operation), persistence, state, signal: operation,
+          progress: text => set({ kind: 'busy', text }), onRemoteChange, resolve: resolution,
+          onInventory: summary => { inventory = summary; emit(); },
+        });
+        operation.throwIfAborted();
+        state = await persistence.read();
+        operation.throwIfAborted();
+        failures = 0;
+        if (step.kind === 'again' || (step.kind === 'synced' && hasLocalChanges())) {
+          queued = true;
+          set(pendingResult());
+        } else {
+          set(step);
+        }
+      } catch (error) {
+        if (operation.aborted) return;
+        if (error?.reconnect) {
+          if (drive.connection === account) disconnect();
+        } else if (error?.code === 'LOCAL_EDIT') {
+          queued = !store.get().draft;
+          set(pendingResult());
+        } else if (error?.code === 'CHECKPOINT_CHANGED') {
+          state = await persistence.read();
+          operation.throwIfAborted();
+          set(pendingResult());
+          queued = Boolean(state?.enabled);
+        } else {
+          const retryable = error?.code === 'REQUEST_FAILED' &&
+            (error.status === undefined || error.status === 429 || error.status >= 500);
+          if (retryable) later = retryDelays[failures++] ?? null;
+          else failures = retryDelays.length + 1;
+          set({ kind: 'error', text: driveError(error, 'Journal sync paused. Check the connection and try again.') });
+        }
+      }
+    }
+
+    const locks = globalThis.navigator?.locks;
+    if (state?.enabled && result.kind === 'synced') set(pendingResult());
+    job = Promise.resolve().then(async () => {
+      try {
+        if (locks) await locks.request('hairmoir-journal-' + vault.journalId, { signal: operation }, work);
+        else await work();
+      } catch (error) {
+        if (!operation.aborted) set({ kind: 'error', text: driveError(error, 'Journal sync could not start. Try again.') });
+      } finally {
+        job = null;
+        const again = queued;
+        queued = false;
+        if (!operation.aborted && state?.enabled && drive.connection && !photoJob && !globalThis.document?.hidden) {
+          if (again && !store.get().draft) schedule(Math.max(150, editedAt + editDelay - Date.now()));
+          else if (later !== null) schedule(later);
+          else if (result.kind === 'synced') schedule(pollInterval);
+        }
+        emit();
+      }
+    });
+    emit();
+    return job;
+  }
+
+  function run(resolution) {
+    failures = 0;
+    return runNow(resolution);
+  }
+
+  function photoTransfer(label, transfer) {
+    if (active.aborted || photoJob) return;
+    const account = drive.connection;
+    if (!account || account.expires <= Date.now()) return disconnect();
+    const stop = new AbortController();
+    const pending = AbortSignal.any([active, connectionController.signal, stop.signal]);
+    photoJob = stop;
+    function report(text) {
+      photoStatus = text;
+      emit();
+    }
+    async function verify() {
+      pending.throwIfAborted();
+      await store.settled();
+      await vault.assertCurrent();
+      pending.throwIfAborted();
+    }
+    const context = {
+      get: store.get,
+      assertCurrent: verify,
+      async reservePhoto(photoId, generate) {
+        const saved = checkpoint('photo:' + vault.journalId + ':' + account.accountId + ':' + photoId);
+        const entry = await saved.read();
+        pending.throwIfAborted();
+        if (entry) return entry.id;
+        const id = await generate();
+        try {
+          const next = await saved.write(null, { id }, pending);
+          return next.id;
+        } catch (error) {
+          if (error?.code !== 'CHECKPOINT_CHANGED') throw error;
+          return (await saved.read()).id;
+        }
+      },
+      async update(mutator) {
+        await store.update(mutator, pending);
+        changed();
+        onRemoteChange();
+      },
+    };
+    report(label);
+    return (async () => {
+      try {
+        const message = await transfer(context, pending, report, account);
+        report(message);
+      } catch (error) {
+        if (active.aborted) return;
+        if (error?.reconnect && drive.connection === account) disconnect();
+        report(pending.aborted ? stopMessage : driveError(error, 'Could not finish the JPEG transfer. Refresh the photo list and retry.'));
+      } finally {
+        photoJob = null;
+        if (!active.aborted) {
+          emit();
+          notify(photoStatus);
+          changedSoon();
+        }
+      }
+    })();
+  }
+  function close() {
+    lifetime.abort();
+    connectionController.abort();
+    journalController.abort();
+    channel?.close();
+    clearTimeout(timer);
+    clearTimeout(expiry);
+    drive.connection = null;
+    listeners.clear();
+  }
+
+  active.addEventListener('abort', close, { once: true });
+  globalThis.addEventListener?.('online', online, { signal: active });
+  globalThis.addEventListener?.('offline', () => set(pendingResult()), { signal: active });
+  globalThis.addEventListener?.('focus', resume, { signal: active });
+  globalThis.addEventListener?.('pageshow', resume, { signal: active });
+  globalThis.document?.addEventListener?.('visibilitychange', resume, { signal: active });
+
+  const ready = persistence.read().then(saved => {
+    if (active.aborted) return;
+    state = saved;
+    startExpiry();
+    set(pendingResult());
+    if (saved?.enabled && drive.connection) schedule();
+  }, () => set({ kind: 'error', text: 'Could not read journal sync progress. Check browser storage.' }));
+
+  function mountStatus(root, pageSignal) {
+    const status = document.createElement('p');
+    status.className = 'hint hm-journal-sync-status';
+    status.setAttribute('role', 'status');
+    root.append(status);
+    const remove = subscribe(() => {
+      const connected = state?.enabled && drive.connection?.accountId === state.accountId ? drive.connection.email : '';
+      const text = [state?.enabled ? statusText() : '', connected, photoJob ? photoStatus : ''].filter(Boolean).join(' · ');
+      status.hidden = !text;
+      if (status.textContent !== text) status.textContent = text;
+    }, pageSignal);
+    return () => { remove(); status.remove(); };
+  }
+
+  return {
+    changed, close, mountStatus, connected, disconnect, configure, run, subscribe, photoTransfer,
+    busy: () => Boolean(job || photoJob),
+    stopPhoto: () => photoJob?.abort(),
+    read: () => ({ result, inventory, enabled: Boolean(state?.enabled), photoStatus, statusText: statusText(), photoBusy: Boolean(photoJob), syncing: Boolean(job) }),
+    async downloadVersion(file, pending) {
+      const account = drive.connection;
+      if (!account || account.accountId !== state?.accountId) throw new JournalSyncError('ACCOUNT', 'Reconnect the journal’s Google account.');
+      const combined = AbortSignal.any([active, connectionController.signal, pending]);
+      const blob = await connect(account.token, combined).downloadJournal(file);
+      await vault.readBackup(blob);
+      combined.throwIfAborted();
+      return blob;
+    },
+  };
+}
+
+export function driveError(error, fallback) {
+  return error instanceof CloudError || error instanceof SyncError || error instanceof JournalSyncError ||
+    ['AUTH', 'PASSWORD', 'INVALID_BACKUP', 'DIFFERENT_JOURNAL', 'CORRUPT', 'EXISTS', 'CONFLICT'].includes(error?.code) ?
+    error.message : fallback;
+}
+
+export function journalStatus(result) {
+  switch (result.kind) {
+    case 'busy':
+    case 'error': return result.text;
+    case 'loading': return 'Reading sync settings…';
+    case 'waiting': return 'Journal sync is pending.';
+    case 'reconnect': return 'Reconnect Google Drive to sync this journal.';
+    case 'offline': return 'Changes are saved here. Journal sync resumes when you’re online.';
+    case 'draft': return 'Draft saved on this device. Sync resumes after you save or discard it.';
+    case 'conflict': return 'Journal versions need review in Drive sync.';
+    case 'synced': return result.at ? 'Journal synced · ' + new Date(result.at).toLocaleString() : 'Journal is up to date.';
+    default: return '';
+  }
+}

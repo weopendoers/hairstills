@@ -101,6 +101,7 @@ function workerEnvironment() {
       if (!stored.has(name)) stored.set(name, new Map());
       const cache = stored.get(name);
       return {
+        async match(url) { return cache.get(url); },
         async addAll(entries) {
           const responses = await Promise.all([...entries].map(fetchAsset));
           for (const [index, entry] of entries.entries()) cache.set(entry.url, responses[index]);
@@ -120,15 +121,31 @@ function workerEnvironment() {
 
   function worker(code, scope) {
     const handlers = new Map();
+    let windows = [], activations = 0;
     runInNewContext(code, {
       self: {
         registration: { scope },
+        clients: { async matchAll() { return windows; } },
+        async skipWaiting() { activations++; },
         addEventListener: (name, handler) => handlers.set(name, handler),
       },
       URL, Request, caches, fetch: fetchAsset,
     });
 
     return {
+      get activations() { return activations; },
+      async activateFrom(source, clients) {
+        windows = clients;
+        const replies = [];
+        let result;
+        handlers.get('message')({
+          data: { type: 'hairmoir-activate' }, source,
+          ports: [{ postMessage(message) { replies.push(message); } }],
+          waitUntil(promise) { result = promise; },
+        });
+        await result;
+        return replies;
+      },
       lifecycle(name) {
         let result;
         handlers.get(name)({ waitUntil: promise => { result = promise; } });
@@ -219,12 +236,40 @@ test('serves an offline subpath, rejects mixed releases and keeps an open tab on
   const laterCache = [...stored.keys()].at(-1);
 
   await waiting.lifecycle('activate');
-  assert.deepEqual([...stored.keys()], [otherCache, waitingCache, laterCache]);
+  assert.deepEqual([...stored.keys()], [currentCache, otherCache, waitingCache, laterCache]);
   assert.equal(await waiting.request('./app.mjs'), secondModule);
+
+  const thirdWorker = worker(third.worker, scope);
+  await thirdWorker.lifecycle('activate');
+  assert.deepEqual([...stored.keys()], [otherCache, waitingCache, laterCache]);
+
+  goOffline();
+  const rollback = worker(second.worker, scope);
+  await rollback.lifecycle('install');
+  await rollback.lifecycle('activate');
+  assert.equal(await rollback.request('./app.mjs'), secondModule);
+  assert.equal(await thirdWorker.request('./app.mjs'), 'export const revision = "third";');
+  goOnline();
 
   stored.get(waitingCache).delete(new URL('./app.mjs', scope).href);
   await assert.rejects(waiting.request('./app.mjs'), /changed shell asset/);
   assert.equal(stored.get(waitingCache).has(new URL('./app.mjs', scope).href), false);
+});
+
+test('grants explicit activation to a sole window in scope', async t => {
+  const { deployment } = await fixture(t);
+  const { worker: code } = await deployment();
+  const scope = 'https://fixture.invalid/apps/hairmoir/';
+  const waiting = workerEnvironment().worker(code, scope);
+  const tab = { id: 'main', url: scope + '?installed=1', type: 'window' };
+  const other = { id: 'other', url: scope + 'index.html', type: 'window' };
+  const unrelated = { id: 'side', url: 'https://fixture.invalid/apps/another/', type: 'window' };
+  assert.deepEqual(await waiting.activateFrom(tab, [tab, other]), ['other-tabs']);
+  assert.deepEqual(await waiting.activateFrom(tab, [other]), ['other-tabs']);
+  assert.deepEqual(await waiting.activateFrom(unrelated, [unrelated]), []);
+  assert.equal(waiting.activations, 0);
+  assert.deepEqual(await waiting.activateFrom(tab, [tab, unrelated]), []);
+  assert.equal(waiting.activations, 1);
 });
 
 function previewRequest(server, url, method = 'GET') {

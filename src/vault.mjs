@@ -1,4 +1,5 @@
-import { VIEWS } from './shared.mjs'
+import { cloneJournal, VIEWS } from './shared.mjs'
+import { METRIC_BY_ID, validObservationValue } from './metrics.mjs'
 
 const DATABASE = 'hairmoir-vault'
 const VAULT_STORE = 'vault'
@@ -19,6 +20,9 @@ const BACKUP_HEADER_BYTES = MAGIC.length + SALT_BYTES + REVISION_BYTES + 4
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const CONDITIONS = new Set(['dry', 'damp', 'wet', 'unknown'])
 const QUALITIES = new Set(['compact', 'balanced', 'detail'])
+const EVENTS = new Set(['cut', 'color', 'routine', 'other'])
+const UNCERTAINTY = new Set(['low', 'moderate', 'high'])
+const ISSUES = new Set(['lighting', 'framing', 'styling', 'focus', 'hidden', 'condition', 'unclear'])
 
 function failure(code, message) {
   return Object.assign(new Error(message), { code })
@@ -33,9 +37,9 @@ function isRecord(value) {
     && (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null)
 }
 
-function record(value, fields, message, optional) {
+function record(value, fields, message, optional = []) {
   requireValue(isRecord(value)
-    && Reflect.ownKeys(value).length === fields.length + Number(optional !== undefined && Object.hasOwn(value, optional))
+    && Reflect.ownKeys(value).every(field => fields.includes(field) || optional.includes(field))
     && fields.every(field => Object.hasOwn(value, field)), message)
 }
 
@@ -44,7 +48,7 @@ function uuid(value) {
 }
 
 function list(value) {
-  if (!Array.isArray(value) || Object.keys(value).length !== value.length) return false
+  if (!Array.isArray(value) || Reflect.ownKeys(value).length !== value.length + 1) return false
   for (let index = 0; index < value.length; index++) {
     if (!Object.hasOwn(value, index)) return false
   }
@@ -81,14 +85,98 @@ function sameRemote(left, right) {
     && left.sourceId === right.sourceId && left.preview === right.preview
 }
 
+function metricDefinition(id) {
+  return typeof id === 'string' && Object.hasOwn(METRIC_BY_ID, id) ? METRIC_BY_ID[id] : undefined
+}
+
+function inspectNotes(session) {
+  if (Object.hasOwn(session, 'observations')) {
+    const message = 'A session has invalid observations.'
+    requireValue(list(session.observations), message)
+    const entries = new Set()
+    for (const observation of session.observations) {
+      record(observation, ['metric', 'view', 'value'], message)
+      const { metric, view, value } = observation
+      const definition = metricDefinition(metric)
+      requireValue(validObservationValue(definition, value)
+        && typeof view === 'string' && (view === '' || Object.hasOwn(VIEWS, view)), message)
+      const slot = metric + ':' + view
+      requireValue(!entries.has(slot), 'A session has duplicate observations for the same topic and view.')
+      entries.add(slot)
+    }
+  }
+  if (Object.hasOwn(session, 'events')) {
+    const message = 'A session has invalid events.'
+    requireValue(list(session.events), message)
+    for (const event of session.events) {
+      record(event, ['type', 'note'], message)
+      requireValue(EVENTS.has(event.type) && typeof event.note === 'string' && event.note.length <= 200, message)
+    }
+  }
+}
+
+function inspectFindings(report, evidence) {
+  if (!Object.hasOwn(report, 'findings')) return
+  const message = 'A report has invalid findings.'
+  requireValue(list(report.findings), message)
+  const reportPhotos = new Set(report.photoIds)
+  const entries = new Set()
+  for (const finding of report.findings) {
+    record(finding, ['metric', 'view', 'value', 'photoIds', 'comparability', 'uncertainty', 'issues'], message,
+      ['clarifiedCondition'])
+    const { metric, view, value, photoIds, comparability, uncertainty, issues, clarifiedCondition } = finding
+    const definition = metricDefinition(metric)
+    requireValue(typeof view === 'string' && selection(photoIds, id => reportPhotos.has(id) && evidence.get(id).view === view)
+      && (photoIds.length === 1 || photoIds.length === 2), 'A finding refers to invalid photo evidence.')
+    const single = photoIds.length === 1
+    const levels = single ? definition?.labels.length : 5
+    requireValue(definition && (value === null || Number.isInteger(value) && value >= 0 && value < levels)
+      && UNCERTAINTY.has(uncertainty) && selection(issues, issue => ISSUES.has(issue))
+      && issues.length <= 3, message)
+
+    if (single) {
+      requireValue(comparability === 'single', message)
+    } else {
+      const [older, newer] = photoIds.map(id => evidence.get(id))
+      requireValue(older.date < newer.date || older.date === newer.date && older.created <= newer.created,
+        'Finding photo evidence must be in chronological order.')
+      requireValue(['matched', 'limited', 'unusable'].includes(comparability), message)
+      const changedCondition = older.condition !== 'unknown' && newer.condition !== 'unknown'
+        && older.condition !== newer.condition
+      requireValue(issues.includes('condition') === changedCondition && (!changedCondition || comparability === 'unusable'), message)
+      if (value === 0 || value === 4) {
+        requireValue(comparability === 'matched' && uncertainty === 'low', message)
+      }
+    }
+    requireValue(value === null ? uncertainty === 'high' && issues.length > 0 && (single || comparability === 'unusable')
+      : uncertainty !== 'high' && comparability !== 'unusable', message)
+    requireValue(comparability !== 'matched' || issues.length === 0, message)
+    requireValue(comparability !== 'limited' || issues.length > 0, message)
+    if (Object.hasOwn(finding, 'clarifiedCondition')) {
+      const conditions = photoIds.map(id => evidence.get(id).condition)
+      requireValue(!single && value !== null && ['matched', 'limited'].includes(comparability)
+        && clarifiedCondition !== 'unknown' && CONDITIONS.has(clarifiedCondition)
+        && conditions.includes('unknown')
+        && conditions.every(condition => condition === 'unknown' || condition === clarifiedCondition),
+      'A finding has an invalid clarified hair condition.')
+    }
+    const slot = [metric, ...photoIds].join(':')
+    requireValue(!entries.has(slot), 'A report contains a duplicate finding.')
+    entries.add(slot)
+  }
+}
+
 // Both representations share validation. The manifest contains opaque object keys
 // and sizes where the in-memory journal contains Blobs.
 function inspect(journal, stored = false) {
   record(journal, ['sessions', 'prefs', 'draft', 'reports'], 'The journal has invalid fields.')
-  record(journal.prefs, ['views', 'custom', 'baseline'], 'The journal preferences are invalid.', 'quality')
+  record(journal.prefs, ['views', 'custom', 'baseline'], 'The journal preferences are invalid.', ['quality', 'favorites'])
   const { prefs, draft, reports, sessions } = journal
   if (Object.hasOwn(prefs, 'quality')) {
     requireValue(QUALITIES.has(prefs.quality), 'The photo quality preference is invalid.')
+  }
+  if (Object.hasOwn(prefs, 'favorites')) {
+    requireValue(selection(prefs.favorites, metricDefinition), 'The favorite topics are invalid.')
   }
   const views = new Set(Object.keys(VIEWS))
   requireValue(list(prefs.custom), 'The custom view list is invalid.')
@@ -103,7 +191,7 @@ function inspect(journal, stored = false) {
   requireValue(selection(prefs.views, view => views.has(view)), 'The selected views are invalid.')
 
   const photos = new Map()
-  const committedPhotoSessions = new Map()
+  const evidence = new Map()
   const sessionIds = new Set()
   const keys = new Set()
   requireValue(list(sessions), 'The session list is invalid.')
@@ -119,27 +207,48 @@ function inspect(journal, stored = false) {
   const reportIds = new Set()
   requireValue(list(reports), 'The report list is invalid.')
   for (const report of reports) {
-    record(report, ['id', 'created', 'sessionIds', 'photoIds', 'text'], 'A report has invalid fields.')
+    record(report, ['id', 'created', 'sessionIds', 'photoIds', 'text'], 'A report has invalid fields.', ['findings', 'model'])
     requireValue(uuid(report.id) && !reportIds.has(report.id) && Number.isSafeInteger(report.created)
       && typeof report.text === 'string' && report.text.length <= 12_000, 'A report is invalid.')
     requireValue(selection(report.sessionIds, id => sessionIds.has(id))
-      && selection(report.photoIds, id => committedPhotoSessions.has(id)
-        && report.sessionIds.includes(committedPhotoSessions.get(id))),
+      && selection(report.photoIds, id => evidence.has(id)
+        && report.sessionIds.includes(evidence.get(id).session)),
     'A report refers to sessions or photos that are no longer saved.')
+    if (Object.hasOwn(report, 'model')) {
+      requireValue(typeof report.model === 'string' && report.model.trim().length > 0
+        && report.model.length <= 200, 'A report has an invalid model name.')
+    }
+    inspectFindings(report, evidence)
     reportIds.add(report.id)
   }
   return photos
 
   function inspectSession(session, isDraft) {
-    record(session, ['id', 'date', 'created', 'notes', 'condition', 'photos'], 'A session has invalid fields.')
+    record(session, ['id', 'date', 'created', 'notes', 'condition', 'photos'], 'A session has invalid fields.',
+      ['observations', 'events', 'history'])
     requireValue(uuid(session.id) && validDate(session.date) && Number.isSafeInteger(session.created)
       && typeof session.notes === 'string' && session.notes.length <= 2000
       && CONDITIONS.has(session.condition) && isRecord(session.photos), 'A session is invalid.')
     const slots = Object.entries(session.photos)
     requireValue(slots.length === Reflect.ownKeys(session.photos).length
       && slots.length <= 16 && (isDraft || slots.length > 0), 'A session has an invalid number of photos.')
+    inspectNotes(session)
+    const ids = new Set()
     for (const [view, photo] of slots) {
-      record(photo, stored ? ['id', 'key', 'size'] : ['id', 'blob'], 'A photo has invalid fields.', 'remote')
+      inspectPhoto(view, photo, session.date, session.condition)
+    }
+    if (Object.hasOwn(session, 'history')) {
+      const message = 'A session has invalid photo history.'
+      requireValue(list(session.history), message)
+      for (const version of session.history) {
+        record(version, ['view', 'photo', 'date', 'condition'], message)
+        requireValue(validDate(version.date) && CONDITIONS.has(version.condition), message)
+        inspectPhoto(version.view, version.photo, version.date, version.condition)
+      }
+    }
+
+    function inspectPhoto(view, photo, date, condition) {
+      record(photo, stored ? ['id', 'key', 'size'] : ['id', 'blob'], 'A photo has invalid fields.', ['remote'])
       requireValue(views.has(view) && uuid(photo.id)
         && (stored ? uuid(photo.key) : photo.blob instanceof Blob && photo.blob.type === JPEG),
       'A photo must be a JPEG in a recognized view.')
@@ -147,6 +256,8 @@ function inspect(journal, stored = false) {
       const size = photoSize(photo, stored)
       requireValue(Number.isInteger(size) && size > 0 && size <= MAX_PHOTO,
         'A photo must contain at most 4 MiB.')
+      requireValue(!ids.has(photo.id), 'A photo is repeated in the same saved check-in or draft.')
+      ids.add(photo.id)
       const previous = photos.get(photo.id)
       if (previous) {
         requireValue(previous.session === session.id && previous.view === view && previous.size === size
@@ -159,7 +270,7 @@ function inspect(journal, stored = false) {
         photos.set(photo.id, { session: session.id, view, size, photo })
         if (stored) keys.add(photo.key)
       }
-      if (!isDraft) committedPhotoSessions.set(photo.id, session.id)
+      if (!isDraft) evidence.set(photo.id, { session: session.id, view, date, condition, created: session.created })
     }
   }
 }
@@ -204,10 +315,12 @@ async function unseal(key, purpose, id, blob) {
 
 function mapPhotos(journal, transform) {
   function session(value) {
-    return {
+    const mapped = {
       ...value,
       photos: Object.fromEntries(Object.entries(value.photos).map(([view, photo]) => [view, transform(photo)])),
     }
+    if (value.history) mapped.history = value.history.map(entry => ({ ...entry, photo: transform(entry.photo) }))
+    return mapped
   }
   return { ...journal, sessions: journal.sessions.map(session), draft: journal.draft && session(journal.draft) }
 }
@@ -216,29 +329,34 @@ function equalBytes(left, right) {
   return left.length === right.length && left.every((byte, index) => byte === right[index])
 }
 
+async function sameBlob(left, right) {
+  if (left === right) return true
+  return equalBytes(new Uint8Array(await left.arrayBuffer()), new Uint8Array(await right.arrayBuffer()))
+}
+
 async function prepare(key, salt, journal, previous = new Map()) {
   const incoming = inspect(journal)
   const refs = new Map()
   const writes = []
   for (const [id, item] of incoming) {
+    const blob = item.photo.blob
     if (item.draftCopy) {
-      const left = new Uint8Array(await item.photo.blob.arrayBuffer())
-      const right = new Uint8Array(await item.draftCopy.arrayBuffer())
-      requireValue(equalBytes(left, right), 'The draft uses a saved photo ID for different bytes.')
+      requireValue(await sameBlob(blob, item.draftCopy), 'The draft uses a saved photo ID for different bytes.')
     }
     const existing = previous.get(id)
     if (existing) {
       // A photo ID identifies an immutable object. Retakes must use a new ID.
-      requireValue(existing.session === item.session && existing.view === item.view && existing.size === item.size,
+      requireValue(existing.session === item.session && existing.view === item.view && existing.size === item.size
+        && await sameBlob(blob, existing.blob),
         'A replacement photo needs a new ID.')
     }
     const photo = { id, key: existing?.photo.key ?? crypto.randomUUID(), size: item.size }
     if (item.photo.remote) photo.remote = { ...item.photo.remote }
     if (!existing) {
-      const ciphertext = await seal(key, 'photo', photo.key, await item.photo.blob.arrayBuffer())
+      const ciphertext = await seal(key, 'photo', photo.key, await blob.arrayBuffer())
       writes.push({ key: photo.key, ciphertext })
     }
-    refs.set(id, { session: item.session, view: item.view, size: item.size, photo })
+    refs.set(id, { session: item.session, view: item.view, size: item.size, photo, blob })
   }
   const revision = crypto.randomUUID()
   const manifest = mapPhotos(journal, photo => refs.get(photo.id).photo)
@@ -253,6 +371,7 @@ function usableHeader(header) {
   return header?.salt instanceof Uint8Array && header.salt.length === SALT_BYTES
     && uuid(header.revision) && header.ciphertext instanceof Blob
     && header.ciphertext.size > OVERHEAD && header.ciphertext.size <= MAX_MANIFEST + OVERHEAD
+    && (!Object.hasOwn(header, 'syncMarker') || uuid(header.syncMarker))
 }
 
 async function readManifest(key, header) {
@@ -283,13 +402,13 @@ async function readPhoto(key, photo, ciphertext) {
 
 async function hydrate(key, manifest, refs, objects) {
   if (objects.size !== refs.size) throw failure('CORRUPT', 'The encrypted journal photo count is inconsistent.')
-  const blobs = new Map()
-  for (const [id, { photo }] of refs) {
+  for (const item of refs.values()) {
+    const { photo } = item
     const bytes = await readPhoto(key, photo, objects.get(photo.key))
-    blobs.set(id, new Blob([bytes], { type: JPEG }))
+    item.blob = new Blob([bytes], { type: JPEG })
   }
   return mapPhotos(manifest, ({ id, remote }) => {
-    const photo = { id, blob: blobs.get(id) }
+    const photo = { id, blob: refs.get(id).blob }
     if (remote) photo.remote = { ...remote }
     return photo
   })
@@ -410,15 +529,35 @@ function vault(db, key, journal, header, refs) {
       return journal
     },
 
-    async save(nextJournal) {
+    get journalId() {
+      return header ? Array.from(header.salt, byte => byte.toString(16).padStart(2, '0')).join('') : null
+    },
+
+    get revision() {
+      return header?.revision ?? null
+    },
+
+    get syncMarker() {
+      return header?.syncMarker ?? null
+    },
+
+    async save(nextJournal, { syncMarker } = {}) {
       checkOpen()
+      if (syncMarker !== undefined && !uuid(syncMarker)) {
+        throw failure('INVALID_SYNC_MARKER', 'The journal sync marker must be a UUID.')
+      }
       const expected = header.revision
-      const next = await prepare(key, header.salt, structuredClone(nextJournal), refs)
+      const marker = syncMarker ?? header.syncMarker
+      const copy = cloneJournal(nextJournal)
+      const next = await prepare(key, header.salt, copy, refs)
       checkOpen()
+      // Keep the marker alongside the local revision, outside the encrypted manifest.
+      if (marker !== undefined) next.header.syncMarker = marker
       await commit(db, expected, next, activeWrites)
       if (key) {
         header = next.header
         refs = next.refs
+        journal = copy
       }
     },
 
@@ -454,6 +593,18 @@ function vault(db, key, journal, header, refs) {
       }
       checkOpen()
       return new Blob(parts, { type: 'application/octet-stream' })
+    },
+
+    async readBackup(file) {
+      checkOpen()
+      const { header: incoming, end } = await parseBackup(file)
+      checkOpen()
+      if (!equalBytes(header.salt, incoming.salt)) {
+        throw failure('DIFFERENT_JOURNAL', 'This backup belongs to a different journal.')
+      }
+      const decoded = await decodeBackup(key, file, incoming, end)
+      checkOpen()
+      return decoded.journal
     },
 
     close() {
@@ -496,6 +647,20 @@ async function parseBackup(file) {
   if (!uuid(revision) || length <= OVERHEAD || length > MAX_MANIFEST + OVERHEAD || end > file.size) throw invalid
   const salt = bytes.slice(MAGIC.length, MAGIC.length + SALT_BYTES)
   return { header: { salt, revision, ciphertext: file.slice(BACKUP_HEADER_BYTES, end) }, end }
+}
+
+async function decodeBackup(key, file, header, offset) {
+  const { manifest, refs } = await readManifest(key, header)
+  const objects = new Map()
+  for (const { photo } of refs.values()) {
+    const next = offset + photo.size + OVERHEAD
+    if (next > file.size) throw failure('INVALID_BACKUP', 'The backup has an incomplete photo.')
+    objects.set(photo.key, file.slice(offset, next))
+    offset = next
+  }
+  if (offset !== file.size) throw failure('INVALID_BACKUP', 'The backup has unexpected extra data.')
+  const journal = await hydrate(key, manifest, refs, objects)
+  return { journal, refs, objects }
 }
 
 export async function exists() {
@@ -552,17 +717,7 @@ export async function restore(file, password) {
     if (current !== undefined) throw failure('EXISTS', 'This browser already has a journal.')
     const { header, end } = await parseBackup(file)
     const key = await deriveKey(password, header.salt)
-    const { manifest, refs } = await readManifest(key, header)
-    const objects = new Map()
-    let offset = end
-    for (const { photo } of refs.values()) {
-      const next = offset + photo.size + OVERHEAD
-      if (next > file.size) throw failure('INVALID_BACKUP', 'The backup has an incomplete photo.')
-      objects.set(photo.key, file.slice(offset, next))
-      offset = next
-    }
-    if (offset !== file.size) throw failure('INVALID_BACKUP', 'The backup has unexpected extra data.')
-    const journal = await hydrate(key, manifest, refs, objects)
+    const { journal, refs, objects } = await decodeBackup(key, file, header, end)
     const writes = [...objects].map(([key, ciphertext]) => ({ key, ciphertext }))
     await commit(db, undefined, { header, writes, deletes: [] })
     return vault(db, key, journal, header, refs)

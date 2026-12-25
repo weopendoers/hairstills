@@ -3,6 +3,8 @@ const GIS_URL = 'https://accounts.google.com/gsi/client';
 const API = 'https://www.googleapis.com/drive/v3';
 export class ExportError extends Error {}
 
+const validAccountId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
+
 async function driveRequest(url, token, signal, options = {}, request = fetch) {
   signal.throwIfAborted();
   try {
@@ -50,7 +52,7 @@ export function loadGoogle(signal, win) {
       if (error) reject(error);
       else resolve();
     };
-    const failed = () => finish(new ExportError('Google sign-in could not load. Check your connection or use a ZIP.'));
+    const failed = () => finish(new ExportError('Google sign-in could not load. Check your connection and try again.'));
     deadline.addEventListener('abort', failed, { once: true });
     script.src = GIS_URL;
     script.referrerPolicy = 'strict-origin-when-cross-origin';
@@ -96,18 +98,21 @@ function requestGoogleToken(clientId, signal, win) {
         },
       }).requestAccessToken({ prompt: 'select_account' });
     } catch {
-      finish(new ExportError('Google sign-in could not open. Check the setup or use a ZIP.'));
+      finish(new ExportError('Google sign-in could not open. Check the setup and try again.'));
     }
   });
 }
 
 export async function signIn(clientId, signal, win) {
   const grant = await requestGoogleToken(clientId, signal, win);
-  const profile = await driveRequest(API + '/about?fields=user(emailAddress)', grant.token, signal);
+  const profile = await driveRequest(API + '/about?fields=user(emailAddress,permissionId)', grant.token, signal);
   signal.throwIfAborted();
   const email = profile?.user?.emailAddress;
-  if (typeof email !== 'string' || !email) throw new ExportError('Could not verify the Google account. Try again.');
-  return { ...grant, email };
+  const accountId = profile?.user?.permissionId;
+  if (typeof email !== 'string' || !email || !validAccountId(accountId)) {
+    throw new ExportError('Could not verify the Google account. Try again.');
+  }
+  return { ...grant, email, accountId };
 }
 
 // Use an unguessable channel for one login. Never put the access token in a URL,
@@ -139,10 +144,10 @@ export function connectWindow(client, signal, host=window) {
         timeout=setTimeout(expire,150000)
         channel.postMessage({type:'start'})
       }else if(data?.type==='connected'){
-        const {token,expires,email}=data
+        const {token,expires,email,accountId}=data
         if(typeof token!=='string'||!token||typeof email!=='string'||!email||
-           !Number.isFinite(expires)||expires<=Date.now())return expire()
-        finish(null,{token,expires,email})
+           !validAccountId(accountId)||!Number.isFinite(expires)||expires<=Date.now())return expire()
+        finish(null,{token,expires,email,accountId})
       }else if(data?.type==='cancel')cancel()
     }
     timeout=setTimeout(expire,16000)

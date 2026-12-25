@@ -8,9 +8,12 @@ const identity = photo => photo.remote?.sourceId ?? photo.id
 const matches = (s,view,p,row) => (p.remote || s.date === row.date) && s.id === row.sessionId &&
   s.created === row.created && view === row.viewId && identity(p) === row.photoId &&
   (!p.remote || (row.fileId === p.remote.fileId && row.sha256 === p.remote.sha256))
+const archivedIds = journal => new Set(journal.sessions.flatMap(session =>
+  (session.history ?? []).map(({photo}) => identity(photo))))
 
 export function inventory(journal, rows) {
   const byId = new Map(rows.map(r=>[r.photoId,r]))
+  const archived = archivedIds(journal)
   const pending=[], previews=[], full=[], conflicts=[], available=[]
   const local=new Map()
   for(const s of sorted(journal)) {
@@ -25,7 +28,7 @@ export function inventory(journal, rows) {
     }
   }
   for(const r of rows) {
-    if(local.has(r.photoId)) continue
+    if(local.has(r.photoId) || archived.has(r.photoId)) continue
     const s=journal.sessions.find(a=>a.id===r.sessionId)
     // Correcting the date does not create a new check-in. Only offer empty angles.
     if(s && (s.created!==r.created || s.photos[r.viewId])) conflicts.push(r)
@@ -56,6 +59,7 @@ function unchanged(){
 export function installPhoto(j,row,blob,preview=false){
   let s=j.sessions.find(s=>s.id===row.sessionId)
   if(j.draft?.id===row.sessionId)throw new SyncError('Finish the draft for this check-in first.')
+  if(archivedIds(j).has(row.photoId))unchanged()
   if(!s) {
     if(preview)unchanged()
     s={id:row.sessionId,date:row.date,created:row.created,condition:'unknown',notes:'',photos:{}}
@@ -72,8 +76,12 @@ export function installPhoto(j,row,blob,preview=false){
   // Local IDs represent immutable bytes. Remote identity survives a resolution change.
   const id=preview?uid():row.photoId
   s.photos[row.viewId]={id,blob,remote:remote(row,preview)}
-  if(previous)for(const report of j.reports){
-    report.photoIds=report.photoIds.map(ref=>ref===previous.id?id:ref)
+  if(previous){
+    const remap=ref=>ref===previous.id?id:ref
+    for(const report of j.reports){
+      report.photoIds=report.photoIds.map(remap)
+      for(const finding of report.findings ?? []) finding.photoIds=finding.photoIds.map(remap)
+    }
   }
 }
 
