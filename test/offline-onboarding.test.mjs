@@ -52,7 +52,7 @@ async function fixture(t,{configured,existing=false,linked=false,install,photoFa
   root.innerHTML=index
   const get=id=>root.find(id)
   const doc=Object.assign(new EventTarget(),{getElementById:get,createElement:()=>new Element()})
-  const win=Object.assign(new EventTarget(),{scrollTo(){},setInterval(){}})
+  const win=Object.assign(new EventTarget(),{scrollTo(){},setInterval(){},setTimeout(){}})
   const nav={onLine:!linked}
   let openedGoogle=0,openedSync=0,unlockCount=0,changeCount=0,account,googleFlow
   const subscriptions=new Set()
