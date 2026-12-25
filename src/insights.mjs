@@ -268,7 +268,7 @@ export function mountInsights(root, ctx) {
     if (entry.measure) {
       const { points, span, reference } = entry.measure
       content.append(node('p', measuredPercent(metric.id, entry.measure) + '% · ' + (points
-        ? points.length + ' of 25 points on ' + GRID_FEATURE[metric.id]
+        ? points.length + ' of 25 dots on ' + GRID_FEATURE[metric.id]
         : span + ' / ' + reference + ' · ' + DISTANCE_FEATURE[metric.id].join(' / '))))
     }
     if (entry.report) {
@@ -448,6 +448,7 @@ export function mountInsights(root, ctx) {
     checkIn.select.required = true
     const inputLabel = node('label', undefined, 'hm-insights-field')
     const photoNote = node('p', 'Today has no check-in yet. The reading joins your charts when you add a photo for today.', 'hint')
+    const existing = node('p', 'This check-in already has a reading. Saving replaces it.', 'hint')
     const error = node('p', '', 'problem')
     error.setAttribute('role', 'alert')
     const submit = node('button', 'Save reading', 'primary')
@@ -478,7 +479,7 @@ export function mountInsights(root, ctx) {
     const actions = node('div', undefined, 'row')
     actions.append(submit, remove)
     if (fixedSession && chosenView) content.append(node('p', viewName(chosenView), 'hint'))
-    content.append(control(checkIn), photoNote, inputLabel, measurement, error, actions)
+    content.append(control(checkIn), photoNote, existing, inputLabel, measurement, error, actions)
 
     // Keep the source in view while classifying or measuring it. The photo
     // belongs only to the selected check-in and angle, including on a retake.
@@ -522,7 +523,7 @@ export function mountInsights(root, ctx) {
       function recalculate() {
         const value = measuredPercent(id, current())
         results.textContent = value === null ? 'Enter both distances.' :
-          value + '% · ' + (grid ? current().points.length + ' of 25 points' : 'Relative to reference')
+          value + '% · ' + (grid ? current().points.length + ' of 25 dots' : 'Relative to reference')
       }
       if (grid) {
         const selected = new Set(original?.measure?.points)
@@ -585,6 +586,8 @@ export function mountInsights(root, ctx) {
       photoNote.hidden = !session || session !== newCheckIn || !!Object.keys(session.photos).length
       showMeasure()
       remove.hidden = !original
+      submit.textContent = original ? 'Update reading' : 'Save reading'
+      existing.hidden = !original || !!fixedSession
       error.textContent = ''
     }
 
@@ -1018,7 +1021,8 @@ export function mountInsights(root, ctx) {
     } else {
       const actions = node('div', undefined, 'row hm-insights-detail-actions')
       const manualAvailable = metric.source !== 'photo' || data.sessions.some(session => canRecord(metric, view, session))
-      if (manualAvailable) actions.append(button('Add a reading', () => editObservation(metric, view), 'primary'))
+      // A charted topic already has its Add button on the card above.
+      if (manualAvailable && !charted) actions.append(button('Add a reading', () => editObservation(metric, view), 'primary'))
       if (metric.source === 'photo') {
         const withAngle = range.sessions.filter(session => session.photos[view])
         if (withAngle.length) {

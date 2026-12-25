@@ -21,8 +21,9 @@ test('the sample answers how length changed without opening anything', async ({ 
   const length = card(page, 'Hair length');
   await expect(length.getByText('13.1 cm', { exact: true })).toBeInViewport();
   await expect(length.getByText('+2.9 cm since Jul 8, 2025')).toBeInViewport();
-  // A long chart opens on its latest reading.
-  await expect(length.getByRole('button', { name: /^Jul 8, 2026/ })).toBeInViewport();
+  // The change matches the first and last bars, and every bar is visible at once.
+  await expect(length.getByRole('button', { name: 'Jul 8, 2025 · 10.2 cm' })).toBeInViewport({ ratio: 1 });
+  await expect(length.getByRole('button', { name: 'Jul 8, 2026 · 13.1 cm' })).toBeInViewport({ ratio: 1 });
   expect(await page.locator('#main').innerText()).not.toMatch(internals);
   await noOverflow(page);
 });
@@ -61,7 +62,7 @@ test('more topics hold every other reading and open it for editing', async ({ pa
   await page.getByRole('button', { name: /^Jul 8, 2026.*No concern/ }).click();
   await page.getByRole('button', { name: 'Edit reading' }).click();
   await page.getByLabel('Description').selectOption({ label: '3 · Moderate concern' });
-  await page.getByRole('button', { name: 'Save reading' }).click();
+  await page.getByRole('button', { name: 'Update reading' }).click();
   await expect(page.getByRole('button', { name: /^Jul 8, 2026.*Moderate concern/ })).toBeVisible();
   await noOverflow(page);
 });

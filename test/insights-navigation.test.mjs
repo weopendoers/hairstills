@@ -456,7 +456,7 @@ test('editing a manual grid is reversible and synchronizes only with an unchange
   assert.equal(grid.hidden, false)
   grid.children[1].dispatchEvent(new Event('click'))
   grid.children[3].dispatchEvent(new Event('click'))
-  assert.ok(labeled(dialog, 'strong', '8% · 2 of 25 points'))
+  assert.ok(labeled(dialog, 'strong', '8% · 2 of 25 dots'))
   dialog.querySelector('form').dispatchEvent(new Event('submit', { cancelable: true }))
   await new Promise(resolve => setImmediate(resolve))
   assert.deepEqual(current().sessions[0].observations[0].measure, { points: [1, 3] })

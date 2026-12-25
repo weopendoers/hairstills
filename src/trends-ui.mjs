@@ -194,6 +194,8 @@ function graph(series, range, actions) {
   const bySession = new Map(points.map(point => [point.entry.session.id, point]))
   const slots = paired ? points.map(p => [p.entry.session, p]) :
     range.sessions.map(s => [s, bySession.get(s.id)])
+  // Up to nine check-ins fit side by side on a phone, so nothing hides off screen.
+  if (slots.length <= 9) plot.classList.add('tr-fit')
   const crossesYears = range.sessions[0]?.date.slice(0, 4) !== range.sessions.at(-1)?.date.slice(0, 4)
   const eventSessions = new Set(range.events.map(event => event.session.id))
   const sameDay = new Map()

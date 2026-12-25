@@ -114,6 +114,12 @@
 @container (min-width:490px){.tr-column{--slots:7}}
 @container (min-width:640px){.tr-column{--slots:9}}
 @container (min-width:864px){.tr-column{--slots:12}}
+@container (min-width:280px) and (max-width:639px){
+  .tr-fit .tr-column{--slots:9}
+  .tr-fit .tr-area strong{font-size:.76rem}
+  .tr-fit .tr-tick{font-size:.7rem;padding-inline:0}
+  .tr-fit .tr-date-detail{font-size:.68rem}
+}
 .tr-column:focus-visible{outline-offset:-3px}
 .tr-area{display:block;flex:none;height:var(--height-chart);position:relative;width:100%}
 .tr-bar{position:absolute;inset:auto 0 var(--base);margin:auto;width:52%;max-width:74px;height:max(var(--height),3px);background:#70977b;border-radius:6px 6px 0 0}
