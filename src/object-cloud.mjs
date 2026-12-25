@@ -1,9 +1,19 @@
 import { CloudError, createCloud, sha256 } from './cloud.mjs';
+import { journalGraph } from './journal-sync-engine.mjs';
 import { BINARY, checkBackup, invalid, localObjects, readParts, sameRecord, splitBackup, validateRecord } from './object-format.mjs';
-import { MANIFEST, OBJECT, checkFile, marker, objectDrive } from './object-drive.mjs';
+import { MANIFEST, OBJECT, marker, objectDrive, usableFile } from './object-drive.mjs';
+
+const manifestFilter = id => id === undefined ? '' : " and appProperties has { key='journalId' and value='" + id + "' }";
+const journalIdOK = id => typeof id === 'string' && /^[a-zA-Z0-9_-]{16,100}$/.test(id);
+
+function markIncomplete(incomplete, file, error) {
+  if (!incomplete || !['JOURNAL_REMOTE', 'JOURNAL_FOLDER'].includes(error.code)) throw error;
+  const id = file.appProperties?.journalId;
+  incomplete.add(journalIdOK(id) ? id : null);
+}
 
 function describe(file, folder) {
-  checkFile(file, MANIFEST, folder);
+  if (!usableFile(file, MANIFEST, folder)) throw invalid();
   const { journalId, revision, parent1, parent2, length, backup } = file.appProperties;
   const parents = [parent1, parent2].filter(id => id !== undefined);
   const record = { objectVersion: 1, id: file.id, journalId, revision, parents, sha256: backup,
@@ -29,7 +39,9 @@ export function createObjectCloud(token, signal, { vault, request = fetch } = {}
   async function catalog(folder) {
     const files = new Map();
     for (const file of await drive.find(OBJECT, " and '" + folder.id + "' in parents")) {
-      checkFile(file, OBJECT, folder);
+      // The folder spans multiple journals. Exclude unusable candidates.
+      // Each caller requires every digest in its own manifest below.
+      if (!usableFile(file, OBJECT, folder)) continue;
       // Concurrent clients may have created identical ciphertext. Either
       // private, checksum-verified copy can satisfy a content reference.
       const hash = file.sha256Checksum;
@@ -44,22 +56,85 @@ export function createObjectCloud(token, signal, { vault, request = fetch } = {}
   }
 
   async function listJournals(journalId) {
-    if (journalId !== undefined && (typeof journalId !== 'string' || !/^[a-zA-Z0-9_-]{16,100}$/.test(journalId))) throw invalid();
+    if (journalId !== undefined && !journalIdOK(journalId)) throw invalid();
     const records = await legacy.listJournals(journalId);
-    const filter = journalId === undefined ? '' : " and appProperties has { key='journalId' and value='" + journalId + "' }";
-    const manifests = await drive.find(MANIFEST, filter);
-    if (!manifests.length) return records;
-    const folder = await drive.folder();
-    const versions = manifests.map(file => describe(file, folder));
-    const parents = new Set([...records, ...versions].flatMap(record => record.parents));
-    const objects = await catalog(folder);
-    // The engine can mark an unchanged head synced without downloading it.
-    // Verify its small manifest and current Drive checksums on each discovery.
-    for (const [index, record] of versions.entries()) {
-      if (journalId !== undefined && record.journalId !== journalId) throw invalid();
-      if (!parents.has(record.id)) requireParts(await references(manifests[index], record, folder), objects);
+    return withManifests(records, journalId);
+  }
+
+  async function discoverLegacy() {
+    if (legacy.discoverJournals) return legacy.discoverJournals();
+    // Older full-snapshot readers only expose a strict list. Fall back to
+    // individual descriptors if a damaged file prevented listing them.
+    const incomplete = new Set();
+    try {
+      return { files: await legacy.listJournals(), incomplete };
+    } catch (error) {
+      if (error.code !== 'JOURNAL_REMOTE') throw error;
     }
-    return [...records, ...versions];
+    const files = [];
+    for (const file of await drive.find('journal-snapshot-v1')) {
+      try {
+        const record = await legacy.journalFile(file.id);
+        if (!record) throw invalid();
+        files.push(record);
+      } catch (error) {
+        markIncomplete(incomplete, file, error);
+      }
+    }
+    return { files, incomplete };
+  }
+
+  async function discoverJournals() {
+    const { files, incomplete } = await discoverLegacy();
+    const combined = await withManifests(files, undefined, incomplete);
+    return { files: combined, incomplete };
+  }
+
+  // Only onboarding supplies the incomplete set. Sync remains strict.
+  async function withManifests(records, journalId, incomplete) {
+    const manifests = await drive.find(MANIFEST, manifestFilter(journalId));
+    if (!manifests.length) return records;
+    let folder;
+    try {
+      folder = await drive.folder();
+    } catch (error) {
+      for (const file of manifests) markIncomplete(incomplete, file, error);
+      return records;
+    }
+    const versions = new Map();
+    for (const file of manifests) {
+      try {
+        const record = describe(file, folder);
+        if (journalId !== undefined && record.journalId !== journalId) throw invalid();
+        versions.set(file, record);
+      } catch (error) {
+        markIncomplete(incomplete, file, error);
+      }
+    }
+    const parents = new Set([...records, ...versions.values()].flatMap(record =>
+      record.parents.map(id => record.journalId + '/' + id)));
+    const objects = await catalog(folder);
+    async function checkReferences(file, record) {
+      try {
+        requireParts(await references(file, record, folder), objects);
+      } catch (error) {
+        markIncomplete(incomplete, file, error);
+        versions.delete(file);
+      }
+    }
+    const isParent = record => parents.has(record.journalId + '/' + record.id);
+    // The engine can mark an unchanged head synced without downloading it.
+    for (const [file, record] of versions) {
+      if (!isParent(record)) await checkReferences(file, record);
+    }
+    // Onboarding offers earlier copies for incomplete journals. Check these
+    // candidates too, without reading every past manifest of healthy journals.
+    if (incomplete?.size) {
+      for (const [file, record] of versions) {
+        if (isParent(record) && incomplete.has(record.journalId)) await checkReferences(file, record);
+      }
+    }
+    return [...records, ...versions.values()];
   }
 
   async function journalFile(id) {
@@ -114,6 +189,7 @@ export function createObjectCloud(token, signal, { vault, request = fetch } = {}
     const folder = await drive.folder(verify);
     const existing = await catalog(folder);
     const committed = new Set();
+    const parents = [];
     for (const id of record.parents) {
       const file = await drive.get(id);
       if (marker(file) === MANIFEST) {
@@ -122,7 +198,12 @@ export function createObjectCloud(token, signal, { vault, request = fetch } = {}
         const parts = await references(file, parent, folder);
         requireParts(parts, existing);
         for (const [digest] of parts) committed.add(digest);
-      } else if (!file || (await legacy.journalFile(id))?.journalId !== record.journalId) throw invalid();
+        parents.push({ parent, parts, hash: file.sha256Checksum });
+      } else {
+        const parent = file && await legacy.journalFile(id);
+        if (parent?.journalId !== record.journalId) throw invalid();
+        parents.push({ parent });
+      }
     }
 
     let sent = 0;
@@ -142,9 +223,32 @@ export function createObjectCloud(token, signal, { vault, request = fetch } = {}
 
     // Re-list after the last object. Never publish a version on the strength
     // of a local cache, a partial listing or a successful upload response.
+    if (parents.some(({ parent }) => parent.parents.length)) {
+      // An ancestor can disappear during staging too. Reuse graph validation
+      // with fresh descriptors and point lookups for delayed search results.
+      await journalGraph({
+        listJournals: async id => [
+          ...await legacy.listJournals(id),
+          ...(await drive.find(MANIFEST, manifestFilter(id))).map(file => describe(file, folder)),
+        ],
+        journalFile,
+      }, record.journalId, record.parents);
+    }
     const durable = await catalog(folder);
     for (const [digest, bytes] of objects) {
       if (durable.get(digest)?.size !== String(bytes.size)) throw invalid();
+    }
+    // Staging may take minutes. Pin each parent's identity and exact
+    // manifest, including objects the new version no longer references.
+    for (const { parent, parts, hash } of parents) {
+      if (parts) {
+        const file = await drive.get(parent.id);
+        if (file?.sha256Checksum !== hash || !sameRecord(describe(file, folder), parent)) throw invalid();
+        requireParts(parts, durable);
+      } else {
+        const current = await legacy.journalFile(parent.id);
+        if (!current || !sameRecord(current, parent)) throw invalid();
+      }
     }
     const properties = { journalId: record.journalId, revision: record.revision,
       backup: record.sha256, length: String(record.size) };
@@ -156,5 +260,5 @@ export function createObjectCloud(token, signal, { vault, request = fetch } = {}
     return saved;
   }
 
-  return { ...legacy, listJournals, journalFile, downloadJournal, publishJournal };
+  return { ...legacy, listJournals, discoverJournals, journalFile, downloadJournal, publishJournal };
 }

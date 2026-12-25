@@ -13,17 +13,17 @@ export const marker = file => file?.appProperties?.['hair-stills'];
 const privateError = () => new CloudError('JOURNAL_FOLDER',
   'Keep one private Hair Stills Encrypted Objects folder in My Drive. Check ownership, location and sharing.');
 
-function checkPrivate(file) {
-  if (!fileId(file?.id) || file.ownedByMe !== true || file.shared !== false || file.trashed !== false ||
-      !Array.isArray(file.parents) || file.parents.length !== 1 || !fileId(file.parents[0])) throw privateError();
+function privateFile(file) {
+  return fileId(file?.id) && file.ownedByMe === true && file.shared === false && file.trashed === false &&
+    Array.isArray(file.parents) && file.parents.length === 1 && fileId(file.parents[0]);
 }
 
-export function checkFile(file, kind, folder) {
-  checkPrivate(file);
+export function usableFile(file, kind, folder) {
+  if (!privateFile(file)) return false;
   const size = Number(file.size);
-  if (marker(file) !== kind || file.parents[0] !== folder.id || file.mimeType !== BINARY ||
-      !Number.isSafeInteger(size) || String(size) !== file.size || size <= 0 || size > LIMIT ||
-      !digest(file.sha256Checksum) || file.sha256Checksum !== file.appProperties.digest) throw invalid();
+  return marker(file) === kind && file.parents[0] === folder.id && file.mimeType === BINARY &&
+    Number.isSafeInteger(size) && String(size) === file.size && size > 0 && size <= LIMIT &&
+    digest(file.sha256Checksum) && file.sha256Checksum === file.appProperties.digest;
 }
 
 async function readBytes(response, file) {
@@ -64,7 +64,20 @@ export function objectDrive(token, signal, request) {
       });
       deadline.throwIfAborted();
       if (response.status === 401) throw new CloudError('AUTH_REQUIRED', 'Reconnect Google Drive to continue syncing.');
-      if (allowMissing && response.status === 404) return null;
+      // A denied individual file can be isolated. Never downgrade quota,
+      // account, listing or unknown errors to an incomplete journal.
+      if (url.startsWith(FILES + '/')) {
+        if (response.status === 404) {
+          if (allowMissing) return null;
+          throw invalid();
+        }
+        if (response.status === 403) {
+          let errors;
+          try { errors = (await response.json()).error?.errors; } catch {}
+          if (Array.isArray(errors) && errors.length && errors.every(item =>
+            ['insufficientFilePermissions', 'appNotAuthorizedToFile'].includes(item?.reason))) throw invalid();
+        }
+      }
       if (!response.ok) throw Object.assign(new CloudError('REQUEST_FAILED',
         'Google Drive could not complete the request. Check access and available storage.'), { status: response.status });
       const result = await read(response);
@@ -107,8 +120,7 @@ export function objectDrive(token, signal, request) {
   }
 
   function folderInfo(file) {
-    checkPrivate(file);
-    if (file.name !== NAME || marker(file) !== ROOT || file.mimeType !== FOLDER) throw privateError();
+    if (!privateFile(file) || file.name !== NAME || marker(file) !== ROOT || file.mimeType !== FOLDER) throw privateError();
     return { id: file.id, parent: file.parents[0] };
   }
 
@@ -153,12 +165,12 @@ export function objectDrive(token, signal, request) {
         method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + boundary }, body,
       });
     } catch (error) {
-      if (signal.aborted || error.reconnect) throw error;
+      if (signal.aborted || error.reconnect || error.status === 403 || error.status === 429) throw error;
       failure = error;
     }
     const file = await get(id);
     if (!file) throw failure ?? invalid();
-    checkFile(file, kind, folder);
+    if (!usableFile(file, kind, folder)) throw invalid();
     if (file.sha256Checksum !== hash || file.size !== String(blob.size)) throw invalid();
     await media(file);
     return file;

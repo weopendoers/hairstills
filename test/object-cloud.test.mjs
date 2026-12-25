@@ -103,6 +103,8 @@ function simulatedDrive() {
       return Response.json(page);
     }
     if (method === 'GET') {
+      const denied = drive.metadata?.(id);
+      if (denied) return denied;
       const file = files.get(id);
       if (!file) return new Response(null, { status: 404 });
       if (params.get('alt') === 'media') {
@@ -467,5 +469,141 @@ test('a staged object removed after its read-back blocks publication and a retry
   assert.deepEqual(saved.parents, expected.parents);
   assert.deepEqual(drive.uploads.slice(4).map(kind), [data, version]);
   assert.deepEqual(await buffer(await drive.api().downloadJournal(saved)), await buffer(blob));
+  vault.close();
+});
+
+async function publishSample(drive, legacy = false) {
+  globalThis.indexedDB = storage();
+  const vault = await create(password, sample());
+  const api = legacy ? drive.legacy() : drive.api(vault);
+  const { record, blob } = await pending(vault, api);
+  const saved = await api.publishJournal(record, blob, noop);
+  return { vault, api, saved, blob };
+}
+
+test('strict sync and download ignore unrelated shared and damaged objects, never missing dependencies', async () => {
+  const drive = simulatedDrive();
+  const a = await publishSample(drive);
+  const photo = drive.of(data)[1];
+  const b = await publishSample(drive);
+  const reader = drive.api();
+  for (const patch of [{ shared: true }, { sha256Checksum: 'a'.repeat(64) }, { trashed: true }]) {
+    const original = { ...photo };
+    Object.assign(photo, patch);
+    assert.deepEqual(await reader.listJournals(b.saved.journalId), [b.saved]);
+    assert.deepEqual(await reader.journalFile(b.saved.id), b.saved);
+    assert.deepEqual(await buffer(await reader.downloadJournal(b.saved)), await buffer(b.blob));
+    await assert.rejects(reader.listJournals(a.saved.journalId), { code: 'JOURNAL_REMOTE' });
+    await assert.rejects(reader.downloadJournal(a.saved), { code: 'JOURNAL_REMOTE' });
+    Object.assign(photo, original);
+  }
+  photo.shared = true;
+  await b.vault.save({ ...b.vault.journal, reports: [] });
+  const update = await pending(b.vault, b.api, [b.saved.id]);
+  await b.api.publishJournal(update.record, update.blob, noop);
+  a.vault.close();
+  b.vault.close();
+});
+
+test('onboarding discovers both formats and isolates damaged journals while preserving recoverable siblings', async () => {
+  const drive = simulatedDrive();
+  const old = await publishSample(drive, true);
+  const a = await publishSample(drive);
+  const photo = drive.of(data)[1];
+  const b = await publishSample(drive);
+  const reader = drive.api();
+  const all = await reader.discoverJournals();
+  assert.deepEqual(all.files, [old.saved, a.saved, b.saved]);
+  assert.deepEqual(all.incomplete, new Set());
+  const update = await pending(old.vault, old.api, [old.saved.id]);
+  const damaged = await old.api.publishJournal(update.record, update.blob, noop);
+  drive.files.get(damaged.id).shared = true;
+  photo.shared = true;
+  const result = await reader.discoverJournals();
+  assert.deepEqual(result.files, [old.saved, b.saved]);
+  assert.deepEqual(result.incomplete, new Set([old.saved.journalId, a.saved.journalId]));
+  assert.deepEqual(await buffer(await reader.downloadJournal(b.saved)), await buffer(b.blob));
+  photo.shared = false;
+  drive.files.get(a.saved.id).shared = true;
+  assert.deepEqual(await reader.discoverJournals(), result);
+  drive.of('journal-object-folder-v1')[0].shared = true;
+  assert.deepEqual(await reader.discoverJournals(), { files: [old.saved],
+    incomplete: new Set([old.saved.journalId, a.saved.journalId, b.saved.journalId]) });
+  for (const device of [old, a, b]) device.vault.close();
+});
+
+test('file-specific denial stays local to discovery, but auth, throttling and unknown errors stop it', async () => {
+  const drive = simulatedDrive();
+  const a = await publishSample(drive), b = await publishSample(drive);
+  const reader = drive.api();
+  const failure = (status, reason) => Response.json({ error: { errors: [{ reason }] } }, { status });
+  drive.media = file => file.id === a.saved.id ? failure(403, 'insufficientFilePermissions') : null;
+  assert.deepEqual(await reader.discoverJournals(), { files: [b.saved], incomplete: new Set([a.saved.journalId]) });
+  const denied = id => id === a.saved.id ? failure(403, 'insufficientFilePermissions') : null;
+  drive.metadata = denied;
+  await assert.rejects(reader.journalFile(a.saved.id), { code: 'JOURNAL_REMOTE' });
+  drive.metadata = null;
+  drive.media = () => Response.json({ error: { errors: [
+    { reason: 'insufficientFilePermissions' }, { reason: 'userRateLimitExceeded' },
+  ] } }, { status: 403 });
+  await assert.rejects(reader.discoverJournals(), { status: 403 });
+  for (const [status, reason] of [[401], [403, 'rateLimitExceeded'], [403, 'unknown'], [429], [503]]) {
+    drive.media = () => failure(status, reason);
+    await assert.rejects(reader.discoverJournals(), status === 401 ? { reconnect: true } : { status });
+  }
+  a.vault.close();
+  b.vault.close();
+});
+
+test('a removed parent, changed parent or missing parent-only object stops publication after staging', async () => {
+  for (const race of ['removed', 'legacy', 'changed', 'missing part']) {
+    const drive = simulatedDrive();
+    const { vault, saved } = await publishSample(drive, race === 'legacy');
+    const api = drive.api(vault);
+    const parent = drive.files.get(saved.id);
+    const removedPhoto = drive.of(data)[1];
+    await vault.save(emptyJournal());
+    const next = await pending(vault, api, [saved.id]);
+    const before = drive.uploads.length;
+    drive.after = file => {
+      if (kind(file) !== data) return;
+      if (race === 'missing part') removedPhoto.trashed = true;
+      else if (race === 'changed') parent.appProperties.revision = crypto.randomUUID();
+      else drive.files.delete(saved.id);
+    };
+    await assert.rejects(api.publishJournal(next.record, next.blob, noop), { code: 'JOURNAL_REMOTE' });
+    assert.deepEqual(drive.uploads.slice(before).map(kind), [data]);
+    assert.ok(!drive.files.has(next.record.id));
+    vault.close();
+  }
+});
+
+test('incremental-only startup filters unusable historical copies when the current head fails', async () => {
+  const drive = simulatedDrive();
+  const { vault, api, saved } = await publishSample(drive);
+  const reader = drive.api();
+  assert.deepEqual(await reader.discoverJournals(), { files: [saved], incomplete: new Set() });
+  await vault.save({ ...vault.journal, sessions: [...vault.journal.sessions, sample().sessions[0]] });
+  const next = await pending(vault, api, [saved.id]);
+  await api.publishJournal(next.record, next.blob, noop);
+  drive.of(data).at(-1).trashed = true;
+  const incomplete = new Set([saved.journalId]);
+  assert.deepEqual(await reader.discoverJournals(), { files: [saved], incomplete });
+  drive.of(data)[1].shared = true;
+  assert.deepEqual(await reader.discoverJournals(), { files: [], incomplete });
+  vault.close();
+});
+
+test('staging cannot strand a child when a grandparent goes missing', async () => {
+  const drive = simulatedDrive();
+  const { vault, api, saved } = await publishSample(drive);
+  await vault.save(emptyJournal());
+  const next = await pending(vault, api, [saved.id]);
+  const parent = await api.publishJournal(next.record, next.blob, noop);
+  await vault.save(sample());
+  const child = await pending(vault, api, [parent.id]);
+  drive.after = () => drive.files.delete(saved.id);
+  await assert.rejects(api.publishJournal(child.record, child.blob, noop), { code: 'MISSING_VERSION' });
+  assert.ok(!drive.files.has(child.record.id));
   vault.close();
 });
