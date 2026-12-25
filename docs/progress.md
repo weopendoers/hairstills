@@ -6,6 +6,14 @@ The owner requested a standalone application with familiar Menumoir workflows. T
 
 Update a row with the reviewed revision, observed result and next action at each handoff. A change needs a separate reviewer, corrections and a recheck, then an integrated check. Track local review, provider tests, publication and live verification separately. No rollout or conversion of existing data is implied. Use fictional records. The build, tests, offline app, OAuth configuration, storage and releases belong to Hair Stills alone. Read the [development background](development.md) for design history.
 
+## Camera retakes and single-photo deletion
+
+Local follow-up to `a284769`. The [camera guide](capture.md) covers opt-in overlays and deleting one angle from the viewfinder or review. Removed the automatic 35% reference and duplicate Undo action for a new single shot when Delete does the same thing. Existing draft and saved check-in formats are unchanged.
+
+- Independent review reproduced a missing selection after restoring the sixteenth photo. The corrected selection and preview passed an independent recheck and all 82 capture tests.
+- Node 24.13.0 passed all 544 tests and 86 checksum checks for build `33233522939c`.
+- The in-app browser used synthetic video at 320 × 568, 390 × 844, 844 × 390 and 1280 × 800. Checked long labels, keyboard deletion, Undo, explicit overlay use, a clear retake, and saving just the remaining angle. Physical cameras and installed PWAs remain untested. No publication or deployment.
+
 ## Mobile improvements · round 1
 
 Base `28764aa` on December 24, 2026. Track implementation, independent review, phone-size browser checks and physical device checks separately. Publication is outside this round.

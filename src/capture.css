@@ -784,7 +784,10 @@ html:has(.capture-viewfinder[open]) { overflow: hidden; }
   flex-wrap: nowrap;
   gap: 0;
 }
-.capture-camera .capture-actions button { padding: 5px; color: #d0e1d5; font-size: .84rem; }
+.capture-camera .capture-actions button { min-width: 44px; padding: 5px; color: #d0e1d5; font-size: .84rem; }
+.capture-camera .capture-actions .danger { color: #ffb8ab; max-width: 46%; }
+/* Keep Delete away from the spot just tapped to retake a photo. */
+.capture-camera .capture-actions:not(:has(button:not(.danger, [hidden]))) { justify-content: flex-end; }
 .capture-camera-controls {
   grid-area: shutter;
   display: grid;

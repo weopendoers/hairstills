@@ -372,7 +372,7 @@ export function mountCapture(root, ctx) {
   let sampleUrl
   const chosenReferences = new Map()
   let noticeTimer
-  let referenceOpacity = 35
+  let referenceOpacity = 0
   let delay = "0"
   let framing = "outline"
   let cancelCountdown
@@ -550,20 +550,47 @@ export function mountCapture(root, ctx) {
     filePicker = { view: selected }
     fileInput.click()
   })
-  const remove = button("Remove photo", () => {
-    const view = selected
-    if (processing || saving || !draft.photos[view]) return
-    const removed = draft.photos[view]
-    stopCamera()
-    pendingShot = undefined
-    lastPhotoChange = { view, previous: removed, observations: takePhotoObservations(view) }
-    delete draft.photos[view]
-    if (!allAngles().includes(view)) selected = allAngles()[0]
-    updateDraft()
+  function deletionTarget() {
+    if (draft.photos[selected]) return selected
+    const last = lastPhotoChange?.view
+    if (cameraSource && draft.photos[last]) return last
+  }
+
+  function refreshAfterCorrection(preferred) {
+    const angles = allAngles()
+    const nextView = cameraSource && angles.includes(selected) ? selected :
+      angles.includes(preferred) ? preferred : angles[0]
+    const changed = selected !== nextView
+    selected = nextView
+    if (cameraSource && ctx.demo && !sampleFor(selected)) stopCamera()
+    if (cameraSource) {
+      if (ctx.demo && changed) setSamplePreview(cameraSource)
+      showReference()
+    }
     refresh()
+  }
+
+  async function persistCorrection() {
+    const write = updateDraft()
+    const version = revision
+    if (!await write && working() && revision === version && !saving) {
+      stopCamera()
+      retry.focus()
+    }
+  }
+
+  const remove = button("Delete photo", () => {
+    const view = deletionTarget()
+    if (processing || saving || !view) return
+    cancelCountdown?.()
+    pendingShot = undefined
+    lastPhotoChange = { view, previous: draft.photos[view], observations: takePhotoObservations(view) }
+    delete draft.photos[view]
+    refreshAfterCorrection(selected)
     shotStatus.textContent = name(view) + " photo removed from draft."
     undo.focus()
-  }, "quiet")
+    void persistCorrection()
+  }, "quiet danger")
   const next = button("Skip angle", () => {
     cancelCountdown?.()
     const nextAngle = nextUnfilledAngle()
@@ -575,19 +602,21 @@ export function mountCapture(root, ctx) {
     const { view, previous, observations, imported, previousDate } = lastPhotoChange
     pendingShot = undefined
     lastPhotoChange = undefined
-    stopCamera()
+    const undoDeletion = previous && !draft.photos[view]
+    if (undoDeletion) cancelCountdown?.()
+    else stopCamera()
     if (imported) {
       for (const angle of imported) delete draft.photos[angle]
       if (previousDate) date.value = draft.date = previousDate
     } else if (previous) draft.photos[view] = previous
     else delete draft.photos[view]
     if (observations.length) draft.observations = [...(draft.observations ?? []), ...observations]
-    selected = allAngles().includes(view) ? view : allAngles()[0]
-    refresh()
+    refreshAfterCorrection(view)
     shotStatus.textContent = imported ? "Import undone." :
       previous ? name(view) + " photo restored in draft." : "Photo removed from draft."
-    shotHeading.focus()
-    await updateDraft()
+    if (cameraCapture) cameraCapture.focus()
+    else shotHeading.focus()
+    await persistCorrection()
   }, "quiet")
   const review = button("Review last photo", () => {
     if (!lastPhotoChange || processing || saving) return
@@ -607,9 +636,9 @@ export function mountCapture(root, ctx) {
     cameraCapture.focus()
   })
   const recovery = element("div", "", "capture-actions")
-  recovery.append(review, retake, undo)
+  recovery.append(review, retake, remove, undo)
   const secondary = element("div", "", "capture-actions")
-  secondary.append(remove, next)
+  secondary.append(next)
   const shotFeedback = element("div", "", "capture-shot-feedback")
   const firstShotHint = element("p", "One photo is enough to save a check-in.", "hint")
   actions.append(openCamera, importPhoto)
@@ -1132,18 +1161,25 @@ export function mountCapture(root, ctx) {
     openCamera.disabled = busy || sampleMissing
     importPhoto.disabled = busy || sampleMissing
     undo.disabled = busy
-    undo.hidden = !lastPhotoChange
+    const toDelete = deletionTarget()
+    // For a new single shot, Delete already does what Undo would do.
+    undo.hidden = !lastPhotoChange || Boolean(toDelete === lastPhotoChange.view &&
+      !lastPhotoChange.imported && !lastPhotoChange.previous)
     undo.textContent = lastPhotoChange?.imported ? "Undo import" : "Undo"
     if (lastPhotoChange) undo.setAttribute("aria-label", lastPhotoChange.imported ?
       "Undo import of " + lastPhotoChange.imported.length + (lastPhotoChange.imported.length === 1 ? " photo" : " photos") :
       "Undo change to " + name(lastPhotoChange.view))
     review.disabled = busy
-    review.hidden = !lastPhotoChange || selected === lastPhotoChange.view || !draft.photos[lastPhotoChange.view]
+    review.hidden = !lastPhotoChange || selected === lastPhotoChange.view || !draft.photos[lastPhotoChange.view] ||
+      Boolean(cameraSource && draft.photos[selected])
     if (!review.hidden) review.textContent = "Review " + name(lastPhotoChange.view)
     retake.hidden = review.hidden || !cameraSource
     retake.disabled = busy
     if (!retake.hidden) retake.textContent = "Retake " + name(lastPhotoChange.view)
-    recovery.hidden = undo.hidden && review.hidden
+    remove.disabled = busy
+    remove.hidden = !toDelete
+    remove.textContent = cameraSource && toDelete ? "Delete " + name(toDelete) : "Delete photo"
+    recovery.hidden = undo.hidden && review.hidden && remove.hidden
     if (cameraCapture) cameraCapture.disabled = busy || (!cancelCountdown && !ctx.demo && cameraSource.readyState < 2)
     openCamera.hidden = !camera.hidden
     openCamera.textContent = ctx.demo ? "Try camera" :
@@ -1151,8 +1187,6 @@ export function mountCapture(root, ctx) {
     fileInput.multiple = !ctx.demo && !draft.photos[selected] && Boolean(nextUnfilledAngle())
     importPhoto.textContent = ctx.demo ? "Add sample photo" :
       draft.photos[selected] ? "Replace from library" : fileInput.multiple ? "Choose photos" : "Choose photo"
-    remove.disabled = busy
-    remove.hidden = !draft.photos[selected]
     next.disabled = busy
     next.textContent = !nextUnfilledAngle() ? "Check-in details" :
       draft.photos[selected] ? "Next angle" : "Skip angle"
@@ -1242,6 +1276,11 @@ export function mountCapture(root, ctx) {
     shotPanel.scrollIntoView?.({ block: "start" })
   }
 
+  function releaseReference() {
+    if (referenceUrl) URL.revokeObjectURL(referenceUrl)
+    referenceUrl = undefined
+  }
+
   function stopCamera(switching = false) {
     cancelCountdown?.()
     clearTimeout(noticeTimer)
@@ -1255,9 +1294,9 @@ export function mountCapture(root, ctx) {
     }
     stopTracks(stream)
     stream = undefined
-    if (referenceUrl) URL.revokeObjectURL(referenceUrl)
+    releaseReference()
     if (sampleUrl) URL.revokeObjectURL(sampleUrl)
-    referenceUrl = sampleUrl = undefined
+    sampleUrl = undefined
     cameraSource = cameraCapture = cameraAngle = referenceLayer = referenceControls = undefined
     camera.replaceChildren()
     liveGuide.ontoggle = null
@@ -1284,9 +1323,9 @@ export function mountCapture(root, ctx) {
     image.src = sampleUrl
   }
 
-  function showReference() {
-    if (referenceUrl) URL.revokeObjectURL(referenceUrl)
-    referenceUrl = undefined
+  function showReference(opacityPercent = 0) {
+    referenceOpacity = opacityPercent
+    releaseReference()
     referenceLayer.replaceChildren()
     referenceControls.replaceChildren()
     const references = captureReferences(ctx.get(), draft, selected)
@@ -1301,8 +1340,6 @@ export function mountCapture(root, ctx) {
     const view = selected
     const chosen = Math.max(0, references.findIndex(ref =>
       ref.session.photos[view].id === chosenReferences.get(view)))
-    referenceUrl = URL.createObjectURL(references[chosen].session.photos[view].blob)
-    overlay.src = referenceUrl
     overlay.className = "capture-reference"
     overlay.setAttribute("aria-hidden", "true")
     const options = selectOptions(references.map((reference, index) =>
@@ -1313,21 +1350,31 @@ export function mountCapture(root, ctx) {
     opacity.min = "0"
     opacity.max = "100"
     opacity.value = String(referenceOpacity)
-    opacity.setAttribute("aria-valuetext", referenceOpacity + "%")
-    overlay.style.opacity = String(referenceOpacity / 100)
+    function renderOverlay() {
+      opacity.setAttribute("aria-valuetext", referenceOpacity + "%")
+      if (!referenceOpacity) {
+        referenceLayer.replaceChildren()
+        releaseReference()
+        return
+      }
+      if (!referenceUrl) {
+        const photo = references[Number(options.value)].session.photos[view]
+        referenceUrl = URL.createObjectURL(photo.blob)
+        overlay.src = referenceUrl
+        referenceLayer.append(overlay)
+      }
+      overlay.style.opacity = String(referenceOpacity / 100)
+    }
     options.addEventListener("change", () => {
-      const photo = references[Number(options.value)].session.photos[view]
-      chosenReferences.set(view, photo.id)
-      URL.revokeObjectURL(referenceUrl)
-      referenceUrl = URL.createObjectURL(photo.blob)
-      overlay.src = referenceUrl
+      chosenReferences.set(view, references[Number(options.value)].session.photos[view].id)
+      releaseReference()
+      renderOverlay()
     })
     opacity.addEventListener("input", () => {
       referenceOpacity = Number(opacity.value)
-      opacity.setAttribute("aria-valuetext", referenceOpacity + "%")
-      overlay.style.opacity = String(referenceOpacity / 100)
+      renderOverlay()
     })
-    referenceLayer.append(overlay)
+    renderOverlay()
     referenceControls.append(field("Reference photo", options), field("Overlay opacity", opacity))
   }
 
@@ -1460,7 +1507,7 @@ export function mountCapture(root, ctx) {
     tools.append(field("Timer", timer), field("Framing", lines), liveGuide, overlayTool)
     shotFeedback.replaceChildren()
     camera.append(header, frame, tools, rail, recovery, controls)
-    showReference()
+    showReference(referenceOpacity)
     refreshInstructions()
     refreshAngles()
     updateShotActions()
@@ -1480,6 +1527,7 @@ export function mountCapture(root, ctx) {
 
   async function startCamera(previous, restore = false) {
     if (processing || saving || !working() || (!previous && !camera.hidden)) return
+    if (!previous) referenceOpacity = 0
     stopCamera(true)
     const version = cameraVersion
     const current = () => working() && version === cameraVersion && document.visibilityState !== "hidden"
