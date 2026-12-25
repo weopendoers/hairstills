@@ -71,7 +71,7 @@ export function mountPasswordSettings(root, ctx, { signal, refreshDevice, setBus
   const backup = button('Open Backups & export', () => ctx.go('settings', { section: 'backups' }))
   backup.hidden = true
   root.append(title, hint, change, latest, reconnect, form, status, backup)
-  let enrolled = false, useDevice = false, adoptDrive = false, busy = false, scope, connection
+  let enrolled = false, useDevice = false, adoptDrive = false, busy = false, changed = '', scope, connection
   let recovering = !!ctx.options?.recoverPassword
 
   function clear() {
@@ -106,7 +106,8 @@ export function mountPasswordSettings(root, ctx, { signal, refreshDevice, setBus
     connection = account
     reset()
     // Being out of date outranks anything said earlier about the password.
-    if (stale) tell('This journal changed in another tab. If you changed the password there, use the new one.')
+    if (stale) tell(changed ? changed + ' This journal has changed in another tab since. If you changed the password again there, use that one.' :
+      'This journal changed in another tab. If you changed the password there, use the new one.')
     else if (interrupted) tell(UNFINISHED)
     hint.textContent = stale ? 'Reopen this journal before changing its password.' :
       loading ? 'Checking sync settings…' : blocked ? 'Reconnect the linked account and turn on journal sync before updating this password.' :
@@ -137,6 +138,8 @@ export function mountPasswordSettings(root, ctx, { signal, refreshDevice, setBus
   function edit(adopt, device = false) {
     if (busy || signal.aborted || !canChange() || (adopt && scope !== 'drive')) return
     recovering = false
+    if (ctx.savingPassword?.()) return tell('Your earlier password change is still being saved. Wait for it to finish.')
+    changed = ''
     clear()
     adoptDrive = adopt
     useDevice = device
@@ -195,10 +198,12 @@ export function mountPasswordSettings(root, ctx, { signal, refreshDevice, setBus
       const result = await work
       if (signal.aborted) return
       reset()
-      tell(changedText(result))
+      changed = changedText(result)
+      tell(changed)
       backup.hidden = !ctx.go
       if (result.deviceRemoved) refreshDevice()
       change.focus()
+      status.scrollIntoView({ block: 'center' })
     } catch (error) {
       if (signal.aborted) return
       if (error?.code === 'AUTH' && !adoptDrive && !useDevice) {

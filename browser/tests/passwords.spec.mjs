@@ -267,18 +267,17 @@ test('locking while a change is being saved says to try the new password first',
   await submitChange(page);
   await page.waitForFunction(() => window.changeSaved);
   await press(page, 'Close settings');
-  // A second attempt that is left behind must not vouch for the earlier password.
-  await openChange(page, password);
-  await field(page, 'New journal password').fill('another set of words');
-  await press(page, 'Close settings');
-  await expect(page.getByRole('dialog')).toBeHidden();
-  await openChange(page, password);
-  await field(page, 'New journal password').fill('another set of words');
-  await field(page, 'Confirm new password').fill('another set of words');
-  await press(page, 'Save new password');
-  await expect(page.getByText('Wait for sync', { exact: false })).toBeVisible();
+  // A second attempt could give conflicting advice, so it has to wait.
+  await visit(page, 'Settings');
+  await page.locator('.hs-setting-index').getByRole('button', { name: 'Journal access' }).click();
+  await press(page, 'Change password');
+  await expect(page.getByText('Your earlier password change is still being saved.')).toBeVisible();
+  await expect(field(page, 'New journal password')).toBeHidden();
   await press(page, 'Close settings');
   await lock(page);
+  await expect(page.locator('#unlock-info')).toContainText('Try it first, then the one before it.');
+  await press(page, 'Explore with sample photos');
+  await press(page, 'Exit sample');
   await expect(page.locator('#unlock-info')).toContainText('Try it first, then the one before it.');
   await unlock(page, longer);
   await expect(page).toHaveTitle('Hair Stills · Overview');

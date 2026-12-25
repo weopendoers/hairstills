@@ -12,7 +12,7 @@ const neighbors = (a, b) => RUNS.some(run => run.includes(a + b) || run.includes
 // Count only characters a guesser could not predict from the ones before:
 // a common word counts once, and repeats, sequences and keyboard runs are free.
 function easyToGuess(password) {
-  // Typing a short password or a year twice adds length but hardly any work.
+  // Typing a short password twice adds length but hardly any work.
   const plain = password.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
   const once = plain.replace(/(.{3,}?)\1+/gu, '$1')
   if (plain.length * 2 > password.length &&

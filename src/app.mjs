@@ -57,7 +57,7 @@ const icons={
 const icon=name=>'<svg aria-hidden="true" class="hm-symbol" viewBox="0 0 24 24"><path d="'+icons[name]+'"/></svg>'
 const dateLabel=date=>new Date(date+'T12:00:00').toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'})
 let profile=previousProfile()
-let account,controller,cleanup,passwordNote,existing=false,toastTimer,loginBusy=false
+let account,controller,cleanup,existing=false,toastTimer,loginBusy=false
 const checkVisibility=backgroundLock(lock,()=>account&&!account.demo,Date.now,setTimeout,clearTimeout,()=>lockMinutes()*60000)
 const idle=idleLock(()=>{
   lock()
@@ -70,10 +70,8 @@ for(const type of ['pointerdown','pointermove','keydown','wheel','touchmove'])
 const changes=typeof BroadcastChannel==='function'?new BroadcastChannel('hair-stills-change'):null
 let refreshBadge=()=>{}
 let priorGoogleSelection
-// Password changes still running, each with the account it belongs to. One may
-// outlive its form, or even its session, while Drive catches up.
-const passwordSaves=new Set()
-const savingPassword=owner=>[...passwordSaves].some(save=>save.owner===owner)
+// What the unlock page of each storage slot should say about its password.
+const passwordNotes=new Map()
 // Keep the optional return ticket out of the Drive client and discard it
 // after its first successful journal unlock, including picker detours.
 const tickets=new WeakMap()
@@ -251,8 +249,9 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
   }
   if(mode==='unlock'){
     const selected=profile
-    // Stays until this journal opens, even after a detour to another account.
-    if(passwordNote?.profile===profile)byId('unlock-info').textContent=passwordNote.text+' '+byId('unlock-info').textContent
+    // Stays until this journal opens, even after a visit to another one.
+    const passwordNote=passwordNotes.get(profile.slot)
+    if(passwordNote)byId('unlock-info').textContent=passwordNote+' '+byId('unlock-info').textContent
     const logout=byId('logout-entry')
     // Resolve identity before offering logout. Confirmation must invalidate
     // saved access synchronously, even if the page closes on the next tick.
@@ -604,7 +603,7 @@ function googleStart(returned,{copyTarget=null,browseOnly=false,returnSync=false
 
 function enter(vault,journal,connection,resumeSync=false,next=null){
   priorGoogleSelection=null
-  passwordNote=null
+  if(vault)passwordNotes.delete(profile.slot)
   const lifetime=new AbortController()
   const aiSession={}
   let grant=resumeSync?null:connection
@@ -698,28 +697,26 @@ function accessPanel(root,ctx){
   }
   return mountDeviceSettings(root.querySelector('#device-panel'),{...ctx,
     // The page is about to go. The unlock screen explains which password to use.
+    // A change may outlive its form while Drive catches up.
+    savingPassword:()=>owner.savingPassword,
     passwordInterrupted(){
-      // An earlier change that is still being saved reports for itself.
-      if(savingPassword(owner))return
       // A lock shows a note. Otherwise the person only left this section.
-      if(account!==owner)passwordNote={profile,text:UNFINISHED}
+      if(account!==owner)passwordNotes.set(profile.slot,UNFINISHED)
       else setTimeout(()=>{if(account===owner)message('Password not changed','<p>'+UNFINISHED+'</p>')})
     },
     async changePassword(options){
       // Settings may be closed by now. Which password works must still be clear.
       const report=(title,text)=>{if(options.signal.aborted&&account===owner)message(title,'<p>'+text+'</p>')}
-      const save={owner}
-      passwordSaves.add(save)
+      owner.savingPassword=true
       try{
         const result=await ctx.sync.changePassword(options)
         changes?.postMessage('changed')
         report('Password changed','Use your new password from now on. '+changedText(result))
         return result
       }catch(error){
-        passwordSaves.delete(save)
-        if(!savingPassword(owner))report('Password not changed',UNFINISHED)
+        report('Password not changed',UNFINISHED)
         throw error
-      }finally{passwordSaves.delete(save)}
+      }finally{owner.savingPassword=false}
     },
   })
 }
@@ -744,7 +741,7 @@ function finishLogout(forgotten){
 }
 function lock(){
   if(!account)return
-  passwordNote=savingPassword(account)?{profile,text:'Your new password was still being saved. Try it first, then the one before it.'}:null
+  if(account.savingPassword)passwordNotes.set(profile.slot,'Your new password was still being saved. Try it first, then the one before it.')
   closeSession()
   gate()
   // With a keyboard, typing can start at once. On a phone it would pop up over the page.

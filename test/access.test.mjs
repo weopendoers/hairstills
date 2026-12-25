@@ -508,6 +508,15 @@ test('a wrong current password never brings back a form that Drive or another ta
   assert.match(ui.status.textContent, /^This journal changed in another tab/)
 })
 
+test('a saved change keeps its confirmation when another tab changes the journal', async t => {
+  const ui = await editor(t, async () => { ui.state.stale = true; return { pending: true } })
+  ui.change.onclick()
+  for (const field of ui.fields) field.value = 'Example words saved elsewhere'
+  ui.fields[0].value = 'Example current'
+  await ui.send()
+  assert.match(ui.status.textContent, /^Password changed here\. Retry Drive sync.*another tab since/)
+})
+
 test('a journal changed in another tab never vouches for the earlier password', async t => {
   const ui = await editor(t, async () => { throw Object.assign(Error('Reopen the journal.'), { code: 'CONFLICT' }) })
   ui.change.onclick()
