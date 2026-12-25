@@ -1,0 +1,176 @@
+import { ReviewError, rememberReview, reviewChoice, sendDirect } from './ai-review.mjs'
+import { button, element, panel } from './ai-ui.mjs'
+import { photoReview } from './ai-photos.mjs'
+import { OPENAI_ENDPOINT, streamOpenAI } from './ai-provider.mjs'
+import { isCurrent, reviewControls, trackRequest } from './ai-settings.mjs'
+import { MAX_OUTPUT, checkInDetails, checkPhotos, costRange, estimateCost, prepareChat } from './chat-request.mjs'
+
+const count = (n, noun) => n + ' ' + noun + (n === 1 ? '' : 's')
+
+// The words sent with the photos. Show each field as it leaves the device.
+function detailText({ photos, hair, lengthCm, notes }) {
+  return [photos.join(' and '), hair && hair + ' hair', lengthCm !== undefined && lengthCm + ' cm long', notes && 'Notes: ' + notes]
+    .filter(Boolean).join(' · ')
+}
+
+// Shows one request exactly as it will be sent. onStart runs once it is on its
+// way and gets {signal} control from the caller. onCancel returns to the draft.
+export function openReview({ page, ctx, session, settings, request, framing, approval, saves, run, onStart, onCancel }) {
+  const { question, earlier, photos, checkIns } = request
+  const stage = { controller: new AbortController(), prepared: null, waiting: false, dispatched: false }
+  let open = true
+  const live = () => open
+  function close() {
+    if (!open) return
+    open = false
+    stage.controller.abort()
+    controls.dispose()
+    stage.copies.clear()
+    stage.prepared = null
+  }
+  function cancel(message) {
+    if (!open) return
+    close()
+    onCancel(message ?? 'Nothing sent. Your question is here.')
+  }
+
+  const title = element('h1', 'Review before sending')
+  title.tabIndex = -1
+  const context = panel('Your question')
+  context.append(element('p', question, 'chat-question'))
+  if (earlier.length) {
+    const list = element('details', '', 'ai-details')
+    list.open = true
+    list.append(element('summary', 'Earlier messages sent with it (' + earlier.length + ')'))
+    for (const turn of earlier) list.append(element('p', turn.question, 'chat-question'), element('p', turn.answer, 'chat-text'))
+    context.append(list)
+  }
+  if (checkIns.length) {
+    context.append(element('h3', 'Check-in details sent with it'))
+    for (const row of checkIns) context.append(element('p', detailText(row), 'chat-text'))
+  }
+  const images = panel('Cropped copies', 'Check for faces and identifying details. Adjust the edges to keep only the area you want to share. The original stays in your journal.')
+  const grid = element('div', '', 'ai-grid')
+  images.append(grid)
+  const status = stage.status = element('p', '', 'ai-status')
+  status.setAttribute('role', 'status')
+  const details = element('details', '', 'ai-details')
+  const protocol = element('pre')
+  details.append(element('summary', 'Exact request text and format'), protocol)
+  const outgoing = panel('Send to OpenAI', [
+    'Your question',
+    earlier.length ? count(earlier.length, 'earlier exchange') : 'No earlier messages',
+    photos.length ? count(photos.length, 'cropped photo') + ' with dates and angles' : 'No photos',
+    ...(checkIns.length ? ['Check-in details'] : []),
+  ].join(' · ') + '. Hair Stills adds its own fixed instructions.')
+  const cost = element('p', '', 'chat-cost')
+  const controls = reviewControls(ctx, settings, MAX_OUTPUT, refresh, refreshAction)
+  outgoing.append(cost, controls.node, details)
+  const choice = reviewChoice(ctx, photos.length ? 'photos' : 'text')
+  const remember = rememberReview(outgoing, choice, (photos.length
+    ? 'Your next questions with photos, including the crops and earlier messages, go to OpenAI as soon as you tap send. Preview stays available.'
+    : 'Your next text questions and earlier messages go to OpenAI as soon as you tap send. Preview stays available.') +
+    (session.key ? '' : ' This needs a key kept until you lock or saved on this device.'))
+  outgoing.append(element('p', (saves ? 'This chat is saved on this device, text only. ' : 'Temporary chat. Hair Stills does not save it. ') +
+    'Stopping a reply may still cost money.', 'hint'))
+  const send = button('Send to OpenAI', () => dispatch(), 'primary')
+  const back = button('Cancel', () => cancel())
+  const actions = element('div', '', 'row ai-actions')
+  actions.append(back, send)
+  const preparePhoto = photoReview(stage, live, refresh)
+  for (const photo of photos) grid.append(preparePhoto(photo, framing, undefined, true))
+  page.replaceChildren(title, context)
+  if (photos.length) page.append(images)
+  page.append(outgoing, status, stage.photoIssue, actions)
+  refresh()
+  if (approval?.current()) void sendDirect(page, stage, live, () => dispatch(approval), () => cancel())
+  else title.focus()
+
+  function refresh() {
+    if (!open) return
+    stage.prepared = null
+    send.disabled = true
+    cost.textContent = 'Expected cost: ' + costRange(estimateCost(request, settings.model)) + ', charged by OpenAI to your account.'
+    if (stage.copies.size !== photos.length) {
+      protocol.textContent = 'Waiting for your crops.'
+      return
+    }
+    try { stage.prepared = prepareChat(request, stage.copies, settings) } catch {
+      status.textContent = 'Check your question, settings and photos.'
+      return
+    }
+    protocol.textContent = OPENAI_ENDPOINT + '\n' + stage.prepared.preview
+    refreshAction()
+  }
+
+  // A key can be copied from another app while this stays open, but nothing
+  // leaves from a hidden page.
+  document.addEventListener('visibilitychange', () => {
+    if (!open || stage.dispatched) return
+    if (document.hidden) {
+      if (stage.waiting) return cancel()
+      controls.clear()
+    }
+    refreshAction()
+  }, { signal: stage.controller.signal })
+
+  function refreshAction() {
+    send.disabled = !!document.hidden || stage.waiting || stage.copies.size !== photos.length ||
+      !stage.prepared || !controls.ready()
+  }
+
+  async function dispatch(direct) {
+    if (!open || send.disabled || stage.waiting) return
+    if (document.hidden) return cancel()
+    if (!isCurrent(ctx, session) || !controls.current()) return cancel('Nothing sent. Your settings or account changed.')
+    const skip = remember?.checked
+    if (remember) remember.disabled = true
+    const { prepared } = stage
+    const { model } = settings
+    const key = controls.take()
+    stage.waiting = send.disabled = images.inert = true
+    controls.disable(true)
+    back.focus()
+    status.textContent = 'Checking your selection…'
+    const timeout = setTimeout(() => { if (!stage.dispatched) cancel('Nothing sent. The check took too long. Try again.') }, 30_000)
+    function verify() {
+      if (!open || document.hidden || !isCurrent(ctx, session) || !controls.current() || stage.prepared !== prepared) throw Error()
+      checkPhotos(ctx.get(), photos)
+      if (checkIns.length && JSON.stringify(checkInDetails(ctx.get(), photos)) !== JSON.stringify(checkIns)) throw Error()
+    }
+    try {
+      await ctx.assertCurrent()
+      const reply = await controls.dispatch(() => {
+        verify()
+        direct?.check()
+        if (skip) choice.remember()
+        const complete = trackRequest(ctx, 'Chat', model)
+        stage.dispatched = true
+        clearTimeout(timeout)
+        const pending = streamOpenAI(prepared, key, run.signal, {
+          onText: text => run.onText(text),
+          onUsage: usage => run.onUsage(usage, model, complete),
+        })
+        // Starting the conversation closes this review.
+        close()
+        onStart()
+        return pending
+      })
+      run.onDone(reply)
+    } catch (error) {
+      if (stage.dispatched) return run.onError(error)
+      if (!open) return
+      if (!(error instanceof ReviewError)) return cancel('Nothing sent. Check your key, account and photos, then try again.')
+      stage.reveal?.()
+      stage.waiting = images.inert = false
+      if (remember) remember.checked = remember.disabled = false
+      controls.disable(false)
+      status.textContent = 'Nothing sent. ' + error.message
+      refreshAction()
+      if (controls.ready()) send.focus()
+      else controls.focus()
+    } finally { clearTimeout(timeout) }
+  }
+
+  return { close, cancel }
+}
