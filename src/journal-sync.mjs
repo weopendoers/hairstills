@@ -1,5 +1,6 @@
 import { createCloud, CloudError } from './cloud.mjs';
 import { SyncError } from './photo-sync.mjs';
+import { changeJournalPassword } from './password-change.mjs';
 import { reconcileJournal } from './journal-sync-engine.mjs';
 import { checkpoint, initialCheckpoint, JournalSyncError, withSyncSettings } from './journal-sync-state.mjs';
 
@@ -19,7 +20,7 @@ export function createJournalSync({
   const lifetime = new AbortController();
   const active = signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal;
   const listeners = new Set();
-  let stale = false, pauseError = false;
+  let stale = false, pauseError = false, changingPassword = false;
   let state, inventory, result = { kind: 'loading' }, job, photoJob, photoStatus = '', queued = false;
   let timer, expiry, editedAt = 0, configuring = false;
   let failures = 0, retryAt = 0, followUps = 0;
@@ -199,7 +200,7 @@ export function createJournalSync({
   async function runNow(resolution) {
     if (stale) return;
     await ready;
-    if (active.aborted || configuring || stale || pauseError) return;
+    if (active.aborted || configuring || changingPassword || stale || pauseError) return;
     clearTimeout(timer);
     if (job) {
       queued = true;
@@ -253,7 +254,9 @@ export function createJournalSync({
           queued = false;
           if (retryable && failures < retryDelays.length) retryAt = Date.now() + retryDelays[failures++];
           else failures = retryDelays.length + 1;
-          const message = driveError(error, 'Could not sync the journal. Check your connection.');
+          const message = error.code === 'AUTH' ?
+            'Drive needs a different journal password. In Settings → Journal access, choose Use latest Drive password.' :
+            driveError(error, 'Could not sync the journal. Check your connection.');
           set({ kind: 'error', text: retryAt ? message + ' Sync will retry automatically.' : message });
         }
       }
@@ -290,6 +293,43 @@ export function createJournalSync({
   function run(resolution) {
     if (!job) resetRetries();
     return runNow(resolution);
+  }
+
+  async function changePassword(options) {
+    await ready;
+    if (job || photoJob || configuring || changingPassword) {
+      throw new JournalSyncError('PASSWORD_CHANGE', 'Wait for sync or the current transfer to finish and try again.');
+    }
+    const expected = state;
+    changingPassword = true;
+    const operation = AbortSignal.any([active, options.signal, connectionController.signal, journalController.signal]);
+    let outcome;
+    try {
+      const check = () => {
+        operation.throwIfAborted();
+        if (stale || pauseError || configuring || job || photoJob) {
+          throw new JournalSyncError('PASSWORD_CHANGE', 'Reopen this journal and check sync before changing the password.');
+        }
+      };
+      await store.settled();
+      check();
+      const rotate = () => changeJournalPassword({vault, persistence, drive, connect, signal:operation, options, check, expected});
+      const locks = globalThis.navigator?.locks;
+      if (state?.enabled && !locks) throw new JournalSyncError('PASSWORD_CHANGE', 'Use a browser that supports coordinated Drive sync.');
+      outcome = locks ? await locks.request('hair-stills-journal-' + vault.journalId, {signal:operation}, rotate) : await rotate();
+    } finally {
+      changingPassword = false;
+      if (!active.aborted && state?.enabled) schedule(pollInterval);
+    }
+    if (!active.aborted) channel?.postMessage('configuration changed');
+    if (!state?.enabled) return {...outcome, pending:false, synced:false};
+    // The local commit is durable. A network error from here on must never
+    // suggest that the old password is still active in this browser.
+    try {
+      await run();
+    } catch { /* The normal sync controls can retry from the saved parent. */ }
+    const synced = !active.aborted && result.kind === 'synced' && !hasLocalChanges();
+    return {...outcome, pending:!synced, synced};
   }
 
   function photoTransfer(label, transfer) {
@@ -397,8 +437,8 @@ export function createJournalSync({
       stale = true;
       disconnect();
     },
-    changed, close, mountStatus, connected, disconnect, configure, run, subscribe, photoTransfer,
-    busy: () => Boolean(job || photoJob || configuring),
+    changePassword, changed, close, mountStatus, connected, disconnect, configure, run, subscribe, photoTransfer,
+    busy: () => Boolean(job || photoJob || configuring || changingPassword),
     stopPhoto: () => photoJob?.abort(),
     read: () => ({ stale, result, inventory, enabled: Boolean(state?.enabled), paused: Boolean(state && !state.enabled), photoStatus, statusText: statusText(), photoBusy: Boolean(photoJob), syncing: Boolean(job) }),
     async downloadVersion(file, pending) {

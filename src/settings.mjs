@@ -557,7 +557,7 @@ export function mountSettings(root, ctx) {
   }
 
   const terms = {
-    access: 'password unlock face id touch id passkey logout sign out switch accounts lock',
+    access: 'change password reset forgot unlock face id touch id passkey logout sign out switch accounts lock',
     storage: 'google drive reconnect storage cloud sync photos space',
     privacy: 'delete activity chat data usage history consent clear',
     backups: 'download import verify restore photos zip encrypted files',

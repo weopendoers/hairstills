@@ -2,6 +2,7 @@ import {accountSlot,recoverySlot,vaultDatabase} from './accounts.mjs'
 import {mountPassword} from './access.mjs'
 import {returnGoogle,openSelection as openDriveSelection} from './google.mjs'
 import {deviceAvailable} from './passkey.mjs'
+import {mountDevicePrompt} from './device-prompt.mjs'
 import {mountDeviceSettings} from './access-device.mjs'
 import {knownSlots,signedOut,signOut,lockMinutes,setLockMinutes,chooseProfile,driveTarget,preferDriveTarget,previousProfile,rememberProfile} from './profiles.mjs'
 import {checkpoint} from './journal-sync-state.mjs'
@@ -63,7 +64,7 @@ const updates=createAppUpdates({
     chatDraft:!!account?.aiSession.readAI?.().chat?.draft,
     activeTask:activeView?.page==='settings'&&Array.from(main.querySelectorAll('input')).some(input=>
       (input.type==='file'&&input.files?.length)||(input.type==='password'&&input.value)),
-    signingIn:loginBusy||['google','create'].includes(activeView?.gate),
+    signingIn:loginBusy||activeView?.prompt?.busy||['google','create'].includes(activeView?.gate),
     dialogOpen:dialog.open,
     syncing:account?.sync?.busy(),
     demo:account?.demo,
@@ -180,7 +181,7 @@ function clearView(){
   main.replaceChildren()
   window.scrollTo(0,0)
 }
-function gate(mode=existing?'unlock':'home',connection=null,resumeSync=false){
+function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,autoDevice=false}={}){
   clearView()
   activeView={gate:mode}
   header()
@@ -201,15 +202,19 @@ function gate(mode=existing?'unlock':'home',connection=null,resumeSync=false){
     (fresh?'<p>Your journal stays encrypted in this browser. Clearing site data can erase it. Download a backup after saving photos.</p><div id="setup-password"></div>':
     (connection?'<p>Connected to '+esc(connection.email)+'.</p>':
       existing&&GOOGLE_CLIENT_ID?'<button class="primary" id="google">Continue with Google</button>':'')+
-    '<p>'+(importing?'Choose an encrypted backup and use its original password.':connection?'Enter the password for the journal saved in this browser. Your Google sign-in is complete.':'This browser has a saved journal. You can unlock it offline.')+'</p>'+
-    (!importing?'<button id="device" hidden>Unlock with passkey</button>':'')+
+    '<p>'+(importing?'Choose an encrypted backup and use its original password.':connection?'Your Google sign-in is complete. Unlock the journal saved in this browser.':'This browser has a saved journal. You can unlock it offline.')+'</p>'+
+    (!importing?'<button id="device" hidden>Unlock with Face ID or passkey</button>'+
+      '<p id="device-hint" class="hint" hidden>Your device may use a fingerprint, PIN or screen lock instead.</p>':'')+
     '<form id="auth" class="stack">'+
     (importing?'<label>Backup file<input type="file" required id="file"></label>':'')+
     '<label>'+(importing?'Backup password':'Journal password')+'<input type="password" autocomplete="current-password" id="password" required minlength="6" maxlength="256" autocapitalize="off" spellcheck="false"></label>'+
     '<p class="problem" role="alert" id="problem" hidden></p><button class="primary">'+(importing?'Restore backup':'Unlock journal')+'</button></form>'+
     (connection?'<button id="drive-choose">Choose a journal from Drive</button>'+
       '<p class="hint">Different password? Open the Drive journal directly, or unlock this copy and use Drive sync to merge them.</p>':'')+
-    '<details><summary>Need help unlocking?</summary><p class="hint">Enter the password you saved for this journal. Google can find your files but can’t reset your password. If you set up a passkey, try it on that device.</p></details>')+
+    (importing?'':'<details><summary>Forgot password?</summary>'+
+      '<p class="hint">Unlock on a device where Face ID or a passkey is still enabled. Open Settings → Journal access → Change password.</p>'+
+      '<p class="hint">Choose <strong>Use Face ID or passkey instead</strong>, enter your new password twice, then choose <strong>Verify with Face ID or passkey</strong>.</p>'+
+      '<p class="hint">Keep your site data. Google and OpenDoers can’t reset your password. Earlier backups still need their original password.</p></details>'))+
     (connection&&!resumeSync?'<button class="quiet" id="drive-copy" hidden>Restore a separate copy from Drive</button>':'')+
     (existing?'<button class="quiet" id="sample">Explore the sample journal</button>'+
       (profile.slot&&!connection?'<button class="quiet" id="original">Open browser-only storage</button>':'')+
@@ -258,14 +263,15 @@ function gate(mode=existing?'unlock':'home',connection=null,resumeSync=false){
     }).catch(()=>{if(!viewSignal.aborted)notify('Could not check recovery storage.')})
   }
   if(byId('device')&&!signedOut(profile)&&vaultStore.hasDeviceUnlock){
-    const signal=controller.signal, button=byId('device')
-    Promise.all([vaultStore.hasDeviceUnlock(profile),deviceAvailable()]).then(([ready,available])=>{
-      if(!signal.aborted)button.hidden=!(ready&&available)
-    }).catch(()=>{})
-    button.onclick=()=>attempt(async()=>{
-      const vault=await vaultStore.unlockWithDevice({...profile,signal})
-      if(signal.aborted||signedOut(profile)){vault.close();return}
-      enter(vault,vault.journal,connection?.expires>Date.now()?connection:null,resumeSync)
+    const selected=profile
+    activeView.prompt=mountDevicePrompt({
+      signal:viewSignal,automatic:autoDevice,
+      button:byId('device'),hint:byId('device-hint'),password:byId('password'),problem:byId('problem'),
+      ready:async()=>await vaultStore.hasDeviceUnlock(selected)&&await deviceAvailable(),
+      eligible:()=>profile===selected&&!signedOut(selected),
+      blocked:()=>loginBusy||dialog.open||updateState.applying,
+      unlock:signal=>vaultStore.unlockWithDevice({...selected,signal}),
+      onOpen:vault=>enter(vault,vault.journal,connection?.expires>Date.now()?connection:null,resumeSync),
     })
   }
   if(home){
@@ -300,7 +306,8 @@ function gate(mode=existing?'unlock':'home',connection=null,resumeSync=false){
     gate()
   }
   async function attempt(task){
-    if(loginBusy)return
+    if(loginBusy||viewSignal.aborted)return
+    activeView.prompt?.cancel()
     loginBusy=true
     const btn=byId('auth')?.querySelector('button') || byId('sample')
     const label=btn.textContent
@@ -363,7 +370,7 @@ function googleStart(returned,copyTarget=null,browseOnly=false,returnSync=false)
         if(signal.aborted)return
         profile={}
         existing=true
-        gate('unlock',connection,{selection:null})
+        gate('unlock',connection,{resumeSync:{selection:null}})
       }
     },
     async selectRecovery(connection){
@@ -394,7 +401,7 @@ function googleStart(returned,copyTarget=null,browseOnly=false,returnSync=false)
       if(!selection.saved)return false
       profile=target
       existing=true
-      gate('unlock',connection)
+      gate('unlock',connection,{autoDevice:true})
       return true
     },
     async createVault(password,journal,connection){
@@ -406,7 +413,7 @@ function googleStart(returned,copyTarget=null,browseOnly=false,returnSync=false)
     getCheckpoint:id=>checkpoint(target.slot?vaultDatabase(target)+':'+id:id),
     onBack:()=>{
       if(signal.aborted)return
-      if(browseOnly||copyOnly)return gate('unlock',returned,returnSync)
+      if(browseOnly||copyOnly)return gate('unlock',returned,{resumeSync:returnSync})
       restoreSelection()
       gate()
     },
@@ -495,7 +502,13 @@ function accessPanel(root,ctx){
     if(!setLockMinutes(Number(delay.value)))ctx.notify('Could not change the lock time on this browser.')
     delay.value=String(lockMinutes())
   }
-  return mountDeviceSettings(root.querySelector('#device-panel'),ctx)
+  return mountDeviceSettings(root.querySelector('#device-panel'),{...ctx,
+    async changePassword(options){
+      const result=await ctx.sync.changePassword(options)
+      changes?.postMessage('changed')
+      return result
+    },
+  })
 }
 function closeSession(){
   const old=account
@@ -864,10 +877,10 @@ async function loadProfile(){
     priorGoogleSelection={profile,existing}
     profile=target
     existing=true
-    return gate('unlock',result.connection,{selection:result.selection})
+    return gate('unlock',result.connection,{resumeSync:{selection:result.selection},autoDevice:true})
   }
   if(result.connection)return googleStart(result.connection)
-  gate()
+  gate(undefined,null,{autoDevice:!result.error})
   if(result.error)notify(result.error)
 }
 loadProfile().catch(()=>{

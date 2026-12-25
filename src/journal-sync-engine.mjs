@@ -123,6 +123,8 @@ export async function reconcileJournal({
 }) {
   let state = original;
   const journalId = vault.journalId;
+  const rotating = () => vault.passwordChange && vault.passwordChange.id !== state.passwordChange;
+  const readCache = new Map();
   const local = () => committed(store.get());
   const canUpload = () => !store.get().draft || typeof vault.committedBackup === 'function';
   async function synced() {
@@ -154,7 +156,8 @@ export async function reconcileJournal({
     const revision = state.pending.localRevision ?? record.revision;
     const covered = new Set(replacementIds(saved));
     const superseded = (state.superseded ?? []).filter(item => !covered.has(item.id));
-    await save({ head: saved.id, equivalentHead: null, revision, fingerprint, superseded,
+    const rotation = state.pending.passwordChange;
+    await save({ ...(rotation ? {passwordChange:rotation} : {}), head: saved.id, equivalentHead: null, revision, fingerprint, superseded,
       pending: null, mergeParents: null, lastSynced: Date.now() });
   }
   async function pendingMatches() {
@@ -257,15 +260,19 @@ export async function reconcileJournal({
     replacementIds(record);
     await verify();
     if (vault.revision !== revision) throw localEdit();
-    await save({ pending: { record, blob, fingerprint, localRevision: revision, dispatched: false } });
+    await save({ pending: { record, blob, fingerprint, localRevision: revision, dispatched: false,
+      ...(rotating() ? {passwordChange:vault.passwordChange.id} : {}) } });
     await publishPending();
   }
-  async function read(record) {
+  async function read(record, ancestor = false) {
+    if (readCache.has(record.id)) return readCache.get(record.id);
     progress('Downloading encrypted journal…');
-    const data = await vault.readBackup(await api.downloadJournal(record));
+    const blob = await api.downloadJournal(record);
+    const data = ancestor && vault.readAncestor ? await vault.readAncestor(blob) : await vault.readBackup(blob);
     signal.throwIfAborted();
     const next = data.journal ?? data;
     if (next.draft) throw new JournalSyncError('INVALID_SNAPSHOT', 'This Drive version includes an unfinished draft. Restore it separately.');
+    if (!ancestor) readCache.set(record.id, next);
     return next;
   }
   async function finishApply() {
@@ -333,21 +340,60 @@ export async function reconcileJournal({
     onInventory({ count: graph.files.size, bytes });
     return graph;
   }
-  if (!checkRemote && store.get().draft && !state.pending && !state.mergeParents && !state.superseded?.length &&
+  if (!rotating() && !checkRemote && store.get().draft && !state.pending && !state.mergeParents && !state.superseded?.length &&
       (!canUpload() || state.fingerprint === await journalFingerprint(local(), journalId))) return { kind: 'draft' };
   progress('Checking for journal changes…');
   // A lost reply can hide a committed parent from the listing. Check the
   // reserved ID before deciding whether the pending bytes are still needed.
-  const pending = state.pending;
+  let pending = state.pending;
   const known = pending && await api.journalFile(pending.record.id);
   if (known) checkVersion(known, pending.record);
   let graph = await inspectDrive(known?.id);
+  // Account for a successful upload before any password mismatch can
+  // pause sync. Its child may already use another device's new password.
+  if (pending && graph.files.has(pending.record.id)) {
+    await acknowledge(graph.files.get(pending.record.id));
+    pending = null;
+  }
+  // A manually restored backup can already be an exact Drive version.
+  if (!state.head && !pending && !state.mergeParents && !state.superseded?.length && !rotating()) {
+    const revision = vault.revision;
+    const match = [...graph.files.values()].find(record => record.revision === revision);
+    if (match && equivalent(local(), await read(match))) {
+      if (vault.revision !== revision) throw localEdit();
+      await save({ head: match.id, revision, fingerprint: await journalFingerprint(store.get(), journalId) });
+    }
+  }
+  // Authenticate new heads before sending offline edits. A different device
+  // may have changed the password since this writer last saw Drive.
+  if (rotating() && state.head !== vault.passwordChange.parent) {
+    throw new JournalSyncError('PASSWORD_CHANGE', 'The Drive parent changed. Keep this browser and check the journal before syncing.');
+  }
+  if (pending || state.mergeParents || state.superseded?.length || vault.revision !== state.revision || rotating()) {
+    for (const head of graph.heads) {
+      if (head.id === state.head || head.id === state.equivalentHead) continue;
+      try {
+        await read(head);
+      } catch (error) {
+        if (error.code !== 'AUTH') throw error;
+        // Keep an uncertain upload in the normal supersession chain. Never
+        // retry its old-password bytes after the user adopts the new key.
+        if (pending && (pending.dispatched === false || (state.superseded?.length ?? 0) < replacementLimit)) {
+          const superseded = [...(state.superseded ?? [])];
+          if (pending.dispatched !== false) superseded.push(pending.record);
+          await save({pending:null, superseded});
+        }
+        if (!state.head) throw new JournalSyncError('PASSWORD_CHANGE',
+          'No matching Drive version was found. Keep this journal and download a backup before opening the Drive copy separately.');
+        if (rotating()) throw new JournalSyncError('PASSWORD_CHANGE',
+          'Drive changed during the password update. Keep both passwords and a backup. Choose Use latest Drive password in Journal access, sync, then change it again.');
+        throw error;
+      }
+    }
+  }
   if (pending) {
     const { record } = pending;
-    const saved = graph.files.get(record.id);
-    if (saved) {
-      await acknowledge(saved);
-    } else if (!await pendingMatches() ||
+    if (!await pendingMatches() ||
         !equivalent(replacementIds(record), (state.superseded ?? []).map(item => item.id))) {
       // A legacy pending correction may cover only the first of several
       // uncertain writes. Never retry a partial correction, even if the
@@ -399,26 +445,18 @@ export async function reconcileJournal({
   }
   let revision = vault.revision;
 
-  // A manually restored backup can already be an exact Drive version.
-  if (!state.head) {
-    const match = [...graph.files.values()].find(record => record.revision === revision);
-    if (match && equivalent(local(), await read(match))) {
-      if (vault.revision !== revision) throw localEdit();
-      await save({ head: match.id, revision, fingerprint: await journalFingerprint(store.get(), journalId) });
-    }
-  }
-  if (revision !== state.revision) {
+  if (!rotating() && revision !== state.revision) {
     if (resolve) throw localEdit();
     // Saving and then discarding a draft changes the local vault revision,
     // even when the committed journal is exactly equal to its Drive base.
     const signature = await journalFingerprint(store.get(), journalId);
     const base = graph.files.get(state.head);
-    if (base && (state.fingerprint ? signature === state.fingerprint : equivalent(local(), await read(base)))) {
+    if (base && (state.fingerprint ? signature === state.fingerprint : equivalent(local(), await read(base, true)))) {
       if (vault.revision !== revision) throw localEdit();
       await save({ revision, fingerprint: signature });
     }
   }
-  if (revision !== state.revision) {
+  if (rotating() || revision !== state.revision) {
     if (!canUpload()) return { kind: 'draft' };
     // Save offline edits against their actual base, including deletions. Other
     // heads remain available even if automatic reconciliation stops.
@@ -455,7 +493,7 @@ export async function reconcileJournal({
   // for a write that has yet to appear in another device's inventory.
   const { connected, base } = commonBase(files, a.id, b.id);
   const next = resolve ? (resolve.id === a.id ? left : right) :
-    connected ? mergeJournals(!equal && base && await read(base), left, right) : null;
+    connected ? mergeJournals(!equal && base && await read(base, true), left, right) : null;
   if (vault.revision !== revision) throw localEdit();
   if (!next) {
     return { kind: 'conflict', revision, parents, choices: [

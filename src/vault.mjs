@@ -7,6 +7,7 @@ const VAULT_STORE = 'vault'
 const PHOTO_STORE = 'photos'
 const HEADER_KEY = 'journal'
 const DEVICE_KEY = 'device-unlock'
+const HISTORY_KEY = 'local-key-history'
 const MAX_PHOTO = 4 * 1024 * 1024
 const MAX_MANIFEST = 64 * 1024 * 1024
 const JPEG = 'image/jpeg'
@@ -297,14 +298,14 @@ function derivation(salt) {
   return { name: 'PBKDF2', hash: 'SHA-256', salt, iterations: ITERATIONS }
 }
 
-async function deriveKey(password, salt) {
+async function deriveKey(password, salt, forRotation = false) {
   const material = await crypto.subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveKey'])
   return crypto.subtle.deriveKey(
     derivation(salt),
     material,
     { name: 'AES-GCM', length: 256 },
-    false,
-    ['encrypt', 'decrypt'],
+    forRotation,
+    ['encrypt', 'decrypt', 'wrapKey', 'unwrapKey'],
   )
 }
 
@@ -465,27 +466,38 @@ async function readSnapshot(db, includePhotos = true) {
   const stores = includePhotos ? [VAULT_STORE, PHOTO_STORE] : [VAULT_STORE]
   const transaction = db.transaction(stores, 'readonly')
   const header = transaction.objectStore(VAULT_STORE).get(HEADER_KEY)
+  const history = includePhotos ? transaction.objectStore(VAULT_STORE).get(HISTORY_KEY) : null
   const photos = includePhotos ? transaction.objectStore(PHOTO_STORE).getAll() : null
   await transactionDone(transaction)
   return {
     header: header.result,
+    history: history?.result,
     objects: new Map(photos?.result.map(record => [record.key, record.ciphertext])),
   }
 }
 
-async function commit(db, expected, { header, writes, deletes }, activeWrites) {
+async function commit(db, expected, { header, writes, deletes }, activeWrites, rotation) {
   const transaction = db.transaction([VAULT_STORE, PHOTO_STORE], 'readwrite', { durability: 'strict' })
   activeWrites?.add(transaction)
   const done = transactionDone(transaction)
   const vaultStore = transaction.objectStore(VAULT_STORE)
   const photoStore = transaction.objectStore(PHOTO_STORE)
   const current = vaultStore.get(HEADER_KEY)
+  const device = rotation && vaultStore.get(DEVICE_KEY)
+  const abort = () => {
+    try { transaction.abort() } catch { /* Already committed. */ }
+  }
+  rotation?.signal.addEventListener('abort', abort, { once: true })
   let error
 
   function write() {
     try {
       for (const { key, ciphertext } of writes) photoStore.add({ key, ciphertext })
       for (const key of deletes) photoStore.delete(key)
+      if (rotation) {
+        vaultStore.put(rotation.history, HISTORY_KEY)
+        vaultStore.put({ revision: crypto.randomUUID() }, DEVICE_KEY)
+      }
       vaultStore.put(header, HEADER_KEY)
     } catch (cause) {
       error = cause
@@ -493,7 +505,13 @@ async function commit(db, expected, { header, writes, deletes }, activeWrites) {
     }
   }
 
-  current.onsuccess = () => {
+  const ready = device || current
+  ready.onsuccess = () => {
+    if (rotation && (device.result?.revision !== rotation.device?.revision || rotation.signal.aborted)) {
+      error = rotation.signal.reason ?? deviceConflict()
+      transaction.abort()
+      return
+    }
     if (expected !== undefined) {
       if (current.result?.revision === expected) {
         write()
@@ -524,6 +542,7 @@ async function commit(db, expected, { header, writes, deletes }, activeWrites) {
   } catch (cause) {
     throw error ?? cause
   } finally {
+    rotation?.signal.removeEventListener('abort', abort)
     activeWrites?.delete(transaction)
   }
 }
@@ -582,12 +601,39 @@ async function saveDevice(db, expected, next, signal) {
   }
 }
 
-function vault(db, key, journal, header, refs) {
+// Keep prior keys wrapped only in this browser. Their sole uses are reading
+// older private rows and the common base of concurrent offline edits.
+async function wrapPreviousKey(scope, proof, nextKey) {
+  const id = crypto.randomUUID()
+  const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES))
+  const wrapped = await crypto.subtle.wrapKey('raw', proof, nextKey, gcm(iv, 'previous', scope + '/' + id))
+  return { id, iv, wrapped }
+}
+
+async function previousKey(scope, link, current) {
+  return crypto.subtle.unwrapKey('raw', link.wrapped, current, gcm(link.iv, 'previous', scope + '/' + link.id),
+    'AES-GCM', false, ['decrypt', 'unwrapKey'])
+}
+
+function vault(db, key, journal, header, refs, history) {
   const activeWrites = new Set()
   const lifetime = new AbortController()
 
   function checkOpen() {
     if (!key) throw failure('CLOSED', 'The journal is locked.')
+  }
+
+  async function withLocalHistory(read, retry) {
+    const scope = deviceScope(db, header)
+    let candidate = key
+    for (const link of history?.links ?? []) {
+      try { return await read(candidate) }
+      catch (error) { if (!retry(error)) throw error }
+      checkOpen()
+      candidate = await previousKey(scope, link, candidate)
+    }
+    checkOpen()
+    return read(candidate)
   }
 
   async function changeDevice(password, enable, signal) {
@@ -624,6 +670,94 @@ function vault(db, key, journal, header, refs) {
   }
 
   return {
+    // Only a fresh password check or fresh platform verification can authorize
+    // a rotation. Re-seal every object and validate the new image set before
+    // replacing the active vault and device shortcut in a single transaction.
+    async changePassword({ currentPassword, newPassword, useDevice = false, signal,
+      syncParent = null, beforeCommit, commitGuard }) {
+      checkOpen()
+      requirePassword(newPassword)
+      if (!newPassword.trim()) throw failure('PASSWORD', 'Choose a password with a non-space character.')
+      const operation = signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal
+      const revision = header.revision
+      const check = () => {
+        operation.throwIfAborted()
+        if (header?.revision !== revision) throw deviceConflict()
+      }
+      check()
+      const { header: prior, device } = await deviceState(db)
+      check()
+      if (prior?.revision !== revision) throw deviceConflict()
+      const scope = deviceScope(db, prior)
+      if (!useDevice) requirePassword(currentPassword)
+      // This separate, transient key can only be wrapped after reauthentication.
+      // The live vault key always remains non-extractable.
+      const proof = useDevice ? await openDevice(scope, device, operation, true) :
+        await deriveKey(currentPassword, prior.salt, true)
+      await readManifest(proof, prior)
+      check()
+      const nextKey = await deriveKey(newPassword, prior.salt)
+      try {
+        await readManifest(nextKey, prior)
+        throw failure('PASSWORD', 'Choose a different password.')
+      } catch (error) {
+        if (error.code !== 'AUTH') throw error
+      }
+      check()
+      const snapshot = await readSnapshot(db)
+      check()
+      if (snapshot.header?.revision !== revision) throw deviceConflict()
+      const { manifest, refs: saved } = await readManifest(key, snapshot.header)
+      const source = await hydrate(key, manifest, saved, snapshot.objects)
+      check()
+      const next = await prepare(nextKey, prior.salt, source)
+      next.deletes = [...saved.values()].map(row => row.photo.key)
+      if (prior.syncMarker) next.header.syncMarker = prior.syncMarker
+      const verification = await readManifest(nextKey, next.header)
+      const objects = new Map(next.writes.map(row => [row.key, row.ciphertext]))
+      for (const { photo } of verification.refs.values()) {
+        check()
+        await readPhoto(nextKey, photo, objects.get(photo.key))
+      }
+      const link = await wrapPreviousKey(scope, proof, nextKey)
+      await readManifest(await previousKey(scope, link, nextKey), prior)
+      const nextHistory = { links: [link, ...(history?.links ?? [])], syncParent }
+      check()
+      await beforeCommit?.()
+      check()
+      const replace = async () => {
+        check()
+        await commit(db, revision, next, activeWrites, { history: nextHistory, device, signal: operation })
+        if (key) {
+          key = nextKey
+          header = next.header
+          refs = next.refs
+          journal = source
+          history = nextHistory
+        }
+      }
+      if (commitGuard) await commitGuard(replace)
+      else await replace()
+      return { deviceRemoved: Boolean(device?.wrapped) }
+    },
+
+    get passwordChange() {
+      return history?.syncParent ? { id: history.links[0].id, parent: history.syncParent } : null
+    },
+
+    // A prior key is eligible only for a verified sync ancestor, never the
+    // password form, a current Drive head, or a user-supplied backup.
+    async readAncestor(file) {
+      checkOpen()
+      const { header: incoming, end } = await parseBackup(file)
+      checkOpen()
+      if (!equalBytes(header.salt, incoming.salt)) throw failure('DIFFERENT_JOURNAL', 'Choose the same journal.')
+      const result = await withLocalHistory(async candidate => (await decodeBackup(candidate, file, incoming, end)).journal,
+        error => error.code === 'AUTH')
+      checkOpen()
+      return result
+    },
+
     async hasDeviceUnlock() {
       checkOpen()
       const state = await deviceState(db)
@@ -728,7 +862,9 @@ function vault(db, key, journal, header, refs) {
 
     async openPrivate(slot, blob) {
       checkOpen()
-      const bytes = await unseal(key, 'private', this.storageId + '/' + slot, blob)
+      const scope = this.storageId + '/' + slot
+      const bytes = await withLocalHistory(candidate => unseal(candidate, 'private', scope, blob),
+        error => error.name === 'OperationError')
       checkOpen()
       return JSON.parse(decoder.decode(bytes))
     },
@@ -843,7 +979,7 @@ function vault(db, key, journal, header, refs) {
     },
 
     close() {
-      key = null
+      key = history = null
       lifetime.abort()
       journal = null
       header = null
@@ -945,13 +1081,14 @@ export async function unlock(password, options) {
   requirePassword(password)
   const db = await openDatabase(options)
   try {
-    const { header, objects } = await readSnapshot(db)
+    const { header, objects, history } = await readSnapshot(db)
     if (header === undefined) throw failure('MISSING', 'This browser does not have a journal yet.')
     if (!usableHeader(header)) throw failure('CORRUPT', 'The encrypted journal header is damaged or unsupported.')
     const key = await deriveKey(password, header.salt)
     const { manifest, refs } = await readManifest(key, header)
     const journal = await hydrate(key, manifest, refs, objects)
-    return vault(db, key, journal, header, refs)
+    if ((await readSnapshot(db, false)).header?.revision !== header.revision) throw deviceConflict()
+    return vault(db, key, journal, header, refs, history)
   } catch (error) {
     db.close()
     throw error
@@ -1028,7 +1165,7 @@ export async function unlockWithDevice(options) {
     if (current.device?.revision !== device.revision || current.header?.revision !== header.revision) {
       throw deviceConflict()
     }
-    return vault(db, key, journal, header, refs)
+    return vault(db, key, journal, header, refs, snapshot.history)
   } catch (error) {
     db.close()
     throw error

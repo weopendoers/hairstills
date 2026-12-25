@@ -4,11 +4,12 @@ import {registerHooks} from 'node:module'
 import {setImmediate} from 'node:timers/promises'
 import test from 'node:test'
 import {emptyJournal} from '../src/shared.mjs'
+import {accountSlot,vaultDatabase} from '../src/accounts.mjs'
 
 const appURL=new URL('../src/app.mjs',import.meta.url)
 const index=await readFile(new URL('../src/index.html',import.meta.url),'utf8')
 
-class Element {
+class Element extends EventTarget {
   children=[]
   textContent=''
   value=''
@@ -17,9 +18,10 @@ class Element {
 
   set innerHTML(markup){
     this.markup=markup
-    this.children=Array.from(markup.matchAll(/<[a-z][^>]+\sid="([^"]+)"[^>]*>/gi),match=>{
+    this.children=Array.from(markup.matchAll(/<[a-z][^>]*\sid="([^"]+)"[^>]*>/gi),match=>{
       const child=new Element()
       child.id=match[1]
+      child.hidden=/\shidden\b/.test(match[0])
       return child
     })
   }
@@ -42,7 +44,7 @@ class Element {
   }
 }
 
-async function fixture(t,{configured,existing=false,linked=false,install,wrongPassword=false}){
+async function fixture(t,{configured,existing=false,linked=false,install,wrongPassword=false,device,returned}){
   const root=new Element()
   root.innerHTML=index
   const get=id=>root.find(id)
@@ -53,7 +55,10 @@ async function fixture(t,{configured,existing=false,linked=false,install,wrongPa
   const subscriptions=new Set()
   let storage={enabled:linked,result:{kind:linked?'reconnect':'off'}}
   const appFixture={
+    returned,
     exists:async()=>existing,
+    hasDeviceUnlock:async()=>!!device,
+    unlockWithDevice:device?.unlock,
     restore:async()=>{await install();existing=true;return {close(){},journal:emptyJournal()}},
     unlock:async()=>{
       unlockCount++
@@ -65,6 +70,7 @@ async function fixture(t,{configured,existing=false,linked=false,install,wrongPa
       account=drive
       return {
         changed:()=>changeCount++,busy:()=>false,mountStatus(){},close(){},
+        async connected(connection){drive.connection=connection},
         read:()=>storage,
         subscribe(callback,signal){
           subscriptions.add(callback)
@@ -76,7 +82,15 @@ async function fixture(t,{configured,existing=false,linked=false,install,wrongPa
     mountGoogleStart(root,options){openedGoogle++;googleFlow=options},
     mountSync(){openedSync++},
   }
-  for(const [key,value] of Object.entries({document:doc,window:win,navigator:nav,BroadcastChannel:undefined,appFixture})){
+  const globals={document:doc,window:win,navigator:nav,BroadcastChannel:undefined,appFixture}
+  if(device){
+    const data=new Map(device.slots.map(options=>['hair-stills-signed-out-'+vaultDatabase(options),'available']))
+    globals.localStorage={getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,value),removeItem:key=>data.delete(key)}
+    globals.isSecureContext=true
+    globals.PublicKeyCredential={isUserVerifyingPlatformAuthenticatorAvailable:async()=>true}
+    nav.credentials={create(){},get(){}}
+  }
+  for(const [key,value] of Object.entries(globals)){
     const previous=Object.getOwnPropertyDescriptor(globalThis,key)
     Object.defineProperty(globalThis,key,{value,configurable:true,writable:true})
     t.after(()=>{
@@ -88,10 +102,11 @@ async function fixture(t,{configured,existing=false,linked=false,install,wrongPa
   const modules={
     './access.mjs':'export function mountPassword(root){root.textContent="Password";return ()=>{}}',
     './config.mjs':`export const GOOGLE_CLIENT_ID = ${JSON.stringify(configured?'fixture-client':'')}`,
-    './vault.mjs':'export const {exists,unlock,restore}=globalThis.appFixture; export const create=()=>{}',
+    './vault.mjs':'export const {exists,unlock,restore,hasDeviceUnlock,unlockWithDevice}=globalThis.appFixture; export const create=()=>{}',
     './sample.mjs':'export const study=()=>{},sample=()=>{}',
     './sync.mjs':'export const {createJournalSync,mountSync,mountGoogleStart}=globalThis.appFixture',
   }
+  if(returned)modules['./google.mjs']='export const returnGoogle=async()=>globalThis.appFixture.returned,openSelection=async()=>({})'
   const hooks=registerHooks({resolve(specifier,context,next){
     if(context.parentURL?.startsWith(appURL.href+'?')&&Object.hasOwn(modules,specifier)){
       return {shortCircuit:true,url:'data:text/javascript,'+encodeURIComponent(modules[specifier]+'\n// '+context.parentURL)}
@@ -203,6 +218,88 @@ test('a linked journal opens offline and updates the account label when reconnec
   assert.equal(app.get('global-sync-label').textContent,'Synced')
   assert.equal(app.get('storage-mode').textContent,'Google Drive · sample@example.invalid')
   assert.equal(app.get('cloud').textContent,'Manage Drive sync')
+})
+
+test('an enrolled journal requests device unlock on launch and waits for a tap after Lock',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  let requests=0
+  const app=await fixture(t,{existing:true,device:{slots:[{}],unlock:async()=>{
+    requests++
+    return {journal:emptyJournal(),close(){}}
+  }}})
+  assert.ok(app.get('lock'))
+  assert.equal(requests,1)
+  app.get('lock').onclick()
+  await setImmediate()
+  assert.equal(requests,1)
+  assert.equal(app.get('device').hidden,false)
+  assert.match(app.main(),/Unlock with Face ID or passkey/)
+  assert.match(app.main(),/Forgot password\?/)
+  assert.match(app.main(),/Settings → Journal access → Change password/)
+  assert.match(app.main(),/Use Face ID or passkey instead/)
+  assert.match(app.main(),/Verify with Face ID or passkey/)
+  await app.get('device').onclick()
+  assert.equal(requests,2)
+  assert.ok(app.get('lock'))
+  assert.equal(app.counts().unlockCount,0)
+})
+
+test('Google selection prompts only for the verified enrolled slot and retains password fallback',async t=>{
+  const connection={accountId:'fixture',email:'fixture@example.invalid',expires:Date.now()+60000}
+  const slot=await accountSlot(connection.accountId)
+  const requests=[]
+  const app=await fixture(t,{existing:true,configured:true,device:{slots:[{slot}],unlock:async selected=>{
+    requests.push(selected.slot)
+    throw Error('private exception')
+  }}})
+  assert.equal(app.get('device').hidden,true)
+  assert.deepEqual(requests,[])
+  app.get('google').onclick()
+  const signIn=app.google()
+  assert.equal(await signIn.onAccount(connection,signIn.signal),true)
+  await setImmediate()
+  assert.deepEqual(requests,[slot])
+  assert.match(app.get('problem').textContent,/enter your journal password/)
+  assert.doesNotMatch(app.get('problem').textContent,/private exception/)
+  await app.unlock()
+  assert.equal(app.connection(),connection)
+  assert.equal(app.counts().unlockCount,1)
+})
+
+test('typing a password cancels device unlock and a late vault never opens',async t=>{
+  const pending=Promise.withResolvers()
+  let request,closed=false
+  const app=await fixture(t,{existing:true,device:{slots:[{}],unlock:({signal})=>{
+    request=signal
+    return pending.promise
+  }}})
+  assert.equal(request.aborted,false)
+  app.get('password').dispatchEvent(new Event('input'))
+  assert.equal(request.aborted,true)
+  await app.unlock()
+  const original=app.get('lock')
+  assert.ok(original)
+  pending.resolve({journal:emptyJournal(),close(){closed=true}})
+  await setImmediate()
+  assert.ok(closed)
+  assert.equal(app.get('lock'),original)
+})
+
+test('a verified reconnect opens the enrolled slot and resumes Drive without another password',async t=>{
+  const connection={accountId:'fixture',email:'fixture@example.invalid',expires:Date.now()+60000}
+  const slot=await accountSlot(connection.accountId)
+  const calls=[]
+  const app=await fixture(t,{
+    configured:true,existing:true,returned:{connection,resume:slot},
+    device:{slots:[{slot}],unlock:async selected=>{
+      calls.push(selected.slot)
+      return {journal:emptyJournal(),close(){}}
+    }},
+  })
+  assert.deepEqual(calls,[slot])
+  assert.equal(app.connection(),connection)
+  assert.equal(app.counts().openedSync,1)
+  assert.equal(app.counts().unlockCount,0)
 })
 
 test('a remote pull refreshes an idle home but keeps active views and pending interactions',async t=>{

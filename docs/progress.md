@@ -6,6 +6,18 @@ The owner requested a standalone application with familiar Menumoir workflows. T
 
 Update a row with the reviewed revision, observed result and next action at each handoff. A change needs a separate reviewer, corrections and a recheck, then an integrated check. Track local review, provider tests, publication and live verification separately. No rollout or conversion of existing data is implied. Use fictional records. The build, tests, offline app, OAuth configuration, storage and releases belong to Hair Stills alone. Read the [development background](development.md) for design history.
 
+## Device unlock and journal password changes
+
+Local work from `d0c5355` on December 24, 2026. See [password recovery](access.md#change-or-reset-the-journal-password).
+
+| Work | Acceptance criteria | Verification |
+| --- | --- | --- |
+| Device unlock | Prompt once for enrolled journals on launch or Google return, retain manual access and respect lock and logout. | In-app browser checks with simulated WebAuthn covered enrollment, reopen, lock, cancellation and password fallback in a 375 px frame and on desktop. Tests rejected late results and incorrect accounts. |
+| Password change | Require fresh proof, keep identity and photos, retire the shortcut and preserve old backups. | A simulated passkey reset rejected the old password and accepted the new one. Tests verified photo bytes, drafts, local private records, repeated changes, aborts, storage failures and stale tabs. |
+| Drive recovery | Append a verified encrypted version and stop stale uploads. | Independent review and recheck covered late receipts, interrupted changes, concurrent edits, paused sync and exact old backup recognition before checking a newer password. Node 24.13.0 passed 582 tests and 90 checksums for `daf3cde4ac92` without Google configuration. |
+
+Before release, check platform PRF availability, automatic prompts, screen lock fallback and fresh verification on a physical device. Repeat interrupted sync on two devices with the QA account. No real biometric, personal journal, live Google, publication or deployment was involved.
+
 ## Google sign-in and journal merging
 
 Local work from `dc5c05a` on December 24, 2026. See [journal access](access.md#merge-with-a-drive-journal) for password selection, consent and recovery.

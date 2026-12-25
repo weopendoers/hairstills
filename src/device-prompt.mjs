@@ -1,0 +1,68 @@
+// Give a visible launch one chance to request verification. The password and
+// navigation remain usable even if a browser delays or ignores cancellation.
+export function mountDevicePrompt({
+  signal, automatic, button, hint, password, problem, ready, eligible, unlock, onOpen,
+  blocked = () => false, page = document, host = window,
+}) {
+  let attempt, available = false
+  const label = button.textContent
+  function cancel() {
+    automatic = false
+    attempt?.abort()
+    attempt = null
+    button.disabled = false
+    button.textContent = label
+  }
+  function current() {
+    return !signal.aborted && !page.hidden && !blocked() && eligible()
+  }
+  async function start() {
+    automatic = false
+    if (!available || attempt || !current()) return
+    const request = new AbortController()
+    attempt = request
+    button.disabled = true
+    button.textContent = 'Verifying…'
+    problem.hidden = true
+    try {
+      const vault = await unlock(request.signal)
+      if (request.signal.aborted || !current()) {
+        vault.close()
+        return
+      }
+      onOpen(vault)
+    } catch {
+      if (request.signal.aborted || !current()) return
+      problem.textContent = 'Device verification didn’t finish. Try again or enter your journal password.'
+      problem.hidden = false
+    } finally {
+      if (attempt === request) cancel()
+    }
+  }
+  function tryAutomatic() {
+    if (!automatic || !available || page.hidden) return
+    if (password.value || page.activeElement === password) return cancel()
+    void start()
+  }
+  signal.addEventListener('abort', cancel, {once:true})
+  password.addEventListener('focus', cancel, {signal})
+  password.addEventListener('input', cancel, {signal})
+  page.addEventListener('visibilitychange', () => {
+    if (page.hidden) cancel()
+    else tryAutomatic()
+  }, {signal})
+  host.addEventListener('storage', () => {
+    if (!eligible()) {
+      cancel()
+      button.hidden = hint.hidden = true
+    }
+  }, {signal})
+  button.onclick = start
+  ready().then(enabled => {
+    if (signal.aborted || !enabled || !eligible()) return
+    available = true
+    button.hidden = hint.hidden = false
+    tryAutomatic()
+  }, () => {})
+  return {cancel, get busy() { return !!attempt }}
+}
