@@ -1,4 +1,5 @@
 import { comparisonBlocker, matchingMoisture } from './ai-clarifications.mjs'
+import { eventDate } from './event-date.mjs'
 import { contextBetween, insightsData, latestLengthInterval } from './insights-data.mjs'
 import { METRICS, METRIC_BY_ID } from './metrics.mjs'
 import { VIEWS } from './shared.mjs'
@@ -126,7 +127,7 @@ export function metricCoverage(journal, plan, findings) {
     if (id === '33') {
       const routines = events.filter(event => event.type === 'routine')
       const spansEvent = pairs.some(({ before, after }) =>
-        routines.some(({ session }) => before < session.date && session.date < after))
+        routines.some(event => before < eventDate(event) && eventDate(event) < after))
       return {
         metric, status: spansEvent ? 'available' : 'gap',
         detail: spansEvent ? 'Comparable evidence is available before and after a routine event.'

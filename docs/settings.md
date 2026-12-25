@@ -59,7 +59,7 @@ JSON uses the format identifier `hair-stills-records-v1` with an `includesText` 
 | session | One saved check-in per `sessionId`. The local `date` is YYYY-MM-DD. `createdMs` is the creation instant in milliseconds since the Unix epoch. The original time zone is unavailable. Same-day check-ins have separate IDs. |
 | photo, earlierPhoto | Join on `sessionId`. Each `photoId` identifies a saved version. Earlier photos retain their original date and condition. A true `preview` flags a reduced local copy. `view` is the stable angle ID. Missing views have no row. |
 | observation | A manual entry. Join on `sessionId`. An empty `view` means the whole check-in. Measured length uses centimeters. Other values are zero-based label indices. Category indices have no rank. |
-| event | Join on `sessionId`. The event code describes a cut, color change, routine change or other event. |
+| event | Join on `sessionId`. The event code describes a cut, color change, routine change or other event. `date` is the day it happened, which can differ from its check-in. |
 | report | `reportId` identifies the saved review. Follow `sessionIds` and `photoIds` to the selected evidence. Older reports may omit model or finding data. |
 | finding | Join on `reportId`. Follow `photoIds` in order to the exact current or earlier photos. For paired photos, read the change label together with `direction`, the property compared in the later photo relative to the earlier one. For hairline symmetry, “More” means a larger difference between the two sides. A null assessment has the label “Could not assess”. Zero remains a valid value. Check comparability, uncertainty and issues before using the result. |
 

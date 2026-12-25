@@ -55,7 +55,7 @@ Example outcome for fictional images. January and July show a similar crown outl
 
 ## Context without a daily questionnaire
 
-Capture can record curl pattern, hair dryness, dandruff concern, scalp oiliness, scalp dryness and measured hair length in centimeters. Add a haircut, color, routine change or other event with an optional note. These fields are optional and save with the draft. Repeat a length measurement on the same section of hair.
+Capture can record curl pattern, hair dryness, dandruff concern, scalp oiliness, scalp dryness and measured hair length in centimeters. Add a haircut, color, routine change or other event with its own date and an optional note. These fields are optional and save with the draft. Repeat a length measurement on the same section of hair.
 
 Possible later context includes shedding, wash and brushing observations, ponytail circumference, breakage and scalp symptoms. Keep unreported values unknown. Never infer shedding from a single headshot. Keep sensitive context out of AI by default. Compare before and after an event without assigning cause.
 

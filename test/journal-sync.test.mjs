@@ -10,6 +10,7 @@ import { createJournalSync } from '../src/sync.mjs';
 import { checkpoint, initialCheckpoint } from '../src/journal-sync-state.mjs';
 import { describeGraph, journalGraph, mergeJournals, reconcileJournal } from '../src/journal-sync-engine.mjs';
 import { create, restore, unlock } from '../src/vault.mjs';
+import { eventDate, savedEvent } from '../src/event-date.mjs';
 import { archiveRetakes, emptyJournal, removeSession, writer } from '../src/shared.mjs';
 
 function memoryDatabase() {
@@ -295,6 +296,32 @@ test('two devices restore encrypted photos, then reconcile non-overlapping edits
   }
   assert.equal(cloud.puts.length, 4);
   assert.equal([...cloud.files.values()].at(-1).appProperties.parent2?.startsWith('reserved-'), true);
+  first.vault.close();
+  second.vault.close();
+});
+
+test('a dated event survives sync, a backup restore and an edit on another device', async () => {
+  const cloud = simulatedDrive();
+  const firstDB = globalThis.indexedDB = memoryDatabase();
+  const journal = emptyJournal();
+  const row = session('01', 'Fictional check-in');
+  const plain = { type: 'cut', note: 'Trim' };
+  const dated = savedEvent({ type: 'routine', note: 'New shampoo', date: '2025-12-24' }, row);
+  row.events = [plain, dated];
+  journal.sessions.push(row);
+  const first = await device(await create(password, journal), firstDB, cloud, null);
+  assert.equal((await first.sync()).kind, 'synced');
+  const api = cloud.api();
+  const [initial] = await api.listJournals();
+  const secondDB = globalThis.indexedDB = memoryDatabase();
+  const second = await device(await restore(await api.downloadJournal(initial), password), secondDB, cloud, initial.id);
+  assert.deepEqual(second.store.get().sessions[0].events, [plain, dated]);
+  await second.store.update(next => { next.sessions[0].notes = 'Edited elsewhere'; });
+  assert.equal((await second.sync()).kind, 'synced');
+  assert.equal((await first.sync()).kind, 'synced');
+  const [saved] = first.store.get().sessions;
+  assert.equal(saved.notes, 'Edited elsewhere');
+  assert.equal(eventDate(saved.events[1], saved), '2025-12-24');
   first.vault.close();
   second.vault.close();
 });
