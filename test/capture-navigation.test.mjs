@@ -561,6 +561,14 @@ function chooseFiles(app, files, button = "Choose photos") {
 
 const file = () => new Blob(["fictional input"], { type: "image/png" })
 
+function confirmDate(app) {
+  const check = app.root.querySelector("dialog").querySelectorAll("input").find(node => node.type === "checkbox")
+  assert.equal(check.disabled, false)
+  check.checked = true
+  check.dispatchEvent(new Event("change"))
+  return check
+}
+
 test("review multiple photos locally, preserve filled angles and undo the group in one write", async context => {
   const journal = emptyJournal()
   journal.draft = checkIn()
@@ -584,7 +592,7 @@ test("review multiple photos locally, preserve filled angles and undo the group 
   assert.equal(add.disabled, true)
   const choices = dialog.querySelectorAll("select")
   assert.deepEqual(choices.map(node => node.value), ["", "", ""])
-  assert.deepEqual(choices[0].children.map(node => node.value), ["", "crown", "back"])
+  assert.deepEqual(choices[0].children.map(node => node.value), ["", "crown", "back", "skip"])
   selectField(app, "Angle for photo 1", "front")
   add.click()
   assert.equal(app.updates.length, 0)
@@ -594,6 +602,10 @@ test("review multiple photos locally, preserve filled angles and undo the group 
   add.click()
   assert.equal(app.updates.length, 0)
   selectField(app, "Angle for photo 2", "crown")
+  assert.equal(add.disabled, true)
+  selectField(app, "Angle for photo 3", "skip")
+  assert.equal(add.disabled, true)
+  confirmDate(app)
   assert.equal(add.disabled, false)
   add.click()
   add.click()
@@ -647,7 +659,9 @@ test("only the explicitly assigned JPEGs enter the draft, even in a different or
   chooseFiles(app, files)
   await tick()
   selectField(app, "Angle for photo 1", "crown")
+  selectField(app, "Angle for photo 2", "skip")
   selectField(app, "Angle for photo 3", "front")
+  confirmDate(app)
   app.button("Add to draft").click()
   await tick()
   app.updates[0].commit()
@@ -674,7 +688,9 @@ test("a broken file can be skipped and a failed batch write retries without repr
   await tick()
   assert.ok(dialog.querySelectorAll("p").some(node => node.textContent.includes("Photo 1 could not be prepared")))
   assert.ok(dialog.querySelectorAll("small").some(node => node.textContent.includes("Duplicate of Front")))
+  assert.ok(dialog.querySelectorAll("p").some(node => node.textContent.includes("1 unreadable")))
   selectField(app, "Angle for photo 2", "crown")
+  confirmDate(app)
   app.button("Add to draft").click()
   await tick()
   app.updates[0].reject(new DOMException("Full", "QuotaExceededError"))
@@ -776,6 +792,7 @@ test("a batch retry cannot finish a later photo before its own write succeeds", 
       await tick()
       selectField(app, "Angle for photo 1", "front")
       selectField(app, "Angle for photo 2", "top")
+      confirmDate(app)
       app.button("Add to draft").click()
       await tick()
       app.updates[0].reject(new DOMException("Full", "QuotaExceededError"))
@@ -895,9 +912,10 @@ test("restored duplicate angle labels stay distinct from each other and Skip wit
   assert.ok(!normalized.includes(""))
   assert.equal(choices[1].textContent, "Crown")
   assert.equal(choices[2].textContent, "Crown · Custom 1")
-  for (const option of choices.slice(1)) assert.equal(app.button(option.textContent).dataset.view, option.value)
+  for (const option of choices.slice(1, -1)) assert.equal(app.button(option.textContent).dataset.view, option.value)
   selectField(app, "Angle for photo 1", "crown")
   selectField(app, "Angle for photo 2", custom[0].id)
+  confirmDate(app)
   app.button("Add to draft").click()
   await tick()
   app.updates[0].commit()
@@ -916,4 +934,172 @@ test("restored duplicate angle labels stay distinct from each other and Skip wit
   app.updates[1].commit()
   await tick()
   assert.equal(app.journal().prefs.custom[0].label, "Whorl detail")
+})
+
+function reviewDate(dialog, value) {
+  const input = dialog.querySelectorAll("input").find(node => node.type === "date")
+  input.value = value
+  input.dispatchEvent(new Event("input"))
+  return input
+}
+
+test("every readable file needs a decision and the exact date needs confirmation before a batch write", async context => {
+  const journal = emptyJournal()
+  journal.draft = checkIn()
+  const app = fixture(context, journal)
+  mockLibraryCodec(context, app, async () => ({ width: 1900, height: 1600, close() {} }))
+  const dialog = chooseFiles(app, [file(), file()])
+  await tick()
+  const [date, check] = dialog.querySelectorAll("input")
+  const add = app.button("Add to draft")
+  assert.equal(date.value, journal.draft.date)
+  assert.equal(check.checked, false)
+  selectField(app, "Angle for photo 1", "crown")
+  assert.equal(check.disabled, true)
+  assert.ok(dialog.querySelectorAll("p").some(node => node.textContent.includes("1 to review")))
+  add.click()
+  selectField(app, "Angle for photo 2", "skip")
+  assert.equal(check.disabled, false)
+  assert.ok(dialog.querySelectorAll("p").some(node => node.textContent.includes("1 skipped")))
+  add.click()
+  assert.equal(app.updates.length, 0)
+  for (const invalid of ["", "2025-02-29", "0000-01-01", "2025-13-01"]) {
+    reviewDate(dialog, invalid)
+    assert.equal(check.disabled, true)
+    assert.equal(add.disabled, true)
+  }
+  reviewDate(dialog, "2024-02-29")
+  assert.ok(dialog.querySelectorAll("p").some(node => node.textContent.includes("existing photos")))
+  confirmDate(app)
+  assert.equal(add.disabled, false)
+  selectField(app, "Angle for photo 2", "back")
+  assert.equal(check.checked, false)
+  assert.equal(add.disabled, true)
+  confirmDate(app)
+  reviewDate(dialog, "2025-05-01")
+  assert.equal(check.checked, false)
+  assert.equal(add.disabled, true)
+  confirmDate(app)
+  date.value = "2025-05-02"
+  add.click()
+  assert.equal(app.updates.length, 0)
+  assert.equal(dialog.open, true)
+  reviewDate(dialog, "2024-02-29")
+  confirmDate(app)
+  add.click()
+  await tick()
+  assert.equal(app.updates.length, 1)
+  assert.equal(app.journal().draft.date, "2026-04-12")
+  app.updates[0].reject(new DOMException("Full", "QuotaExceededError"))
+  await tick()
+  assert.equal(await app.leave(), false)
+  app.button("Retry draft save").click()
+  app.updates[1].commit()
+  await tick()
+  assert.equal(app.journal().draft.date, "2024-02-29")
+  assert.ok(app.button("2024-02-29"))
+  assert.ok(app.journal().draft.photos.crown && app.journal().draft.photos.back)
+  app.button("Undo import").click()
+  app.updates[2].commit()
+  await tick()
+  assert.deepEqual(app.journal().draft, journal.draft)
+  assert.ok(app.button("2026-04-12"))
+})
+
+test("renamed identical files warn even when their JPEGs differ and both choices are saved", async context => {
+  const app = fixture(context)
+  const bytes = new Uint8Array(256 * 1024 + 1)
+  const original = new File([bytes], "fictional-first.jpg", { lastModified: 3 })
+  const copy = new File([bytes], "fictional-second.jpg", { lastModified: 5 })
+  bytes[bytes.length - 1] = 1
+  const different = new File([bytes], original.name, { lastModified: 3 })
+  const files = [original, copy, different]
+  mockLibraryCodec(context, app, async input => ({
+    width: 2000, height: 1500, encoded: "prepared " + files.indexOf(input), close() {}
+  }))
+  const dialog = chooseFiles(app, files)
+  await context.waitFor(() => assert.equal(dialog.querySelectorAll("select").length, 3), { interval: 5 })
+  const warnings = dialog.querySelectorAll("small")
+  assert.equal(warnings.length, 1)
+  assert.match(warnings[0].textContent, /Duplicate of photo 1/)
+  assert.equal(dialog.querySelectorAll("select")[1].getAttribute("aria-describedby"), warnings[0].id)
+  assert.ok(!dialog.querySelectorAll("small, span, p").some(node => node.textContent.includes("fictional-")))
+  selectField(app, "Angle for photo 1", "front")
+  selectField(app, "Angle for photo 2", "top")
+  selectField(app, "Angle for photo 3", "crown")
+  confirmDate(app)
+  app.button("Add to draft").click()
+  await tick()
+  app.updates[0].commit()
+  await tick()
+  const { photos } = app.journal().draft
+  assert.deepEqual(Object.keys(photos), ["front", "top", "crown"])
+  assert.equal(new Set(Object.values(photos).map(item => item.id)).size, 3)
+  for (const [index, photo] of Object.values(photos).entries()) {
+    assert.deepEqual(Object.keys(photo).sort(), ["blob", "id"])
+    assert.equal(await photo.blob.text(), "prepared " + index)
+    assert.equal(photo.blob.name, undefined)
+  }
+})
+
+test("a duplicate check failure warns without dropping a readable file or exposing its name", async context => {
+  const app = fixture(context)
+  const first = file()
+  const second = file()
+  second.slice = () => { throw new Error("fictional-private-name.jpg") }
+  mockLibraryCodec(context, app, async input => ({
+    width: 2000, height: 1500, encoded: input === first ? "one" : "two", close() {}
+  }))
+  const dialog = chooseFiles(app, [first, second])
+  await tick()
+  assert.equal(dialog.querySelectorAll("select").length, 2)
+  const warning = dialog.querySelector("small").textContent
+  assert.match(warning, /Could not check/)
+  assert.doesNotMatch(warning, /private-name/)
+  selectField(app, "Angle for photo 1", "skip")
+  selectField(app, "Angle for photo 2", "front")
+  confirmDate(app)
+  app.button("Add to draft").click()
+  await tick()
+  app.updates[0].commit()
+  await tick()
+  assert.equal(await app.journal().draft.photos.front.blob.text(), "two")
+})
+
+test("cancel leaves the saved check-in untouched and undo preserves a later manual date correction", async context => {
+  const journal = emptyJournal()
+  const existing = checkIn()
+  journal.sessions.push(existing)
+  const app = fixture(context, journal, false, { editId: existing.id })
+  mockLibraryCodec(context, app, async () => ({ width: 2000, height: 1500, close() {} }))
+  for (const cancel of [true, false]) {
+    const dialog = chooseFiles(app, [file(), file()])
+    await tick()
+    reviewDate(dialog, "2025-02-01")
+    selectField(app, "Angle for photo 1", "back")
+    selectField(app, "Angle for photo 2", "skip")
+    confirmDate(app)
+    if (cancel) {
+      dialog.dispatchEvent(new Event("cancel", { cancelable: true }))
+      assert.equal(app.updates.length, 0)
+      assert.ok(app.button(existing.date))
+      assert.equal(app.journal().draft, null)
+    } else {
+      app.button("Add to draft").click()
+      await tick()
+      app.updates[0].commit()
+      await tick()
+    }
+  }
+  assert.equal(app.journal().draft.date, "2025-02-01")
+  const date = app.root.querySelectorAll("input").find(node => node.type === "date")
+  date.value = "2025-02-02"
+  date.dispatchEvent(new Event("change"))
+  app.updates[1].commit()
+  await tick()
+  app.button("Undo import").click()
+  app.updates[2].commit()
+  await tick()
+  assert.deepEqual(app.journal().draft, { ...existing, date: "2025-02-02" })
+  assert.deepEqual(app.journal().sessions, [existing])
 })

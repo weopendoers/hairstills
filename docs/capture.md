@@ -13,9 +13,10 @@ Open **Capture** to start a check-in or resume the current draft. The heading sh
 
 Select an empty angle and choose **Choose photos**. A single photo goes directly to the selected angle. When at least two angles are empty you can select up to 16 files together.
 
-- For multiple files, review the thumbnails and choose a different empty angle for each photo to keep. All start on **Skip**. Check the date shown in the review. **Cancel** or Escape abandons the selection without changing the draft.
-- Unreadable files are skipped. A duplicate warning means the prepared JPEG matches another prepared photo in this batch or the current check-in byte for byte. Different sizes, encodings or edits may go undetected. You can keep both copies if you intend to use them for different angles.
-- **Add to draft** writes the selected photos together. If saving fails, use **Retry draft save** before leaving. **Undo import** reverses the group until the next photo change or departure from Capture.
+- For multiple files, choose a different empty angle or **Skip** for every readable photo. Check the counts below the thumbnails. Unreadable files have numbered notices. You can continue with the others or use **Cancel** or Escape to leave the draft unchanged.
+- **Identical file** means the selected files have the same bytes, even if renamed. **Matching JPEG** means the prepared image matches another prepared photo in this batch or the current check-in. Edits and different encodings may go undetected. If a comparison fails, the review shows a warning. You can keep both copies by assigning different angles.
+- Check or edit **Check-in date**, then confirm the date for the whole check-in, including any existing photos. Changing the date or assignments clears confirmation. Use separate check-ins for different dates. Changing the date on a saved check-in can remove linked reports when you save changes.
+- **Add to draft** writes the date and selected photos together. If saving fails, use **Retry draft save** before leaving. **Undo import** removes the group and restores the previous date unless you edited the date afterward. Undo is available until the next photo change or departure from Capture.
 - To replace a photo, select its angle and use **Replace from library** or **Retake with camera**. Check the notices about observations and reports before saving changes.
 
 ## Storage and review

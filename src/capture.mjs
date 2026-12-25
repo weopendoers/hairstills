@@ -554,12 +554,13 @@ export function mountCapture(root, ctx) {
   }, "quiet")
   const undo = button("Undo", async () => {
     if (processing || saving || !lastPhotoChange) return
-    const { view, previous, observations, imported } = lastPhotoChange
+    const { view, previous, observations, imported, previousDate } = lastPhotoChange
     pendingShot = undefined
     lastPhotoChange = undefined
     stopCamera()
     if (imported) {
       for (const angle of imported) delete draft.photos[angle]
+      if (previousDate) date.value = draft.date = previousDate
     } else if (previous) draft.photos[view] = previous
     else delete draft.photos[view]
     if (observations.length) draft.observations = [...(draft.observations ?? []), ...observations]
@@ -1432,7 +1433,7 @@ export function mountCapture(root, ctx) {
       else shotHeading.focus()
     }
     shotStatus.textContent = shot.imported ?
-      "Added to draft · " + shot.imported.map(name).join(", ") + ". Check the date before saving." :
+      "Added to draft · " + shot.imported.map(name).join(", ") + "." :
       name(shot.view) + " photo saved to draft." + (shot.hint ? " " + shot.hint : "")
   }
 
@@ -1457,7 +1458,7 @@ export function mountCapture(root, ctx) {
     let shot
     let saved = false
     try {
-      const { blob, hint, batch } = await prepare()
+      const { blob, hint, batch, batchDate } = await prepare()
       if (!working()) return false
       if (batch) {
         const imported = batch.map(item => item.view)
@@ -1469,7 +1470,8 @@ export function mountCapture(root, ctx) {
         const additions = batch.map(item => [item.view, { id: uid(), blob: item.blob }])
         Object.assign(draft.photos, Object.fromEntries(additions))
         selected = imported[0]
-        lastPhotoChange = { view: selected, imported, observations: [], hint: batch[0].hint }
+        lastPhotoChange = { view: selected, imported, previousDate: draft.date, observations: [], hint: batch[0].hint }
+        date.value = draft.date = batchDate
         shot = { view: selected, id: draft.photos[selected].id, imported }
         shotStatus.textContent = "Saving selected photos…"
       } else {
@@ -1622,7 +1624,7 @@ export function mountCapture(root, ctx) {
       angles: new Map(allAngles().filter(view => !draft.photos[view]).map(view => [view, name(view)])),
       existing: Object.entries(draft.photos).map(([view, photo]) => ({ label: name(view), blob: photo.blob })),
       prepare: prepareForReview, signal: events.signal,
-      accept: batch => void startPhoto(() => ({ batch }))
+      accept: (batch, batchDate) => void startPhoto(() => ({ batch, batchDate }))
     })
   }, listenerOptions)
   quality.addEventListener("change", () => {
@@ -1632,9 +1634,13 @@ export function mountCapture(root, ctx) {
     qualityRevision = ++revision
     void persistDraft()
   }, listenerOptions)
-  date.addEventListener("input", refreshFooter, listenerOptions)
+  date.addEventListener("input", () => {
+    if (lastPhotoChange?.imported) delete lastPhotoChange.previousDate
+    refreshFooter()
+  }, listenerOptions)
   date.addEventListener("change", () => {
     if (!date.validity.valid || draft.date === date.value) return
+    if (lastPhotoChange?.imported) delete lastPhotoChange.previousDate
     draft.date = date.value
     if (cameraSource) showReference()
     updateDraft()

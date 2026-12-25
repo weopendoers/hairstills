@@ -1,13 +1,43 @@
-// Compare only the JPEGs already prepared for this check-in. No filenames,
-// source metadata or fingerprints need to be kept with the journal.
-async function duplicateOf(blob, candidates) {
-  let bytes
-  for (const candidate of candidates) {
-    if (candidate.blob.size !== blob.size) continue
-    bytes ??= new Uint8Array(await blob.arrayBuffer())
-    const other = new Uint8Array(await candidate.blob.arrayBuffer())
-    if (bytes.every((value, index) => other[index] === value)) return candidate.label
+// Compare original files in bounded chunks, independently of the JPEG
+// encoder. Names, timestamps and fingerprints never enter the journal.
+async function sameBytes(first, second, signal) {
+  if (first.size !== second.size) return false
+  const chunk = 256 * 1024
+  for (let start = 0; start < first.size; start += chunk) {
+    signal.throwIfAborted()
+    const a = new Uint8Array(await first.slice(start, start + chunk).arrayBuffer())
+    signal.throwIfAborted()
+    const b = new Uint8Array(await second.slice(start, start + chunk).arrayBuffer())
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
   }
+  return true
+}
+
+async function duplicateOf(blob, candidates, signal) {
+  let incomplete = false
+  for (const candidate of candidates) {
+    try {
+      if (await sameBytes(blob, candidate.blob, signal)) return { label: candidate.label }
+    } catch {
+      if (signal.aborted) break
+      incomplete = true
+    }
+  }
+  return { incomplete }
+}
+
+function duplicateWarning(original, jpeg = {}) {
+  const warnings = []
+  if (original.label) warnings.push("Duplicate of " + original.label + " (identical file).")
+  if (jpeg.label && jpeg.label !== original.label) warnings.push("Duplicate of " + jpeg.label + " (matching JPEG).")
+  if (original.incomplete || jpeg.incomplete) warnings.push("Could not check all duplicates.")
+  return warnings.join(" ")
+}
+
+function validDate(input) {
+  if (!input.validity.valid || !/^\d{4}-\d{2}-\d{2}$/.test(input.value) || input.value < input.min) return false
+  const time = Date.parse(input.value + "T00:00:00Z")
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === input.value
 }
 
 export function reviewImports({ dialog, files, angles, existing, date, prepare, signal, accept }) {
@@ -16,6 +46,7 @@ export function reviewImports({ dialog, files, angles, existing, date, prepare, 
   const urls = []
   const rows = []
   let ready = false
+  let confirmedDate
 
   function close() {
     signal.removeEventListener("abort", close)
@@ -31,11 +62,35 @@ export function reviewImports({ dialog, files, angles, existing, date, prepare, 
   title.tabIndex = -1
   dialog.setAttribute("aria-labelledby", title.id)
   const help = document.createElement("p")
-  help.textContent = "Choose a different empty angle for each photo you want to keep. Skip the rest. Check the date before saving."
+  help.textContent = "Choose an empty angle or Skip for each photo. Use a separate check-in for each date."
   const list = document.createElement("div")
   list.className = "capture-import-list"
+  const review = document.createElement("div")
+  review.className = "capture-import-review"
   const status = document.createElement("p")
   status.setAttribute("role", "status")
+  const dateField = document.createElement("label")
+  const caption = document.createElement("span")
+  caption.textContent = "Check-in date"
+  const localDate = document.createElement("input")
+  localDate.type = "date"
+  localDate.min = "0001-01-01"
+  localDate.max = "9999-12-31"
+  localDate.required = true
+  localDate.value = date
+  dateField.append(caption, localDate)
+  const impact = document.createElement("p")
+  impact.className = "hint"
+  impact.setAttribute("role", "status")
+  const confirmation = document.createElement("label")
+  const confirm = document.createElement("input")
+  confirm.type = "checkbox"
+  confirm.checked = false
+  confirm.disabled = true
+  const statement = document.createElement("span")
+  statement.textContent = "I confirm this date for the whole check-in."
+  confirmation.append(confirm, statement)
+  review.append(status, dateField, impact, confirmation)
   const actions = document.createElement("div")
   actions.className = "capture-actions"
   const cancel = document.createElement("button")
@@ -48,7 +103,7 @@ export function reviewImports({ dialog, files, angles, existing, date, prepare, 
   add.textContent = "Add to draft"
   add.disabled = true
   actions.append(cancel, add)
-  dialog.replaceChildren(title, help, list, status, actions)
+  dialog.replaceChildren(title, help, list, review, actions)
   dialog.showModal()
   title.focus()
   signal.addEventListener("abort", close, { once: true })
@@ -58,33 +113,59 @@ export function reviewImports({ dialog, files, angles, existing, date, prepare, 
   }, options)
 
   function selection() {
+    const valid = validDate(localDate)
+    impact.textContent = !valid ? "Enter a valid date." :
+      existing.length && localDate.value !== date ?
+        "This changes the date for existing photos too. Saving changes can remove linked reports." : ""
     if (!ready) return []
     const chosen = []
     const used = new Set()
+    let skipped = 0
+    let conflict = false
     for (const { select, blob, hint } of rows) {
       const view = select.value
       if (!view) continue
+      if (view === "skip") {
+        skipped++
+        continue
+      }
       if (!angles.has(view) || used.has(view)) {
-        add.disabled = true
-        status.textContent = "Choose each empty angle only once."
-        return []
+        conflict = true
+        break
       }
       chosen.push({ view, blob, hint })
       used.add(view)
     }
-    add.disabled = !chosen.length
-    status.textContent = chosen.length + " of " + files.length + " selected for " + date + "."
-    return chosen
+    const remaining = rows.length - chosen.length - skipped
+    const failed = files.length - rows.length
+    const summary = [chosen.length + " selected", skipped + " skipped"]
+    if (failed) summary.push(failed + " unreadable")
+    if (remaining) summary.push(remaining + " to review")
+    status.textContent = conflict ? "Choose each empty angle only once." : summary.join(" · ")
+    confirm.disabled = !valid || conflict || !chosen.length || remaining > 0
+    add.disabled = confirm.disabled || !confirm.checked || confirmedDate !== localDate.value
+    return add.disabled ? [] : chosen
   }
 
+  function revise() {
+    confirm.checked = false
+    confirmedDate = undefined
+    selection()
+  }
+  localDate.addEventListener("input", revise, options)
+  localDate.addEventListener("change", revise, options)
+  confirm.addEventListener("change", () => {
+    confirmedDate = confirm.checked && !confirm.disabled ? localDate.value : undefined
+    selection()
+  }, options)
   add.addEventListener("click", () => {
     const chosen = selection()
     if (!chosen.length) return
     close()
-    accept(chosen)
+    accept(chosen, confirmedDate)
   }, options)
 
-  function appendRow(index, { thumbnail, blob, hint }, duplicate) {
+  function appendRow(index, { thumbnail, blob, hint }, warningText) {
     const row = document.createElement("div")
     row.className = "capture-import-row"
     const image = document.createElement("img")
@@ -96,20 +177,21 @@ export function reviewImports({ dialog, files, angles, existing, date, prepare, 
     const caption = document.createElement("span")
     caption.textContent = "Angle for photo " + index
     const select = document.createElement("select")
-    for (const [value, name] of [["", "Skip"], ...angles]) {
+    for (const [value, name] of [["", "Choose an angle"], ...angles, ["skip", "Skip"]]) {
       const option = document.createElement("option")
       option.value = value
       option.textContent = name
       select.append(option)
     }
     select.value = ""
-    select.addEventListener("change", selection, options)
+    select.addEventListener("change", revise, options)
     label.append(caption, select)
     row.append(image, label)
-    if (duplicate || hint) {
+    if (warningText || hint) {
       const warning = document.createElement("small")
+      if (warningText) warning.className = "capture-import-caution"
       warning.id = "capture-import-warning-" + index
-      warning.textContent = ((duplicate ? "Duplicate of " + duplicate + ". " : "") + hint).trim()
+      warning.textContent = [warningText, hint].filter(Boolean).join(" ")
       select.setAttribute("aria-describedby", warning.id)
       row.append(warning)
     }
@@ -118,23 +200,37 @@ export function reviewImports({ dialog, files, angles, existing, date, prepare, 
   }
 
   async function load() {
+    const originals = []
     const candidates = [...existing]
     for (const [offset, file] of files.entries()) {
       const index = offset + 1
+      const label = "photo " + index
       status.textContent = "Preparing photo " + index + " of " + files.length + "…"
+      let prepared
       try {
-        const prepared = await prepare(file, session.signal)
-        if (session.signal.aborted) return
-        const duplicate = await duplicateOf(prepared.blob, candidates)
-        if (session.signal.aborted) return
-        appendRow(index, prepared, duplicate)
-        candidates.push({ blob: prepared.blob, label: "photo " + index })
+        prepared = await prepare(file, session.signal)
       } catch {
-        if (session.signal.aborted) return
-        const failure = document.createElement("p")
-        failure.textContent = "Photo " + index + " could not be prepared. Try a JPEG or PNG separately."
-        list.append(failure)
+        // Keep a numbered row even when this file cannot be decoded.
       }
+      if (session.signal.aborted) return
+      const original = await duplicateOf(file, originals, session.signal)
+      if (session.signal.aborted) return
+      originals.push({ blob: file, label })
+      if (prepared) {
+        const jpeg = await duplicateOf(prepared.blob, candidates, session.signal)
+        if (session.signal.aborted) return
+        try {
+          appendRow(index, prepared, duplicateWarning(original, jpeg))
+          candidates.push({ blob: prepared.blob, label })
+          continue
+        } catch {
+          // A preview can fail even after a successful decode.
+        }
+      }
+      const failure = document.createElement("p")
+      failure.textContent = ("Photo " + index + " could not be prepared. Try a JPEG or PNG separately. " +
+        duplicateWarning(original)).trim()
+      list.append(failure)
     }
     ready = true
     selection()

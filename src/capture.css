@@ -520,6 +520,52 @@
   grid-column: 1 / -1;
 }
 
+.capture-import-caution {
+  padding: 6px 9px;
+  border-radius: 8px;
+  color: #664415;
+  background: #f7ecd6;
+}
+
+.capture-import-review {
+  display: grid;
+  gap: 4px;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.capture-import-review p:empty {
+  display: none;
+}
+
+.capture-import-review label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-weight: 550;
+}
+
+.capture-import-review input[type=date] {
+  flex: 1 1 auto;
+  width: 10rem;
+}
+
+.capture-import-review input[type=checkbox] {
+  width: 1.2rem;
+  height: 1.2rem;
+  flex: none;
+}
+
+@media (max-height: 600px) {
+  .capture-import[open] {
+    grid-template-rows: auto;
+  }
+
+  .capture-import-list {
+    overflow: visible;
+  }
+}
+
 .capture-import .capture-actions {
   justify-content: space-between;
 }
