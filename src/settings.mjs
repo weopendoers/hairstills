@@ -344,7 +344,7 @@ function accessDetails(root, ctx, show) {
   const actions = row()
   if (ctx.logOut) actions.append(button('Log out', () => ctx.logOut()))
   if (ctx.switchAccount) actions.append(button('Switch account', () => ctx.switchAccount()))
-  root.append(hint('Lock your journal before sharing this device. Hair Stills locks after five minutes in the background.'))
+  root.append(hint('Lock your journal before sharing this device.'))
   const cleanup = extension(root, ctx.openAccess)
   if (!ctx.openAccess) root.append(node('p', 'Your password encrypts the journal here. Keep it separately. You need it to unlock a backup.'),
     button('Backups & export', () => show('backups')))
@@ -361,6 +361,9 @@ function updateDetails(root, ctx) {
   check.disabled = !!(snapshot.checking || snapshot.applying)
   root.append(node('strong', 'Hair Stills ' + APP_VERSION), offline,
     row(check, now, button('What’s new', () => ctx.whatsNew(), 'quiet', 'settings-whats-new')),
+    row(button('Verify offline files', () => {}, '', 'verify-offline'),
+      button('Skip this build', () => {}, '', 'skip-build'),
+      button('Use previous build', () => {}, '', 'rollback')),
     status('update-settings-status'),
     hint('Finish active work and close other Hair Stills tabs before updating. Keep a recent backup.'),
     block('Install Hair Stills',

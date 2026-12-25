@@ -6,10 +6,14 @@ import {knownSlots,signedOut,signOut,lockMinutes,setLockMinutes,chooseProfile,pr
 import {checkpoint} from './journal-sync-state.mjs'
 import * as vaultStore from './vault.mjs'
 import {customizeJournal,syncBadge} from './journal-home.mjs'
-import {emptyJournal,writer,removeSession,comparison,esc,sorted,labels,today,backgroundLock} from './shared.mjs'
+import {emptyJournal,writer,removeSession,comparison,esc,sorted,labels,backgroundLock} from './shared.mjs'
 import {create,exists,unlock,restore} from './vault.mjs'
 import {mountCapture} from './capture.mjs'
 import {mountCompare} from './compare.mjs'
+import {mountChat} from './chat.mjs'
+import {mountAISettings,clearAISession} from './ai-settings.mjs'
+import {mountSettings,settingsBusy} from './settings.mjs'
+import {mountBackupImport} from './backup-import.mjs'
 import {mountAI} from './ai.mjs'
 import {mountDrive} from './drive.mjs'
 import {createJournalSync,mountGoogleStart,mountSync} from './sync.mjs'
@@ -24,6 +28,7 @@ const icons={
   journal:'M5 3h13a1 1 0 0 1 1 1v17H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2M7 3v18m4-13h5m-5 4h4',
   capture:'M3 7h4l2-3h6l2 3h4v13H3ZM16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
   compare:'M3 5h7v14H3ZM14 5h7v14h-7Z',
+  chat:'M3 4h18v13H9l-6 4ZM7 9h10M7 13h6',
   insights:'M3 19V5m0 14h18M6 14l5-5 4 3 6-7',
   cloud:'M5 18a4 4 0 1 1 1-8 6 6 0 0 1 12 1 3.5 3.5 0 0 1 0 7Z',
   settings:'M3 6h5m4 0h9M3 12h10m4 0h4M3 18h3m4 0h11M8 4h4v4H8Zm5 6h4v4h-4Zm-7 6h4v4H6Z',
@@ -38,13 +43,16 @@ const checkVisibility=backgroundLock(lock,()=>account&&!account.demo,Date.now,se
 const changes=typeof BroadcastChannel==='function'?new BroadcastChannel('hair-stills-change'):null
 let refreshBadge=()=>{}
 let stale=false,beforeLeave,activeView,pendingJobs=0,updateState={}
-const navNames={journal:'Journal',capture:'Capture',compare:'Compare',insights:'Insights'}
+const navNames={journal:'Journal',capture:'Capture',compare:'Compare',insights:'Insights',chat:'Chat'}
 const updates=createAppUpdates({
   workers:navigator.serviceWorker,
   blocked:()=>updateBlock({
     page:activeView?.page,
     draft:!!account?.store.get().draft,
-    saving:pendingJobs>0,
+    saving:pendingJobs>0||settingsBusy(account?.vault),
+    chatDraft:!!account?.aiSession.readAI?.().chat?.draft,
+    activeTask:activeView?.page==='settings'&&Array.from(main.querySelectorAll('input')).some(input=>
+      (input.type==='file'&&input.files?.length)||(input.type==='password'&&input.value)),
     signingIn:loginBusy||['google','create'].includes(activeView?.gate),
     dialogOpen:dialog.open,
     syncing:account?.sync?.busy(),
@@ -63,6 +71,16 @@ function renderUpdates(){
   const offline=byId('offline'),check=byId('update-check'),settingsUpdate=byId('settings-update-now')
   if(offline)offline.textContent=offlineReady?'The offline app is ready on this browser.':'Connect to the internet to finish offline setup.'
   if(check){
+    const verify=byId('verify-offline'),rollback=byId('rollback'),skip=byId('skip-build')
+    if(verify){
+      verify.hidden=supported===false
+      verify.disabled=rollback.disabled=skip.disabled=!!(checking||applying)
+      verify.onclick=updates.verify
+      rollback.hidden=!updateState.previous
+      rollback.onclick=()=>message('Use the previous build?','<p>Only the app files change. Your journal and Google Drive stay as they are. Close other Hair Stills tabs first.</p>','Use previous build',updates.rollback)
+      skip.hidden=!ready||updateState.skipped
+      skip.onclick=updates.skip
+    }
     check.disabled=!!(checking||applying)
     check.hidden=supported===false
     settingsUpdate.hidden=!ready
@@ -302,7 +320,16 @@ function googleStart(){
 
 function enter(vault,journal,connection){
   const lifetime=new AbortController()
-  const current={vault,demo:!vault,drive:{connection},lifetime,remoteRevision:0}
+  const aiSession={}
+  let grant=connection
+  const drive={
+    get connection(){return grant},
+    set connection(value){
+      if(value?.accountId!==grant?.accountId)clearAISession(aiSession)
+      grant=value
+    },
+  }
+  const current={vault,demo:!vault,drive,aiSession,lifetime,remoteRevision:0}
   account=current
   stale=false
   current.store=writer(vault,journal,()=>account===current&&!stale)
@@ -342,6 +369,7 @@ function lock(){
   account=null
   checkVisibility(document.hidden)
   old.lifetime.abort()
+  clearAISession(old.aiSession)
   old.sync?.close()
   old.vault?.close()
   old.drive.connection=null
@@ -397,7 +425,7 @@ function showPage(page,options){
         throw error
       }
       signal.throwIfAborted()
-      if(changedHere()&&['ai','drive'].includes(page))throw outdated()
+      if(changedHere()&&['ai','chat','settings','drive'].includes(page))throw outdated()
       return
     }
   }
@@ -408,6 +436,13 @@ function showPage(page,options){
   }
   const ctx={demo:current.demo,signal,options,get:current.store.get,
     assertCurrent,drive:current.drive,sync:current.sync,
+    vault:current.vault,settled:current.store.settled,aiSession:current.aiSession,chatAvailable:true,
+    lock:()=>leave(lock),logOut:()=>leave(()=>{signOut(profile);lock()}),
+    switchAccount:GOOGLE_CLIENT_ID?()=>leave(()=>{lock();googleStart()}):null,
+    openAccess:root=>accessPanel(root,ctx),openAISettings:root=>mountAISettings(root,ctx),
+    openBackupImport:root=>mountBackupImport(root,ctx),
+    checkUpdate:()=>updates.check({manual:true}),updateNow:updates.updateNow,whatsNew,
+    getUpdates:()=>updateState,refreshUpdates:renderUpdates,
     notify:text=>{if(!signal.aborted)notify(text)},
     go:(page,options)=>{if(!signal.aborted)go(page,options)},
     beforeLeave:fn=>{
@@ -418,7 +453,7 @@ function showPage(page,options){
       pendingJobs++
       try {
         await current.store.update(next=>{
-          if(changedHere()&&['journal','insights','ai','drive'].includes(page))throw outdated()
+          if(changedHere()&&['journal','insights','ai','chat','settings','drive'].includes(page))throw outdated()
           return mutator(next)
         },finishOnNavigation?undefined:signal)
         if(account===current&&!current.demo){
@@ -443,7 +478,7 @@ function showPage(page,options){
   main.append(notice)
   const outlet=document.createElement('div')
   main.append(outlet)
-  const mount={journal:mountJournal,capture:mountCapture,compare:mountCompare,ai:mountAI,drive:mountDrive,sync:mountSync,settings:mountSettings,insights:mountInsights}[page]
+  const mount={journal:mountJournal,capture:mountCapture,compare:mountCompare,chat:mountChat,ai:mountAI,drive:mountDrive,sync:mountSync,settings:mountSettings,insights:mountInsights}[page]
   cleanup=mount(outlet,ctx)
   renderJournalNotice()
   renderUpdates()
@@ -559,46 +594,6 @@ function mountJournal(root,ctx){
   more.hidden=limit>=sessions.length
   more.onclick=()=>{sessions.slice(limit,limit+8).forEach(add);limit+=8;more.hidden=limit>=sessions.length}
   return ()=>urls.forEach(url=>URL.revokeObjectURL(url))
-}
-function mountSettings(root,ctx){
-  const current=account
-  root.className='stack hm-settings'
-  root.innerHTML='<h1>Settings</h1><section class="panel stack"><h2>Private journal</h2>'+
-    '<p>'+(ctx.demo?'You are exploring fictional entries held in memory. Exit the sample to open a personal journal.':'Your password encrypts this browser’s journal. Lock it when you finish. Hair Stills locks after five minutes in the background.')+'</p>'+
-    '<button id="settings-lock">'+(ctx.demo?'Exit sample':'Lock journal')+'</button></section>'+
-    (!ctx.demo?'<section class="panel stack"><h2>Storage and sync</h2><div><strong id="storage-mode"></strong><div id="sync-status"></div></div>'+
-      (GOOGLE_CLIENT_ID?'<p>Use Google Drive to open your encrypted journal on another device with the same Google account and journal password.</p><button id="cloud" hidden></button>':
-        '<p>Google Drive is unavailable in this version. You can still download an encrypted backup.</p>')+'</section>':'')+
-    '<section class="panel stack"><h2>Encrypted backup</h2><p>Download a separate copy of your local journal, including earlier photos, drafts and reviews. Backups use the photo quality stored on this device. Keep your password separately. It cannot be reset.</p>'+
-    '<p class="hint">Before switching devices, browsers or app addresses, download a backup. In a fresh browser profile, choose Restore an encrypted backup and use the original password.</p>'+
-    '<button id="download" class="primary" '+(ctx.demo?'disabled':'')+'>Download encrypted backup</button><p id="backup-status" role="status" hidden></p></section>'+
-    '<section class="panel stack"><h2>Photo exports</h2><p>Make readable JPEGs organized by year, month, check-in and angle. Anyone who can access the destination can view them.</p><button id="drive">Export photos</button></section>'+
-    '<section class="panel stack"><h2>App and offline use</h2><p>Hair Stills '+APP_VERSION+'</p><p id="offline"></p><div class="row"><button id="update-check">Check for updates</button><button class="primary" id="settings-update-now" hidden>Update now</button><button class="quiet" id="settings-whats-new">What’s new</button></div><p id="update-settings-status" class="hint hm-update-status" role="status"></p><p class="hint">To add Hair Stills to your phone, open the browser menu or Share and choose Add to Home Screen. Different browser profiles may have separate storage.</p></section>'
-  byId('settings-lock').onclick=()=>leave(lock)
-  if(!ctx.demo)mountStorageStatus(ctx,byId('storage-mode'),byId('sync-status'),byId('cloud'))
-  byId('drive').onclick=()=>ctx.go('drive')
-  byId('update-check').onclick=()=>void updates.check({manual:true})
-  byId('settings-update-now').onclick=updates.updateNow
-  byId('settings-whats-new').onclick=whatsNew
-  byId('download').onclick=async e=>{
-    const button=e.currentTarget,status=byId('backup-status')
-    status.hidden=false;status.textContent='Preparing your encrypted backup…';button.disabled=true
-    pendingJobs++
-    try{
-      await current.store.settled()
-      const data=await current.vault.backup()
-      if(ctx.signal.aborted)return
-      const a=document.createElement('a')
-      a.href=URL.createObjectURL(data)
-      a.download='Hair-Stills-'+today()+'.enc'
-      a.click()
-      setTimeout(()=>URL.revokeObjectURL(a.href),60000)
-      status.textContent='Download requested. Check that the file is saved before leaving this browser.'
-    }catch(e){
-      if(!ctx.signal.aborted&&e.code==='CONFLICT')conflict()
-      status.textContent='Could not make a backup. Your local journal is unchanged.'
-    }finally{pendingJobs--;button.disabled=false}
-  }
 }
 void updates.check()
 window.setInterval(()=>{if(!document.hidden)void updates.check()},60*60*1000)
