@@ -23,8 +23,8 @@ export function readRelease(files, label = 'a revision') {
 // Ignore case and punctuation, so retouched text does not count as new.
 const essence = text => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
-const generic = new Set(('a all and bug bugs change changes enhancements fix fixed fixes general improved improvement improvements ' +
-  'issues minor more new of other performance release small some stability the this update updates various version we').split(' '));
+const generic = new Set(('a all and app bug bugs change changes enhancements fix fixed fixes general improved improvement improvements ' +
+  'experience issues minor more new of other performance release small some stability the things this update updated updates user various version we').split(' '));
 
 function isNewNote(note, previous) {
   const text = essence(note);

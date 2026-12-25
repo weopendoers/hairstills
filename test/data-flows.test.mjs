@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { renameSync, rmSync, symlinkSync } from 'node:fs';
+import { existsSync, renameSync, rmSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { signals } from '../scripts/data-flows.mjs';
+import { senders, signals } from '../scripts/data-flows.mjs';
 import { record, repository } from './release-checks-fixture.mjs';
 
 test('passes unchanged code, documentation-only changes and a complete release', t => {
@@ -102,7 +102,7 @@ test('accepts a policy change instead of the note, but not a new version number'
   repo.release();
   repo.fails(repo.base, /"review"/);
   repo.replace('src/privacy.html', '</body>', '<p>Your email goes with them.</p></body>');
-  repo.passes(repo.base);
+  repo.passes(repo.base, /src\/ai-provider\.mjs changed and so did the policy/);
 });
 
 test('covers a sending module that is renamed or deleted, and refuses links', t => {
@@ -138,7 +138,9 @@ test('reads features and stored names only where the code states them', () => {
     ['sendBeacon', 'navigator.sendBeacon(url)'], ['WebSocket', 'new WebSocket(url)'], ['EventSource', 'new EventSource(url)'],
     ['WebRTC', 'new RTCPeerConnection()'], ['localStorage', 'win.localStorage.x = 1'], ['sessionStorage', 'sessionStorage.x = 1'],
     ['indexedDB', 'indexedDB.deleteDatabase(name)'], ['caches', 'caches.open(name)'], ['cookies', 'document.cookie = value'],
-    ['cookies', "headers.set('Set-Cookie', value)"], ['file picker', 'showSaveFilePicker()'], ['camera or microphone', 'media.getUserMedia({})'],
+    ['cookies', "headers.set('Set-Cookie', value)"], ['file picker', 'showSaveFilePicker()'], ['camera', 'media.getUserMedia({ audio: false })'],
+    ['microphone', '({ audio: true })'], ['microphone', "'microphone=(self)'"], ['motion sensors', "on('deviceorientation', use)"],
+    ['notifications', 'Notification.requestPermission()'], ['notifications', 'registration.showNotification(title)'],
     ['media recording', 'new MediaRecorder(stream)'], ['geolocation', 'navigator.geolocation.watchPosition(use)'],
     ['clipboard', 'navigator.clipboard.readText()'], ['clipboard', 'event.clipboardData'], ['share', 'navigator.share(data)'],
     ['notifications', 'new Notification(text)'], ['notifications', 'worker.pushManager.subscribe()'], ['passkeys', 'navigator.credentials.get({})'],
@@ -147,6 +149,26 @@ test('reads features and stored names only where the code states them', () => {
     ['browser key theme', 'browser key zoom-']);
   assert.deepEqual(names("const NAME = 'photos'\nrequest.result.createObjectStore(NAME); vault.sealPrivate(`notes/${id}`, x)"),
     ['database photos', 'private data notes/']);
+  assert.deepEqual(names("const key =\n  'Zoom'\nstore.setItem(key, x)\nfunction other() { const key = 'escape' }"), ['browser key Zoom']);
+  assert.deepEqual(names("'camera=(self), microphone=(), geolocation=()'"), []);
   assert.deepEqual(names("store.setItem(slot, x); const text = 'The clipboard is empty.'; const slot = base + ':' + id"), []);
   assert.deepEqual(names("scope: 'openid email'"), ['scope openid']);
+});
+
+test('keeps the entry of a stored name whose constant moves to another file', t => {
+  const repo = repository(t);
+  repo.write('src/page.mjs', "const key = 'visit-count'\nstorage.setItem(key, 1)\n");
+  repo.edit(flows => { flows.signals['browser key visit-count'] = old; });
+  const base = repo.commit();
+  repo.write('src/page.mjs', "import { key } from './names.mjs'\nstorage.setItem(key, 1)\n");
+  repo.write('src/names.mjs', "export const key = 'visit-count'\n");
+  repo.release();
+  repo.passes(base);
+  rmSync(join(repo.root, 'src/names.mjs'));
+  repo.fails(base, /browser key visit-count is no longer/);
+});
+
+test('every listed sending module exists', () => {
+  assert.ok(senders.length > 10);
+  for (const path of senders) assert.ok(existsSync(new URL('../' + path, import.meta.url)), path);
 });

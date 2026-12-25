@@ -4,36 +4,44 @@ import { check, recordPath } from './repository.mjs';
 const policyPath = 'src/privacy.html';
 
 // Modules that build what is sent to a service or stored outside the journal page.
-const senders = /^(?:functions\/.+|src\/(?:ai|ai-photos|ai-provider|chat-request|cloud|google|photo-sync|private-data-store|vault)\.mjs)$/;
+export const senders = ['ai', 'ai-clarifications', 'ai-observations', 'ai-photos', 'ai-provider', 'chat-request', 'choose-parent',
+  'cloud', 'drive-access', 'google', 'photo-sync', 'private-data-store', 'vault'].map(name => `src/${name}.mjs`);
+const isSender = path => path.startsWith('functions/') || senders.includes(path);
 
 const features = {
   fetch: /\bfetch\(|= fetch\b/, XMLHttpRequest: /\bXMLHttpRequest\b/, sendBeacon: /\bsendBeacon\b/,
   WebSocket: /\bnew WebSocket\b/, EventSource: /\bnew EventSource\b/, WebRTC: /\bRTCPeerConnection\b/,
   localStorage: /\blocalStorage\b/, sessionStorage: /\bsessionStorage\b/, indexedDB: /\bindexedDB\b/,
   caches: /\bcaches\./, cookies: /\bdocument\.cookie\b|\bcookieStore\b|['"]set-cookie['"]/i,
-  'file picker': /\bshow(?:Directory|OpenFile|SaveFile)Picker\b/, 'camera or microphone': /\bgetUserMedia\b/,
+  'file picker': /\bshow(?:Directory|OpenFile|SaveFile)Picker\b/, camera: /\bgetUserMedia\b/,
+  microphone: /\baudio:\s*(?:true|\{)|\bmicrophone=\((?!\))/, 'motion sensors': /\bdevice(?:orientation|motion)\b/i,
   'media recording': /\bnew MediaRecorder\b/, geolocation: /\bgeolocation\./, clipboard: /\bclipboard\.|\bclipboardData\b/,
-  share: /\bnavigator\??\.share\b|"share_target"/, notifications: /\bnew Notification\b|\bpushManager\b/,
+  share: /\bnavigator\??\.share\b|"share_target"/, notifications: /\bnew Notification\b|\bNotification\.requestPermission\b|\bshowNotification\b|\bpushManager\b/,
   passkeys: /\bcredentials\??\.(?:create|get)\b/,
 };
 
 // Read a stored name only where the code states it, directly or in a constant of the same file.
 function storedNames(text) {
   const names = [];
-  const calls = /\b(setItem|createObjectStore|indexedDB\.open|sealPrivate)\(\s*(?:(['"`])([a-z][^'"`$]{2,})|([A-Za-z_]\w*))/g;
-  for (const [, call, , literal, variable] of text.matchAll(calls)) {
+  const calls = /\b(setItem|createObjectStore|indexedDB\.open|sealPrivate)\(\s*(?:(['"`])([a-z][^'"`$]{2,})|([a-z_]\w*))/gi;
+  for (const { index, 1: call, 3: literal, 4: variable } of text.matchAll(calls)) {
     const kind = call === 'setItem' ? 'browser key' : call === 'sealPrivate' ? 'private data' : 'database';
-    if (literal) names.push(`${kind} ${literal}`);
-    else for (const [, value] of text.matchAll(new RegExp(`\\b(?:const|let) ${variable}\\s*=[^\\n;]*?['"\`]([a-z][^'"\`$\\n]{2,})`, 'g'))) names.push(`${kind} ${value}`);
+    const constants = variable ? [...text.matchAll(new RegExp(`\\b(?:const|let) ${variable}\\s*=\\s*([^\\n;]*)`, 'g'))] : [];
+    // The nearest constant above the call, or one declared later in the file.
+    const nearest = constants.findLast(constant => constant.index < index) ?? constants[0];
+    const value = literal ?? /['"`]([a-z][^'"`$]{2,})/i.exec(nearest?.[1])?.[1];
+    if (value) names.push(`${kind} ${value}`);
   }
   return names;
 }
+
+const isScanned = path => path === 'build.mjs' || /^(?:src|functions)\/.*\.(?:m?js|html|css|svg|webmanifest)$/.test(path);
 
 // Name each place data can go, each permission and each named store. Files map to {text}.
 export function signals(files) {
   const found = new Map();
   for (const [path, { text }] of files) {
-    if (!/^(?:src|functions)\/.*\.(?:m?js|html|css|svg|webmanifest)$/.test(path) && path !== 'build.mjs') continue;
+    if (!isScanned(path)) continue;
     const add = name => found.set(name, [...found.get(name) ?? [], path]);
     const names = [...text.matchAll(/\b(?:https?|wss?):\/\/([a-z0-9.-]+\.[a-z]+)/gi)].map(([, host]) => 'host ' + host.toLowerCase());
     names.push(...[...text.matchAll(/googleapis\.com\/auth\/([\w.-]+)/g)].map(([, scope]) => 'scope ' + scope));
@@ -43,7 +51,8 @@ export function signals(files) {
         const sources = new RegExp(`${directive} ([^"\`;\\n]+)`).exec(text)?.[1].trim().split(/\s+/) ?? ['(missing)'];
         names.push(...sources.filter(source => source !== "'self'").map(source => `${directive} ${source}`));
       }
-    } else if (path !== policyPath) {
+    }
+    if (path !== policyPath) {
       for (const [name, pattern] of Object.entries(features)) if (pattern.test(text)) names.push('feature ' + name);
       names.push(...storedNames(text));
     }
@@ -73,7 +82,8 @@ export function checkDataFlows(head, base) {
     const isLink = typeof entry?.link === 'string';
     const quote = plain(isLink ? entry.link : typeof entry === 'string' ? entry : '');
     if (!explained(quote)) {
-      errors.push(`${where} is not disclosed. Describe it in ${policyPath} and quote that sentence under "${name}" in ${recordPath}.`);
+      errors.push(`${where} is not disclosed. Describe it in ${policyPath} and quote that sentence under "${name}" in ${recordPath}.` +
+        (name.startsWith('host ') ? ' If the app only links to it or mentions it, use {"link": "reason"} instead.' : ''));
     } else if (isLink) {
       if (!name.startsWith('host ')) errors.push(`${where} is not a link. Quote a sentence from ${policyPath}.`);
     } else if (!policy.includes(quote)) {
@@ -83,19 +93,25 @@ export function checkDataFlows(head, base) {
     }
     if (isNew) reviews.push(`${where}: ${quote}`);
   }
+  const code = [...head].filter(([path]) => isScanned(path)).map(([, file]) => file.text).join('\n');
   for (const name of Object.keys(record.signals)) {
-    if (!now.has(name)) errors.push(`${name} is no longer in the code. Remove it from ${recordPath} and check ${policyPath}.`);
+    // A stored name can move to a constant in another file. It is only gone when no code has it.
+    const stored = /^(?:browser key|database|private data) (.+)$/.exec(name)?.[1];
+    if (!now.has(name) && !(stored && code.includes(stored))) errors.push(`${name} is no longer in the code. Remove it from ${recordPath} and check ${policyPath}.`);
   }
-  if (before && policy === before.policy) {
-    const changed = [...new Set([...base.keys(), ...head.keys()])]
-      .filter(path => senders.test(path) && base.get(path)?.id !== head.get(path)?.id);
+  const changed = before ? [...new Set([...base.keys(), ...head.keys()])]
+    .filter(path => isSender(path) && base.get(path)?.id !== head.get(path)?.id) : [];
+  if (changed.length && policy !== before.policy) {
+    reviews.push(`${changed.join(', ')} changed and so did the policy. Check that it covers these modules.`);
+  } else if (changed.length) {
     const { version, note } = record.review ?? {};
     const [last, next] = [base, head].map(files => readRelease(files).version);
-    const current = /^0\.\d+\.\d+$/.test(version) && newer(version, last) && !newer(version, next);
-    if (changed.length && !(current && explained(note))) {
+    if (/^0\.\d+\.\d+$/.test(version) && newer(version, last) && !newer(version, next) && explained(note)) {
+      reviews.push(`${changed.join(', ')} changed and the policy did not: ${note}`);
+    } else {
       errors.push(`These modules send or store data and changed: ${changed.join(', ')}. Update ${policyPath}, or set "review" in ` +
         `${recordPath} to this version and one note on why the policy still holds.`);
-    } else if (changed.length) reviews.push(`${changed.join(', ')} changed and the policy did not: ${note}`);
+    }
   }
   return { errors, reviews };
 }

@@ -21,7 +21,7 @@
     "database tickets": "Your browser encrypts that ticket again with your journal key and saves it separately here.",
     "database vault": "Your password encrypts your journal in this browser, including photos and earlier versions, drafts, dates, notes, measurements, events, preferences and saved reports.",
     "feature caches": "This browser keeps display and update choices, last camera direction, lock time, your optional reminder interval and opaque journal selectors.",
-    "feature camera or microphone": "This browser keeps display and update choices, last camera direction, lock time, your optional reminder interval and opaque journal selectors.",
+    "feature camera": "This browser keeps display and update choices, last camera direction, lock time, your optional reminder interval and opaque journal selectors.",
     "feature fetch": "the browser sends prepared copies (full frame unless edited), dates, angle codes, recorded hair conditions, observation choices, any selected follow-up answers and your API credential directly to OpenAI.",
     "feature file picker": "Downloaded JSON, CSV, Chat text and photo exports are readable by anyone with access to those files.",
     "feature indexedDB": "Your password encrypts your journal in this browser, including photos and earlier versions, drafts, dates, notes, measurements, events, preferences and saved reports.",

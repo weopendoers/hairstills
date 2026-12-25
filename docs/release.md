@@ -40,7 +40,7 @@ CI stops a change when its disclosure or release note is out of date. The `verif
 
 A new entry needs a new or changed sentence on the privacy page. A host that the app only links to can have `{"link": "reason"}` instead. Remove an entry when its code is gone. The error names the exact entry to add or remove.
 
-A few modules build what is sent or stored. [`scripts/data-flows.mjs`](../scripts/data-flows.mjs) lists them as `senders`, and the Functions count too. When one changes and the privacy page does not, add one note for the whole release and give it the new version. CI prints it for the reviewer.
+A few modules build what is sent or stored. [`scripts/data-flows.mjs`](../scripts/data-flows.mjs) lists them as `senders`, and the Functions count too. When one changes and the privacy page does not, add one note for the whole release and give it the new version. CI prints it for the reviewer. When the wording of the privacy page changed too, no note is needed, and CI prints the changed modules so the reviewer can check that the page covers them.
 
 ```json
 "review": { "version": "0.11.0", "note": "Requests are built in smaller steps. Their contents are the same." }
@@ -55,8 +55,8 @@ npm run check:release -- "$(git merge-base origin/main HEAD)"
 The check is a reminder for someone who forgets the disclosure. It compares text and cannot judge whether a sentence or note is true or complete. It does not detect:
 
 - New information passed through a module that is not a listed sender, such as a new journal field or a page that hands more to an existing request.
-- Storage names that arrive as a function argument, and new contents under an existing name.
-- Hosts, features or names that the code assembles from pieces, or a second use of a feature that is already listed.
+- Storage names that arrive as a function argument, are imported from another file or are set as a property, and new contents under an existing name.
+- Hosts, features or names that the code assembles from pieces, addresses without `https:`, content security policy sources outside `connect-src` and `form-action` that name no host, and a second use of a feature that is already listed.
 - A sender that was moved. The move itself asks for a note. Update the list in the same change.
 - Changes outside the shipped code, such as Cloudflare settings, the Google consent screen and the release tools. Review changes to `scripts/` and `.github/` as changes to the approval boundary.
 
