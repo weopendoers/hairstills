@@ -190,7 +190,9 @@ function storageDetails(root, ctx, signal) {
     persistence.textContent = 'Asking this browser…'
     try {
       const granted = await storage.persist()
-      if (!signal.aborted) showPersistence(granted)
+      if (signal.aborted) return
+      showPersistence(granted)
+      if (!granted) persistence.textContent = 'The browser did not agree this time. It may once you install Hair Stills or use it more often. Keep a backup.'
     } catch {
       if (!signal.aborted) persistence.textContent = 'The browser could not answer. Keep an encrypted backup.'
     } finally { keep.disabled = false }
@@ -347,7 +349,7 @@ function backupDetails(root, ctx, signal, summaries) {
   const added = group('stack')
   root.append(block('Encrypted backup', node('p', describe(counts)),
     ...(counts.photos ? [] : [node('p', 'There are no photos in your journal yet, so this copy would not contain any.', 'problem')]),
-    hint('Save this file somewhere other than this device, such as a computer or cloud folder. With the file and your password you can open your journal again if this device is lost.'),
+    hint('Keep this file somewhere else too, such as another device, a USB drive or a cloud folder. With the file and your password you can open your journal again if this device is lost.'),
     hint('Includes earlier photos, drafts, notes and saved reviews at the quality available here. Keep the original password separately.'),
     ...(counts.previews ? [node('p', ctx.sync?.read().readable ? 'This download includes smaller photo copies. For full photos without drafts, choose Download full Drive backup in Drive sync.' : 'Some photos here are smaller copies. To back up the full photos, download them from Drive sync first.', 'problem')] : []),
     encrypted, progress,
@@ -557,7 +559,7 @@ function reminderDetails(root, ctx, signal, summaries) {
   }
   refresh()
   field.append(select)
-  root.append(node('p', 'Choose how often to take photos. The next date appears each time you open Hair Stills, counted from your latest check-in.'),
+  root.append(node('p', 'Choose how often to take photos. The next date appears each time you open Hair Stills, counted from your latest check-in. You can also add an alert to your calendar.'),
     field, next, result, calendar)
 }
 

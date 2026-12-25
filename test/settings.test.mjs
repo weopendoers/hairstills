@@ -364,7 +364,7 @@ test('phone starts with category list, storage reports low space and persistence
   const storage = {
     estimate: async () => ({ usage: 950, quota: 1000 }),
     persisted: async () => false,
-    persist: async () => { requests++; return true },
+    persist: async () => ++requests > 1,
   }
   Object.defineProperty(navigator, 'storage', { configurable: true, value: storage })
   t.after(() => { delete navigator.storage })
@@ -377,8 +377,11 @@ test('phone starts with category list, storage reports low space and persistence
   const keep = button('Ask the browser to keep it')
   assert.equal(keep.hidden, false)
   await keep.click()
+  assert.match(plain(root), /did not agree this time/)
+  assert.equal(keep.hidden, false)
+  await keep.click()
   assert.equal(keep.hidden, true)
-  assert.equal(requests, 1)
+  assert.equal(requests, 2)
   assert.match(plain(root), /agreed to keep your journal/)
 })
 

@@ -949,3 +949,12 @@ test('Usage & cost shows saved totals, says when a cost is unknown and clears af
   await t.waitFor(() => assert.equal(shown(/^No requests · \$0$/), 2))
   assert.deepEqual((await second.usage.read()).rows, [])
 })
+
+test('an unlock is recorded after the first read only while the log is on', async t => {
+  const { first, tab } = await setup(t)
+  const unlock = data => data.activity().then(() => data.record('unlock'))
+  assert.equal(await unlock(tab()), false)
+  await first.setActivity(true, null)
+  assert.equal(await unlock(tab()), true)
+  assert.deepEqual((await first.activity()).rows.map(row => row.action), ['unlock'])
+})
