@@ -214,7 +214,7 @@ Updated 2026-12-25. Keep this section current so that anyone can continue after 
 | `fix/chat-conversations` | 2A. Lead read the request, storage, review and rendering code. No problem found | Built, `a489784`, uncommitted edits | User testers, merge, live check only with owner approval |
 | `fix/password-strength` | 2B. New passwords need 15 characters. Old ones still open | Merged for 0.12.0 at `46daba4`, reviewed by the lead | None |
 
-`fix/real-features` holds 0.11.0 plus all merged branches as 0.12.0. The lead fixed one fault that only the combination had: moving a check-in to another day could copy its dated events twice. That build passes 856 unit and 128 browser tests. Next: merge 2A and restore Chat, then send new user testers.
+`fix/real-features` holds 0.11.0 plus all merged branches as 0.12.0. The lead fixed one fault that only the combination had: moving a check-in to another day could copy its dated events twice. That build passes 856 unit and 128 browser tests. New phone and desktop testers are running on `a88eb94`, served from a copy on ports 47795 and 47796. If they find no blocker or major, release it as 0.12.0 with Chat still hidden. 2A then follows as its own release, where Chat is restored.
 
 Each session keeps its state in `.work/briefs/STATUS-*.md`, next to the full briefs for 2A and 2B. That folder is outside Git.
 
