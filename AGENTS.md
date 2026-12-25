@@ -1,5 +1,15 @@
 # Hair Stills PWA
 
+## Before every task
+
+Read and follow the OpenDoers workspace `AGENTS.md` first, including the applicable guides in `docs/software-development-principles.md` and `docs/engineering.md`. Apply those practices to every Hair Stills change, including small fixes.
+
+- Start with the user's goal and trace the entire workflow. Fix the underlying cause in the shared logic. Before adding a control or special case, check whether an existing path can be simplified or combined. Remove superseded behavior and its tests while retaining compatibility coverage.
+- Make the usual next step obvious. Show optional settings and recovery actions when they become relevant. Keep consent explicit and preserve existing data. Use the public Menumoir PWA as a reference when it solves the same problem well.
+- Verify the complete workflow, including failures and recovery. Check affected screens on mobile and desktop.
+
+## Project rules
+
 The owner authorized V0 implementation, independent review and release on a temporary host. Use English and fictional examples. Keep the repository private. Never include personal photos, journals, screenshots, provider keys or recovery material. Only the coordinating lead publishes after review. Future releases require their own authorization.
 
 - Until the owner declares a formal launch, keep every app version in the 0.x series. Preserve existing internal data format identifiers for compatibility.
