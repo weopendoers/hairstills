@@ -1,0 +1,450 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { createPrivateData, mountPrivateData } from '../src/private-data.mjs'
+
+// One serialized database per journal. Stage writes so aborts roll back.
+function storage() {
+  const databases = new Map()
+  const database = {
+    databases,
+    open(name) {
+      const request = {}
+      setImmediate(() => {
+        if (!databases.has(name)) {
+          databases.set(name, new Map())
+          request.result = { createObjectStore() {} }
+          request.onupgradeneeded()
+        }
+        const rows = databases.get(name)
+        let closed = false
+        request.result = {
+          close() { closed = true },
+          transaction() {
+            assert.ok(!closed)
+            let pending, key, staged, aborted
+            const tx = {
+              objectStore: () => ({
+                get(id) { key = id; return pending = {} },
+                put(value, id) {
+                  assert.equal(key, id)
+                  staged = structuredClone(value)
+                  database.beforeCommit?.()
+                  if (database.fail) tx.abort()
+                },
+              }),
+              abort() { aborted = true },
+            }
+            setImmediate(() => {
+              if (!aborted) {
+                pending.result = structuredClone(rows.get(key))
+                pending.onsuccess()
+              }
+              if (aborted) return tx.onabort({ type: 'abort' })
+              if (staged) rows.set(key, staged)
+              tx.oncomplete({ type: 'complete' })
+            })
+            return tx
+          },
+        }
+        request.onsuccess()
+      })
+      return request
+    },
+  }
+  return database
+}
+
+function replace(t, key, value) {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, key)
+  Object.defineProperty(globalThis, key, { configurable: true, value })
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, key, previous)
+    else delete globalThis[key]
+  })
+}
+
+async function setup(t) {
+  const db = storage()
+  replace(t, 'indexedDB', db)
+  replace(t, 'BroadcastChannel', undefined)
+  const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
+  const encode = value => new TextEncoder().encode(value)
+  function tab(journalId = 'fictional') {
+    const lifetime = new AbortController()
+    t.after(() => lifetime.abort())
+    const binding = (slot, iv) => ({
+      name: 'AES-GCM', iv, additionalData: encode('hair-stills/v1/private/' + journalId + '/' + slot),
+    })
+    const vault = {
+      journalId,
+      async sealPrivate(slot, state) {
+        const iv = crypto.getRandomValues(new Uint8Array(12))
+        const bytes = await crypto.subtle.encrypt(binding(slot, iv), key, encode(JSON.stringify(state)))
+        return new Blob([iv, bytes])
+      },
+      async openPrivate(slot, blob) {
+        const bytes = new Uint8Array(await blob.arrayBuffer())
+        const plain = await crypto.subtle.decrypt(binding(slot, bytes.slice(0, 12)), key, bytes.slice(12))
+        return JSON.parse(new TextDecoder().decode(plain))
+      },
+    }
+    return { ...createPrivateData(vault, lifetime.signal), vault, lock: () => lifetime.abort() }
+  }
+  return { db, tab, first: tab(), second: tab(), stored: () => [...db.databases.values()][0] }
+}
+
+const exchange = n => ({ question: 'Fictional question ' + n, answer: 'Fictional answer ' + n })
+const start = data => data.beginChat({ temporary: false })
+const save = async (data, n) => (await start(data))(exchange(n))
+
+function pause(vault, method) {
+  const original = vault[method]
+  const entered = Promise.withResolvers(), resume = Promise.withResolvers()
+  vault[method] = async (...args) => {
+    entered.resolve()
+    await resume.promise
+    return original(...args)
+  }
+  return { waiting: entered.promise, resume: resume.resolve }
+}
+
+test('opt-in is independent, journal-specific and off by default, with no persistent rows', async t => {
+  const { first, tab, db, stored } = await setup(t)
+  assert.equal(await first.beginChat({ temporary: true }), null)
+  assert.equal(await first.beginChat(), null)
+  assert.equal(await first.record('unknown'), false)
+  assert.equal(db.databases.size, 0)
+  assert.equal(await first.record('unlock'), false)
+  assert.equal(await start(first), null)
+  assert.equal(stored().size, 0)
+  await first.setActivity(true, null)
+  assert.equal(await start(first), null)
+  await first.setHistoryLimit(5, null)
+  assert.equal(await first.beginChat({ temporary: true }), null)
+  assert.equal(await first.beginChat({ temporary: 0 }), null)
+  assert.equal(await save(first, 1), true)
+  assert.equal(await tab('other').record('unlock'), false)
+  assert.equal(await start(tab('other')), null)
+  assert.equal(db.databases.size, 2)
+  assert.equal((await tab().history()).rows.length, 1)
+})
+
+test('minute-only activity rejects unknown actions and retains the newest 50 even in a burst', async t => {
+  const { first, second } = await setup(t)
+  await first.setActivity(true, null)
+  for (const action of ['__proto__', 'constructor', 'toString', ['ai'], {}, 'private note']) {
+    assert.equal(await first.record(action), false)
+  }
+  const results = await Promise.all(Array.from({ length: 52 }, (_, n) =>
+    first.record(n < 2 ? 'unlock' : n === 51 ? 'sync' : 'ai', { question: 'Never persist' })))
+  assert.ok(results.every(Boolean))
+  const { rows, revision } = await second.activity()
+  assert.equal(rows.length, 50)
+  rows.forEach(({ at }, index) => {
+    assert.equal(at % 60000, 0)
+    assert.deepEqual(rows[index], { action: index ? 'ai' : 'sync', at })
+  })
+  await second.setActivity(false, revision)
+  assert.equal(await first.record('ai'), false)
+  assert.deepEqual((await first.activity()).rows, rows)
+  await first.clearActivity((await first.activity()).revision)
+  assert.deepEqual((await second.activity()).rows, [])
+  assert.equal((await second.activity()).enabled, false)
+})
+
+test('disable, re-enable and clear invalidate queued writers and stale consent controls', async t => {
+  const { first, second } = await setup(t)
+  await first.setActivity(true, null)
+  const original = (await first.activity()).revision
+  const block = pause(first.vault, 'sealPrivate')
+  const queued = [first.record('unlock'), first.record('backup')]
+  await block.waiting
+  await second.setActivity(false, original)
+  await assert.rejects(first.setActivity(true, original), { code: 'CHANGED' })
+  await second.setActivity(true, (await second.activity()).revision)
+  block.resume()
+  assert.deepEqual(await Promise.all(queued), [false, false])
+  const next = pause(first.vault, 'sealPrivate')
+  const pending = first.record('ai')
+  await next.waiting
+  await second.clearActivity((await second.activity()).revision)
+  next.resume()
+  assert.equal(await pending, false)
+  assert.deepEqual((await first.activity()).rows, [])
+  assert.equal(await first.record('export'), true)
+})
+
+test('competing appends merge while consent holds, without overwriting other entries', async t => {
+  const { first, second } = await setup(t)
+  await first.setActivity(true, null)
+  await first.setHistoryLimit(5, null)
+  const block = pause(first.vault, 'sealPrivate')
+  const pending = [first.record('backup'), save(first, 1)]
+  await block.waiting
+  await second.record('sync')
+  await save(second, 2)
+  block.resume()
+  assert.deepEqual(await Promise.all(pending), [true, true])
+  assert.deepEqual((await first.activity()).rows.map(row => row.action).sort(), ['backup', 'sync'])
+  assert.deepEqual((await second.history()).rows.map(row => row.answer).sort(), [exchange(1).answer, exchange(2).answer])
+})
+
+test('only completed text persists, and readable exports contain no extra context, images, IDs or settings', async t => {
+  const { first, stored } = await setup(t)
+  await first.setHistoryLimit(5, null)
+  const submit = await start(first)
+  for (const question of [null, [], ' ', new Blob(['image']), 'data:image/jpeg;base64,ABC', 'a'.repeat(32001)]) {
+    assert.equal(await submit({ question, answer: 'Example' }), false)
+  }
+  assert.equal(await submit({ question: 'Example', answer: 'blob:https://example.invalid/photo' }), false)
+  assert.equal(await submit({ ...exchange(1), photos: [new Blob(['photo'])], key: 'omitted', context: 'omitted' }), true)
+  assert.equal(await submit(exchange(2)), false)
+  const { revision, rows } = await first.history()
+  assert.equal(rows.length, 1)
+  assert.deepEqual(rows[0], { id: rows[0].id, at: rows[0].at, ...exchange(1) })
+  const value = stored().get('chats')
+  assert.deepEqual(Object.keys(value), ['revision', 'blob'])
+  assert.doesNotMatch(await value.blob.text(), /Fictional|omitted|question/)
+  let download
+  await first.exportHistory(revision, blob => { download = blob })
+  assert.equal(download.type, 'application/json')
+  assert.deepEqual(JSON.parse(await download.text()), { format: 'hair-stills-chat-v1',
+    exchanges: [{ at: new Date(rows[0].at).toISOString(), ...exchange(1) }] })
+})
+
+test('retention trims oldest first, clear and opt-out invalidate even unsaved replies', async t => {
+  const { first, second } = await setup(t)
+  await assert.rejects(first.setHistoryLimit(-1, null))
+  await first.setHistoryLimit(20, null)
+  for (let i = 0; i < 6; i++) await save(first, i)
+  await second.setHistoryLimit(5, (await second.history()).revision)
+  await save(first, 6)
+  const { rows, revision } = await first.history()
+  assert.deepEqual(rows.map(row => row.answer), [6, 5, 4, 3, 2].map(n => exchange(n).answer))
+  const late = await start(first)
+  await second.clearHistory(revision)
+  assert.equal(await late(exchange(7)), false)
+  const later = await start(first)
+  await second.setHistoryLimit(0, (await second.history()).revision)
+  assert.equal(await start(first), null)
+  await second.setHistoryLimit(5, (await second.history()).revision)
+  assert.equal(await later(exchange(8)), false)
+  assert.deepEqual((await second.history()).rows, [])
+})
+
+for (const reverse of [false, true]) test('concurrent deletes keep the control and block stale downloads, reversed=' + reverse, async t => {
+  const { tab, first, second } = await setup(t)
+  const [a, b] = reverse ? [second, first] : [first, second]
+  await a.setHistoryLimit(5, null)
+  await save(a, 0)
+  await save(b, 1)
+  const { rows: [target, control], revision } = await a.history()
+  const queued = await start(a)
+  const block = pause(a.vault, 'openPrivate')
+  const delivered = []
+  const download = a.exportHistory(revision, file => delivered.push(file))
+  const deletion = a.deleteChat(target.id, revision)
+  const staleList = a.history()
+  await block.waiting
+  await b.deleteChat(target.id, revision)
+  block.resume()
+  await Promise.all([download, deletion, staleList].map(job => assert.rejects(job, { code: 'CHANGED' })))
+  assert.equal(await queued(exchange(2)), false)
+  assert.deepEqual(delivered, [])
+  const latest = await tab().history()
+  assert.deepEqual(latest.rows, [control])
+  await a.exportHistory(latest.revision, file => delivered.push(file))
+  assert.equal(delivered.length, 1)
+  assert.doesNotMatch(await delivered[0].text(), /Fictional question 1/)
+})
+
+test('a concurrent append wins before deletion only if the user can review the refreshed list', async t => {
+  const { first, second, tab } = await setup(t)
+  await first.setHistoryLimit(5, null)
+  await save(first, 1)
+  const { revision, rows: [target] } = await first.history()
+  const block = pause(first.vault, 'sealPrivate')
+  const pending = first.deleteChat(target.id, revision)
+  await block.waiting
+  await save(second, 2)
+  block.resume()
+  await assert.rejects(pending, { code: 'CHANGED' })
+  const latest = await first.history()
+  assert.equal(latest.rows.length, 2)
+  await first.deleteChat(target.id, latest.revision)
+  assert.deepEqual((await tab().history()).rows, [latest.rows[0]])
+})
+
+test('lock stops active transactions, delayed decryptions and submissions', async t => {
+  const { db, first, second, tab } = await setup(t)
+  await first.setActivity(true, null)
+  await first.setHistoryLimit(5, null)
+  await save(first, 0)
+  const delayed = await start(first)
+  const block = pause(first.vault, 'openPrivate')
+  const reading = first.history()
+  await block.waiting
+  first.lock()
+  block.resume()
+  await assert.rejects(reading, { name: 'AbortError' })
+  await assert.rejects(delayed(exchange(1)), { name: 'AbortError' })
+  assert.equal(await first.record('ai'), false)
+  db.beforeCommit = second.lock
+  assert.equal(await second.record('sync'), false)
+  assert.deepEqual((await tab().activity()).rows, [])
+  const third = tab()
+  const sealing = pause(third.vault, 'sealPrivate')
+  const pending = save(third, 2)
+  await sealing.waiting
+  third.lock()
+  sealing.resume()
+  await assert.rejects(pending, { name: 'AbortError' })
+  assert.equal((await tab().history()).rows.length, 1)
+})
+
+test('write failure leaves prior state intact, authenticated slots prevent swapping and permit explicit reset', async t => {
+  const { db, first, second, stored } = await setup(t)
+  await first.setHistoryLimit(5, null)
+  await first.setActivity(true, null)
+  await save(first, 1)
+  const original = await first.history()
+  db.fail = true
+  await assert.rejects(first.clearHistory(original.revision))
+  assert.equal(await first.record('export'), false)
+  db.fail = false
+  assert.deepEqual(await second.history(), original)
+  stored().set('chats', stored().get('activity'))
+  await assert.rejects(first.history(), { code: 'DAMAGED' })
+  await assert.rejects(first.resetDamaged('chats', original.revision))
+  await first.resetDamaged('chats', stored().get('chats').revision)
+  assert.equal(await start(second), null)
+  assert.equal(await second.record('export'), true)
+})
+
+class Element {
+  constructor(tag) {
+    this.tag = tag
+    this.children = []
+    this.textContent = ''
+  }
+  setAttribute(key, value) { this[key] = value }
+  append(...nodes) {
+    for (const child of nodes) {
+      child.parent = this
+      this.children.push(child)
+    }
+  }
+  focus() {}
+  remove() { this.parent.children = this.parent.children.filter(item => item !== this) }
+  replaceChildren(...nodes) { this.children = []; this.append(...nodes) }
+  walk() { return [this, ...this.children.flatMap(node => node.walk())] }
+  text() { return this.walk().map(item => item.textContent).join(' ') }
+  find(label) { return this.walk().find(item => item.textContent === label || item.tag === label) }
+  async click(label) {
+    const target = this.find(label)
+    assert.ok(target && !target.disabled, label)
+    return target.onclick()
+  }
+}
+
+function page(t, data, demo = false) {
+  const root = new Element('main')
+  const controller = new AbortController()
+  const prompts = [], files = [], revoked = []
+  const ui = { root, prompts, files, revoked, accept: false }
+  replace(t, 'window', new EventTarget())
+  replace(t, 'confirm', message => { prompts.push(message); return ui.accept })
+  replace(t, 'document', { createElement(tag) {
+    const node = new Element(tag)
+    if (tag === 'a') node.click = () => files.push(node.download)
+    return node
+  } })
+  replace(t, 'URL', { createObjectURL: () => 'blob:fixture', revokeObjectURL: url => revoked.push(url) })
+  const cleanup = mountPrivateData(root, { demo, privateData: data, signal: controller.signal })
+  t.after(cleanup)
+  return Object.assign(ui, {
+    leave: () => controller.abort(),
+    async limit(n) {
+      const select = root.find('select')
+      select.value = String(n)
+      select.onchange()
+      await root.click('Apply')
+    },
+  })
+}
+
+test('settings support consent, cancellation, readable exports, confirmed deletion and lock cleanup', async t => {
+  const { first, second } = await setup(t)
+  const ui = page(t, first)
+  const { root } = ui
+  await t.waitFor(() => assert.ok(root.find('select') && root.find('Keep an activity log')))
+  await root.click('Keep an activity log')
+  assert.equal((await second.activity()).enabled, true)
+  await ui.limit(5)
+  const submit = await start(first)
+  assert.equal(await submit({ ...exchange(0), temporary: true }), false)
+  await submit({ question: '<img src="fictional">', answer: 'A fictional reply' })
+  await t.waitFor(() => assert.ok(root.find('A fictional reply')))
+  assert.ok(!root.find('img'))
+  await ui.limit(0)
+  assert.equal(root.find('select').value, '5')
+  assert.equal((await first.history()).rows.length, 1)
+  await root.click('Download readable JSON')
+  assert.deepEqual(ui.files, [])
+  assert.match(ui.prompts.at(-1), /unencrypted/)
+  ui.accept = true
+  const schedule = setTimeout
+  replace(t, 'setTimeout', (callback, ms, ...args) => ms === 30000 ? undefined : schedule(callback, ms, ...args))
+  await root.click('Download readable JSON')
+  assert.deepEqual(ui.files, ['Hair-Stills-chat.json'])
+  await t.waitFor(() => assert.ok(root.text().includes('Chat download requested')))
+  await root.click('Stop recording')
+  await root.click('Clear activity')
+  assert.equal((await second.activity()).rows.length, 0)
+  await root.click('Delete exchange')
+  assert.equal((await second.history()).rows.length, 0)
+  await save(first, 3)
+  await t.waitFor(() => assert.ok(root.find('Clear chat history')))
+  await root.click('Clear chat history')
+  assert.equal((await second.history()).limit, 5)
+  await ui.limit(0)
+  assert.equal(await start(second), null)
+  first.lock()
+  assert.equal(root.children.length, 0)
+  assert.deepEqual(ui.revoked, ['blob:fixture'])
+})
+
+test('failed settings writes stay off, stale controls cannot download and unmount suppresses delayed views', async t => {
+  const { db, first, second } = await setup(t)
+  const ui = page(t, first)
+  ui.accept = true
+  const { root } = ui
+  await t.waitFor(() => assert.ok(root.find('select')))
+  db.fail = true
+  await ui.limit(5)
+  assert.match(root.text(), /Could not finish/)
+  assert.equal(root.find('select').value, '0')
+  db.fail = false
+  await ui.limit(5)
+  await save(first, 7)
+  await t.waitFor(() => assert.ok(root.find('Download readable JSON')))
+  await second.clearHistory((await second.history()).revision)
+  await root.click('Download readable JSON')
+  assert.deepEqual(ui.files, [])
+  assert.match(root.text(), /list changed/)
+  assert.doesNotMatch(root.text(), /Fictional question/)
+  const block = pause(first.vault, 'openPrivate')
+  window.dispatchEvent(new Event('focus'))
+  await block.waiting
+  ui.leave()
+  block.resume()
+  await second.history()
+  assert.equal(root.children.length, 0)
+})
+
+test('demo never opens private storage', async t => {
+  const { first, db } = await setup(t)
+  const { root } = page(t, first, true)
+  assert.equal(db.databases.size, 0)
+  assert.equal(root.find('select'), undefined)
+})
