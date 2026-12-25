@@ -321,8 +321,10 @@ export function createCloud(token, signal, request = fetch) {
     return current;
   }
 
-  async function download(item) {
+  async function download(item, checkBeforeMedia = noProgress) {
     const selected = await verifyFile(item);
+    // Keep this guard synchronous with dispatch after the metadata round trip.
+    checkBeforeMedia();
     return call(fileURL(selected.fileId, { alt: 'media' }), {}, (response, deadline) => readMedia(response, selected, deadline, JPEG, message => new CloudError('INVALID_JPEG', message)));
   }
 

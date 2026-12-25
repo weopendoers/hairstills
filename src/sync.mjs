@@ -252,7 +252,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=connectWin
         // download rechecks private ownership, metadata, byte count and SHA-256.
         let copy
         try{
-          copy=await cloud(pending,account).download(row)
+          copy=await cloud(pending,account).download(row,checkPhoto)
         }finally{
           // A late 401 must not disconnect a newer grant.
           checkGrant()
@@ -482,6 +482,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=connectWin
     if(connectionChanged||photoBusy)clearFolder()
     if(connectionChanged){
       rows=null
+      status.textContent=''
       transferStatus.textContent=''
     }
     const ended=photoWasBusy&&!photoBusy

@@ -153,7 +153,7 @@ test('refresh invalidates a verified link immediately and late results cannot cr
   assert.equal(drive.connection,null)
 })
 
-async function matchingPhoto(t){
+async function matchingPhoto(t,withSync=false){
   const bytes=Uint8Array.of(255,216,255,1,2,3)
   const blob=new Blob([bytes],{type:'image/jpeg'})
   const photo={id:crypto.randomUUID(),blob}
@@ -172,7 +172,11 @@ async function matchingPhoto(t){
   const original=globalThis.document
   const image=Object.assign(new Node('img'),{naturalWidth:600,naturalHeight:800,async decode(){}})
   globalThis.document={createElement:tag=>tag==='img'?image:new Node(tag)}
-  const ctx={drive,request,signal:lifetime.signal,get:()=>journal,async assertCurrent(){},update:t.mock.fn()}
+  const sync=withSync?createJournalSync({
+    drive,signal:lifetime.signal,vault:{journalId:'fictional-readback-test'},store:{get:()=>journal},
+    persistence:{read:async()=>null},
+  }):undefined
+  const ctx={drive,sync,request,signal:lifetime.signal,get:()=>journal,async assertCurrent(){},update:t.mock.fn()}
   const cleanup=mountSync(root,ctx,{
     client:'fictional',connect:(token,signal)=>createCloud(token,signal,(...args)=>ctx.request(...args)),
   })
@@ -269,3 +273,39 @@ test('stopping during JPEG decoding suppresses success and allows another check'
   image.decode=async()=>{}
   assert.match(await verify(),/JPEG verified/)
 })
+
+test('automatic grant expiry clears the verified photo notice and its date and angle',async t=>{
+  const {ctx,drive,root,verify}=await matchingPhoto(t,true)
+  const account=drive.connection
+  ctx.sync.disconnect()
+  t.mock.timers.enable({apis:['setTimeout','Date'],now:Date.now()})
+  await ctx.sync.connected(account)
+  await root.find('Refresh photo list').onclick()
+  assert.match(await verify(),/JPEG verified .*2026-10-14/)
+  t.mock.timers.tick(60001)
+  assert.equal(drive.connection,null)
+  assert.ok(root.find('Connect Google Drive'))
+  assert.equal(root.children.find(node=>node.role==='status').textContent,'')
+})
+
+for(const change of ['expiry','renewal','replacement']){
+  test('JPEG verification skips the media request after '+change+' during metadata lookup',async t=>{
+    const {ctx,drive,session,request,verify,media}=await matchingPhoto(t)
+    const renewed={...drive.connection,token:'new-token'}
+    ctx.request=async(target,options)=>{
+      const response=await request(target,options)
+      const url=new URL(target)
+      if(url.pathname.endsWith('/fictional-photo')&&!url.searchParams.has('alt')){
+        if(change==='expiry')drive.connection.expires=Date.now()-1
+        if(change==='renewal')drive.connection=renewed
+        if(change==='replacement')session.photos.front={...session.photos.front,id:crypto.randomUUID()}
+      }
+      return response
+    }
+    const message=await verify()
+    assert.equal(media(),0)
+    assert.match(message,/access expired|access changed|saved photo changed/)
+    if(change==='expiry')assert.equal(drive.connection,null)
+    if(change==='renewal')assert.equal(drive.connection,renewed)
+  })
+}
