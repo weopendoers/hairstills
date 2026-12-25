@@ -1,6 +1,6 @@
 # Take or import photos
 
-Open **Capture** to start a check-in or resume the current draft. The selected angle is highlighted. Tap an angle to switch directly. The four standard angles show paired long and short hair examples. Those fictional guides are separate from your photos. Long or custom lists also show the selected name above the angle buttons. One photo is enough. Check the date above **Save check-in**, especially for older photos. Open the date row to change it, add notes, record hair condition, measurements and events, or discard the draft. Use separate check-ins for different dates.
+Open **Capture** to start a check-in or resume the current draft. The selected angle is highlighted. Tap an angle to switch directly. The four standard angles show paired long and short hair examples. Those fictional guides are separate from your photos. Long or custom lists also show the selected name above the angle buttons. One photo is enough. Check the date above **Save check-in**, especially for older photos. Open the date row, such as **Today · Add length or notes**, to change the date, record hair condition, hair length in centimeters, notes and events, or discard the draft. A check-in needs a photo. Until you add one, the page says so beside **Save check-in** and keeps your details in the draft. Use separate check-ins for different dates.
 
 ## Choose what to photograph
 
@@ -39,7 +39,7 @@ When at least two angles are empty you can select up to 16 files together.
 
 Capture saves valid details as you edit. If a date is incomplete or a length is invalid, the draft keeps the last valid value. Correct the highlighted field before leaving Capture, or clear the optional length. Locking keeps the last valid draft and drops incomplete field values. **Discard changes** cancels the whole edit.
 
-The sample journal uses fictional photos in memory. It never opens the library or requests a camera. In a personal journal the app prepares photos locally, respecting the source orientation and the **Photo quality** choice under **Choose angles**. Each stored JPEG is limited to 4 MiB. The review uses temporary thumbnails. Only confirmed batch photos enter the draft. Keep original files separately if you need them.
+The sample journal uses fictional photos in memory. It has one picture per angle, so **Add sample photo** disappears once that angle is filled. It never opens the library or requests a camera. In a personal journal the app prepares photos locally, respecting the source orientation and the **Photo quality** choice under **Choose angles**. Each stored JPEG is limited to 4 MiB. The review uses temporary thumbnails. Only confirmed batch photos enter the draft. Keep original files separately if you need them.
 
 If another tab changes the journal before a draft is saved, Capture stays open so you can copy unsaved notes. Lock and reopen to load the current version. Photos that did not finish saving need to be added again.
 

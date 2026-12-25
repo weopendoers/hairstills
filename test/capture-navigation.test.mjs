@@ -259,7 +259,7 @@ test("successful save and discard let the guard leave without resurrecting a dra
       if (action === "save") {
         app.root.querySelector("form").dispatchEvent(new Event("submit", { cancelable: true }))
       } else {
-        app.button("Discard draft").click()
+        app.button("Yes, discard draft").click()
       }
       assert.equal(app.updates.length, 1)
       const leaving = action === "discard" ? app.leave() : null
@@ -408,6 +408,27 @@ test("saved custom angles and their order load, and an unticked custom angle can
   assert.deepEqual(app.journal().prefs.custom, [custom])
 })
 
+test("length or notes without a photo explain what is missing beside a disabled save", async context => {
+  const app = fixture(context)
+  const save = app.button("Save check-in")
+  const explains = () => app.root.querySelectorAll("p").some(node =>
+    !node.hidden && node.textContent.startsWith("Add a photo to save this check-in."))
+  assert.equal(save.hidden, true)
+  assert.equal(explains(), false)
+  const length = app.details.querySelectorAll("label").find(label =>
+    label.firstElementChild.textContent === "Hair length in cm (optional)").querySelector("input")
+  length.value = "12"
+  length.dispatchEvent(new Event("input"))
+  assert.equal(save.hidden, false)
+  assert.equal(save.disabled, true)
+  assert.equal(explains(), true)
+  const leaving = app.leave()
+  app.updates[0].commit()
+  assert.equal(await leaving, true)
+  assert.deepEqual(app.journal().draft.observations, [{ metric: "32", view: "", value: 12 }])
+  assert.equal(app.journal().sessions.length, 0)
+})
+
 test("optional observations and events use the journal format and survive an interrupted capture", async context => {
   const app = fixture(context)
   const curl = app.root.querySelectorAll("label").find(label => label.firstElementChild.textContent === "Curl pattern")
@@ -548,7 +569,7 @@ test("one shot reveals the primary save action without opening optional settings
   assert.match(app.button("Try camera").className, /primary/)
   assert.equal(details, app.details)
   assert.equal(Boolean(details.open), false)
-  assert.equal(app.detailsLabel(), "Today · Add details")
+  assert.equal(app.detailsLabel(), "Today · Add length or notes")
   assert.ok(details.contains(app.button("Save & review with AI")))
   const save = app.button("Save check-in")
   assert.ok(footer.querySelectorAll("button").includes(save))
@@ -1877,7 +1898,7 @@ test("invalid details entered while notes save keep Capture open until corrected
         assert.equal(await corrected, true)
         assert.equal(app.journal().draft.observations[0].value, 0)
       } else {
-        app.button("Discard draft").click()
+        app.button("Yes, discard draft").click()
         app.updates[1].commit()
         await tick()
         assert.deepEqual(app.destinations, ["journal"])

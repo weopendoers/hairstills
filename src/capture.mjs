@@ -30,7 +30,7 @@ const areas = {
   "right-temple": "Hairline corner",
   "left-side": "Around the ear",
   "right-side": "Around the ear",
-  part: "Your usual part",
+  part: "How wide your part is",
   scalp: "Skin up close",
   ends: "Tips of the hair"
 }
@@ -537,7 +537,7 @@ export function mountCapture(root, ctx) {
     [id, preset.label + " · up to " + preset.edge.toLocaleString("en-US") + " px"]))
   quality.value = preferences.quality
   const qualityHint = element("p",
-    "Applies only to photos you add or retake. The long edge can be smaller because of the source photo or the 4 MiB limit.",
+    "Applies only to photos you add or retake. Larger photos show more detail and use more space.",
     "hint")
   qualityHint.id = "capture-quality-hint"
   quality.setAttribute("aria-describedby", qualityHint.id)
@@ -707,11 +707,27 @@ export function mountCapture(root, ctx) {
   notes.rows = 3
   notes.maxLength = 2000
   notes.value = draft.notes
+  const length = element("input")
+  length.type = "number"
+  length.min = "0"
+  length.step = "any"
+  length.inputMode = "decimal"
+  length.value = String(draft.observations?.find(item => item.metric === LENGTH_METRIC && item.view === "")?.value ?? "")
+  length.addEventListener("input", () => {
+    if (length.validity.valid) setObservation(LENGTH_METRIC, length.value === "" ? null : Number(length.value))
+    else refreshFooter()
+  })
+  const lengthHint = element("small", "Measure the same section the same way each time.")
+  lengthHint.id = "capture-length-hint"
+  length.setAttribute("aria-describedby", lengthHint.id)
+  const lengthField = field("Hair length in cm (optional)", length)
+  lengthField.append(lengthHint)
   const notesField = field("Notes (optional)", notes)
   notesField.classList.add("capture-notes")
   detailsBody.append(
     field("Date", date),
     field("Hair condition", condition),
+    lengthField,
     notesField
   )
   const optional = element("details", "", "capture-optional")
@@ -730,23 +746,7 @@ export function mountCapture(root, ctx) {
     select.addEventListener("change", () => setObservation(metric.id, select.value === "" ? null : Number(select.value)))
     optionalFields.append(field(metric.name, select))
   }
-  const length = element("input")
-  length.type = "number"
-  length.min = "0"
-  length.step = "any"
-  length.inputMode = "decimal"
-  length.value = String(draft.observations?.find(item => item.metric === LENGTH_METRIC && item.view === "")?.value ?? "")
-  length.addEventListener("input", () => {
-    if (length.validity.valid) setObservation(LENGTH_METRIC, length.value === "" ? null : Number(length.value))
-    else refreshFooter()
-  })
-  const lengthHint = element("small", "Measure the same section the same way each time.")
-  lengthHint.id = "capture-length-hint"
-  length.setAttribute("aria-describedby", lengthHint.id)
-  const lengthField = field("Measured hair length (cm)", length)
-  lengthField.append(lengthHint)
-  optionalFields.append(lengthField)
-  optional.append(element("summary", "Hair and scalp notes (optional)"), optionalFields)
+  optional.append(element("summary", "Curl, dryness and scalp (optional)"), optionalFields)
 
   const eventEditor = element("details", "", "capture-optional")
   const eventList = element("div", "", "capture-event-list")
@@ -790,8 +790,8 @@ export function mountCapture(root, ctx) {
     })
   }
   detailsBody.append(optional, eventEditor)
-  if (draft.observations?.some(item => item.view === "" &&
-    (item.metric === LENGTH_METRIC || METRIC_BY_ID[item.metric]?.source === "self"))) optional.open = true
+  if (draft.observations?.some(item => item.view === "" && item.metric !== LENGTH_METRIC &&
+    METRIC_BY_ID[item.metric]?.source === "self")) optional.open = true
   if (draft.events?.length) eventEditor.open = true
   renderEvents()
 
@@ -805,9 +805,12 @@ export function mountCapture(root, ctx) {
   const discardConfirmation = element("div", "", "capture-discard-confirmation")
   discardConfirmation.append(
     element("p", original ? "Your saved check-in will stay as it is." : "Photos and notes in this draft will be deleted."),
-    button(original ? "Discard changes" : "Discard draft", () => finalize(discardDraft), "danger")
+    button(original ? "Yes, discard changes" : "Yes, discard draft", () => finalize(discardDraft), "danger")
   )
   discard.append(element("summary", original ? "Discard changes" : "Discard draft"), discardConfirmation)
+  discard.addEventListener("toggle", () => {
+    if (discard.open) discardConfirmation.scrollIntoView?.({ block: "center" })
+  })
   detailsBody.append(saveReview, discard)
   footer.append(impact, feedback, retry, save)
 
@@ -982,7 +985,12 @@ export function mountCapture(root, ctx) {
     const source = original ?? journal.draft
     const observations = photoObservations(source).filter(({ view }) =>
       source.photos[view]?.id !== draft.photos[view]?.id).length
+    const hasDetails = draft.notes || draft.condition !== "unknown" || draft.events?.length ||
+      draft.observations?.some(item => item.view === "")
+    // Details alone stay in the draft. Say so where the save action belongs.
+    const needsPhoto = !count && Boolean(hasDetails || detailsPanel.open || original)
     const warnings = []
+    if (needsPhoto) warnings.push("Add a photo to save this check-in. Until then, your details stay in this draft.")
     const removed = removedViews().length
     if (removed) warnings.push("Saving will delete " + removed + (removed === 1 ? " saved photo." : " saved photos."))
     if (!date.validity.valid) warnings.push("Enter a valid date before leaving.")
@@ -995,12 +1003,11 @@ export function mountCapture(root, ctx) {
     impact.hidden = !impact.textContent
     const dateText = !date.validity.valid ? "Choose date" : date.value === today() ? "Today" :
       new Date(date.value + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
-    const hasDetails = draft.notes || draft.condition !== "unknown" || draft.events?.length ||
-      draft.observations?.some(item => item.view === "")
-    detailsLabel.textContent = dateText + (hasDetails || original ? " · Edit details" : " · Add details")
+    detailsLabel.textContent = dateText + (hasDetails || original ? " · Edit details" : " · Add length or notes")
     saveReview.disabled = save.disabled = saving || processing || !count
     saveReview.hidden = !count || !!returnToAI
-    save.hidden = !count
+    save.hidden = !count && !needsPhoto
+    firstShotHint.hidden = !camera.hidden || count > 0 || needsPhoto
     footer.hidden = !count && !feedback.textContent && !warnings.length
     discard.hidden = !original && draftRevision === 0 && !journal.draft && date.validity.valid && length.validity.valid
   }
@@ -1122,6 +1129,7 @@ export function mountCapture(root, ctx) {
           nameInput.value = labels({ prefs: preferences })[view]
           nameInput.dataset.rename = view
           nameInputLabel.textContent = "Angle name"
+          problem.textContent = ""
           addCustom.textContent = "Save name"
           cancelRename.hidden = false
           nameInput.focus()
@@ -1191,8 +1199,8 @@ export function mountCapture(root, ctx) {
     const angles = allAngles()
     const compact = angles.every(view => TEMPLATES.Standard.includes(view))
     angleList.dataset.compact = String(compact)
-    // A long or custom list can scroll past the current angle.
-    shotHeading.hidden = compact
+    // A long list can scroll past the current angle.
+    shotHeading.hidden = angles.length <= 6
     shotHeading.textContent = name(selected)
     let current
     for (const view of angles) {
@@ -1237,8 +1245,9 @@ export function mountCapture(root, ctx) {
   function updateShotActions() {
     const sampleMissing = ctx.demo && !sampleFor(selected)
     const busy = saving || processing
-    firstShotHint.hidden = !camera.hidden || Boolean(Object.keys(draft.photos).length)
     openCamera.disabled = busy || sampleMissing
+    // The sample has one picture per angle, so adding it again changes nothing.
+    importPhoto.hidden = ctx.demo && Boolean(draft.photos[selected])
     importPhoto.disabled = !cancelImport && (busy || sampleMissing)
     undo.disabled = busy
     const toDelete = deletionTarget()
@@ -1265,7 +1274,7 @@ export function mountCapture(root, ctx) {
     openCamera.textContent = !camera.hidden ? "" : ctx.demo ? "Try camera" :
       draft.photos[selected] ? "Retake with camera" : "Take photo"
     // Once any photo is present, saving becomes the primary action.
-    openCamera.className = firstShotHint.hidden ? "capture-take" : "capture-take primary"
+    openCamera.className = !camera.hidden || Object.keys(draft.photos).length ? "capture-take" : "capture-take primary"
     fileInput.multiple = !ctx.demo && !draft.photos[selected] && Boolean(nextUnfilledAngle())
     importPhoto.textContent = cancelImport ? "Cancel import" : ctx.demo ? "Add sample photo" :
       draft.photos[selected] ? "Replace from library" : fileInput.multiple ? "Choose photos" : "Choose photo"
@@ -1276,7 +1285,7 @@ export function mountCapture(root, ctx) {
       cameraDone.disabled = busy || !Object.keys(draft.photos).length
       cameraSkip.hidden = !nextUnfilledAngle()
       cameraSkip.disabled = busy
-      cameraLibrary.disabled = busy || sampleMissing
+      cameraLibrary.disabled = busy
       flip.disabled = busy
     }
   }
@@ -1330,6 +1339,7 @@ export function mountCapture(root, ctx) {
     angleChoices.hidden = focusedCapture
     templateEditor.hidden = focusedCapture
     otherAngles.hidden = !focusedCapture
+    continueToPhotos.hidden = focusedCapture
     refreshChoices()
     refreshQuality()
     renderTemplateEditor()
@@ -1366,7 +1376,9 @@ export function mountCapture(root, ctx) {
   function focusReview() {
     const current = [...angleList.querySelectorAll("button")].find(node => node.dataset.view === selected)
     current?.focus({ preventScroll: true })
-    shotPanel.scrollIntoView?.({ block: "start" })
+    // Leave the page alone when the angles are already in view.
+    const box = angleSlot.getBoundingClientRect?.()
+    if (!box || box.top < 0 || box.bottom > innerHeight / 2) shotPanel.scrollIntoView?.({ block: "start" })
   }
 
   function releaseReference() {
@@ -1571,7 +1583,9 @@ export function mountCapture(root, ctx) {
     const header = element("div", "", "camera-header")
     header.append(close, heading, cameraDone)
 
-    cameraLibrary = button(ctx.demo ? "Sample" : "Library", () => importPhoto.click(), "camera-library")
+    cameraLibrary = button("Library", () => importPhoto.click(), "camera-library")
+    // In the sample, the shutter already adds the sample picture.
+    cameraLibrary.hidden = ctx.demo
     flip = button("Flip", () => void startCamera(facing), "camera-flip")
     flip.setAttribute("aria-label", "Switch camera")
     flip.hidden = ctx.demo
@@ -1836,7 +1850,6 @@ export function mountCapture(root, ctx) {
     if (!validateDate()) return false
     if (!length.validity.valid) {
       detailsPanel.open = true
-      optional.open = true
       length.reportValidity()
       return false
     }
@@ -1974,6 +1987,14 @@ export function mountCapture(root, ctx) {
   }, listenerOptions)
   notes.addEventListener("change", () => {
     if (writeTimer) void persistDraft()
+  }, listenerOptions)
+  detailsPanel.addEventListener("toggle", () => {
+    refreshFooter()
+    // The save bar can cover the fields that were just opened.
+    const crowded = detailsPanel.getBoundingClientRect?.().top > innerHeight / 2
+    if (detailsPanel.open && crowded && !detailsBody.contains(document.activeElement)) {
+      detailsPanel.scrollIntoView({ block: "start" })
+    }
   }, listenerOptions)
   form.addEventListener("submit", event => {
     event.preventDefault()

@@ -1,4 +1,4 @@
-import { createJournal, expect, importPhotos, navigation, password, syntheticPhoto, test, visit } from './helpers.mjs';
+import { createJournal, expect, importPhotos, navigation, openSample, password, syntheticPhoto, test, visit } from './helpers.mjs';
 
 // Chrome's built-in test pattern stands in for a camera.
 test.use({
@@ -112,4 +112,44 @@ test('keeps an own angle, its order and photographed angles', async ({ page }) =
   await expect(page.getByRole('button', { name: 'Front, photo added' })).toBeVisible();
   await page.getByRole('button', { name: 'Save check-in' }).click();
   await expect(page.locator('#records img')).toHaveCount(2);
+});
+
+test('explains a missing photo, keeps length and notes, and edits the saved check-in', async ({ page }) => {
+  await createJournal(page);
+  await visit(page, 'Capture');
+  const save = page.getByRole('button', { name: 'Save check-in' });
+  await expect(save).toBeHidden();
+  await page.getByText('Add length or notes').click();
+  await page.getByLabel('Hair length in cm').fill('12.5');
+  await page.getByLabel('Notes (optional)', { exact: true }).fill('Fictional note');
+  await expect(save).toBeDisabled();
+  await expect(page.getByText('Add a photo to save this check-in.')).toBeInViewport();
+
+  await importPhotos(page, [await syntheticPhoto(page)]);
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect(page.locator('#records img')).toHaveCount(1);
+
+  await page.locator('#records summary').first().click();
+  await page.getByRole('button', { name: /^Edit/ }).click();
+  await expect(page.getByRole('heading', { name: 'Edit check-in' })).toBeVisible();
+  await page.locator('.capture-details > summary').click();
+  await expect(page.getByLabel('Hair length in cm')).toHaveValue('12.5');
+  await page.getByLabel('Date', { exact: true }).fill('2026-01-05');
+  await page.locator('summary', { hasText: 'Discard changes' }).click();
+  await expect(page.getByRole('button', { name: 'Yes, discard changes' })).toBeInViewport();
+  await page.locator('summary', { hasText: 'Discard changes' }).click();
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.locator('#records')).toContainText('Jan 5, 2026');
+});
+
+test('adds a sample photo without moving the page or repeating the action', async ({ page }) => {
+  await openSample(page);
+  await visit(page, 'Capture');
+  await page.getByRole('button', { name: 'Add sample photo' }).click();
+  await expect(page.getByAltText('Front photo')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'New check-in' })).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole('button', { name: 'Add sample photo' })).toBeHidden();
+  await page.getByText('Add length or notes').click();
+  await expect(page.getByLabel('Date', { exact: true })).toBeInViewport({ ratio: 1 });
 });
