@@ -11,6 +11,7 @@ section{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem}
 h3{grid-column:1/-1;font-size:1.25rem;margin-bottom:0}
 figure{margin:0;padding:.5rem;border:1px solid #bdcfc5;border-radius:.5rem;break-inside:avoid}
 figcaption{overflow-wrap:anywhere}img{width:100%;max-height:23rem;object-fit:contain}
+@media(max-width:32rem){section{grid-template-columns:minmax(0,1fr)}}
 </style></head><body>`;
 
 function node(tag, text) {
@@ -92,6 +93,7 @@ export function previewComparison(page, ctx, plan, isCurrent, signal) {
   const warning = node('p', 'This HTML file is unencrypted. Anyone with it can read the dates, angles and hair conditions. Notes, custom names and review text stay out.');
   const include = node('input');
   include.type = 'checkbox';
+  include.autocomplete = 'off';
   const label = node('label');
   label.className = 'compare-choice';
   label.append(node('span', 'Include reduced photo copies'), include);
@@ -105,16 +107,19 @@ export function previewComparison(page, ctx, plan, isCurrent, signal) {
   download.className = 'primary';
   const cancel = node('button', 'Close');
   cancel.type = 'button';
-  const actions = node('div');
-  actions.className = 'row';
-  actions.append(cancel, download);
-  dialog.append(title, warning, label, hint, preview, status, actions);
+  const heading = node('div');
+  heading.className = 'compare-export-heading';
+  heading.append(title, cancel);
+  const body = node('div');
+  body.className = 'compare-export-body';
+  body.append(warning, label, hint, preview, status, download);
+  dialog.append(heading, body);
   page.append(dialog);
 
-  let job, file, url;
+  let job, url;
   function clear() {
-    job?.abort();
-    file = undefined;
+    job?.controller.abort();
+    job = undefined;
     if (url) URL.revokeObjectURL(url);
     url = undefined;
     preview.replaceChildren();
@@ -129,24 +134,27 @@ export function previewComparison(page, ctx, plan, isCurrent, signal) {
     dialog.remove();
   }
   function active(task) {
-    return dialog.open && !task.signal.aborted && !signal.aborted && !ctx.signal?.aborted;
+    return dialog.open && task === job && !signal.aborted && !ctx.signal?.aborted;
   }
   function stale() {
     clear();
     status.textContent = 'The selection changed. Close this preview and refresh Compare.';
   }
-  async function prepare() {
+  async function prepare(withPhotos = false) {
     clear();
-    const task = new AbortController();
+    // Only an explicit checkbox change opts in. Restored form state cannot add photos.
+    include.checked = withPhotos;
+    const task = { controller: new AbortController(), withPhotos };
     job = task;
     if (!isCurrent()) return stale();
     status.textContent = 'Preparing the preview on this device…';
     try {
-      const report = await reportPreview(plan, include.checked, task.signal);
+      const report = await reportPreview(plan, withPhotos, task.controller.signal);
       if (!active(task)) return;
       if (!isCurrent()) return stale();
+      if (include.checked !== task.withPhotos) return prepare();
       // Freeze the exact preview before mounting it. The file has no active content.
-      file = new Blob([header, report.outerHTML, '</body></html>'], { type: 'text/html;charset=utf-8' });
+      task.file = new Blob([header, report.outerHTML, '</body></html>'], { type: 'text/html;charset=utf-8' });
       preview.append(report);
       status.textContent = 'Review all selected dates and angles above.';
       download.disabled = false;
@@ -155,15 +163,16 @@ export function previewComparison(page, ctx, plan, isCurrent, signal) {
     }
   }
   download.addEventListener('click', async () => {
-    if (!file || download.disabled) return;
+    if (!job?.file || download.disabled) return;
     const task = job;
     download.disabled = true;
     try {
       await ctx.assertCurrent?.();
       if (!active(task)) return;
       if (!isCurrent()) return stale();
+      if (include.checked !== task.withPhotos) return prepare();
       const link = node('a');
-      url = URL.createObjectURL(file);
+      url = URL.createObjectURL(task.file);
       link.href = url;
       link.download = 'Hair-Stills-comparison.html';
       link.click();
@@ -178,7 +187,7 @@ export function previewComparison(page, ctx, plan, isCurrent, signal) {
   ctx.signal?.addEventListener('abort', close, { once: true });
   dialog.addEventListener('close', close, { once: true });
   cancel.addEventListener('click', close);
-  include.addEventListener('change', prepare);
+  include.addEventListener('change', () => prepare(include.checked));
   dialog.showModal();
   prepare();
 }

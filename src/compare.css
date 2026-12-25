@@ -36,6 +36,7 @@
 
 .compare-filters button {
   flex: 1 1 auto;
+  min-inline-size: 44px;
   padding-inline: .45rem;
   border: none;
   background: transparent;
@@ -131,7 +132,7 @@
   align-items: center;
   justify-content: flex-end;
   gap: .4rem;
-  min-block-size: 2.75rem;
+  min-block-size: max(44px, 2.75rem);
   border: 1px solid var(--line);
   border-radius: .65rem;
   padding: .35rem .6rem;
@@ -176,16 +177,20 @@
 .compare-control select {
   min-width: 0;
   max-width: 100%;
-  min-block-size: 2.75rem;
+  min-block-size: max(44px, 2.75rem);
 }
 
 .compare-page .compare-range input {
   width: 100%;
-  min-block-size: 2.75rem;
+  min-block-size: max(44px, 2.75rem);
   margin: 0;
   padding: 0;
   accent-color: var(--green);
   cursor: pointer;
+}
+
+.compare-page .compare-range input:disabled {
+  cursor: default;
 }
 
 .compare-range > span {
@@ -287,10 +292,21 @@
 }
 
 .compare-missing {
+  min-inline-size: 0;
   padding: .45rem;
   color: var(--muted);
   text-align: center;
   overflow-wrap: anywhere;
+}
+
+.compare-missing button {
+  margin-block-start: .35rem;
+  padding-inline: .65rem;
+  overflow-wrap: anywhere;
+}
+
+.compare-viewport:has(.compare-missing) {
+  min-block-size: min-content;
 }
 
 .compare-split-stage {
@@ -330,17 +346,33 @@
   overscroll-behavior: contain;
 }
 
+.compare-export[open] {
+  display: flex;
+  flex-direction: column;
+  gap: .7rem;
+}
+
+.compare-export-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .5rem;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+
+.compare-export-body {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: .4rem;
+}
+
 .compare-export::backdrop {
   background: #102e2677;
 }
 
-.compare-export > * + *,
-.compare-sheet > * + * {
+.compare-page .compare-export-body > * + *,
+.compare-page .compare-sheet > * + * {
   margin-block-start: .7rem;
-}
-
-.compare-export .compare-choice {
-  margin-block-start: .75rem;
 }
 
 .compare-sheet {
@@ -354,6 +386,12 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: .5rem;
+}
+
+@media (max-width: 32rem) {
+  .compare-sheet section {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .compare-sheet h3 {

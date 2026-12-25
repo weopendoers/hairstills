@@ -4,21 +4,21 @@ Both views work offline with the unlocked journal. Opening them makes no AI requ
 
 ## Compare
 
-The first view shows the photos side by side. Each photo shows its date. A shared hair condition appears beside the angle. When conditions differ, check the label for each date. The baseline stays on the left even when it is the later photo.
+The first view shows the photos side by side. Each photo shows its date. A shared hair condition appears beside the angle. When conditions differ, check the label for each date. The baseline stays on the left even when it is the later photo. If you temporarily clear all angles or leave fewer than two dates selected, your view mode returns when you select a pair again.
 
 - **Dates** lists individual check-ins, including multiple visits on one day. The shortcuts replace the date selection with a pair ending at the latest selected check-in. **Previous** uses the preceding check-in, which can be on the same date. The 3, 6 and 12 month buttons show the nearest day in the target calendar month. Ties favor the later check-in. An empty month disables the shortcut.
 - **Pinned baseline** saves your preferred reference. Excluding it temporarily uses the earliest selected check-in and keeps the pin for later. Choose **Earliest selected** while the pin is included to clear it.
 - **Angles** lets you keep one or several angles. **All angles** follows the selected check-ins. A missing angle leaves a gap. In the sample, add April and look at Crown. April has no crown photo. Include Top to see the warning about damp hair.
-- **Zoom** moves and scales the photos together. **Align** below a complete pair moves or resizes only the named photo relative to the baseline. Each control group has its own **Reset**. Adjustments last until you leave Compare and never modify a saved image.
+- **Zoom** scales the photos together. Zoom in to enable movement. Returning to 100% centers the shared view. **Align** below a complete pair moves or resizes only the named photo relative to the baseline. Each control group has its own **Reset**. Adjustments last until you leave Compare and never modify a saved image.
 - **Full width** stacks each pair with the baseline above the other photo. Use it on narrow screens to see more detail without cropping or changing the selection.
-- **Split slider** places the baseline on the left of the divider. Choose a second check-in when several are available. A missing photo keeps the two slots separate.
+- **Split slider** places the baseline on the left of the divider. Choose a second check-in when several are available. A missing photo keeps the two slots separate. If a photo cannot open, choose **Retry** in its dated slot. The other photo stays visible. The split and any alignment for this pair return when both photos open.
 - **Timeline** steps through the selected check-ins in chronological order. Pick one angle for a single frame or follow several angles together. Drag the date slider or press **Play**. Playback pauses on manual input or when the page is hidden and stops at the last check-in. Press **Play** at the end to restart. It uses equal time per check-in regardless of the interval between visits.
 
 **Review** uses all selected dates and angles, including those outside the current split pair or timeline frame. **Review with AI** carries the baseline into the review. **Ask in chat** appears when chat is available. Both open a separate step to review what to share before sending. A changed photo or condition requires a fresh selection. Only the viewer uses your zoom and alignment settings.
 
 Opening a saved review's sources restricts Compare to the cited photo versions, dates and conditions. It cannot add other check-ins or start another AI review. The displayed photos are journal sources. Temporary request crops and covers are unavailable here.
 
-A finding keeps its original report numbers even when it opens only two of the sources. For example, P3 and P4 remain P3 and P4. Manual observations show no report numbers.
+A finding keeps its original report numbers even when it opens only two of the sources. For example, P3 and P4 remain P3 and P4. Manual observations show no report numbers. When several sources have the same date label, **Source 1**, **Source 2** and so on distinguish them in Compare and its export. These numbers apply only to this selection. If a cited photo is missing, return to Trends to check the sources before comparing.
 
 ## Export a comparison
 
@@ -26,7 +26,7 @@ Choose **Export** in Compare to preview a standalone, printable HTML report on t
 
 The file is **unencrypted**. Photos are off by default. Check **Include reduced photo copies** only if everyone who might see the file may see the full frames, including any faces. Compare re-encodes each selected source as a smaller JPEG, up to 800 pixels on the long side. Long histories use smaller copies. A local preview stays a preview. An earlier version stays the earlier version. Viewer adjustments, request crops and covers do not apply.
 
-The file excludes notes, custom labels, review text, identifiers, credentials and original image files. Custom angles use numbers within the selection. Inspect the preview and choose **Download report**, or close it to cancel. If preparation fails, try fewer dates or omit photos. Recheck the selection after a journal change. The report is separate from an encrypted backup. Deleting a check-in cannot remove a downloaded copy.
+The file excludes notes, custom labels, review text, identifiers, credentials and original image files. Custom angles use numbers within the selection. Scroll through the preview and choose **Download report** at the end, or choose **Close** at the top to cancel. If the photo choice changes during a download check, review the updated preview and choose **Download report** again. If preparation fails, try fewer dates or omit photos. Recheck the selection after a journal change. The report is separate from an encrypted backup. Deleting a check-in cannot remove a downloaded copy.
 
 ## Trends
 

@@ -40,7 +40,7 @@ class Element extends EventTarget {
 const custom = 'custom-11111111-1111-4111-8111-111111111111';
 const photo = id => ({ id, blob: new Blob([id], { type: 'image/jpeg' }) });
 const ids = ['jan', 'apr', 'jul'];
-function fixture(t, options = { sessionIds: ids, views: [custom] }) {
+function fixture(t, options = { sessionIds: ids, views: [custom] }, setup) {
   const prior = globalThis.document;
   globalThis.document = new Element('document');
   document.createElement = tag => new Element(tag);
@@ -54,6 +54,7 @@ function fixture(t, options = { sessionIds: ids, views: [custom] }) {
     photos: { crown: photo(id), ...(i !== 1 ? { [custom]: photo(id + '-custom') } : {}) },
   }));
   journal.sessions[0].history = [{ view: custom, photo: photo('archived'), condition: 'damp', date: '2025-12-23' }];
+  setup?.(journal);
   const root = new Element('main');
   const navigation = [], notices = [];
   const ctx = {
@@ -206,8 +207,8 @@ test('manual sources never acquire report numbers or report copy', t => {
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
-function reportFixture(t, options) {
-  const app = fixture(t, options);
+function reportFixture(t, options, setup) {
+  const app = fixture(t, options, setup);
   const downloads = [];
   const inputs = [];
   const copies = [];
@@ -450,3 +451,171 @@ test('full width retains a missing photo and per-date conditions for mixed selec
   assert.equal(root.querySelectorAll('.compare-stacked').length, 0);
   assert.equal(root.querySelectorAll('.compare-pair').length, 2);
 })
+
+test('zoom bounds pan to the extra half-frame and recenters at original size without reopening photos', t => {
+  const { root } = fixture(t);
+  root.button('Zoom').click();
+  const [zoom, x, y] = root.one('.compare-toolbar').querySelectorAll('input');
+  const results = root.one('.compare-results');
+  const original = root.one('img');
+  assert.ok(x.disabled && y.disabled);
+  zoom.change(300, 'input');
+  x.change(-100, 'input');
+  y.change(80, 'input');
+  assert.equal(results.style['--compare-pan-x'], '-100%');
+  zoom.change(150, 'input');
+  assert.deepEqual([Number(x.min), Number(y.max)], [-25, 25]);
+  assert.deepEqual([x.valueAsNumber, y.valueAsNumber], [-25, 25]);
+  assert.equal(results.style['--compare-pan-y'], '25%');
+  zoom.change(100, 'input');
+  assert.equal(results.style['--compare-pan-x'], '0%');
+  assert.equal(results.style['--compare-pan-y'], '0%');
+  assert.ok(x.disabled && y.disabled);
+  assert.ok(root.button('Zoom'));
+  assert.equal(root.one('img'), original);
+});
+
+test('a broken split shows both dated slots, offers a retry and keeps the adjustment for that pair', t => {
+  const { root } = fixture(t, { sessionIds: ['jan', 'jul'], views: [custom] });
+  root.one('select').change('split');
+  const alignment = root.one('.compare-alignment');
+  alignment.dispatchEvent(new Event('toggle'));
+  alignment.one('input').change(-12, 'input');
+  const stage = root.one('.compare-split-stage');
+  const [other, baseline] = stage.querySelectorAll('img');
+  baseline.dispatchEvent(new Event('error'));
+  assert.equal(root.one('.compare-split-stage'), undefined);
+  assert.equal(root.one('.compare-alignment'), undefined);
+  assert.ok(root.one('.compare-missing'));
+  assert.deepEqual(root.querySelectorAll('strong').map(node => node.textContent).slice(-2),
+    ['Jul 8, 2026', 'Jan 8, 2026']);
+  assert.deepEqual(root.querySelectorAll('img').map(img => img.alt), [other.alt]);
+  assert.ok(root.one('.compare-viewer').querySelectorAll('.compare-range').at(-1).hidden);
+  // An event from the retired overlay cannot break the remaining frame.
+  other.dispatchEvent(new Event('error'));
+  assert.equal(root.querySelectorAll('img').length, 1);
+  root.button('Retry').click();
+  assert.equal(root.one('.compare-split-stage').firstChild.style['--compare-shift-x'], '-12%');
+  assert.equal(root.querySelectorAll('img').length, 2);
+});
+
+test('temporarily clearing angles or dates keeps the chosen mode and split position', t => {
+  const { root } = fixture(t, { sessionIds: ['jan', 'jul'], views: [custom] });
+  const mode = root.one('select');
+  mode.change('split');
+  const slider = root.one('.compare-viewer').querySelectorAll('.compare-range').at(-1).one('input');
+  slider.change(77, 'input');
+  const choices = root.one('.compare-view-choices');
+  const angle = choices.querySelectorAll('input').find(input => input.dataset.view === custom);
+  angle.checked = false;
+  choices.dispatchEvent(new Event('change'));
+  assert.ok(mode.hidden && root.button('Export').disabled);
+  angle.checked = true;
+  choices.dispatchEvent(new Event('change'));
+  assert.equal(mode.value, 'split');
+  const date = root.one('.compare-date-choices').one('input');
+  date.checked = false;
+  date.change('off');
+  assert.ok(mode.hidden);
+  assert.equal(root.querySelectorAll('img').length, 1);
+  date.checked = true;
+  date.change('on');
+  assert.equal(mode.value, 'split');
+  assert.ok(root.one('.compare-split-stage'));
+  assert.equal(root.one('.compare-results').style['--compare-split'], '77%');
+});
+
+test('a missing cited version cannot silently turn a saved comparison into a partial export', t => {
+  const { root } = fixture(t, {
+    sessionIds: ['jan', 'jul'], views: [custom], photoIds: ['missing-version', 'jul-custom'],
+  });
+  assert.ok(root.one('.compare-empty'));
+  assert.ok(root.button('Back to Trends'));
+  assert.equal(root.one('img'), undefined);
+  assert.equal(root.button('Export'), undefined);
+});
+
+test('a changed pin blocks an export that would label the old reference as current', t => {
+  const { root, journal, notices } = fixture(t);
+  journal.prefs.baseline = 'jan';
+  root.button('Export').click();
+  assert.equal(root.one('dialog'), undefined);
+  assert.match(notices.at(-1), /Refresh/);
+});
+
+test('same-day archived versions stay distinguishable in the picker, split, preview and private report', async t => {
+  const { root, journal, downloads, blobs } = reportFixture(t, {
+    sessionIds: ['jan'], views: [custom], photoIds: ['archived', 'second-copy'],
+  }, journal => {
+    const history = journal.sessions[0].history;
+    history.push({ ...history[0], photo: photo('second-copy') });
+  });
+  const labels = ['Dec 23, 2025 · Source 1', 'Dec 23, 2025 · Source 2'];
+  assert.deepEqual(root.one('.compare-date-choices').querySelectorAll('span').map(n => n.textContent), labels.toReversed());
+  root.querySelectorAll('select')[1].change('jan/version/second-copy');
+  root.one('select').change('split');
+  assert.deepEqual(root.querySelectorAll('strong').map(n => n.textContent), labels.toReversed());
+  assert.equal(journal.prefs.baseline, 'jul');
+  root.button('Export').click();
+  await flush();
+  assert.deepEqual(root.one('article').querySelectorAll('figcaption').map(n => n.textContent), [
+    labels[0] + ' · damp · Earlier photo version', labels[1] + ' · Baseline · damp · Earlier photo version',
+  ]);
+  root.button('Download report').click();
+  await flush();
+  const html = await blobs.get(downloads[0]).text();
+  for (const label of labels) assert.ok(html.includes(label));
+  assert.doesNotMatch(html, /second-copy|archived|jan\/version|Crown|<img/);
+});
+
+test('download rechecks the visible photo choice after the journal check, even without a change event', async t => {
+  const { root, downloads, ctx, blobs } = reportFixture(t);
+  const gate = Promise.withResolvers();
+  ctx.assertCurrent = () => gate.promise;
+  root.button('Export').click();
+  const dialog = root.one('dialog');
+  const include = dialog.one('input');
+  include.checked = true;
+  include.change('on');
+  await flush();
+  assert.equal(dialog.querySelectorAll('img').length, 2);
+  dialog.button('Download report').click();
+  include.checked = false;
+  gate.resolve();
+  await flush();
+  assert.deepEqual(downloads, []);
+  assert.equal(dialog.querySelectorAll('img').length, 0);
+  dialog.button('Download report').click();
+  await flush();
+  assert.doesNotMatch(await blobs.get(downloads[0]).text(), /<img|data:image/);
+});
+
+test('timeline pauses for zoom and reset even if the controls were already open', t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const { root } = fixture(t);
+  root.one('select').change('timeline');
+  root.button('Zoom').click();
+  const zoomTools = root.one('.compare-toolbar');
+  const date = root.one('.compare-playback').one('input');
+  root.button('Play').click();
+  zoomTools.one('input').change(170, 'input');
+  t.mock.timers.tick(1500);
+  assert.equal(date.valueAsNumber, 1);
+  root.button('Play').click();
+  zoomTools.button('Reset').click();
+  t.mock.timers.tick(1500);
+  assert.equal(date.valueAsNumber, 1);
+  assert.ok(root.button('Play'));
+});
+
+test('a checkbox restored without explicit opt-in cannot add photo copies to a report', async t => {
+  const { root, downloads, inputs } = reportFixture(t);
+  root.button('Export').click();
+  const dialog = root.one('dialog');
+  dialog.one('input').checked = true;
+  await flush();
+  assert.deepEqual(inputs, []);
+  assert.ok(!dialog.one('input').checked);
+  assert.deepEqual(downloads, []);
+  assert.equal(dialog.querySelectorAll('img').length, 0);
+});

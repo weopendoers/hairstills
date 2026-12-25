@@ -124,16 +124,28 @@ export function mountCompare(root, ctx) {
   const listeners = new AbortController();
   const { signal } = listeners;
   const urls = new Map();
+  const failedPhotos = new Set();
+  let activeRender;
+  const usable = frame => frame.photo && !failedPhotos.has(frame.photo.id);
   const allSessions = chronologicalSessions(journal);
   const source = selectionSource(journal, originals);
   const { viewNames: viewLabels, sessionNames: originalLabels } = source;
   const dateLabels = new Map(originalLabels);
+  const missingSources = new Set(options.photoIds);
   if (evidence) {
     const sourceDates = new Map(originals.sessions.map(session => [session.id, session.date]));
-    for (const { id, sourceSessionId, date } of allSessions) {
-      const originalLabel = originalLabels.get(sourceSessionId);
-      dateLabels.set(id, date === sourceDates.get(sourceSessionId) ? originalLabel
-        : dateFormat.format(new Date(`${date}T00:00:00Z`)));
+    const byLabel = new Map();
+    for (const { id, sourceSessionId, date, photos } of allSessions) {
+      for (const photo of Object.values(photos)) missingSources.delete(photo.id);
+      const label = date === sourceDates.get(sourceSessionId) ? originalLabels.get(sourceSessionId)
+        : dateFormat.format(new Date(`${date}T00:00:00Z`));
+      if (!byLabel.has(label)) byLabel.set(label, []);
+      byLabel.get(label).push(id);
+    }
+    // Retakes from the same day may share a date and a check-in number.
+    // Use a local ordinal only for collisions, never a private photo ID.
+    for (const [label, ids] of byLabel) {
+      ids.forEach((id, i) => dateLabels.set(id, ids.length === 1 ? label : label + ' · Source ' + (i + 1)));
     }
   }
   const knownViews = new Set(Object.keys(viewLabels));
@@ -146,7 +158,8 @@ export function mountCompare(root, ctx) {
   let choices = [];
   let savedBaseline = journal.prefs.baseline;
   let savingBaseline = false;
-  let mode = 'pairs';
+  let preferredMode = 'pairs';
+  let mode;
   let splitSessionId;
   let timelineSessionId;
   let timer;
@@ -174,12 +187,16 @@ export function mountCompare(root, ctx) {
     urls.clear();
   }
 
-  if (!allSessions.length) {
+  if (!allSessions.length || missingSources.size) {
     const empty = el('section', 'panel stack compare-empty');
-    const capture = button('New check-in', 'primary');
-    capture.addEventListener('click', () => ctx.go('capture'), { signal });
-    if (evidence) empty.append(el('h2', '', 'Source photos unavailable'));
-    else empty.append(el('h2', '', 'No check-ins yet'), el('p', 'hint', 'Add a photo to start your journal.'), capture);
+    if (evidence) {
+      empty.append(el('h2', '', 'Source photos unavailable'),
+        el('p', 'hint', 'Go back to Trends and reopen the selection to check the original photos.'));
+    } else {
+      const capture = button('New check-in', 'primary');
+      capture.addEventListener('click', () => ctx.go('capture'), { signal });
+      empty.append(el('h2', '', 'No check-ins yet'), el('p', 'hint', 'Add a photo to start your journal.'), capture);
+    }
     page.append(empty);
     return cleanup;
   }
@@ -223,7 +240,10 @@ export function mountCompare(root, ctx) {
   const dateChoices = el('div', 'compare-date-choices');
   const baselineSelect = el('select');
   const baselineControl = labeledControl(evidence ? 'Baseline for these sources' : 'Pinned baseline', baselineSelect);
-  const dateButton = tool('dates', 'Dates', shortcuts, dateChoices, baselineControl);
+  const pinHint = el('p', 'hint', evidence
+    ? 'The chosen baseline is outside these sources. The earliest selected source is the baseline here.'
+    : 'The pinned check-in is outside these dates. The earliest selected check-in is the baseline here.');
+  const dateButton = tool('dates', 'Dates', shortcuts, dateChoices, baselineControl, pinHint);
   const viewChoices = el('div', 'compare-view-choices');
   const viewGroup = el('fieldset', 'compare-views');
   const viewAll = el('input');
@@ -234,13 +254,14 @@ export function mountCompare(root, ctx) {
   const photos = el('div', 'stack compare-results');
   const zoom = {};
   const zoomTools = el('div');
-  const zoomButton = tool('zoom', 'Zoom', el('p', 'hint', 'Zoom and move all photos together. Changes are temporary.'), zoomTools);
+  const zoomButton = tool('zoom', 'Zoom', el('p', 'hint', 'Zoom in to move all photos together. Reset clears zoom and movement.'), zoomTools);
   zoomTools.append(adjustments(photos, zoom, [
     ['zoom', 'Zoom photos together', 100, 300, 100, 10],
     ['pan-x', 'Left / right', -100, 100, 0, 1],
     ['pan-y', 'Up / down', -100, 100, 0, 1],
   ], () => {
-    zoomButton.textContent = Object.keys(zoom).length ? 'Zoom · ' + (zoom.zoom ?? 100) + '%' : 'Zoom';
+    if (timer !== undefined) pause();
+    zoomButton.textContent = zoom.zoom ? 'Zoom · ' + zoom.zoom + '%' : 'Zoom';
   }));
   const ai = button('Review with AI');
   const chat = button('Ask in chat');
@@ -348,15 +369,33 @@ export function mountCompare(root, ctx) {
       viewport.append(el('p', 'compare-missing', evidence ? 'Outside this selection' : 'No photo for this angle'));
       return viewport;
     }
+    const description = `${angleLabel(view)}, ${dateLabels.get(frame.session.id)}`;
+    if (!usable(frame)) {
+      const error = el('div', 'compare-missing');
+      const retry = button('Retry');
+      retry.setAttribute('aria-label', 'Retry opening ' + description);
+      retry.addEventListener('click', () => {
+        failedPhotos.delete(frame.photo.id);
+        renderResults();
+      });
+      error.append(el('p', '', 'Photo could not be opened.'), retry);
+      viewport.append(error);
+      return viewport;
+    }
     const { blob } = frame.photo;
     usedUrls.add(blob);
     if (!urls.has(blob)) urls.set(blob, URL.createObjectURL(blob));
     const img = el('img');
-    img.alt = `${angleLabel(view)}, ${dateLabels.get(frame.session.id)}`;
+    img.alt = description;
     img.loading = 'lazy';
     img.decoding = 'async';
     img.draggable = false;
-    img.addEventListener('error', () => viewport.replaceChildren(el('p', 'compare-missing', 'Photo could not be opened')), { once: true });
+    img.addEventListener('error', () => {
+      // A late event must not invalidate a new pair, even if it reuses the same URL.
+      if (signal.aborted || ctx.signal?.aborted || usedUrls !== activeRender) return;
+      failedPhotos.add(frame.photo.id);
+      renderResults();
+    }, { once: true });
     img.addEventListener('load', () => {
       if (img.naturalWidth >= img.naturalHeight) viewport.dataset.landscape = 'true';
     }, { once: true });
@@ -412,7 +451,8 @@ export function mountCompare(root, ctx) {
     const shownPairs = mode === 'split' ? pairs.filter(([, frame]) => frame.session.id === splitSessionId) : pairs;
     for (const [base, other] of shownPairs) {
       let target;
-      if (mode === 'split' && base.photo && other.photo) {
+      const complete = usable(base) && usable(other);
+      if (mode === 'split' && complete) {
         const figure = el('figure', 'compare-card');
         const label = el('figcaption', 'compare-pair');
         label.append(caption(base, true, sharedCondition), caption(other, false, sharedCondition));
@@ -430,7 +470,7 @@ export function mountCompare(root, ctx) {
         pair.append(photoCard(base, view, baseline, usedUrls, sharedCondition), target);
         section.append(pair);
       }
-      if (base.photo && other.photo) {
+      if (complete) {
         const key = base.photo.id + '/' + other.photo.id;
         if (!alignments.has(key)) alignments.set(key, {});
         section.append(alignPhoto(target, alignments.get(key), dateLabels.get(other.session.id)));
@@ -452,7 +492,7 @@ export function mountCompare(root, ctx) {
     viewAll.checked = choices.length > 0 && views.length === choices.length;
     viewAll.indeterminate = views.length > 0 && views.length < choices.length;
     const canPair = sessions.length > 1;
-    if (!canPair || !views.length) mode = 'pairs';
+    mode = canPair && views.length ? preferredMode : 'pairs';
     const splitPairExists = others.some(({ id }) => id === splitSessionId);
     if (!splitPairExists) splitSessionId = others.at(-1)?.id;
     if (!sessions.some(({ id }) => id === timelineSessionId)) timelineSessionId = sessions[0]?.id;
@@ -462,8 +502,8 @@ export function mountCompare(root, ctx) {
     baselineControl.hidden = !canPair;
     baselineSelect.disabled = savingBaseline;
     const pinned = sessions.some(({ id }) => id === savedBaseline);
-    const fallback = savedBaseline && !pinned ? 'Earliest selected (pin outside selection)' : 'Earliest selected';
-    baselineSelect.replaceChildren(option('', fallback), ...sessions.map(({ id }) => option(id, dateLabels.get(id))));
+    pinHint.hidden = !canPair || !savedBaseline || pinned;
+    baselineSelect.replaceChildren(option('', 'Earliest selected'), ...sessions.map(({ id }) => option(id, dateLabels.get(id))));
     baselineSelect.value = pinned ? savedBaseline : '';
     modeSelect.hidden = !canPair || !views.length;
     modeSelect.value = mode;
@@ -471,7 +511,7 @@ export function mountCompare(root, ctx) {
     againstSelect.replaceChildren(...others.map(({ id }) => option(id, dateLabels.get(id))));
     if (splitSessionId) againstSelect.value = splitSessionId;
     const hasSplit = mode === 'split' && angles.some(({ pairs }) => pairs.some(([base, other]) => (
-      other.session.id === splitSessionId && base.photo && other.photo
+      other.session.id === splitSessionId && usable(base) && usable(other)
     )));
     splitControl.hidden = !hasSplit;
     splitHelp.hidden = mode !== 'split' || !views.length;
@@ -497,6 +537,7 @@ export function mountCompare(root, ctx) {
       timelineSlider.setAttribute('aria-valuetext', date);
     }
     const usedUrls = new Set();
+    activeRender = usedUrls;
     const content = sessions.length ? angles.map((angle) => angleSection(angle, baseline, usedUrls)) : [];
     if (!sessions.length || !angles.length) {
       content.push(el('p', 'panel', sessions.length
@@ -546,7 +587,7 @@ export function mountCompare(root, ctx) {
     }
   }, { signal });
   modeSelect.addEventListener('change', () => {
-    mode = modeSelect.value;
+    preferredMode = modeSelect.value;
     renderResults();
   }, { signal });
   againstSelect.addEventListener('change', () => {
@@ -594,8 +635,10 @@ export function mountCompare(root, ctx) {
     const opening = ctx.get();
     const baselineAtOpen = savedBaseline;
     function isCurrent() {
-      if (ctx.get() !== opening || savedBaseline !== baselineAtOpen || sessions.length !== selectedIds.size ||
-          !sessions.every(session => selectedIds.has(session.id)) || selection().views.join('/') !== views.join('/')) return false;
+      if (ctx.get() !== opening || savedBaseline !== baselineAtOpen ||
+          (!evidence && opening.prefs.baseline !== baselineAtOpen) ||
+          sessions.length !== selectedIds.size || !sessions.every(session => selectedIds.has(session.id)) ||
+          selection().views.join('/') !== views.join('/')) return false;
       return source.matches(evidenceJournal(opening, options), sessions, views, opening);
     }
     if (!isCurrent()) {

@@ -4,6 +4,7 @@ export function adjustments(target, values, fields, onChange) {
   const group = document.createElement('div');
   group.className = 'compare-toolbar';
   const inputs = [];
+  const pans = [];
   for (const [key, name, min, max, initial, step] of fields) {
     const label = document.createElement('label');
     label.className = 'compare-control compare-range';
@@ -16,15 +17,27 @@ export function adjustments(target, values, fields, onChange) {
     const input = document.createElement('input');
     input.type = 'range';
     Object.assign(input, { min, max, step, value: values[key] ?? initial });
+    const pan = key === 'pan-x' || key === 'pan-y';
     const apply = () => {
-      const value = input.valueAsNumber;
+      let value = input.valueAsNumber;
+      if (pan) {
+        // Scaling about the center adds half the extra width on either side.
+        const limit = ((values.zoom ?? 100) - 100) / 2;
+        input.disabled = limit === 0;
+        input.min = limit ? -limit : min;
+        input.max = limit || max;
+        value = Math.max(-limit, Math.min(limit, value));
+        input.value = value;
+      }
       if (value === initial) delete values[key];
       else values[key] = value;
       target.style.setProperty('--compare-' + key, key === 'scale' || key === 'zoom' ? value / 100 : value + '%');
       display.textContent = value + '%';
       input.setAttribute('aria-valuetext', value + ' percent');
+      if (key === 'zoom') pans.forEach(refresh => refresh());
       onChange();
     };
+    if (pan) pans.push(apply);
     input.addEventListener('input', apply);
     inputs.push(() => { input.value = initial; apply(); });
     apply();
