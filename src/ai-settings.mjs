@@ -79,11 +79,16 @@ export async function prepareAI(ctx) {
   else delete state.key
 }
 
+function requestCount(state) {
+  const n = state.usage.length
+  return (n === 20 ? '20+' : n) + (n === 1 ? ' request' : ' requests') + ' since unlock'
+}
+
 export function aiSummary(ctx) {
   const state = sessionFor(ctx)
   const status = state.stale || state.keyDamaged || state.keyUnavailable ? 'Check key' :
     state.device ? 'Key saved here' : state.key ? 'Session key' : 'No key'
-  return status + ' · ' + MODELS[state.model][0]
+  return status + ' · ' + MODELS[state.model][0] + ' · ' + requestCount(state)
 }
 
 export function isCurrent(ctx, state) {
@@ -235,7 +240,8 @@ export function mountAISettings(root, ctx) {
   state.events.addEventListener('change', refresh)
   refresh()
   const usage = element('details', '', 'ai-details')
-  usage.append(element('summary', 'Usage since unlocking · last 20 requests'))
+  usage.append(element('summary', 'Usage · ' + requestCount(state)))
+  if (state.usage.length === 20) usage.append(element('p', 'Showing the latest 20 requests.', 'hint'))
   if (!state.usage.length) usage.append(element('p', 'No requests yet.'))
   for (const { feature, model, usage: summary } of state.usage)
     usage.append(element('p', feature + ' · ' + MODELS[model][0] + ' · ' + (summary || 'Usage unknown. Check OpenAI billing.'), 'hint'))
@@ -256,9 +262,13 @@ export function mountAISettings(root, ctx) {
       if (valid()) saved.textContent = 'Could not save defaults. Reopen Settings and try again.'
     }).finally(() => end?.())
   })
-  section.append(status, reload, label, warning, remember, save, forget,
-    element('p', 'Use a dedicated OpenAI key. A compromised page or extension can read it while unlocked. Adding a key sends nothing.', 'hint'),
-    element('h3', 'Chat and photo defaults'), fields, saved, rates, usage, policies())
+  const actions = element('div', '', 'row ai-key-actions')
+  actions.append(remember, save, forget)
+  const billing = element('details', '', 'ai-details')
+  billing.append(element('summary', 'Pricing and data policies'), rates, policies())
+  section.append(status, reload, label, warning, actions,
+    element('p', 'Adding a key sends nothing. A compromised page or extension can read it while unlocked. OpenAI may charge for requests.', 'hint'),
+    element('h3', 'Chat and photo defaults'), fields, saved, usage, billing)
   return cleanup
 }
 

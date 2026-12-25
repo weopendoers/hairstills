@@ -187,7 +187,7 @@ export function mountCompare(root, ctx) {
   const filters = el('div', 'compare-filters');
   const modeSelect = el('select');
   modeSelect.setAttribute('aria-label', 'View mode');
-  modeSelect.append(option('pairs', 'Side by side'), option('split', 'Split slider'), option('timeline', 'Timeline'));
+  modeSelect.append(option('pairs', 'Side by side'), option('stacked', 'Full width'), option('split', 'Split slider'), option('timeline', 'Timeline'));
   heading.append(modeSelect);
   page.append(filters);
 
@@ -357,17 +357,21 @@ export function mountCompare(root, ctx) {
     img.decoding = 'async';
     img.draggable = false;
     img.addEventListener('error', () => viewport.replaceChildren(el('p', 'compare-missing', 'Photo could not be opened')), { once: true });
+    img.addEventListener('load', () => {
+      if (img.naturalWidth >= img.naturalHeight) viewport.dataset.landscape = 'true';
+    }, { once: true });
     img.src = urls.get(blob);
     viewport.append(img);
     return viewport;
   }
 
-  function caption(frame, isBaseline) {
+  function caption(frame, isBaseline, sharedCondition) {
     const { id, condition } = frame.session;
     const content = el('div', 'compare-caption');
     const number = evidence && frame.photo && options.photoNumbers?.[frame.photo.id];
     const prefix = Number.isSafeInteger(number) && number > 0 ? 'P' + number + ' · ' : '';
-    content.append(el('strong', '', prefix + dateLabels.get(id)), el('span', 'hint', conditions[condition]));
+    content.append(el('strong', '', prefix + dateLabels.get(id)));
+    if (!sharedCondition) content.append(el('span', 'hint', conditions[condition]));
     if (frame.photo && frame.session.archivedIds?.includes(frame.photo.id))
       content.append(el('span', 'hint', 'Earlier photo version'));
     if (frame.photo?.remote?.preview) {
@@ -379,10 +383,10 @@ export function mountCompare(root, ctx) {
     return content;
   }
 
-  function photoCard(frame, view, baseline, usedUrls) {
+  function photoCard(frame, view, baseline, usedUrls, sharedCondition) {
     const figure = el('figure', 'compare-card');
     const label = el('figcaption');
-    label.append(caption(frame, frame.session === baseline));
+    label.append(caption(frame, frame.session === baseline, sharedCondition));
     figure.append(label, picture(frame, view, usedUrls));
     return figure;
   }
@@ -390,7 +394,9 @@ export function mountCompare(root, ctx) {
   function angleSection(angle, baseline, usedUrls) {
     const { view, frames, pairs } = angle;
     const section = el('section', 'stack compare-angle');
-    section.append(el('h2', '', angleLabel(view)));
+    const title = el('div', 'row compare-angle-title');
+    title.append(el('h2', '', angleLabel(view)));
+    section.append(title);
     if (mode === 'timeline') {
       const frame = frames.find(({ session }) => session.id === timelineSessionId);
       section.append(photoCard(frame, view, baseline, usedUrls));
@@ -401,13 +407,15 @@ export function mountCompare(root, ctx) {
       return section;
     }
 
+    const sharedCondition = frames.every(frame => frame.session.condition === baseline.condition);
+    if (sharedCondition) title.append(el('span', 'hint', conditions[baseline.condition]));
     const shownPairs = mode === 'split' ? pairs.filter(([, frame]) => frame.session.id === splitSessionId) : pairs;
     for (const [base, other] of shownPairs) {
       let target;
       if (mode === 'split' && base.photo && other.photo) {
         const figure = el('figure', 'compare-card');
         const label = el('figcaption', 'compare-pair');
-        label.append(caption(base, true), caption(other, false));
+        label.append(caption(base, true, sharedCondition), caption(other, false, sharedCondition));
         const stage = el('div', 'compare-split-stage');
         target = picture(other, view, usedUrls);
         stage.append(target, picture(base, view, usedUrls));
@@ -417,9 +425,9 @@ export function mountCompare(root, ctx) {
         figure.append(label, stage);
         section.append(figure);
       } else {
-        const pair = el('div', 'compare-pair');
-        target = photoCard(other, view, baseline, usedUrls);
-        pair.append(photoCard(base, view, baseline, usedUrls), target);
+        const pair = el('div', mode === 'stacked' ? 'stack compare-stacked' : 'compare-pair');
+        target = photoCard(other, view, baseline, usedUrls, sharedCondition);
+        pair.append(photoCard(base, view, baseline, usedUrls, sharedCondition), target);
         section.append(pair);
       }
       if (base.photo && other.photo) {

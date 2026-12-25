@@ -4,12 +4,13 @@ Both views work offline with the unlocked journal. Opening them makes no AI requ
 
 ## Compare
 
-The first view shows the photos side by side. Each card names the date and hair condition. A baseline stays on the left even if it is the later photo.
+The first view shows the photos side by side. Each photo shows its date. A shared hair condition appears beside the angle. When conditions differ, check the label for each date. The baseline stays on the left even when it is the later photo.
 
 - **Dates** lists individual check-ins, including multiple visits on one day. The shortcuts replace the date selection with a pair ending at the latest selected check-in. **Previous** uses the preceding check-in, which can be on the same date. The 3, 6 and 12 month buttons show the nearest day in the target calendar month. Ties favor the later check-in. An empty month disables the shortcut.
 - **Pinned baseline** saves your preferred reference. Excluding it temporarily uses the earliest selected check-in and keeps the pin for later. Choose **Earliest selected** while the pin is included to clear it.
 - **Angles** lets you keep one or several angles. **All angles** follows the selected check-ins. A missing angle leaves a gap. In the sample, add April and look at Crown. April has no crown photo. Include Top to see the warning about damp hair.
 - **Zoom** moves and scales the photos together. **Align** below a complete pair moves or resizes only the named photo relative to the baseline. Each control group has its own **Reset**. Adjustments last until you leave Compare and never modify a saved image.
+- **Full width** stacks each pair with the baseline above the other photo. Use it on narrow screens to see more detail without cropping or changing the selection.
 - **Split slider** places the baseline on the left of the divider. Choose a second check-in when several are available. A missing photo keeps the two slots separate.
 - **Timeline** steps through the selected check-ins in chronological order. Pick one angle for a single frame or follow several angles together. Drag the date slider or press **Play**. Playback pauses on manual input or when the page is hidden and stops at the last check-in. Press **Play** at the end to restart. It uses equal time per check-in regardless of the interval between visits.
 

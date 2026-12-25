@@ -1,4 +1,4 @@
-import {angleNames, esc, sorted, today} from './shared.mjs'
+import {angleNames, esc, sorted, today, VIEWS} from './shared.mjs'
 import {sessionLabels, selectionSource, openSelection} from './compare-selection.mjs'
 import {trendSummaries} from './trends.mjs'
 import {EVENT_NAMES} from './insights-data.mjs'
@@ -26,6 +26,11 @@ export function filterCheckIns(sessions, names, {query='', from='', to='', inclu
       ...(s.events || []).flatMap(event => [event.type, EVENT_NAMES[event.type], includeNotes ? event.note : ''])].join(' ').toLowerCase()
     return terms.every(term => text.includes(term))
   })
+}
+
+export function overviewTrends(journal) {
+  // A recorded value may lack a drawable series, e.g. a category or same-day repeats.
+  return trendSummaries(journal).filter(item => item.date).slice(0, 6)
 }
 
 function sparkline(values) {
@@ -56,7 +61,7 @@ export function mountOverview(root, ctx, icon) {
   const {sessions, current, index, reference, pinned, views} = pair
   const names = angleNames(journal), labels = sessionLabels(journal)
   const source = selectionSource(journal)
-  const trends = trendSummaries(journal).slice(0,6)
+  const trends = overviewTrends(journal)
   const due = reminder(ctx, sessions[0].date)
   const go = (page, options) => () => ctx.go(page, options)
   const find = selector => root.querySelector(selector)
@@ -70,28 +75,28 @@ export function mountOverview(root, ctx, icon) {
           <select aria-label="Choose check-in">${sessions.map((s,i)=>'<option value="'+i+'" '+(i===index?'selected':'')+'>'+esc(labels.get(s.id))+'</option>').join('')}</select>
           <button class="quiet" aria-label="Newer check-in" ${index===0?'disabled':''}>›</button>
         </div>
-      </div><p class="hint">${index===0?'Latest check-in':'Earlier check-in'} · ${Object.keys(current.photos).length} ${Object.keys(current.photos).length===1?'photo':'photos'}${current.condition!=='unknown'?' · '+esc(current.condition)+' hair':''}</p></div>
-      <button class="primary" id="new">${icon('plus')}${journal.draft?'Resume draft':'New check-in'}</button>
+      </div><p class="hint">${index===0?'Latest check-in':'Earlier check-in'} · ${Object.keys(current.photos).length} ${Object.keys(current.photos).length===1?'photo':'photos'}</p></div>
+      <button class="primary ${journal.draft?'':'overview-new'}" id="new">${icon('plus')}${journal.draft?'Resume draft':'New check-in'}</button>
     </header>
     <section class="overview-hero">
       <div class="stack overview-info">
         <h2>${title}</h2>
-        <label>Angle<select id="angle">${views.map((v,i)=>'<option value="'+i+'">'+esc(names[v])+'</option>').join('')}</select></label>
+        <label><span>Angle</span><select id="angle">${views.map((v,i)=>'<option value="'+i+'">'+esc(names[v])+'</option>').join('')}</select></label>
         <p id="pair-note" class="hint"></p>
         <div class="row"><button class="primary" id="pair-open">${icon('compare')}${reference?'Compare':'View photo'}</button><button id="review">AI review</button></div>
       </div>
       <div class="overview-photos" id="photos"></div>
     </section>
     <div class="overview-columns">
-      <section class="panel stack">
-        <div class="hm-heading"><h2>${icon('insights')} Tracked trends</h2><button class="quiet" id="custom">Customize</button></div>
-        <div class="reading-list"></div>
-        <button class="quiet" id="all-trends">View Trends ›</button>
-      </section>
-      <section class="panel stack">
+      <section class="stack">
         <div class="hm-heading"><h2>${icon('journal')} Recent check-ins</h2><button class="quiet" id="all-dates">View journal ›</button></div>
         <div class="recent-list"></div>
         <button class="quiet" id="schedule">${esc(due || 'Set a reminder')}</button>
+      </section>
+      <section class="stack">
+        <div class="hm-heading"><h2>${icon('insights')} Tracked trends</h2><button class="quiet" id="custom">Customize</button></div>
+        <div class="reading-list">${trends.length?'':'<p>Record a measurement or rating in Trends to see it here.</p>'}</div>
+        <button class="quiet" id="all-trends">View Trends ›</button>
       </section>
     </div>`
   const select = find('.day-switch select')
@@ -105,8 +110,18 @@ export function mountOverview(root, ctx, icon) {
   find('#all-dates').onclick = go('journal')
   find('#schedule').onclick = go('journal',{layout:true})
   if (ctx.demo) find('#schedule').hidden = true
-  const urls = []
-  function clear() { for (const url of urls.splice(0)) URL.revokeObjectURL(url) }
+  const urls = new Map()
+  function clear() {
+    for (const url of urls.values()) URL.revokeObjectURL(url)
+    urls.clear()
+  }
+  function image(photo, view) {
+    const img = document.createElement('img')
+    img.alt = names[view]
+    if (!urls.has(photo.blob)) urls.set(photo.blob, URL.createObjectURL(photo.blob))
+    img.src = urls.get(photo.blob)
+    return img
+  }
   const angle = find('#angle')
   const requested = ctx.options.view
   if (requested && views.includes(requested)) angle.value = String(views.indexOf(requested))
@@ -124,11 +139,7 @@ export function mountOverview(root, ctx, icon) {
       const label = labels.get(row.id)
       item.innerHTML = '<span>'+esc(label)+(photo?.remote?.preview?' · Preview':'')+'</span>'
       if (photo) {
-        const img = document.createElement('img')
-        img.alt = names[view]
-        img.src = URL.createObjectURL(photo.blob)
-        urls.push(img.src)
-        item.prepend(img)
+        item.prepend(image(photo, view))
       } else {
         const placeholder = document.createElement('strong')
         placeholder.textContent = 'No '+names[view]+' photo'
@@ -138,31 +149,42 @@ export function mountOverview(root, ctx, icon) {
       item.onclick = open
       photos.append(item)
     }
+    const recent = find('.recent-list')
+    recent.replaceChildren()
+    for (const row of sessions.slice(0, 4)) {
+      const button = document.createElement('button')
+      const photo = row.photos[view]
+      const detail = photo ? names[view] + (photo.remote?.preview ? ' · Preview' : '') : 'No ' + names[view] + ' photo'
+      button.innerHTML = '<span>'+esc(labels.get(row.id))+'<small>'+esc(detail)+'</small></span>›'
+      if (photo) {
+        const thumb = image(photo, view)
+        thumb.alt = ''
+        button.prepend(thumb)
+      }
+      button.onclick = go('journal',{sessionId:row.id})
+      recent.append(button)
+    }
     find('#pair-open').disabled = missing
     find('#pair-open').onclick = open
     find('#review').disabled = !current.photos[view]
     find('#review').onclick = () => openSelection(ctx,source,'ai',[current],[view])
-    find('#pair-note').textContent = missing ? 'No photos for this angle. Choose another angle or date.' :
+    const note = missing ? 'No photos for this angle. Choose another angle or date.' :
       !reference ? 'Repeat this angle at your next check-in.' :
       rows.some(row=>!row.photos[view]) ? 'Only one date has this angle.' :
       rows.some(row=>row.condition==='unknown') ? 'Hair condition was not recorded.' :
       reference.condition !== current.condition ? 'Hair conditions differ. Compare with care.' : 'Both photos · '+current.condition+' hair'
+    // Long or duplicate custom names can lose their identifying suffix in a native picker.
+    find('#pair-note').textContent = Object.hasOwn(VIEWS, view) ? note : names[view]+' · '+note
   }
   angle.onchange = showPhotos
   showPhotos()
   for (const item of trends) {
     const button = document.createElement('button')
     const detail = [names[item.view],item.source,item.date].filter(Boolean).join(' · ')
-    button.innerHTML = '<span>'+esc(item.name)+'<small>'+esc(detail || 'Add a reading')+'</small></span>'+
-      sparkline(item.points)+'<span>'+esc(item.latest)+'<small>'+esc(item.change)+'</small></span>'
+    button.innerHTML = '<span>'+esc(item.name)+'<small>'+esc(detail)+'</small></span>'+
+      sparkline(item.points)+'<span>'+esc(item.latest)+(item.change==='—'?'':'<small>'+esc(item.change)+'</small>')+'</span>'
     button.onclick = go('insights',{metric:item.id,view:item.view})
     find('.reading-list').append(button)
-  }
-  for (const row of sessions.slice(0,4)) {
-    const button = document.createElement('button')
-    button.innerHTML = '<span>'+esc(labels.get(row.id))+'<small>'+esc(Object.keys(row.photos).length===1?'1 photo':Object.keys(row.photos).length+' photos')+'</small></span>›'
-    button.onclick = go('journal',{sessionId:row.id})
-    find('.recent-list').append(button)
   }
   return clear
 }

@@ -425,3 +425,28 @@ test('a rendered label change blocks export even when the selected raw name did 
   assert.deepEqual(downloads, []);
   assert.equal(root.one('article'), undefined);
 });
+
+test('full width preserves the selected baseline and shows a shared condition once', t => {
+  const { root, navigation } = fixture(t, { sessionIds: ['jan','jul'], views: [custom] });
+  root.one('select').change('stacked');
+  const pair = root.one('.compare-stacked');
+  assert.equal(pair.querySelectorAll('img').length, 2);
+  assert.match(pair.one('img').alt, /Jul 8, 2026/);
+  assert.equal(root.one('.compare-angle-title').one('.hint').textContent, 'Dry');
+  assert.equal(pair.one('.compare-caption').one('.hint'), undefined);
+  root.button('Review with AI').click();
+  assert.deepEqual(navigation, [['ai', {sessionIds: ['jan','jul'], views: [custom], baselineId:'jul'}]]);
+})
+
+test('full width retains a missing photo and per-date conditions for mixed selections', t => {
+  const { root } = fixture(t);
+  root.one('select').change('stacked');
+  assert.equal(root.querySelectorAll('.compare-stacked').length, 2);
+  assert.equal(root.one('.compare-missing').textContent, 'No photo for this angle');
+  assert.equal(root.one('.compare-angle-title').one('.hint'), undefined);
+  assert.deepEqual(root.querySelectorAll('.compare-caption').map(c => c.one('.hint').textContent),
+    ['Dry', 'Dry', 'Dry', 'Wet']);
+  root.one('select').change('pairs');
+  assert.equal(root.querySelectorAll('.compare-stacked').length, 0);
+  assert.equal(root.querySelectorAll('.compare-pair').length, 2);
+})

@@ -37,11 +37,12 @@
 .compare-filters button {
   flex: 1 1 auto;
   padding-inline: .45rem;
+  border: none;
+  background: transparent;
   overflow-wrap: anywhere;
 }
 
 .compare-filters button[aria-expanded="true"] {
-  border-color: var(--green);
   background: var(--mint);
 }
 
@@ -219,12 +220,9 @@
 
 .compare-card {
   min-width: 0;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: .75rem;
-  background: var(--white);
 }
 
+.compare-stacked,
 .compare-angle > .compare-card {
   width: min(100%, 38rem);
 }
@@ -241,13 +239,12 @@
   flex-wrap: wrap;
   align-items: baseline;
   gap: .15rem .4rem;
-  padding: .45rem clamp(.4rem, 2vw, .75rem);
+  padding-block: .35rem;
   overflow-wrap: anywhere;
 }
 
 .compare-caption strong {
-  flex-basis: 100%;
-  font-size: .9rem;
+  font-size: .95rem;
 }
 
 .compare-baseline {
@@ -267,7 +264,14 @@
   min-width: 0;
   aspect-ratio: 4 / 5;
   max-block-size: 32rem;
-  background: var(--bg);
+  background: #edf0ea;
+  border-radius: .75rem;
+}
+
+/* Keep the same frame for both photos, including gaps and split overlays. */
+:is(.compare-pair,.compare-stacked,.compare-split-stage):has([data-landscape]):not(:has(.compare-viewport:not([data-landscape]) img)) .compare-viewport,
+.compare-angle > .compare-card > .compare-viewport[data-landscape] {
+  aspect-ratio: 4 / 3;
 }
 
 .compare-viewport img {
@@ -371,13 +375,14 @@
   object-fit: contain;
   margin-top: .35rem;
 }
-.compare-page .compare-heading { margin-bottom: 5px; }
-.compare-heading select { min-height:44px; border-color:var(--line); font-weight:550; }
-.compare-filters { padding:4px; border:1px solid var(--line); border-radius:15px; background:white; }
-.compare-filters button { border-color:transparent; font-weight:510; }
-.compare-filters button[aria-expanded=true] { border-color:transparent; }
-.compare-angle > h2 { margin-block-start:10px; }
+.compare-heading select { min-height:44px; font-weight:550; }
+.compare-filters { border-block:1px solid var(--line); }
+.compare-angle-title { justify-content:space-between; }
+.compare-angle { gap:.3rem; }
+.compare-angle + .compare-angle { border-top:1px solid var(--line); padding-top:1rem; }
 @media(max-width:600px){
-  .compare-filters { gap:2px; }
-  .compare-filters button { padding-inline:4px; font-size:.84rem; }
+  .compare-filters { gap:0; }
+  .compare-filters button { padding-inline:2px; font-size:clamp(.84rem,3.5vw,.94rem); }
+  .compare-angle > .compare-pair { margin-inline:-2vw; gap:6px; }
+  .compare-angle > .compare-pair .compare-caption { padding-inline:4px; }
 }
