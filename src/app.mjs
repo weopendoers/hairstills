@@ -102,7 +102,7 @@ function renderUpdates(){
 function whatsNew(){
   message('What’s new in Hair Stills '+APP_VERSION,'<ul>'+RELEASE_NOTES.map(note=>'<li>'+esc(note)+'</li>').join('')+'</ul>')
 }
-byId('version').textContent=APP_VERSION+' · by OpenDoers'
+byId('version').textContent=APP_VERSION
 byId('whats-new').onclick=whatsNew
 byId('update-now').onclick=updates.updateNow
 byId('update-later').onclick=updates.later
@@ -133,7 +133,7 @@ byId('privacy').onclick=()=>message('Your photos and data',
   '<p>For personal observation. For sudden hair loss, painful or inflamed skin, seek professional care.</p>')
 function header(page){
   const demo=account?.demo
-  const brand='<button class="hm-brand" data-page="journal"><img src="./hair-stills-header.svg" width="157" height="40" alt="Hair Stills by OpenDoers"></button>'
+  const brand='<div class="hm-lockup"><button class="hm-brand" data-page="journal"><img src="./hair-stills-header.svg" width="157" height="40" alt="Hair Stills"></button><a class="hm-byline" href="https://weopendoers.org/" target="_blank" rel="noopener noreferrer" aria-label="by OpenDoers" title="OpenDoers (opens in a new tab)"></a></div>'
   const nav=Object.entries(navNames).map(([key,label])=>'<button data-page="'+key+'"'+
     (page===key||page==='ai'&&key==='insights'?' aria-current="page"':'')+'>'+icon(key)+label+'</button>').join('')
   const status=account&&!demo&&GOOGLE_CLIENT_ID?'<button id="global-sync" class="hm-sync-button">'+icon('cloud')+'<span id="global-sync-label" role="status"></span></button>':''

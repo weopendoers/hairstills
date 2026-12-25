@@ -122,11 +122,28 @@ async function fixture(t,{configured,existing=false,linked=false,install}){
   }
 }
 
+test('publisher credits open the OpenDoers homepage independently of the journal control',async t=>{
+  const app=await fixture(t,{configured:true})
+  const assertCredit=()=>{
+    const header=app.get('bar').markup
+    assert.match(header,/<\/button><a class="hm-byline" href="https:\/\/weopendoers\.org\/" target="_blank" rel="noopener noreferrer" aria-label="by OpenDoers"/)
+    assert.doesNotMatch(header,/<a class="hm-byline"[^>]*data-page/)
+  }
+  assertCredit()
+  app.get('google').onclick()
+  app.openFromGoogle({email:'test@example.invalid',accountId:'fixture'})
+  assertCredit()
+  for(const file of ['index.html','signin.html','privacy.html']){
+    const html=await readFile(new URL('../src/'+file,import.meta.url),'utf8')
+    assert.ok(html.includes('<a href="https://weopendoers.org/" target="_blank" rel="noopener noreferrer">by OpenDoers</a>'))
+  }
+})
+
 test('configured onboarding offers Google first, with local, sample and backup routes',async t=>{
   const app=await fixture(t,{configured:true})
   assert.match(index,/<title>Hair Stills · Photo journal<\/title>/)
   assert.match(index,/<link rel="icon" type="image\/svg\+xml" href="\.\/hair-stills-icon\.svg">/)
-  assert.match(app.get('bar').markup,/<button class="hm-brand" data-page="journal"><img src="\.\/hair-stills-header\.svg"[^>]*alt="Hair Stills by OpenDoers"><\/button>/)
+  assert.match(app.get('bar').markup,/<button class="hm-brand" data-page="journal"><img src="\.\/hair-stills-header\.svg"[^>]*alt="Hair Stills"><\/button>/)
   assert.match(app.main(),/<button class="primary" id="google">Continue with Google<\/button><button id="start">This browser only/)
   assert.match(app.main(),/Drive stores an encrypted copy/)
   assert.ok(app.get('sample'))
