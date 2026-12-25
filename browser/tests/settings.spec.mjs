@@ -1,9 +1,8 @@
 import { readFile } from 'node:fs/promises';
-import { createJournal, expect, navigation, openSample, password, test, visit } from './helpers.mjs';
+import { createJournal, expect, importPhotos, navigation, openSample, password, syntheticPhoto, test, visit } from './helpers.mjs';
 
 const row = (page, name) => page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name });
 const panel = page => page.locator('#hs-setting-detail');
-const phone = page => page.viewportSize().width < 780;
 
 // Phones show the list and a section one at a time.
 async function open(page, name) {
@@ -37,18 +36,89 @@ test('groups every setting once, fits the screen and opens each section', async 
   }
 });
 
-test('downloads an encrypted copy and verifies the saved file', async ({ page }, info) => {
-  await createJournal(page);
+const note = 'Synthetic note: part looks the same as last month.';
+
+async function saveBackup(page, path) {
   await visit(page, 'Settings');
   await open(page, 'Backups & export');
   const download = page.waitForEvent('download');
   await panel(page).getByRole('button', { name: 'Download encrypted backup' }).click();
-  const file = info.outputPath('copy.enc');
-  await (await download).saveAs(file);
-  expect((await readFile(file)).length).toBeGreaterThan(100);
+  await (await download).saveAs(path);
   await panel(page).getByText('Verify a downloaded backup').click();
-  await panel(page).getByLabel('Backup file').setInputFiles(file);
-  await expect(panel(page).getByText(/File verified/)).toBeVisible();
+  await panel(page).getByLabel('Backup file').setInputFiles(path);
+  await expect(panel(page).getByText(/File verified · 1 check-in · 1 photo/)).toBeVisible();
+}
+
+// Compare every decoded pixel, not only that some image appears. The page's
+// security policy blocks fetching the JPEG itself.
+async function journalContents(page) {
+  await visit(page, 'Journal');
+  const image = page.locator('#records img').first();
+  await expect(image).toBeVisible();
+  const photo = await image.evaluate(async node => {
+    await node.decode();
+    const canvas = Object.assign(document.createElement('canvas'), { width: node.naturalWidth, height: node.naturalHeight });
+    const draw = canvas.getContext('2d');
+    draw.drawImage(node, 0, 0);
+    const { data } = draw.getImageData(0, 0, canvas.width, canvas.height);
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
+    return { width: canvas.width, height: canvas.height,
+      hash: Array.from(hash, value => value.toString(16).padStart(2, '0')).join('') };
+  });
+  const text = await page.locator('#records').textContent();
+  return { photo, note: text.includes(note) };
+}
+
+async function restore(browser, info, baseURL, path, secret) {
+  const { viewport, hasTouch, isMobile } = info.project.use;
+  const context = await browser.newContext({ baseURL, viewport, hasTouch, isMobile });
+  const page = await context.newPage();
+  await page.goto('./');
+  await page.getByText('Restore a local backup').click();
+  await page.getByRole('button', { name: 'Choose a backup' }).click();
+  await page.locator('input[type=file]').setInputFiles(path);
+  const enter = async value => {
+    await page.getByLabel('Backup password').fill(value);
+    await page.getByRole('button', { name: 'Restore backup' }).click();
+  };
+  await enter('the wrong password');
+  await expect(page.locator('#problem')).toBeVisible();
+  await enter(secret);
+  await expect(page).toHaveTitle('Hair Stills · Overview');
+  const contents = await journalContents(page);
+  await context.close();
+  return contents;
+}
+
+test('a backup restores the same photo and notes in a clean browser, before and after a password change', async ({ page, browser, baseURL }, info) => {
+  await createJournal(page);
+  await visit(page, 'Capture');
+  await importPhotos(page, [await syntheticPhoto(page)]);
+  await page.getByText(/Add details/).click();
+  await page.getByLabel('Notes (optional)', { exact: true }).fill(note);
+  await page.getByRole('button', { name: 'Save check-in' }).click();
+  await expect(page).toHaveTitle('Hair Stills · Journal');
+  const original = await journalContents(page);
+  expect(original.photo).toMatchObject({ width: 900, height: 1200 });
+  expect(original.note).toBe(true);
+  const first = info.outputPath('first.enc');
+  await saveBackup(page, first);
+  expect((await readFile(first)).includes(note)).toBe(false);
+  expect(await restore(browser, info, baseURL, first, password)).toEqual(original);
+
+  const changed = 'another synthetic password';
+  await open(page, 'Journal access');
+  await panel(page).getByRole('button', { name: 'Change password' }).click();
+  await panel(page).getByLabel('Current journal password').fill(password);
+  await panel(page).getByLabel('New journal password').fill(changed);
+  await panel(page).getByLabel('Confirm new password').fill(changed);
+  await panel(page).getByRole('button', { name: 'Save new password' }).click();
+  await expect(panel(page).getByText(/Password updated in this browser/)).toBeVisible();
+  await page.getByRole('button', { name: 'Close settings' }).click();
+  const second = info.outputPath('second.enc');
+  await saveBackup(page, second);
+  expect(await restore(browser, info, baseURL, second, changed)).toEqual(original);
+  expect(await restore(browser, info, baseURL, first, password)).toEqual(original);
 });
 
 test('review switches change what Chat does, and usage survives a lock', async ({ page }) => {
@@ -109,6 +179,11 @@ test('keeps the reminder and activity choices, and the lock delay', async ({ pag
   await visit(page, 'Settings');
   await open(page, 'Check-in reminders');
   await panel(page).getByRole('combobox').selectOption('30');
+  await expect(panel(page).getByText(/^Next check-in: /)).toBeVisible();
+  const event = page.waitForEvent('download');
+  await panel(page).getByRole('button', { name: 'Add to calendar' }).click();
+  expect((await event).suggestedFilename()).toBe('photo-check-in.ics');
+  expect(await readFile(await (await event).path(), 'utf8')).toContain('RRULE:FREQ=DAILY;INTERVAL=30');
   await open(page, 'Activity log');
   await panel(page).getByRole('button', { name: 'Keep an activity log' }).click();
   await expect(panel(page).getByText('Recording is on.')).toBeVisible();
@@ -127,18 +202,14 @@ test('keeps the reminder and activity choices, and the lock delay', async ({ pag
 test('the sample shows only settings that work there', async ({ page }, info) => {
   await openSample(page);
   await visit(page, 'Settings');
-  await expect(page.locator('.hs-setting-link')).toHaveCount(3);
+  await expect(page.locator('.hs-setting-link')).toHaveCount(2);
   await page.screenshot({ path: info.outputPath('sample.png') });
-  await open(page, 'Photo quality');
-  const quality = panel(page).getByRole('combobox');
-  await quality.selectOption('compact');
-  await expect(panel(page).getByText('Photo quality saved.')).toBeVisible();
   await open(page, 'About & updates');
-  await open(page, 'Photo quality');
-  await expect(quality).toHaveValue('compact');
   await open(page, 'Export photos');
   await expect(page.getByText(/unavailable/i)).toHaveCount(0);
-  if (phone(page)) await page.getByRole('button', { name: 'Back to Settings' }).click();
+  await panel(page).getByRole('button', { name: 'Export sample photos' }).click();
+  await expect(page).toHaveTitle('Hair Stills · Photo exports');
+  await visit(page, 'Settings');
   await page.getByRole('button', { name: 'Exit sample' }).click();
   await expect(page.getByRole('button', { name: 'Start a journal' })).toBeVisible();
 });

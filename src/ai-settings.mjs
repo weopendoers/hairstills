@@ -118,11 +118,11 @@ export function trackRequest(ctx, feature, model) {
 }
 
 function pricing(model, limit) {
-  const [, input, output, cached] = MODELS[model]
-  return 'Reference USD per million tokens · $' + input.toFixed(2) + ' input · $' +
-    cached.toFixed(2) + ' cached input · $' + output.toFixed(2) + ' output.' +
-    (limit ? ' Up to $' + (limit * output / 1_000_000).toFixed(4) +
-      ' for output at these rates, plus input. Images add input tokens.' : '')
+  const [name, input, output, cached] = MODELS[model]
+  return 'OpenAI charges by the token, a small piece of text or image. Prices for ' + name + ' per million tokens: $' +
+    input.toFixed(2) + ' sent, $' + cached.toFixed(2) + ' sent again soon after, $' + output.toFixed(2) + ' in replies.' +
+    (limit ? ' The reply to this request can cost up to $' + (limit * output / 1_000_000).toFixed(4) +
+      ', plus what you send. Photos add tokens.' : '')
 }
 
 function policies() {
@@ -315,7 +315,7 @@ export function mountAIUsage(root, ctx) {
   const status = element('p', '', 'hint')
   status.setAttribute('role', 'status')
   const billing = element('details', '', 'ai-details')
-  billing.append(element('summary', 'Pricing and data policies'), element('p', MODELS[state.model][0]),
+  billing.append(element('summary', 'Pricing and data policies'),
     element('p', pricing(state.model), 'ai-cost hint'), policies())
   const scope = element('p', '', 'hint')
   root.append(scope, body, status, billing)
@@ -379,7 +379,7 @@ export function mountAIUsage(root, ctx) {
   }
 
   if (log) {
-    scope.textContent = 'Requests from this journal in this browser. The history is encrypted and stays after you lock. Costs are estimates at reference rates. Check OpenAI billing for actual charges, including failed or stopped requests.'
+    scope.textContent = 'Requests from this journal in this browser. The history is encrypted and stays after you lock. Costs are estimates from list prices. Check OpenAI billing for actual charges, including failed or stopped requests.'
     log.watch(() => { if (live()) void refresh() }, signal)
     void refresh()
   } else sessionList()
@@ -414,7 +414,7 @@ export function reviewControls(ctx, values, limit, change, keyChanged) {
   key.addEventListener('input', keyChanged)
   if (!ctx.demo) {
     node.append(modelFields(values, refresh), cost,
-      element('p', 'Hair Stills requests store: false. OpenAI may retain data under its API policies. Rates can change. Check billing even after a failed or stopped request.', 'hint'),
+      element('p', 'Hair Stills asks OpenAI not to store this request. OpenAI may still keep data under its API policies. Prices can change. Check billing even after a failed or stopped request.', 'hint'),
       policies())
     if (sessionKey) node.append(keyStatus, alternate)
     else {

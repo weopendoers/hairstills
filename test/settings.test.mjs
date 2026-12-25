@@ -258,20 +258,14 @@ test('desktop defaults to storage, mobile returns to categories and update contr
 
 test('sample lists only settings that work in it and never touches personal services', async t => {
   const unexpected = () => assert.fail('Touched personal state')
-  const { ctx, root, calls, byId, link, button, nav } = page(t, {
+  const { root, calls, byId, link, button, nav } = page(t, {
     demo: true, section: 'reminders', sync: { read: unexpected, subscribe: unexpected },
   })
-  assert.equal(walk(nav).filter(el => el.className === 'hs-setting-link').length, 3)
+  assert.equal(walk(nav).filter(el => el.className === 'hs-setting-link').length, 2)
   for (const name of ['Check-in reminders', 'Journal access', 'Provider & model', 'Activity log', 'Delete data'])
     assert.equal(link(name), undefined)
   assert.doesNotMatch(plain(root), /unavailable/)
-  assert.equal(byId('hs-setting-title').textContent, 'Photo quality')
-  const [quality, extra] = walk(root).filter(el => el.tag === 'select')
-  assert.equal(extra, undefined)
-  quality.value = 'detail'
-  await quality.onchange()
-  assert.equal(ctx.get().prefs.quality, 'detail')
-  link('Export photos').click()
+  assert.equal(byId('hs-setting-title').textContent, 'Export photos')
   assert.equal(byId('download'), undefined)
   button('Export sample photos').click()
   link('About & updates').click()
@@ -510,29 +504,34 @@ test('who can see your data follows the actual Drive state', t => {
   const { root, byId } = page(t, { section: 'privacy', drive: { connection: {} }, sync: {
     read: () => info, subscribe(next) { listener = next },
   } })
-  assert.match(byId('privacy-drive').textContent, /Off/)
-  assert.match(plain(root), /encrypted copies it cannot open/)
+  const block = byId('privacy-drive').parent
+  assert.equal(block.hidden, true)
+  info = { enabled: true, result: { kind: 'offline' } }
+  listener()
+  assert.equal(block.hidden, false)
+  assert.match(plain(block), /encrypted copies it cannot open/)
   info = { enabled: true, readable: true, result: { kind: 'synced' } }
   listener()
   assert.match(byId('privacy-drive').textContent, /Synced/)
   assert.match(plain(root), /You chose readable photos/)
 })
 
-test('reminder rows update on success and restore the saved value when a write fails', t => {
-  const choices = new Map()
+function browserStorage(t, overrides = {}) {
+  const values = new Map()
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
-    getItem: key => choices.get(key),
-    setItem: (key, value) => choices.set(key, value),
-    removeItem: () => { throw Error('unavailable') },
+    getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), ...overrides,
   } })
-  t.after(() => {
-    if (previous) Object.defineProperty(globalThis, 'localStorage', previous)
-    else delete globalThis.localStorage
-  })
+  t.after(() => previous ? Object.defineProperty(globalThis, 'localStorage', previous) : delete globalThis.localStorage)
+  return values
+}
+
+test('reminder rows update on success and restore the saved value when a write fails', t => {
+  browserStorage(t, { removeItem: () => { throw Error('unavailable') } })
   const { link, byId, root } = page(t, { section: 'reminders', vault: { storageId: 'test' } })
   const field = byId('reminder-days')
   assert.equal(field.value, '0')
+  assert.equal(byId('reminder-calendar').parent.hidden, true)
   field.value = '14'
   field.onchange()
   assert.match(plain(link('Check-in reminders')), /Every 2 weeks/)
@@ -540,27 +539,45 @@ test('reminder rows update on success and restore the saved value when a write f
   field.onchange()
   assert.equal(field.value, '14')
   assert.match(plain(root), /Could not save this reminder/)
-  assert.match(byId('reminder-next').textContent, /after you save a check-in/)
 })
 
-test('storage quality choices keep the local ceiling separate from journal capture quality', async t=>{
-  const values=new Map();
-  const previous=Object.getOwnPropertyDescriptor(globalThis,'localStorage')
-  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
-    getItem:key=>values.get(key)??null, setItem:(key,value)=>values.set(key,value),
-  }})
-  t.after(()=>previous?Object.defineProperty(globalThis,'localStorage',previous):delete globalThis.localStorage)
-  const {ctx,root}=page(t,{section:'storage',vault:{storageId:'fictional-device'},
-    sync:{read:()=>({enabled:true,result:{kind:'waiting'}}),subscribe(){},mountStatus(){},changed(){}}})
-  const [capture,local]=walk(root).filter(item=>item.tag==='select')
-  assert.equal(capture.value,'balanced')
-  assert.equal(local.value,'1024')
-  capture.value='detail'
-  await capture.onchange()
-  local.value='1600'
-  await local.onchange()
-  assert.equal(ctx.get().prefs.quality,'detail')
-  assert.equal(values.get('hair-stills-local-edge-fictional-device'),'1600')
+test('a reminder shows its date and saves a private repeating calendar event', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-25T12:00:00') })
+  const values = browserStorage(t)
+  values.set('hair-stills-reminder-test', '30')
+  const files = []
+  t.mock.method(URL, 'createObjectURL', file => { files.push(file); return 'blob:fixture' })
+  const check = async (date, shown, start) => {
+    const journal = emptyJournal()
+    if (date) journal.sessions = [{ date }, { date: '2025-01-01' }]
+    const { byId } = page(t, { section: 'reminders', vault: { storageId: 'test' }, get: () => journal })
+    assert.equal(byId('reminder-next').textContent, shown)
+    byId('reminder-calendar').click()
+    assert.equal(document.downloads[0].download, 'photo-check-in.ics')
+    const text = await files.at(-1).text()
+    assert.match(text, new RegExp('\r\nDTSTART:' + start + 'T090000\r\n'))
+    assert.match(text, /\r\nRRULE:FREQ=DAILY;INTERVAL=30\r\n/)
+    assert.match(text, /BEGIN:VALARM[^]*TRIGGER:PT0M/)
+    assert.doesNotMatch(text, /hair/i)
+  }
+  await check('2026-12-20', 'Next check-in: January 19, 2027', '20270119')
+  await check('2026-11-01', 'Your next check-in is due now.', '20270124')
+  await check('', 'Next check-in: January 24, 2027', '20270124')
+})
+
+test('local copy size is saved for this device and never enters the journal', t => {
+  const values = browserStorage(t)
+  let changed = 0
+  const { ctx, root } = page(t, { section: 'storage', vault: { storageId: 'fictional-device' }, sync: {
+    read: () => ({ enabled: true, result: { kind: 'waiting' } }), subscribe() {}, mountStatus() {}, changed() { changed++ },
+  } })
+  const [local, extra] = walk(root).filter(item => item.tag === 'select')
+  assert.equal(extra, undefined)
+  assert.equal(local.value, '1024')
+  local.value = '1600'
+  local.onchange()
+  assert.equal(changed, 1)
+  assert.equal(values.get('hair-stills-local-edge-fictional-device'), '1600')
   assert.ok(!JSON.stringify(ctx.get()).includes('1600'))
 })
 
