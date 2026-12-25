@@ -195,6 +195,8 @@ test('keeps the reminder and activity choices, and the lock delay', async ({ pag
   await expect(panel(page).getByRole('combobox')).toHaveValue('30');
   await open(page, 'Activity log');
   await expect(panel(page).getByText('Recording is on.')).toBeVisible();
+  await panel(page).getByText(/^Recent activity/).click();
+  await expect(panel(page).getByText(/^Journal unlocked · /)).toBeVisible();
   await open(page, 'Journal access');
   await expect(panel(page).getByLabel(/Lock after time/)).toHaveValue('1');
 });
