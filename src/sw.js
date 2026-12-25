@@ -215,22 +215,34 @@ async function usable(build, repair = false) {
   catch { return false; }
 }
 
+// Bind recovery to the client that received the error page. Only its next navigation
+// can use the form, and the one-time value stays out of URLs and persisted state.
+let recovery;
+function recoverySender(event, challenge, windows) {
+  if (!challenge || challenge.expires <= Date.now()) return false;
+  if (event.clientId && event.clientId !== challenge.source) return false;
+  if (event.replacesClientId && event.replacesClientId !== challenge.source) return false;
+  if (!windows.length) return event.replacesClientId === challenge.source;
+  return windows.length === 1 && windows[0].id === challenge.source;
+}
+
 async function navigate(event) {
   const plan = prepared;
-  prepared = undefined;
+  const challenge = recovery;
+  prepared = recovery = undefined;
   const params = new URL(event.request.url).searchParams;
   const windows = await windowsInScope();
   const alone = windows.every(client =>
     client.id === event.replacesClientId || client.id === event.resultingClientId);
-  const recover = alone && params.get('recover') === version;
-  let state = await readState();
-  if (!state) {
-    if (!recover) throw new Error('Damaged offline selection');
-    await verify(offered, true);
-    state = { worker: version, current: offered };
-    await saveState(state);
-  }
-  const { current, previous } = state;
+  const recover = event.request.method === 'POST';
+  const state = await readState();
+  if (recover) {
+    const request = event.request;
+    if (!recoverySender(event, challenge, windows) ||
+        request.headers.get('content-type')?.split(';')[0] !== 'application/x-www-form-urlencoded' ||
+        await request.text() !== 'proof=' + challenge.proof) throw new Error('Request a fresh recovery page');
+  } else if (!state) throw new Error('Damaged offline selection');
+  const { current, previous } = state ?? initialSelection;
   let target = current;
   // Some browsers omit replacesClientId while still listing the outgoing window.
   // Only the exact sender may stand in for that missing ID on a confirmed switch.
@@ -244,20 +256,22 @@ async function navigate(event) {
     else if (plan.id === previous?.version) target = previous;
   }
   if (target.version === current.version || !await usable(target)) target = current;
-  let recovered = target === current && state.recovered;
+  let recovered = target === current && state?.recovered;
   // Repair only matching bytes. If that fails, switch the entire shell as a unit.
   if (target === current && !await usable(current, true)) {
-    if (!alone) throw new Error('Close other windows before recovery');
+    if (!alone && !recover) throw new Error('Close other windows before recovery');
     if (await usable(previous)) {
       target = previous;
       recovered = true;
-    } else if (recover && await usable(offered, true)) {
+    } else if (recover && current.version !== version && await usable(offered, true)) {
       target = offered;
       recovered = false;
     } else throw new Error('Offline files unavailable');
   }
-  if (target !== current) {
-    await saveState({ worker: version, current: target, previous: current, recovered });
+  if (!state || target !== current) {
+    // Network repair can outlast the challenge or another window can open.
+    if (recover && !recoverySender(event, challenge, await windowsInScope())) throw new Error('Retry recovery');
+    await saveState({ worker: version, current: target, previous: state?.current, recovered });
     if (previous && previous.version !== target.version && previous.version !== version) {
       await caches.delete(prefix + previous.version).catch(() => {});
     }
@@ -268,19 +282,26 @@ async function navigate(event) {
   return page;
 }
 
-function recoveryPage(error) {
-  const action = error instanceof IncompatibleFormat
-    ? 'This build uses a different journal format. Keep your backup and follow the upgrade instructions.'
-    : `If that fails, <a href="./?recover=${version}">verify and open the downloaded build</a>.`;
+function recoveryPage(error, event) {
+  let action = '';
+  if (error instanceof IncompatibleFormat) {
+    action = '<p>This build uses a different journal format. Keep your backup and follow the upgrade instructions.</p>';
+  } else if (event.resultingClientId) {
+    recovery = { source: event.resultingClientId, proof: crypto.randomUUID(), expires: Date.now() + 60000 };
+    action = `<form method="post" action="./?recover=${version}">
+      <button name="proof" value="${recovery.proof}">Verify and open the downloaded build</button>
+    </form>`;
+  }
   return new Response(`<!doctype html><html lang="en"><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <title>Reopen Hair Stills</title><main><h1>Hair Stills needs its app files</h1>
     <p>Keep your browser data. Clearing it can erase your journal.</p>
     <p>Finish your work in other Hair Stills windows and close them. Reconnect and try again.</p>
     <p><a href="./">Try again</a></p>
-    <p>${action}</p></main></html>`, {
+    ${action}</main></html>`, {
     status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store',
-      'Content-Security-Policy': "default-src 'none'; base-uri 'none'; frame-ancestors 'none'" },
+      'Referrer-Policy': 'no-referrer',
+      'Content-Security-Policy': "default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" },
   });
 }
 
@@ -303,12 +324,16 @@ async function asset(request) {
 
 self.addEventListener('fetch', event => {
   const request = event.request;
-  if (request.method !== 'GET' || request.headers.has('authorization') || request.headers.has('range') ||
-      !request.url.startsWith(scope)) return;
+  if (request.headers.has('authorization') || request.headers.has('range') || !request.url.startsWith(scope)) return;
+  const recoveryPost = request.method === 'POST' && request.mode === 'navigate' &&
+    request.url === scope + '?recover=' + version;
+  if (request.method !== 'GET' && !recoveryPost) return;
   const url = new URL(request.url);
   if (request.mode === 'navigate') {
     url.search = '';
-    if (url.href === scope || url.href === indexURL) event.respondWith(serialized(() => navigate(event)).catch(recoveryPage));
+    if (url.href === scope || url.href === indexURL) {
+      event.respondWith(serialized(() => navigate(event).catch(error => recoveryPage(error, event))));
+    }
     return;
   }
   if (url.search || url.hash || (selected && !selected.urls.has(url.href))) return;

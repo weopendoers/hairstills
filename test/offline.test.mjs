@@ -127,11 +127,11 @@ function workerEnvironment() {
     runInNewContext(code, {
       self: {
         registration: { scope, ...registration },
-        clients: { async matchAll() { return windows; } },
+        clients: { async matchAll() { return typeof windows === 'function' ? windows() : windows; } },
         async skipWaiting() { activations++; },
         addEventListener: (name, handler) => handlers.set(name, handler),
       },
-      URL, Request, Response, caches, fetch: fetchAsset, crypto, TextEncoder, btoa, AbortSignal,
+      URL, Request, Response, caches, fetch: fetchAsset, crypto, TextEncoder, btoa, AbortSignal, Date,
     });
 
     return {
@@ -154,11 +154,13 @@ function workerEnvironment() {
         assert.ok(result, `Missing ${name} lifecycle promise`);
         return result;
       },
-      request(path, { method = 'GET', mode = 'same-origin', headers, clients, ids = { replacesClientId: 'main' } } = {}) {
+      request(path, { method = 'GET', mode = 'same-origin', headers, body, clients,
+        ids = { replacesClientId: 'main', resultingClientId: 'main' } } = {}) {
         if (clients) windows = clients;
         let result;
         handlers.get('fetch')({
-          ...ids, request: { url: new URL(path, scope).href, method, mode, headers: new Headers(headers) },
+          ...ids, request: { url: new URL(path, scope).href, method, mode, headers: new Headers(headers),
+            text: async () => body },
           respondWith: promise => { result = promise.then(response => response.text()); },
         });
         return result;
@@ -528,16 +530,27 @@ test('a different compatibility number blocks installation even when the app ver
   assert.equal(await second.request('./app.mjs'), source['app.mjs']);
 });
 
-test('a failed offline launch preserves the selection until the recovery link verifies a downloaded build', async t => {
-  const { env, scope, second, offered, current, cache, message, open, nextCode, attempt } = await pair(t);
+// Keep one-time values out of assertion diagnostics.
+function recoveryAction(page) {
+  const path = /<form method="post" action="(\.\/\?recover=[a-f0-9]{64})"/.exec(page)?.[1];
+  const proof = /name="proof" value="([a-f0-9-]{36})"/.exec(page)?.[1];
+  assert.ok(path && proof, 'Expected an explicit recovery form');
+  return (worker, options = {}) => worker.request(path, {
+    mode: 'navigate', method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: 'proof=' + proof, ...options,
+  });
+}
+
+test('a failed offline launch preserves the selection until recovery verifies a downloaded build', async t => {
+  const { env, scope, second, offered, current, cache, message, nextCode } = await pair(t);
   await second.lifecycle('activate');
   env.goOffline();
   cache(current.id).delete(scope + 'app.mjs');
-  const recovery = await open();
-  assert.match(recovery, /Keep your browser data/);
-  assert.match(recovery, new RegExp('recover=' + offered.id));
+  const recovery = await second.request('./', { mode: 'navigate', ids: { resultingClientId: 'recovery' } });
+  assert.ok(recovery.includes('Keep your browser data'));
   assert.equal((await message(second, 'status')).current.id, current.id);
-  await second.request('./?recover=' + offered.id, { mode: 'navigate' });
+  const tab = { id: 'recovery', type: 'window', url: scope };
+  await recoveryAction(recovery)(second, { clients: [tab], ids: { resultingClientId: 'next' } });
   assert.equal(await second.request('./app.mjs'), nextCode);
   assert.equal((await message(second, 'status')).current.id, offered.id);
 });
@@ -557,22 +570,73 @@ for (const damage of ['invalid JSON', 'wrong digest']) {
     assert.notEqual(replacement, offered.id);
     await corrective.lifecycle('activate');
     const visit = query => corrective.request('./' + query, { mode: 'navigate' });
-    assert.match(await visit(''), /Keep your browser data/);
+    const recover = recoveryAction(await visit(''));
     assert.ok(cache(current.id));
     assert.equal(await settings.get(url).clone().text(), broken);
     const code = cache(replacement).get(scope + 'app.mjs');
     cache(replacement).delete(scope + 'app.mjs');
     env.goOffline();
-    const link = '?recover=' + replacement;
-    assert.match(await visit(link), /Keep your browser data/);
+    const retry = recoveryAction(await recover(corrective));
     assert.equal(await settings.get(url).clone().text(), broken);
     cache(replacement).set(scope + 'app.mjs', code);
-    assert.equal(await visit(link), source['index.html']);
-    assert.equal(await visit(''), source['index.html']);
+    assert.ok(await retry(corrective) === source['index.html']);
+    assert.ok(await visit('') === source['index.html']);
     assert.equal((await message(corrective, 'status')).current.id, replacement);
     assert.equal(await settings.get(scope + '.offline-format').clone().text(), '1');
   });
 }
+
+test('a sole recovery page can explicitly repair without replacesClientId, never by ordinary navigation', async t => {
+  const { second, scope, settings, offered, env, message } = await pair(t);
+  await second.lifecycle('activate');
+  env.goOffline();
+  const stateURL = scope + '.offline-selection';
+  settings.set(stateURL, new Response('{'));
+  const tab = { id: 'recovery', url: scope, type: 'window' };
+  const open = path => second.request(path, {
+    mode: 'navigate', clients: [{ ...tab, id: 'outgoing' }], ids: { resultingClientId: tab.id },
+  });
+  await open('./');
+  await open('./?recover=' + offered.id);
+  assert.equal(await settings.get(stateURL).clone().text(), '{');
+  const recover = recoveryAction(await open('./'));
+  const options = { clients: [tab], ids: { resultingClientId: 'opened' } };
+  assert.ok(await recover(second, options) === source['index.html']);
+  assert.equal((await message(second, 'status')).current.id, offered.id);
+  settings.set(stateURL, new Response('{'));
+  await recover(second, options);
+  assert.equal(await settings.get(stateURL).clone().text(), '{', 'The successful action was already consumed');
+});
+
+test('recovery rejects stale, forged and cross-window attempts without replacing damaged metadata', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1000 });
+  const { second, scope, settings, env } = await pair(t);
+  await second.lifecycle('activate');
+  env.goOffline();
+  const stateURL = scope + '.offline-selection';
+  settings.set(stateURL, new Response('{'));
+  const tab = { id: 'recovery', type: 'window', url: scope };
+  const other = { ...tab, id: 'other' };
+  const open = ids => second.request('./', { mode: 'navigate', clients: [tab], ids });
+  const ids = { resultingClientId: tab.id };
+  let checks = 0;
+  for (const options of [
+    { clients: () => ++checks === 1 ? [tab] : [tab, other] },
+    { clients: [] }, { clients: [other] }, { clients: [tab, other] },
+    { clients: [{ ...tab, url: 'https://fixture.invalid/elsewhere/' }] },
+    { ids: { clientId: other.id } }, { ids: { replacesClientId: other.id } },
+    { body: 'proof=wrong' }, { headers: { 'Content-Type': 'text/plain' } }, { expired: true }, { reopened: true },
+  ]) {
+    const recover = recoveryAction(await open(ids));
+    if (options.expired) t.mock.timers.tick(61000);
+    if (options.reopened) await open(ids);
+    await recover(second, { ids: {}, clients: [tab], ...options });
+    assert.equal(await settings.get(stateURL).clone().text(), '{');
+    await recover(second, { ids: {}, clients: [tab] });
+    assert.equal(await settings.get(stateURL).clone().text(), '{', 'A rejected action cannot be replayed');
+  }
+  assert.ok(!(await open({})).includes('<form'), 'No challenge without a resulting client');
+});
 
 test('a damaged selection cannot bypass a known different journal format', async t => {
   const { settings, scope, second, offered, install } = await pair(t);
@@ -580,8 +644,8 @@ test('a damaged selection cannot bypass a known different journal format', async
   settings.set(scope + '.offline-format', new Response('2'));
   await assert.rejects(install(), /Different journal format/);
   const page = await second.request('./?recover=' + offered.id, { mode: 'navigate' });
-  assert.match(page, /different journal format/);
-  assert.doesNotMatch(page, /href="\.\/\?recover=/);
+  assert.ok(page.includes('different journal format'));
+  assert.ok(!page.includes('<form'));
   assert.equal(await settings.get(scope + '.offline-selection').clone().text(), '{');
 });
 
