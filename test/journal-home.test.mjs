@@ -28,3 +28,14 @@ test('stale tabs, paused sync and unsynced drafts have distinct status even afte
   assert.equal(syncBadge({enabled:false,paused:true,result:{kind:'off'}})[0],'Sync paused')
   assert.equal(syncBadge({enabled:true,result:{kind:'synced',draft:true}})[0],'Local draft')
 })
+
+test('the same custom name always identifies the same angle across capture, comparison and AI',async()=>{
+  const {angleNames}=await import('../src/shared.mjs')
+  const {angleNames:capture}=await import('../src/capture-guidance.mjs')
+  const {angleNames:compare}=await import('../src/compare-selection.mjs')
+  const {reviewNames}=await import('../src/ai-selection.mjs')
+  const j={prefs:{custom:[{id:'one',label:'Crown'},{id:'two',label:'Crown · Custom 1'}]}}
+  const names=angleNames(j)
+  assert.notEqual(names.one,names.two)
+  for(const read of [capture,compare,reviewNames])assert.deepEqual(read(j),names)
+})

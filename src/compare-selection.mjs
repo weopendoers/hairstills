@@ -1,4 +1,4 @@
-import { labels } from './shared.mjs';
+import { angleNames, labels } from './shared.mjs';
 
 // Like the review picker, retain journal order for equal creation times.
 // Reversing a newest-first list would also reverse those ties.
@@ -21,22 +21,7 @@ export function sessionLabels(journal) {
   }));
 }
 
-// Distinguish custom angles even when two labels match after a rename.
-export function angleNames(journal) {
-  const names = labels(journal);
-  const key = name => name.trim().toLowerCase();
-  const seen = new Set();
-  const repeated = new Set();
-  for (const name of Object.values(names)) {
-    if (seen.has(key(name))) repeated.add(key(name));
-    seen.add(key(name));
-  }
-  journal.prefs.custom.forEach(({ id, label }, index) => {
-    if (!label.trim()) names[id] = 'Custom angle ' + (index + 1);
-    else if (repeated.has(key(label))) names[id] += ' · Custom ' + (index + 1);
-  });
-  return names;
-}
+export { angleNames };
 
 // Remember the labels and exact immutable image objects behind the rendered
 // selection, including gaps. Evidence snapshots can have earlier source dates.
