@@ -100,8 +100,15 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=connectWin
     if(!accountId)return
     folderCheck=new AbortController()
     const pending=AbortSignal.any([signal,folderCheck.signal])
-    const current=()=>!pending.aborted && drive.connection===connection && connection.accountId===accountId &&
-      connection.token===token && connection.expires>Date.now()
+    function current(error){
+      if(pending.aborted || drive.connection!==connection || connection.accountId!==accountId || connection.token!==token)return false
+      if(!error?.reconnect && connection.expires>Date.now())return true
+      disconnect()
+      render()
+      status.className='problem'
+      status.textContent='Google Drive access expired. Connect your account again.'
+      return false
+    }
     try{
       const id=await cloud(pending,connection).photoFolderId(accountId)
       if(!current())return
@@ -115,9 +122,8 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=connectWin
       link.onclick=event=>{if(!current())event.preventDefault()}
       folder.replaceChildren(link)
     }catch(error){
-      if(!current())return
-      folder.replaceChildren(hint(error.reconnect?'Reconnect to check the JPEG folder.':
-        'Could not verify the JPEG folder. Check its location and sharing, then refresh the photo list.'))
+      if(!current(error))return
+      folder.replaceChildren(hint('Could not verify the JPEG folder. Check its location and sharing, then refresh the photo list.'))
     }
     folder.hidden=false
   }

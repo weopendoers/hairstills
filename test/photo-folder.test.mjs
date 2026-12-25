@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createCloud } from '../src/cloud.mjs'
-import { mountSync } from '../src/sync.mjs'
+import { CloudError, createCloud } from '../src/cloud.mjs'
+import { createJournalSync, mountSync } from '../src/sync.mjs'
 import { emptyJournal } from '../src/shared.mjs'
 
 const accountId='fictional-owner'
@@ -57,22 +57,66 @@ class Node {
   find(value){return this.tag===value||this.textContent===value?this:this.children.map(n=>n.find(value)).find(Boolean)}
 }
 
-test('refresh invalidates a verified link immediately and late results cannot cross accounts',async t=>{
+function mountFolder(t,lookup,withSync=false){
   const root=new Node('main'), lifetime=new AbortController()
   const original=globalThis.document
   globalThis.document={createElement:tag=>new Node(tag)}
   const drive={connection:{accountId,email:'fictional@example.invalid',token:'fictional-token',expires:Date.now()+60000}}
-  let lookup=()=>reader([folder]).photoFolderId(accountId)
+  const sync=withSync?createJournalSync({
+    drive,signal:lifetime.signal,vault:{journalId:'fictional-folder-test'},store:{get:emptyJournal},
+    persistence:{read:async()=>null},
+  }):undefined
   const cleanup=mountSync(root,{
-    drive,signal:lifetime.signal,get:emptyJournal,async assertCurrent(){},
+    drive,sync,signal:lifetime.signal,get:emptyJournal,async assertCurrent(){},
   },{
     client:'fictional',
-    connect:()=>({
+    connect:(token,signal)=>({
       list:async()=>[{fileId:'photo',date:'2026-10-14',created:1,viewId:'front',size:100,edge:800}],
-      photoFolderId:id=>{assert.equal(id,accountId);return lookup()},
+      photoFolderId:id=>{assert.equal(id,accountId);return lookup(token,signal)},
     }),
   })
   t.after(()=>{lifetime.abort();cleanup();if(original)globalThis.document=original;else delete globalThis.document})
+  return {root,drive}
+}
+
+for(const stage of ['search','metadata','expiry']){
+  test('folder '+stage+' rejects an expired grant before journal sync can be enabled',async t=>{
+    const pending=Promise.withResolvers()
+    const {root,drive}=mountFolder(t,(token,signal)=>createCloud(token,signal,async target=>{
+      if(stage!=='search'&&new URL(target).searchParams.has('q'))return Response.json({files:[folder]})
+      return pending.promise
+    }).photoFolderId(accountId),true)
+    await t.waitFor(()=>assert.ok(root.find('Get JPEG')))
+    assert.equal(root.find('Turn on journal sync').hidden,false)
+    if(stage==='expiry'){
+      drive.connection.expires=Date.now()-1
+      pending.resolve(Response.json(folder))
+    }else pending.resolve(new Response(null,{status:401}))
+    await new Promise(setImmediate)
+    assert.equal(drive.connection,null)
+    assert.equal(root.find('Turn on journal sync').hidden,true)
+    assert.ok(root.find('Connect Google Drive'))
+    assert.equal(root.find('Get JPEG'),undefined)
+    assert.equal(root.find('a'),undefined)
+  })
+}
+
+test('a late folder 401 cannot disconnect a new grant for the same account',async t=>{
+  const pending=Promise.withResolvers()
+  const {root,drive}=mountFolder(t,()=>pending.promise,true)
+  await t.waitFor(()=>assert.ok(root.find('Get JPEG')))
+  const renewed={...drive.connection,token:'renewed-token'}
+  drive.connection=renewed
+  pending.reject(new CloudError('AUTH_REQUIRED','Expired'))
+  await new Promise(setImmediate)
+  assert.equal(drive.connection,renewed)
+  assert.equal(root.find('Turn on journal sync').hidden,false)
+  assert.equal(root.find('a'),undefined)
+})
+
+test('refresh invalidates a verified link immediately and late results cannot cross accounts',async t=>{
+  let lookup=()=>reader([folder]).photoFolderId(accountId)
+  const {root,drive}=mountFolder(t,()=>lookup())
   await t.waitFor(()=>assert.ok(root.find('a')))
   const link=root.find('a')
   assert.equal(link.href,'https://drive.google.com/drive/folders/folder_A-1')
