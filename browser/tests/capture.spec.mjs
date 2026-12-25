@@ -180,7 +180,7 @@ test('adds a sample photo without moving the page or repeating the action', asyn
   await details.locator('> summary').dblclick({ delay: 40 });
   await expect(page).toHaveTitle('Hair Stills · Capture');
   if (await details.getAttribute('open') === null) await page.getByText('Add length or notes').click();
-  await expect(page.getByLabel('Date', { exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(page.getByLabel(/^Hair length/)).toBeInViewport({ ratio: 1 });
   await page.locator('summary', { hasText: 'Discard draft' }).dblclick({ delay: 40 });
   await expect(page).toHaveTitle('Hair Stills · Capture');
   await expect(page.getByRole('button', { name: 'Front, photo added' })).toBeAttached();
@@ -209,4 +209,42 @@ test('keeps keyboard focus on a photo action when the page is hidden and shown',
   await expect(page.locator('summary', { hasText: 'Discard draft' })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: 'Save check-in' })).toBeFocused();
+});
+
+test('dates an older photo beside it and keeps every action clear of the save bar', async ({ page }) => {
+  await createJournal(page);
+  await visit(page, 'Capture');
+  const examples = page.getByRole('img', { name: 'Front examples with long and short hair' });
+  await expect(examples.getByText('Example', { exact: true })).toHaveCount(2);
+  await importPhotos(page, [await syntheticPhoto(page)]);
+  await expect(page.getByAltText('Front photo')).toBeVisible();
+  await expect(page.getByText('Draft saved on this device.')).toBeVisible();
+
+  const date = page.getByLabel('Date', { exact: true });
+  const clear = async () => {
+    for (const target of [date, page.getByRole('button', { name: 'Delete photo' }),
+      page.locator('.capture-details > summary'), page.locator('summary', { hasText: 'Discard draft' })]) {
+      await expect(target).toBeInViewport({ ratio: 1 });
+      const box = await target.boundingBox();
+      const bar = await page.locator('.capture-footer').boundingBox();
+      expect(box.y + box.height).toBeLessThanOrEqual(bar.y + 1);
+    }
+  };
+  await clear();
+  await page.getByRole('button', { name: 'Front, photo added' }).click();
+  await clear();
+
+  await expect(page.getByText('Today. Change it for older photos.')).toBeVisible();
+  await date.fill('2026-01-15');
+  await expect(page.getByText('Today. Change it for older photos.')).toBeHidden();
+  await date.press('Enter');
+  await expect(page).toHaveTitle('Hair Stills · Capture');
+  await page.getByRole('button', { name: 'Save check-in' }).click();
+  await expect(page.locator('#records')).toContainText('Jan 15, 2026');
+
+  await page.locator('#records summary').first().click();
+  await page.getByRole('button', { name: /^Edit/ }).click();
+  await expect(date).toHaveValue('2026-01-15');
+  await page.getByRole('button', { name: 'Delete photo' }).click();
+  await expect(examples.getByText('Example', { exact: true }).first()).toBeVisible();
 });

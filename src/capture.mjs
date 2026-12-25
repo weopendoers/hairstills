@@ -429,7 +429,7 @@ export function mountCapture(root, ctx) {
   const detailsPanel = element("details", "", "capture-details")
   const detailsSummary = element("summary")
   const detailsLabel = element("span")
-  detailsSummary.innerHTML = '<svg class="hm-symbol" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4m8-4v4M8 14h1m3 0h1m3 0h1M8 17h1m3 0h1"/></svg>'
+  detailsSummary.innerHTML = '<svg class="hm-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM13 7l4 4"/></svg>'
   detailsSummary.append(detailsLabel)
   const detailsBody = element("div", "", "stack")
   detailsPanel.append(detailsSummary, detailsBody)
@@ -498,6 +498,12 @@ export function mountCapture(root, ctx) {
   const instruction = element("div", "", "capture-instruction")
   const examples = element("div", "", "capture-examples")
   examples.setAttribute("role", "img")
+  // These fictional pictures must never pass for the person's own photos.
+  examples.append(...["long", "short"].map(length => {
+    const example = element("div", "", "capture-example capture-example-" + length)
+    example.append(element("span", "Example"))
+    return example
+  }))
   instruction.append(examples, diagram, directionsText)
   const liveGuide = element("details", "", "capture-live-guide")
   const liveGuideSummary = element("summary")
@@ -674,12 +680,7 @@ export function mountCapture(root, ctx) {
   recovery.append(review, retake, remove, undo)
   const shotFeedback = element("div", "", "capture-shot-feedback")
   actions.append(openCamera, importPhoto)
-  shotPanel.append(angleSlot, instruction, preview, observationNotice,
-    actions, shotFeedback, restoreActions)
-  if (!ctx.demo) {
-    shotPanel.append(fileInput)
-    root.append(importDialog)
-  }
+  if (!ctx.demo) root.append(importDialog)
 
   root.append(viewfinder)
 
@@ -689,6 +690,15 @@ export function mountCapture(root, ctx) {
   date.min = "0001-01-01"
   date.max = "9999-12-31"
   date.value = draft.date
+  const dateHint = element("small", "Today. Change it for older photos.", "hint")
+  dateHint.id = "capture-date-hint"
+  date.setAttribute("aria-describedby", dateHint.id)
+  const dateRow = element("div", "", "capture-date")
+  dateRow.append(field("Date", date), dateHint)
+  // One date covers every photo, so it stays in view above them.
+  shotPanel.append(angleSlot, dateRow, instruction, preview, observationNotice,
+    actions, shotFeedback, restoreActions)
+  if (!ctx.demo) shotPanel.append(fileInput)
   const condition = selectOptions([
     ["unknown", "Not recorded"], ["dry", "Dry"], ["damp", "Damp"], ["wet", "Wet"]
   ])
@@ -715,7 +725,6 @@ export function mountCapture(root, ctx) {
   const notesField = field("Notes (optional)", notes)
   notesField.classList.add("capture-notes")
   detailsBody.append(
-    field("Date", date),
     field("Hair condition", condition),
     lengthField,
     notesField
@@ -1003,9 +1012,8 @@ export function mountCapture(root, ctx) {
       (observations === 1 ? " manual observation for a changed photo." : " manual observations for changed photos."))
     impact.textContent = warnings.join(" ")
     impact.hidden = !impact.textContent
-    const dateText = !date.validity.valid ? "Choose date" : date.value === today() ? "Today" :
-      new Date(date.value + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
-    detailsLabel.textContent = dateText + (hasDetails || original ? " · Edit details" : " · Add length or notes")
+    dateHint.hidden = Boolean(original) || date.value !== today()
+    detailsLabel.textContent = hasDetails || original ? "Edit details" : "Add length or notes"
     saveReview.disabled = save.disabled = saving || processing || !count
     saveReview.hidden = !count || !!returnToAI
     save.hidden = !count && !needsPhoto
@@ -1018,6 +1026,7 @@ export function mountCapture(root, ctx) {
     for (const panel of [detailsPanel, discard]) {
       for (const control of panel.querySelectorAll("button, input, select, textarea")) control.disabled = saving
     }
+    date.disabled = saving
     const busy = processing || saving
     retry.disabled = busy
     quality.disabled = busy
@@ -1742,6 +1751,10 @@ export function mountCapture(root, ctx) {
     return task
   }
 
+  function editingDetails() {
+    return document.activeElement === date || detailsPanel.contains(document.activeElement)
+  }
+
   function finishShot(shot) {
     if (selected === shot.view && draft.photos[shot.view]?.id === shot.id) {
       const following = nextUnfilledAngle()
@@ -1758,7 +1771,7 @@ export function mountCapture(root, ctx) {
       }
       refresh()
       if (cameraCapture) cameraCapture.focus({ preventScroll: true })
-      else if (!detailsPanel.contains(document.activeElement)) focusReview()
+      else if (!editingDetails()) focusReview()
     }
     const notice = shot.imported ?
       "Added to draft · " + shot.imported.map(name).join(", ") + "." :
@@ -1841,8 +1854,8 @@ export function mountCapture(root, ctx) {
             name(shot.view) + " photo is waiting to be saved."
           pendingShot = { ...shot, warning }
           shotStatus.textContent = warning
-          if (!detailsPanel.contains(document.activeElement)) retry.focus()
-        } else if (!detailsPanel.contains(document.activeElement)) (cameraCapture ?? importPhoto).focus()
+          if (!editingDetails()) retry.focus()
+        } else if (!editingDetails()) (cameraCapture ?? importPhoto).focus()
       }
     }
   }
@@ -1855,7 +1868,6 @@ export function mountCapture(root, ctx) {
   }
 
   function validateDate() {
-    if (!date.validity.valid) detailsPanel.open = true
     return date.reportValidity()
   }
 
@@ -2012,7 +2024,7 @@ export function mountCapture(root, ctx) {
       }
     }, 350)
   }, listenerOptions)
-  detailsPanel.addEventListener("keydown", event => {
+  form.addEventListener("keydown", event => {
     // Enter in a field must not save the check-in before its warnings are read.
     if (event.key === "Enter" && event.target.tagName === "INPUT") event.preventDefault()
   }, listenerOptions)

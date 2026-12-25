@@ -101,6 +101,7 @@ function fixture(context, initial = emptyJournal(), demo = false, options = {}) 
     details: root.querySelectorAll("details").find(node => node.className === "capture-details"),
     detailsLabel: () => root.querySelectorAll("details").find(node => node.className === "capture-details")
       .firstElementChild.querySelector("span").textContent,
+    date: () => root.querySelectorAll("input").find(node => node.type === "date").value,
     leave: options => beforeLeave(options),
     enterNotes(value) {
       const notes = root.querySelector("textarea")
@@ -602,7 +603,10 @@ test("one shot reveals the primary save action without opening optional settings
   assert.match(app.button("Try camera").className, /primary/)
   assert.equal(details, app.details)
   assert.equal(Boolean(details.open), false)
-  assert.equal(app.detailsLabel(), "Today · Add length or notes")
+  assert.equal(app.detailsLabel(), "Add length or notes")
+  assert.ok(shot.querySelectorAll("input").some(input => input.type === "date"))
+  assert.equal(details.querySelectorAll("input").some(input => input.type === "date"), false)
+  assert.deepEqual(shot.querySelectorAll("span").filter(node => node.textContent === "Example").length, 2)
   assert.ok(details.contains(app.button("Save & review with AI")))
   const save = app.button("Save check-in")
   assert.ok(footer.querySelectorAll("button").includes(save))
@@ -1278,13 +1282,13 @@ test("every readable file needs a decision and the exact date needs confirmation
   app.updates[1].commit()
   await tick()
   assert.equal(app.journal().draft.date, "2024-02-29")
-  assert.match(app.detailsLabel(), /^Feb 29, 2024 · /)
+  assert.equal(app.date(), "2024-02-29")
   assert.ok(app.journal().draft.photos.crown && app.journal().draft.photos.back)
   app.button("Undo import").click()
   app.updates[2].commit()
   await tick()
   assert.deepEqual(app.journal().draft, journal.draft)
-  assert.match(app.detailsLabel(), /^Apr 12, 2026 · /)
+  assert.equal(app.date(), "2026-04-12")
 })
 
 test("renamed identical files warn even when their JPEGs differ and both choices are saved", async context => {
@@ -1365,7 +1369,8 @@ test("cancel leaves the saved check-in untouched and undo preserves a later manu
     if (cancel) {
       dialog.dispatchEvent(new Event("cancel", { cancelable: true }))
       assert.equal(app.updates.length, 0)
-      assert.equal(app.detailsLabel(), "Apr 12, 2026 · Edit details")
+      assert.equal(app.detailsLabel(), "Edit details")
+      assert.equal(app.date(), "2026-04-12")
       assert.equal(app.journal().draft, null)
     } else {
       app.button("Add to draft").click()
@@ -1920,7 +1925,8 @@ test("invalid details entered while notes save keep Capture open until corrected
       field.dispatchEvent(new Event("input"))
       app.updates[0].commit()
       assert.equal(await leaving, false)
-      assert.equal(app.details.open, true)
+      // The date is always in view. The length needs its section open.
+      assert.equal(Boolean(app.details.open), type === "number")
       assert.equal(app.document.focused, field)
       assert.equal(app.journal().draft.notes, "Keep these notes")
       assert.equal(app.journal().draft.observations[0].value, 13)
