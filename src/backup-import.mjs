@@ -1,3 +1,6 @@
+import { eventDate, eventNote } from './event-date.mjs'
+import { EVENT_NAMES } from './insights-data.mjs'
+import { dateText } from './trends.mjs'
 import { readingFields } from './portability.mjs'
 import { previewBackup } from './backup-import-plan.mjs'
 
@@ -133,7 +136,7 @@ function renderPlan(panel, plan, save, urls, signal) {
     for (const entry of session.observations ?? []) {
       details.append(element('p', [plan.labels[entry.view], reading(entry)].filter(Boolean).join(' · ')))
     }
-    for (const event of session.events ?? []) details.append(element('p', event.type + ' · ' + event.note))
+    for (const event of session.events ?? []) details.append(element('p', [EVENT_NAMES[event.type], dateText(eventDate(event, session)), eventNote(event)].filter(Boolean).join(' · ')))
     showPhotos(details, session, plan.evidence, urls, signal)
   }
   if (reports.length) panel.append(element('h3', 'Saved reviews'))

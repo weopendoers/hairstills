@@ -1,4 +1,5 @@
 import { AREAS, STANDARD_VIEWS, VIEWS, archiveRetakes, labels, newestFirst, today, uid } from "./shared.mjs"
+import { EVENT_FIRST_DAY, EVENT_NOTE_LIMIT, eventDate, eventFor, eventNote, fitsNote, hasOwnDate, savedEvent } from "./event-date.mjs"
 import { METRICS, METRIC_BY_ID, validObservationValue } from "./metrics.mjs"
 import { MIN_CAPTURE_EDGE, angleNames, captureQualityHint } from "./capture-guidance.mjs"
 import { openLens, rememberLens, lensError, permissionDenied, stopTracks } from "./capture-lens.mjs"
@@ -12,7 +13,7 @@ const SELF_REPORTS = METRICS.filter(metric => metric.source === "self")
 const LENGTH_METRIC = "32"
 // Ask about a likely typo without refusing a true measurement.
 const UNLIKELY_LENGTH = 200
-const EVENT_TYPES = [["cut", "Haircut"], ["color", "Color"], ["routine", "Routine change"], ["other", "Other"]]
+const EVENT_TYPES = [["cut", "Haircut"], ["color", "Color change"], ["routine", "Routine change"], ["other", "Other event"]]
 export const PHOTO_QUALITY = {
   compact: { label: "Compact", edge: 1600, jpeg: 0.86 },
   balanced: { label: "Balanced", edge: 2560, jpeg: 0.9 },
@@ -750,8 +751,10 @@ export function mountCapture(root, ctx) {
     renderEvents(index)
   })
   eventEditor.append(element("summary", "Changes and events (optional)"), eventList, field("Add event", addEvent))
+  let eventFields = []
   function renderEvents(focusIndex) {
     eventList.replaceChildren()
+    eventFields = []
     const entries = draft.events ?? []
     entries.forEach((entry, index) => {
       const row = element("div", "", "capture-event")
@@ -759,14 +762,29 @@ export function mountCapture(root, ctx) {
       type.value = entry.type
       const note = element("input")
       note.type = "text"
-      note.value = entry.note
+      note.value = eventNote(entry)
       note.maxLength = 200
-      const update = (key, value) => {
-        draft.events = draft.events.map((item, at) => at === index ? { ...item, [key]: value } : item)
-        updateDraft({ delayed: key === "note" })
+      const day = element("input")
+      day.type = "date"
+      day.value = eventDate(entry, draft)
+      // The year 2026 passes through 0002 and 0020 while it is typed.
+      day.min = [EVENT_FIRST_DAY, day.value, draft.date].sort()[0]
+      day.max = draft.date > today() ? draft.date : today()
+      day.required = true
+      const update = delayed => {
+        note.setCustomValidity(!day.value || fitsNote(note.value, day.value, draft) ? "" :
+          "Shorten the note to " + EVENT_NOTE_LIMIT + " characters to use this event date.")
+        // A message now would interrupt someone typing a date. Saving checks again.
+        if (!day.validity.valid || !note.validity.valid) return
+        const next = savedEvent({ type: type.value, note: note.value, date: day.value }, draft)
+        draft.events = draft.events.map((item, at) => at === index ? next : item)
+        updateDraft({ delayed })
       }
-      type.addEventListener("change", () => update("type", type.value))
-      note.addEventListener("input", () => update("note", note.value))
+      type.addEventListener("change", () => update())
+      day.addEventListener("change", () => update())
+      note.addEventListener("input", () => { update(true); note.reportValidity() })
+      day.addEventListener("blur", () => { if (!note.validity.valid) note.reportValidity() })
+      eventFields.push({ day, note })
       const removeEvent = button("Remove event", () => {
         draft.events = draft.events.filter((_item, at) => at !== index)
         if (!draft.events.length) delete draft.events
@@ -774,9 +792,9 @@ export function mountCapture(root, ctx) {
         renderEvents()
         addEvent.focus()
       }, "quiet")
-      row.append(field("Event type", type), field("Event note (optional)", note), removeEvent)
+      row.append(field("Event type", type), field("Event date", day), field("Event note (optional)", note), removeEvent)
       eventList.append(row)
-      if (focusIndex === index) note.focus()
+      if (focusIndex === index) day.focus()
     })
   }
   detailsBody.append(optional, eventEditor)
@@ -1866,6 +1884,12 @@ export function mountCapture(root, ctx) {
       length.reportValidity()
       return false
     }
+    const invalid = eventFields.flatMap(({ day, note }) => [day, note]).find(input => !input.validity.valid)
+    if (invalid) {
+      detailsPanel.open = eventEditor.open = true
+      invalid.reportValidity()
+      return false
+    }
     return true
   }
 
@@ -1879,6 +1903,7 @@ export function mountCapture(root, ctx) {
     blockedControls()
     draftMessage(original ? "Saving changes…" : "Saving check-in…")
     const snapshot = copySession(draft)
+    if (snapshot.events) snapshot.events = snapshot.events.map(event => eventFor(event, snapshot))
     const changes = preferenceSnapshot()
     try {
       await ctx.update(nextJournal => commitCapture(nextJournal, snapshot, original, changes))
@@ -1985,6 +2010,12 @@ export function mountCapture(root, ctx) {
       return
     }
     draft.date = date.value
+    // Events without their own date follow the check-in.
+    eventFields.forEach(({ day }, index) => {
+      if (draft.date > day.max) day.max = draft.date
+      if (draft.date < day.min) day.min = draft.date
+      if (!hasOwnDate(draft.events[index])) day.value = draft.date
+    })
     if (cameraSource) showReference()
     updateDraft({ delayed: event.type === "input" })
   }

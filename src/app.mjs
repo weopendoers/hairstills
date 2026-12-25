@@ -30,6 +30,8 @@ import {mountDrive} from './drive.mjs'
 import {createJournalSync,mountGoogleStart,mountSync} from './sync.mjs'
 import {showGallery} from './journal-gallery.mjs'
 import {EVENT_NAMES} from './insights-data.mjs'
+import {eventDate,eventNote} from './event-date.mjs'
+import {dateText} from './trends.mjs'
 import {selectionSource,openSelection} from './compare-selection.mjs'
 import {mountOverview,filterCheckIns} from './overview.mjs'
 import {mountInsights} from './insights.mjs'
@@ -1046,8 +1048,11 @@ function mountJournal(root,ctx){
     const compareLabel=reference&&'Compare with '+(reference===baseline?'baseline':titles.get(reference.id))
     const title=esc(titles.get(s.id))
     const receipt=savedId===s.id?'<span class="hm-tag" role="status">'+(ctx.demo?'Sample saved':'Saved in this browser')+'</span>':''
-    const events=(s.events??[]).map(event=>'<p class="hm-event"><strong>'+esc(EVENT_NAMES[event.type])+'</strong>'+
-      (event.note?'<span class="hm-text">'+esc(event.note)+'</span>':'')+'</p>').join('')
+    const events=(s.events??[]).map(event=>{
+      const day=eventDate(event,s),note=eventNote(event)
+      return '<p class="hm-event"><strong>'+esc(EVENT_NAMES[event.type]+(day===s.date?'':' · '+dateText(day)))+'</strong>'+
+        (note?'<span class="hm-text">'+esc(note)+'</span>':'')+'</p>'
+    }).join('')
     const length=s.observations?.find(item=>item.metric==='32'&&item.view==='')?.value
     const facts=[length===undefined?'':length+' cm long',
       s.condition==='unknown'?'':s.condition[0].toUpperCase()+s.condition.slice(1)+' hair'].filter(Boolean).join(' · ')
@@ -1086,13 +1091,20 @@ function mountJournal(root,ctx){
       originId=s.id
       ctx.go('compare',{sessionIds:[other.id,s.id]})
     }
+    function eventsAfterDelete(){
+      const name=event=>'<strong>'+esc(EVENT_NAMES[event.type]+' ('+dateText(eventDate(event,s))+')')+'</strong>'
+      const kept=j.sessions.length>1?(s.events??[]).filter(event=>eventDate(event,s)!==s.date):[]
+      const lost=(s.events??[]).filter(event=>!kept.includes(event))
+      return (lost.length?'<p>This also deletes '+lost.map(name).join(', ')+'.</p>':'')+
+        (kept.length?'<p>'+kept.map(name).join(', ')+(kept.length>1?' stay':' stays')+' in your journal.</p>':'')
+    }
     const actions={
       compare:()=>compare(reference),
       prior:()=>compare(prior),
       ai:()=>{originId=s.id;openSelection(ctx,source,'ai',[s],Object.keys(s.photos))},
       edit:()=>resume&&s.id!==j.draft.id?notify('Finish or discard your current draft before editing another date.'):ctx.go('capture',{editId:s.id}),
       pin:()=>change(next=>{next.prefs.baseline=pinned?null:s.id},pinned?'Baseline removed.':'Baseline set.',s.id),
-      remove:()=>message('Delete this check-in?','<p>This removes the photos, earlier versions, notes and linked reviews for <strong>'+title+'</strong>.'+(j.draft?.id===s.id?' This also deletes your unfinished edits to this check-in.':'')+' If journal sync is enabled, the deletion syncs to your other devices.</p><p>Older Drive versions, exported photos and downloaded backups can still contain this check-in. This cannot be undone in the journal.</p>','Delete',()=>change(next=>removeSession(next,s.id),'Check-in deleted.'))
+      remove:()=>message('Delete this check-in?','<p>This removes the photos, earlier versions, notes and linked reviews for <strong>'+title+'</strong>.'+(j.draft?.id===s.id?' This also deletes your unfinished edits to this check-in.':'')+' If journal sync is enabled, the deletion syncs to your other devices.</p>'+eventsAfterDelete()+'<p>Older Drive versions, exported photos and downloaded backups can still contain this check-in. This cannot be undone in the journal.</p>','Delete',()=>change(next=>removeSession(next,s.id),'Check-in deleted.'))
     }
     el.querySelectorAll('[data-action]').forEach(b=>b.onclick=actions[b.dataset.action])
     byId('records').append(el)

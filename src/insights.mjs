@@ -1,4 +1,5 @@
 import { METRICS, METRIC_BY_ID, validObservationValue, ratingViews, measuredPercent, validMeasure, GRID_FEATURE, DISTANCE_FEATURE } from './metrics.mjs'
+import { EVENT_FIRST_DAY, EVENT_NOTE_LIMIT, fitsNote, nearestCheckIn, savedEvent } from './event-date.mjs'
 import { evidenceJournal } from './compare.mjs'
 import { openSelection, selectionSource } from './compare-selection.mjs'
 import { today, removeHistoryPhoto, uid } from './shared.mjs'
@@ -33,7 +34,7 @@ const clarificationLabel = entry => 'Hair condition clarified for this review ·
 const hasReport = ({ reports }, { photos }) => reports.some(({ photoIds }) =>
   Object.values(photos).some(({ id }) => photoIds.includes(id)))
 const hairChoices = [['unknown', 'Not recorded'], ['dry', 'Dry'], ['damp', 'Damp'], ['wet', 'Wet']]
-const sameEvent = (a, b) => a?.type === b?.type && a?.note === b?.note
+const sameEvent = (saved, event) => saved?.type === event.type && saved.note === event.stored
 
 function details(title, ...children) {
   const el = node('details', undefined, 'panel hm-insights-disclosure')
@@ -111,7 +112,7 @@ export function mountInsights(root, ctx) {
 
   function periodFor(step) {
     if (months) return periodAt({ months, max, anchor, ...custom }, step)
-    const first = data.sessions[0]?.date ?? max
+    const first = [data.sessions[0]?.date ?? max, data.events[0]?.date ?? max].sort()[0]
     const last = data.sessions.at(-1)?.date ?? max
     return { start: first, end: last > max ? last : max }
   }
@@ -756,14 +757,16 @@ export function mountInsights(root, ctx) {
     }
   }
 
-  function editEvent(existing, preferredType = '', monthSessions) {
-    const eligible = monthSessions ?? range.sessions
-    const focus = monthSessions ? 'month' : 'context-events'
-    if (!eligible.length) return
+  // An event keeps its real date. The nearest check-in only carries it.
+  function editEvent(existing, preferredType = '', month) {
+    const focus = month ? 'month' : 'context-events'
+    if (!data.sessions.length) return
     const content = node('form', undefined, 'stack')
-    const date = selectField('Check-in', [...eligible].reverse().map(session => [session.id, sessionName(session)]),
-      existing?.session.id ?? eligible.at(-1).id)
-    date.select.disabled = !!existing
+    const date = node('input')
+    Object.assign(date, { type: 'date', max, min: [EVENT_FIRST_DAY, existing?.date ?? max].sort()[0], required: true,
+      value: existing?.date ?? (month && !max.startsWith(month) ? data.sessions.findLast(session => session.date.startsWith(month))?.date ?? month + '-01' : max) })
+    const dateField = node('label', undefined, 'hm-insights-field')
+    dateField.append(node('span', 'Date'), date)
     const type = selectField('Event', Object.entries(EVENT_NAMES), existing?.type ?? preferredType, 'Choose an event')
     type.select.required = true
     const note = node('textarea')
@@ -776,35 +779,59 @@ export function mountInsights(root, ctx) {
     const actions = node('div', undefined, 'row')
     actions.append(submit)
     if (existing) actions.append(button('Remove event', () => confirm('Remove this event?',
-      'This removes the event and its note from the check-in.', 'Remove event',
+      EVENT_NAMES[existing.type] + ' on ' + dateText(existing.date) + (existing.note ? ' and its note' : '') + ' will be removed.', 'Remove event',
       onError => save(changeEvent(null), 'Event removed.', focus, onError)), 'danger'))
-    content.append(control(date), control(type), noteField, error, actions)
+    content.append(dateField, node('p', 'Use the day it happened. No photo is needed for that day.', 'hint'),
+      control(type), noteField, error, actions)
 
-    function changeEvent(event) {
-      const snapshot = data.sessions.find(item => item.id === date.select.value)
+    const carrier = day => existing?.date === day ? existing.session : nearestCheckIn(data.sessions, day)
+
+    function changeEvent(value) {
+      const target = value && carrier(value.date)
       return next => {
-        const session = next.sessions.find(({ id }) => id === snapshot.id)
-        if (!session || session.date !== snapshot.date) throw Error('Check-in changed.')
-        const draft = next.draft?.id === session.id ? next.draft : null
-        if (existing && !sameEvent(session.events?.[existing.index], existing)) throw Error('Event changed.')
-        if (draft && (draft.date !== session.date || existing && !sameEvent(draft.events?.[existing.index], existing))) throw openCaptureConflict()
-        for (const checkIn of draft ? [session, draft] : [session]) {
-          checkIn.events ??= []
-          if (!existing) checkIn.events.push(event)
-          else if (event) checkIn.events.splice(existing.index, 1, event)
-          else checkIn.events.splice(existing.index, 1)
+        const copies = snapshot => {
+          const session = next.sessions.find(({ id }) => id === snapshot.id)
+          if (!session || session.date !== snapshot.date) throw Error('Check-in changed.')
+          const draft = next.draft?.id === session.id ? next.draft : null
+          if (draft && draft.date !== session.date) throw openCaptureConflict()
+          return draft ? [session, draft] : [session]
         }
+        const from = existing ? copies(existing.session) : []
+        const to = target ? copies(target) : []
+        from.forEach((checkIn, index) => {
+          if (sameEvent(checkIn.events?.[existing.index], existing)) return
+          throw index ? openCaptureConflict() : Error('Event changed.')
+        })
+        const stays = existing && target?.id === existing.session.id
+        for (const checkIn of from) checkIn.events.splice(existing.index, 1, ...(stays ? [savedEvent(value, target)] : []))
+        if (!stays) for (const checkIn of to) (checkIn.events ??= []).push(savedEvent(value, target))
       }
     }
 
     content.addEventListener('submit', async event => {
       event.preventDefault()
       if (!Object.hasOwn(EVENT_NAMES, type.select.value)) return
-      submit.disabled = type.select.disabled = date.select.disabled = note.disabled = true
-      const value = { type: type.select.value, note: note.value.trim() }
-      await save(changeEvent(value), 'Event saved.', focus, text => { error.textContent = text })
-      submit.disabled = type.select.disabled = note.disabled = false
-      date.select.disabled = !!existing
+      const value = { type: type.select.value, note: note.value.trim(), date: date.value }
+      if (!value.date || value.date > max) {
+        error.textContent = 'Choose the day it happened, up to ' + dateText(max) + '.'
+        return
+      }
+      if (!fitsNote(value.note, value.date, carrier(value.date))) {
+        error.textContent = 'Shorten the note to ' + EVENT_NOTE_LIMIT + ' characters to use this date.'
+        return
+      }
+      const fields = [submit, type.select, date, note]
+      for (const field of fields) field.disabled = true
+      await save(changeEvent(value), EVENT_NAMES[value.type] + ' saved for ' + dateText(value.date) + '.', () => {
+        // Never save an event out of sight.
+        if (month) reviewMonth = value.date.slice(0, 7)
+        else if (value.date < start || value.date > end) {
+          months = steps = 0
+          anchor = undefined
+        }
+        return focus
+      }, text => { error.textContent = text })
+      for (const field of fields) field.disabled = false
     })
     popup(existing ? 'Edit event' : 'Add event', content)
   }
@@ -816,12 +843,12 @@ export function mountInsights(root, ctx) {
     const routines = range.events.filter(event => event.type === 'routine')
     if (routine && !routines.length) {
       section.append(node('p', 'Add a routine event to mark a point between two matching check-ins.'))
-      if (range.sessions.length) section.append(button('Add routine event', () => editEvent(null, 'routine')))
+      if (data.sessions.length) section.append(button('Add routine event', () => editEvent(null, 'routine')))
       return section
     }
 
     const eventField = routine ? selectField('Routine event', routines.map((event, i) =>
-      [String(i), sessionName(event.session) + (event.note ? ' · ' + event.note : '')]), '', 'Choose an event') : null
+      [String(i), dateText(event.date) + (event.note ? ' · ' + event.note : '')]), '', 'Choose an event') : null
     const metrics = routine ? METRICS.filter(item => item.source === 'photo')
       : matchingTopics(metric).map(id => METRIC_BY_ID[id]).filter(item => metricApplies(item, fixedView))
     if (!metrics.length) {
@@ -861,7 +888,7 @@ export function mountInsights(root, ctx) {
       const candidates = range.sessions.filter(session => session.photos[selected] && (!routine || event))
       for (const [field, isEarlier] of [[before, true], [after, false]]) {
         const dates = candidates.filter(session => !event ||
-          (isEarlier ? session.date < event.session.date : session.date > event.session.date))
+          (isEarlier ? session.date < event.date : session.date > event.date))
         const previous = initialSelection && latestPair?.metric === topicId
           ? latestPair.frames[isEarlier ? 0 : 1]?.sessionId : field.select.value
         const available = dates.map(session => [session.id, sessionName(session)])
@@ -921,7 +948,7 @@ export function mountInsights(root, ctx) {
       }
       if (!manual && !estimates.length && comparable) result.append(node('p', 'These photos have no saved assessment for this topic.', 'hint'))
       if (context.length) result.append(node('p', 'Events in this interval · ' +
-        context.map(event => EVENT_NAMES[event.type] + ' (' + dateText(event.session.date) + ')').join(', '), 'hint'))
+        context.map(event => EVENT_NAMES[event.type] + ' (' + dateText(event.date) + ')').join(', '), 'hint'))
       if (routine) result.append(node('p', 'Other changes may have happened in the same interval. The photos alone cannot establish a cause.', 'hint'))
       const actions = node('div', undefined, 'row')
       actions.append(button('Compare source photos', () => showEvidence(frames, 'Source photos')),
@@ -1165,7 +1192,7 @@ export function mountInsights(root, ctx) {
     section.classList.add('hm-insights-month')
     section.firstChild.dataset.insightsFocus = 'monthly-review'
     const header = node('div', undefined, 'hm-insights-heading')
-    const available = [...new Set(data.sessions.map(session => session.date.slice(0, 7)))].reverse()
+    const available = [...new Set([...data.sessions, ...data.events].map(({ date }) => date.slice(0, 7)))].sort().reverse()
     if (!available.includes(reviewMonth)) reviewMonth = available[0]
     const picker = selectField('Month', available.map(key =>
       [key, monthFormat.format(new Date(key + '-01T00:00:00Z'))]), reviewMonth)
@@ -1185,16 +1212,16 @@ export function mountInsights(root, ctx) {
   function renderMonth(section) {
     const { sessions, days, angles, photoCount, events, entries, changes } = monthlyReview(data, reviewMonth)
     const views = [...angles.keys()]
-    const summary = [countLabel(sessions.length, 'check-in'), countLabel(days, 'day'),
-      countLabel(photoCount, 'photo'), countLabel(events.length, 'event')]
+    const summary = [...(sessions.length ? [countLabel(sessions.length, 'check-in'), countLabel(days, 'day'),
+      countLabel(photoCount, 'photo')] : []), countLabel(events.length, 'event')]
     const activity = node('p', summary.join(' · '))
     activity.setAttribute('role', 'status')
     section.replaceChildren(activity)
     if (days === 1) section.append(node('p', 'One date recorded. A trend needs photos or entries from different dates.', 'hint'))
     const actions = node('div', undefined, 'row')
-    actions.append(button(sessions.length > 1 ? 'Compare month' : 'View photos',
-      () => openSelection(ctx, rendered, 'compare', sessions, views)),
-      button('Add event', () => editEvent(null, '', sessions)))
+    if (sessions.length) actions.append(button(sessions.length > 1 ? 'Compare month' : 'View photos',
+      () => openSelection(ctx, rendered, 'compare', sessions, views)))
+    actions.append(button('Add event', () => editEvent(null, '', reviewMonth)))
     section.append(actions)
 
     const sources = details('Check-ins and angles')
@@ -1209,7 +1236,7 @@ export function mountInsights(root, ctx) {
     sources.append(heading('Check-ins with each angle', 'h3'), list(views.map(id =>
       button(viewName(id) + ' · ' + angles.get(id) + ' of ' + sessions.length,
         () => openSelection(ctx, rendered, 'compare', sessions, [id]), 'hm-insights-link'))))
-    section.append(sources)
+    if (sessions.length) section.append(sources)
 
     if (events.length) {
       const context = details('Events · ' + [...new Set(events.map(event => EVENT_NAMES[event.type]))].join(', '))
@@ -1217,10 +1244,11 @@ export function mountInsights(root, ctx) {
       context.append(list(events.toReversed().map(event => {
         const row = node('div', undefined, 'hm-insights-heading')
         const selected = event.session
-        const edit = button('', () => editEvent(event, '', sessions), 'hm-insights-link')
-        edit.append(node('strong', EVENT_NAMES[event.type] + ' · ' + sessionName(selected)))
+        const edit = button('', () => editEvent(event, '', reviewMonth), 'hm-insights-link')
+        edit.append(node('strong', EVENT_NAMES[event.type] + ' · ' + dateText(event.date)))
         if (event.note) edit.append(node('small', event.note))
-        row.append(edit, button('View photos', () =>
+        row.append(edit)
+        if (event.date === selected.date) row.append(button('View photos', () =>
           openSelection(ctx, rendered, 'compare', [selected], Object.keys(selected.photos))))
         return row
       })))
@@ -1256,8 +1284,8 @@ export function mountInsights(root, ctx) {
     render('range-' + span)
   }
 
-  const hasOlder = () => data.sessions.some(({ date }) => date < start)
-  const hasNewer = () => steps > 0 || data.sessions.some(({ date }) => date > end)
+  const hasOlder = () => [...data.sessions, ...data.events].some(({ date }) => date < start)
+  const hasNewer = () => steps > 0 || [...data.sessions, ...data.events].some(({ date }) => date > end)
   function shift(amount) {
     if (!months || !(amount > 0 ? hasOlder() : hasNewer())) return
     detailGroup = undefined
@@ -1326,7 +1354,8 @@ export function mountInsights(root, ctx) {
   function firstSteps(pending) {
     const section = node('section', undefined, 'panel tr-first')
     section.append(heading('See how your hair changes'),
-      node('p', 'Your charts start with your first photo. Add one from the same angle every few weeks.'))
+      node('p', 'Your charts start with your first photo. Add one from the same angle every few weeks.'),
+      node('p', 'After that, you can add haircuts, new products and other events on their real dates, even without a photo that day.', 'hint'))
     const actions = node('div', undefined, 'row')
     if (!pending) actions.append(button(journal.draft ? 'Resume check-in' : 'Add a photo', () => ctx.go('capture'), 'primary'))
     actions.append(button(pending ? 'Add another reading' : 'Note today’s length', () =>
@@ -1369,13 +1398,12 @@ export function mountInsights(root, ctx) {
     reports.firstChild.dataset.insightsFocus = 'saved-reviews'
     if (range.events.length) events.append(list([...range.events].reverse().map(event => {
       const link = button('', () => editEvent(event), 'hm-insights-link')
-      link.append(node('strong', EVENT_NAMES[event.type] + ' · ' + sessionName(event.session)))
+      link.append(node('strong', EVENT_NAMES[event.type] + ' · ' + dateText(event.date)))
       if (event.note) link.append(node('small', event.note))
       return link
     })))
     else events.append(node('p', 'No events in this date range.'))
-    events.append(range.sessions.length ? button('Add event', () => editEvent(null))
-      : button('Show all dates', () => setDates(0)))
+    events.append(button('Add event', () => editEvent(null)))
     if (data.reports.length) reports.append(list(data.reports.map(report => {
       const link = button('', () => showReport(report), 'hm-insights-link')
       link.append(node('strong', 'Review saved ' + createdLabel(report.created)),

@@ -197,3 +197,95 @@ test('Part width can be rated on a Top photo, and reopens after a lock', async (
   await visit(page, 'Trends');
   await expect(page.locator('main')).toContainText('Narrow scalp line');
 });
+
+test('an event keeps the day it happened on the chart, in the journal and in Capture', async ({ page }) => {
+  await createJournal(page);
+  const dates = await page.evaluate(() => [40, 20].map(days => {
+    const date = new Date(Date.now() - days * 86400000);
+    const iso = [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-');
+    return { iso, text: new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' }).format(date) };
+  }));
+  await visit(page, 'Capture');
+  await importPhotos(page, [await syntheticPhoto(page, { hue: 40 })]);
+  const details = page.locator('details', { has: page.getByLabel('Date', { exact: true }) }).locator('summary').first();
+  await details.click();
+  await page.getByLabel('Date', { exact: true }).fill(dates[0].iso);
+  await page.getByRole('button', { name: 'Save check-in' }).click();
+  await expect(page).toHaveTitle('Hair Stills · Journal');
+  await saveCheckIn(page, 200);
+
+  await visit(page, 'Trends');
+  await page.getByRole('button', { name: 'Add a reading · Hair length' }).click();
+  await page.getByLabel('Length in centimeters').fill('9');
+  await page.getByRole('button', { name: 'Save reading' }).click();
+  await page.getByText('Haircuts and other events', { exact: true }).click();
+  await page.locator('details', { hasText: 'Haircuts and other events' }).getByRole('button', { name: 'Add event' }).click();
+  await page.getByLabel('Date', { exact: true }).fill(dates[1].iso);
+  await page.getByRole('dialog').getByRole('combobox').selectOption('routine');
+  await page.getByLabel('Note (optional)').fill('New shampoo');
+  await page.getByRole('button', { name: 'Save event' }).click();
+  await expect(page.getByRole('button', { name: 'Routine change · ' + dates[1].text })).toBeVisible();
+  const length = card(page, 'Hair length');
+  await expect(length.locator('.tr-event-line')).toHaveCount(1);
+  await expect(length.locator('.tr-mark')).toHaveCount(0);
+  await expect(length.getByText(/: routine change$/)).toBeVisible();
+  await length.scrollIntoViewIfNeeded();
+  await noOverflow(page);
+
+  // Another day gets its own line. It is removed again before the rest of the test.
+  const events = page.locator('details', { hasText: 'Haircuts and other events' });
+  const later = await page.evaluate(() => { const date = new Date(Date.now() - 5 * 86400000); return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-'); });
+  await events.getByRole('button', { name: 'Add event' }).click();
+  await page.getByLabel('Date', { exact: true }).fill(later);
+  await page.getByRole('dialog').getByRole('combobox').selectOption('cut');
+  await page.getByRole('button', { name: 'Save event' }).click();
+  await expect(length.locator('.tr-event-line')).toHaveCount(2);
+  const [left, right] = await length.locator('.tr-event-line').evaluateAll(lines => lines.map(line => line.getBoundingClientRect().left));
+  expect(right - left).toBeGreaterThan(7);
+  await events.getByRole('button', { name: /^Haircut · / }).click();
+  await page.getByRole('button', { name: 'Remove event' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove event' }).last().click();
+  await expect(length.locator('.tr-event-line')).toHaveCount(1);
+
+  await visit(page, 'Journal');
+  await expect(page.locator('.hm-event')).toHaveText('Routine change · ' + dates[1].text + 'New shampoo');
+
+  // A corrected check-in date leaves the event where it was.
+  await page.getByLabel(/^Check-in options/).last().click();
+  await page.locator('details[open]').getByRole('button', { name: 'Edit', exact: true }).click();
+  if (!await page.getByLabel('Date', { exact: true }).isVisible()) await details.click();
+  await expect(page.getByLabel('Event date')).toHaveValue(dates[1].iso);
+  await expect(page.getByLabel('Event note (optional)')).toHaveValue('New shampoo');
+  // Typing a date digit by digit, including a day that starts with 0, keeps every digit.
+  const typeDate = async text => {
+    await page.getByLabel('Event date').focus();
+    await page.getByLabel('Event date').press('ArrowLeft');
+    await page.getByLabel('Event date').press('ArrowLeft');
+    await page.keyboard.type(text, { delay: 30 });
+  };
+  const [year, month, day] = dates[1].iso.split('-');
+  await typeDate('06012025');
+  await expect(page.getByLabel('Event date')).toHaveValue('2025-06-01');
+  // A year that is out of range is refused instead of saved.
+  await typeDate('06010026');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page).toHaveTitle('Hair Stills · Capture');
+  await typeDate(month + day + year);
+  await expect(page.getByLabel('Event date')).toHaveValue(dates[1].iso);
+  await page.getByLabel('Date', { exact: true }).fill(dates[1].iso.slice(0, 4) - 1 + '-01-05');
+  await expect(page.getByLabel('Event date')).toHaveValue(dates[1].iso);
+  await noOverflow(page);
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.locator('.hm-event')).toHaveText('Routine change · ' + dates[1].text + 'New shampoo');
+
+  // Deleting that check-in says what happens to its events, and the dated one stays.
+  await page.getByLabel(/^Check-in options/).last().click();
+  await page.locator('details[open]').getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(page.getByText('Routine change (' + dates[1].text + ') stays in your journal.')).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(page.getByLabel(/^Check-in options/)).toHaveCount(1);
+  await expect(page.locator('.hm-event')).toHaveText('Routine change · ' + dates[1].text + 'New shampoo');
+  await page.getByLabel(/^Check-in options/).click();
+  await page.locator('details[open]').getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(page.getByText('This also deletes Routine change (' + dates[1].text + ').')).toBeVisible();
+});

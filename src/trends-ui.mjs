@@ -200,13 +200,37 @@ function graph(series, range, actions, others) {
   // Up to nine check-ins fit side by side on a phone, so nothing hides off screen.
   if (slots.length <= 9) plot.classList.add('tr-fit')
   const crossesYears = range.sessions[0]?.date.slice(0, 4) !== range.sessions.at(-1)?.date.slice(0, 4)
-  const eventSessions = new Set(range.events.map(event => event.session.id))
+  // Each event day without a check-in gets its own line between its neighbors.
+  const eventSessions = new Set()
+  const eventsBefore = new Map()
+  const eventsAfter = new Set()
+  if (!paired) for (const { date, session } of range.events) {
+    const sameDate = session.date === date && slots.some(([{ id }]) => id === session.id) ? session
+      : range.sessions.find(item => item.date === date)
+    const next = range.sessions.find(item => item.date > date)
+    if (sameDate) eventSessions.add(sameDate.id)
+    else if (next) eventsBefore.set(next.id, (eventsBefore.get(next.id) ?? new Set()).add(date))
+    else eventsAfter.add(date)
+  }
   const sameDay = new Map()
   let ordinal = 1
   range.sessions.forEach((session, i) => {
     ordinal = range.sessions[i - 1]?.date === session.date ? ordinal + 1 : 1
     if (ordinal > 1 || range.sessions[i + 1]?.date === session.date) sameDay.set(session.id, ordinal)
   })
+  // Slots are evenly spaced. Within the gap between two bars, a line follows its date.
+  // Before the first bar and after the last one, only the order is known.
+  function eventLines(column, days, before, after) {
+    const dates = [...days]
+    dates.forEach((date, index) => {
+      const share = before && after ? (Date.parse(date) - Date.parse(before)) / (Date.parse(after) - Date.parse(before))
+        : (index + 1) / (dates.length + 1)
+      const line = node('span', undefined, 'tr-event-line')
+      line.style.setProperty('--at', (!before ? share * 22 : !after ? 78 + share * 22 : (share - 0.5) * 44) + '%')
+      column.append(line)
+    })
+  }
+  let previous
   for (const [session, point] of slots) {
     const other = point ? undefined : others.get(session.id)
     const { entry, value } = point ?? other ?? {}
@@ -248,6 +272,9 @@ function graph(series, range, actions, others) {
       tick.append(line)
     }
     if (eventSessions.has(session.id)) tick.classList.add('tr-mark')
+    if (eventsBefore.has(session.id)) eventLines(action, eventsBefore.get(session.id), previous?.date, session.date)
+    if (session === slots.at(-1)[0]) eventLines(action, eventsAfter, session.date)
+    previous = session
     action.append(area, tick)
     plot.append(action)
   }
@@ -377,9 +404,9 @@ export function trendCard({ id, range, choices, opened, actions }) {
   if (group.kind !== 'change' || group.points.length > 1) card.append(graph(group, range, actions, others))
   const marked = group.kind === 'category' || group.kind === 'change' ? [] : range.events
   if (marked.length) {
-    const days = [...new Set(marked.map(event => event.session.date))]
-    card.append(node('p', days.length > 2 ? 'Dots mark check-ins with an event.' : days.map(date =>
-      shortDate(date) + ': ' + marked.filter(event => event.session.date === date).map(event => EVENT_NAMES[event.type].toLowerCase()).join(', ')).join(' · '), 'tr-legend'))
+    const days = [...new Set(marked.map(event => event.date))]
+    card.append(node('p', days.length > 2 ? 'Dots mark events. Open Haircuts and other events for their dates.' : days.map(date =>
+      shortDate(date) + ': ' + marked.filter(event => event.date === date).map(event => EVENT_NAMES[event.type].toLowerCase()).join(', ')).join(' · '), 'tr-legend'))
   }
   if (others.size) card.append(node('p', 'Lighter bars have a different or missing hair condition and are not part of the change.', 'tr-legend tr-legend-plain'))
   const open = button(opened ? 'Hide readings' : metric.kind === 'change' ? 'Compare dates' : 'View readings',

@@ -31,6 +31,7 @@ class TestNode extends EventTarget {
   showModal() { this.open = true }
   close() { this.open = false }
   reportValidity() { return true }
+  setCustomValidity(message) { this.validity.valid = !message }
 
   querySelectorAll(selector) {
     const tags = selector.split(",").map(tag => tag.trim())

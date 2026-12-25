@@ -51,7 +51,7 @@ Open a topic from its card or under **More topics**, then choose **Show on Trend
 **Month by month** starts with the latest month containing check-ins. It uses saved dates, independently of the chart range above it. Same-day check-ins count separately but contribute one day. Photo totals count current versions. A single date cannot establish a trend.
 
 - Open **Check-ins and angles** to inspect a check-in or compare one angle across the month, including missing slots.
-- Choose **Add event** in the month panel to record a haircut, color change, routine change or other event on one of that month's check-ins. Expand **Events** to edit a record or see the photos from that visit. Timing alone cannot establish a cause.
+- Choose **Add event** in the month panel to record a haircut, color change, routine change or other event on the day it happened, with or without a photo. Expand **Events** to edit a record or see photos taken that day. Timing alone cannot establish a cause.
 - Open **Observations and comparisons** to inspect a reading, its source and any supporting photos. Paired findings require both dates in the month. Earlier versions remain available through **Earlier photos** and linked saved reviews. See the [observation catalog](observations.md) for limits on interpretation.
 
 ## Integration checks

@@ -1,3 +1,4 @@
+import { eventDate, eventNote } from './event-date.mjs'
 import { VIEWS, labels, sorted } from './shared.mjs'
 import { METRIC_BY_ID, ratingViews, measuredPercent, DISTANCE_FEATURE, GRID_FEATURE } from './metrics.mjs'
 import { directionFor } from './ai-observations.mjs'
@@ -46,7 +47,9 @@ function* records(journal, includeText) {
       }
     }
     for (const event of session.events ?? []) {
-      yield { type: 'event', ...base, event: event.type, ...note(event.note) }
+      const day = eventDate(event, session)
+      // The check-in's hair condition says nothing about another day.
+      yield { type: 'event', sessionId, date: day, ...(day === date ? { condition } : {}), event: event.type, ...note(eventNote(event)) }
     }
   }
   for (const report of journal.reports) {
@@ -80,7 +83,7 @@ export function readableFile(journal, format, includeText = false) {
   if (format === 'json') {
     const data = {
       format: 'hair-stills-records-v1', includesText: includeText === true,
-      date: 'Local check-in date', createdMs: 'Milliseconds since the Unix epoch',
+      date: 'Local check-in date. Events use the day they happened.', createdMs: 'Milliseconds since the Unix epoch',
       records: [...rows],
     }
     return new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
