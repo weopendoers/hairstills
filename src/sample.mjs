@@ -1,6 +1,6 @@
-import {emptyJournal,TEMPLATES,uid} from './shared.mjs'
+import {emptyJournal,TEMPLATES} from './shared.mjs'
 
-// Small hand-drawn studies. Only the combing pattern varies between the sample dates.
+// Small hand-drawn studies for the fictional journal.
 export function study(canvas,view,index=0){
   canvas.width=720
   canvas.height=540
@@ -51,6 +51,7 @@ export function study(canvas,view,index=0){
     const center=view==='crown'?72:94
     for(const x of [38,202]) oval(x,105,8,21,skin)
     oval(120,106,84,97,hair);c.clip()
+    const gap=wet?10:5
     if(view==='crown'){
       oval(117,center,wet?13:7,wet?10:5,skin)
       for(let i=0;i<830;i++){
@@ -59,33 +60,88 @@ export function study(canvas,view,index=0){
         strand(...pt((wet?8:3)+random()*12,a), ...pt(50,a+1.24), ...pt(172,a+1.72))
       }
     }else{
-      const gap=wet?10:5
       shape('M120 20 Q'+(120-gap*2)+' 66 '+(120-gap)+' 180 H'+(120+gap)+' Q'+(120+gap*2)+' 66 120 20Z',skin)
       for(let i=0;i<610;i++){
         const side=i%2?1:-1,y=random()*220
         strand(120+side*(Math.min(1,y/80)*gap+random()*6-2),y,120+side*57,y-33,120+side*111,y+5+random()*30)
       }
     }
+    if (view === 'part') {
+      c.strokeStyle = '#d1c5b4'
+      c.lineWidth = 0.8
+      for (let i = 0; i < (index === 2 ? 9 : 2); i++) {
+        const y = 42 + i * 13
+        const side = i % 2 ? -1 : 1
+        c.beginPath()
+        c.moveTo(120 + side * (gap + 4), y)
+        c.quadraticCurveTo(120 + side * 54, y - 17, 120 + side * 84, y + 4)
+        c.stroke()
+      }
+    }
   }
   return canvas
 }
 
+const sampleId = number => 'b8bb82e1-1e3b-4a7e-89d5-' + String(number).padStart(12, '0')
+const dates = ['2026-01-08', '2026-04-09', '2026-07-08']
+const observations = [
+  [['02','top',1], ['03','crown',3], ['07','front',1], ['12','',1], ['16','part',1], ['21','',3], ['23','',0], ['32','',12.4]],
+  [['02','top',2], ['12','',1], ['21','',2], ['25','',1], ['32','',11.8]],
+  [['02','top',1], ['03','crown',3], ['07','front',1], ['12','',1], ['16','part',2], ['21','',1], ['23','',0], ['32','',13.1]],
+]
+
+async function samplePhoto(view, index, id) {
+  const canvas = study(document.createElement('canvas'), view, index)
+  const blob = await new Promise((resolve, reject) => canvas.toBlob(value => {
+    if (value) resolve(value)
+    else reject(Error('Could not render the sample photo.'))
+  }, 'image/jpeg', .92))
+  return { id: sampleId(id), blob }
+}
+
 export async function sample(){
-  const j=emptyJournal()
-  for(const [index,date] of ['2026-01-08','2026-04-09','2026-07-08'].entries()){
-    const session={id:uid(),date,created:Date.parse(date+'T12:00:00Z'),notes:[
+  const j = emptyJournal()
+  for (const [index, date] of dates.entries()) {
+    const session = { id: sampleId(index + 1), date, created: Date.parse(date + 'T12:00:00Z'), notes: [
       'Starting point. Morning light by the window.',
       'Just washed my hair. I skipped the crown this time.',
-      'Same window, dry hair. Comparing with January.'
-    ][index],condition:index===1?'damp':'dry',photos:{}}
-    for(const v of TEMPLATES.Standard){
-      if(index===1 && v==='crown')continue
-      const canvas=study(document.createElement('canvas'),v,index)
-      const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.92))
-      session.photos[v]={id:uid(),blob}
+      'Same window, dry hair. Comparing with January.',
+    ][index], condition: index === 1 ? 'damp' : 'dry', photos: {} }
+    const views = index === 1 ? TEMPLATES.Standard.filter(view => view !== 'crown') : [...TEMPLATES.Standard, 'part']
+    for (const [angle, view] of views.entries()) {
+      session.photos[view] = await samplePhoto(view, index, 10 + index * 10 + angle)
     }
+    session.observations = observations[index].map(([metric, view, value]) => ({ metric, view, value }))
     j.sessions.push(session)
   }
-  j.prefs.baseline=j.sessions[0].id
+  const [jan, apr, jul] = j.sessions
+  apr.events = [
+    { type: 'cut', note: 'Trimmed the ends.' },
+    { type: 'routine', note: 'Started a lighter styling routine.' },
+  ]
+  jan.history = [{ view: 'crown', photo: await samplePhoto('crown', 2, 50), date: jan.date, condition: jan.condition }]
+  j.prefs.baseline = jan.id
+  j.prefs.favorites = ['02', '21', '32', '33']
+  const finding = (metric, view, value, photos, comparability = 'matched', uncertainty = 'low', issues = []) => ({
+    metric, view, value, photoIds: photos.map(photo => photo.id), comparability, uncertainty, issues,
+  })
+  const addReview = (id, date, sessions, findings, text) => j.reports.push({
+    id: sampleId(id), created: Date.parse(date + 'T13:00:00Z'), sessionIds: sessions.map(session => session.id),
+    photoIds: [...new Set(findings.flatMap(item => item.photoIds))],
+    text: 'Fictional sample review\n\n' + text, model: 'Sample estimate', findings,
+  })
+
+  addReview(60, jan.date, [jan],
+    [finding('10', 'crown', 3, [jan.history[0].photo], 'single')],
+    'The whorl is visible in the earlier January crown illustration.')
+  addReview(61, apr.date, [jan, apr], [
+    finding('02', 'top', null, [jan.photos.top, apr.photos.top], 'unusable', 'high', ['condition']),
+  ], 'January and April show the top in different hair conditions. The April crown photo is missing.')
+  addReview(62, jul.date, [jan, jul], [
+    finding('03', 'crown', 2, [jan.photos.crown, jul.photos.crown]),
+    finding('07', 'front', 2, [jan.photos.front, jul.photos.front]),
+    finding('16', 'part', 3, [jan.photos.part, jul.photos.part], 'matched', 'moderate'),
+    finding('02', 'top', 1, [jul.photos.top], 'single'),
+  ], 'January and July show similar crown coverage and frontal outlines. July may show more gray strands along the illustrated part.')
   return j
 }
