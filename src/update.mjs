@@ -128,6 +128,7 @@ export function createAppUpdates({ workers, blocked, publish, reload, now = Date
       offlineReady = info.offlineReady === true
       candidate = worker
       pending = info.updateReady !== false && current.id !== info.offered.id ? info.offered : undefined
+      if (pending && pending.id === previous?.id) previous = undefined
       if (!offlineReady) status = 'Offline files need repair. Connect to the internet and verify again.'
       else if (info.recovered && !repair) status = 'The previous build opened because offline files were damaged. Reconnect and verify files.'
       else if (info.updateReady === false) status = 'This app is ready offline. Reconnect and verify files to repair the update.'

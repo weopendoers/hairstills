@@ -45,6 +45,11 @@ const changes=typeof BroadcastChannel==='function'?new BroadcastChannel('hair-st
 let refreshBadge=()=>{}
 let priorGoogleSelection
 let stale=false,beforeLeave,activeView,pendingJobs=0,updateState={}
+function beginTask(){
+  pendingJobs++
+  let finished=false
+  return ()=>{if(!finished){finished=true;pendingJobs--}}
+}
 const navNames={journal:'Journal',capture:'Capture',compare:'Compare',insights:'Insights',chat:'Chat'}
 const updates=createAppUpdates({
   workers:navigator.serviceWorker,
@@ -71,6 +76,11 @@ function renderUpdates(){
   byId('update-now').disabled=byId('update-later').disabled=!!applying
   byId('update-banner-status').textContent=status||''
   const offline=byId('offline'),check=byId('update-check'),settingsUpdate=byId('settings-update-now')
+  const builds=byId('build-choices')
+  if(builds)builds.textContent=['current','pending','previous'].flatMap((key,i)=>{
+    const build=updateState[key]
+    return build ? [['Current','Update','Previous'][i]+' '+build.version+' ('+build.id.slice(0,8)+')'] : []
+  }).join(' · ')
   if(offline)offline.textContent=offlineReady?'The offline app is ready on this browser.':'Connect to the internet to finish offline setup.'
   if(check){
     const verify=byId('verify-offline'),rollback=byId('rollback'),skip=byId('skip-build')
@@ -497,7 +507,7 @@ function showPage(page,options){
     }),
     switchAccount:GOOGLE_CLIENT_ID?()=>leave(()=>{lock();googleStart()}):null,
     openAccess:root=>accessPanel(root,ctx),openAISettings:root=>mountAISettings(root,ctx),
-    sessionNotice:text=>{if(account===current)notify(text)},
+    beginTask,sessionNotice:text=>{if(account===current)notify(text)},
     privateData:current.privateData,openPrivateData:root=>mountPrivateData(root,ctx),
     openBackupImport:root=>mountBackupImport(root,ctx),
     checkUpdate:()=>updates.check({manual:true}),updateNow:updates.updateNow,whatsNew,

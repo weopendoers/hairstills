@@ -2,7 +2,7 @@ import { deviceAvailable } from './passkey.mjs'
 
 // Mount only in Settings for the active personal vault. No credential prompt
 // until the user explicitly submits the form with their current secret.
-export function mountDeviceSettings(container, { signal, vault }) {
+export function mountDeviceSettings(container, { signal, vault, beginTask }) {
   if (signal?.aborted) return () => {}
   const controller = new AbortController()
   const operation = controller.signal
@@ -73,6 +73,7 @@ export function mountDeviceSettings(container, { signal, vault }) {
       form.onsubmit = async event => {
         event.preventDefault()
         if (operation.aborted || submit.disabled) return
+        const finish = beginTask?.()
         submit.disabled = input.disabled = cancel.disabled = true
         status.textContent = enabled ? 'Removing device unlock…' : 'Verifying device unlock…'
         try {
@@ -88,6 +89,7 @@ export function mountDeviceSettings(container, { signal, vault }) {
             : error?.code === 'CONFLICT' ? 'Settings changed. Reopen this journal.'
               : 'Couldn’t change device unlock. You can still use your recovery key or password.'
         } finally {
+          finish?.()
           input.value = ''
           submit.disabled = input.disabled = cancel.disabled = false
           if (!operation.aborted && form.isConnected) input.focus()

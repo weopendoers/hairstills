@@ -370,7 +370,7 @@ function updateDetails(root, ctx) {
     row(button('Verify offline files', () => {}, '', 'verify-offline'),
       button('Skip this build', () => {}, '', 'skip-build'),
       button('Use previous build', () => {}, '', 'rollback')),
-    status('update-settings-status'),
+    node('small', '', 'hint', 'build-choices'), status('update-settings-status'),
     hint('Finish active work and close other Hair Stills tabs before updating. Keep a recent backup.'),
     block('Install Hair Stills',
       node('p', 'On your phone, open Share or the browser menu and choose Add to Home Screen. On a computer, look for Install in the address bar or browser menu.'),

@@ -320,3 +320,11 @@ test('a damaged predecessor stays hidden until verification reports a successful
   assert.equal(state().previous.id,waiting.info.previous.id)
   assert.match(state().status,/verified/)
 })
+
+test('after rollback the same build never appears twice as a switching target', async t=>{
+  const {waiting,update,state}=fixture(t)
+  waiting.info.previous=waiting.info.offered
+  await update.verify()
+  assert.equal(state().previous,undefined)
+  assert.equal(state().pending.id,waiting.info.offered.id)
+})

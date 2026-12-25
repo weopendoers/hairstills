@@ -161,6 +161,7 @@ export function mountPrivateData(root, ctx) {
     }
     async function run(work, success) {
       if (signal.aborted || busy) return
+      const finish = ctx.beginTask?.()
       busy = true
       version++
       status.hidden = false
@@ -174,6 +175,7 @@ export function mountPrivateData(root, ctx) {
         success = error.code === 'CHANGED' ? 'This list changed. Review it and try again.' :
           'Could not finish. Check your journal and browser storage, then try again.'
       } finally {
+        finish?.()
         busy = false
         await refresh(success, true)
       }

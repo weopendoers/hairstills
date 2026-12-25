@@ -337,6 +337,7 @@ export function mountChat(root, ctx) {
         complete(usage)
         const answer = readChat(reply, photos)
         finish(answer, usage || 'Usage unavailable. Check OpenAI billing.')
+        const completed = saveText && ctx.beginTask?.()
         if (saveText) void saveText.then(async save => {
           // A completed exchange belongs to this unlock, even if the user
           // immediately visits another tab in the app. Never cross accounts.
@@ -350,7 +351,7 @@ export function mountChat(root, ctx) {
           } catch {
             if (owned()) report('Reply received. Could not save text.')
           }
-        })
+        }).finally(completed)
       } catch {
         if (!live()) return
         cancel(stage.dispatched
