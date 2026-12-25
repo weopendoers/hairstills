@@ -14,13 +14,13 @@ export function today(now=new Date()) {
 export const uid = () => crypto.randomUUID()
 
 // Keep the original hide time even if opening the vault finishes in the background.
-export function backgroundLock(lock, isOpen, now=Date.now, schedule=setTimeout, cancel=clearTimeout){
+export function backgroundLock(lock, isOpen, now=Date.now, schedule=setTimeout, cancel=clearTimeout, duration=()=>300000){
   let hiddenAt, timer
   return hidden=>{
     cancel(timer)
     const time=now()
     if(hidden)hiddenAt??=time
-    const remaining=hiddenAt===undefined?Infinity:300000-(time-hiddenAt)
+    const remaining=hiddenAt===undefined?Infinity:duration()-(time-hiddenAt)
     if(!hidden)hiddenAt=undefined
     if(!isOpen())return
     if(remaining<=0)lock()

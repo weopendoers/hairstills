@@ -12,8 +12,11 @@ export function previousProfile() {
   return {}
 }
 export function rememberProfile(options) {
-  vaultDatabase(options)
+  const key=signedOutKey(options)
+  signedOutHere.delete(key)
   try {
+    localStorage.removeItem(key)
+    if(options.slot)localStorage.setItem(registered,JSON.stringify([...new Set([...knownSlots(),options.slot])]))
     if (options.slot) localStorage.setItem(last, options.slot)
     else localStorage.removeItem(last)
   } catch {
@@ -31,4 +34,40 @@ export async function chooseProfile(account, {exists, originalId, checkpoint}) {
     return {options:{}, saved:true}
   }
   return {options, saved:false}
+}
+
+// Only opaque slot selectors are retained. Display stable, device-local numbers
+// so returning users can choose a journal even when Google is unreachable.
+const registered = 'hair-stills-profiles'
+export function knownSlots(){
+  try {
+    const slots=JSON.parse(localStorage.getItem(registered) || '[]')
+    if(Array.isArray(slots))return [...new Set(slots.filter(id=>typeof id==='string'&&/^[a-f0-9]{64}$/.test(id)))]
+  } catch {}
+  return []
+}
+const signedOutKey = options => 'hair-stills-signed-out-'+vaultDatabase(options)
+const signedOutHere = new Set()
+export function signedOut(options){
+  const key=signedOutKey(options)
+  try {return signedOutHere.has(key)||localStorage.getItem(key)==='yes'}
+  catch {return true}
+}
+export function signOut(options){
+  const key=signedOutKey(options)
+  signedOutHere.add(key)
+  try {localStorage.setItem(key,'yes')} catch {}
+}
+const delayKey='hair-stills-lock-minutes'
+export function lockMinutes(){
+  try {
+    const minutes=Number(localStorage.getItem(delayKey))
+    if([1,5,15].includes(minutes))return minutes
+  } catch {}
+  return 5
+}
+export function setLockMinutes(minutes){
+  if(![1,5,15].includes(minutes))return false
+  try {localStorage.setItem(delayKey,String(minutes));return lockMinutes()===minutes}
+  catch {return false}
 }

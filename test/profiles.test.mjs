@@ -27,3 +27,25 @@ test('only opaque slot hints survive restart, invalid or unavailable pointers fa
   rememberProfile({})
   assert.equal(hint,null)
 })
+
+test('offline selectors contain no account details and logout only pauses the selected shortcut',async t=>{
+  const {knownSlots,signedOut,signOut,lockMinutes,setLockMinutes}=await import('../src/profiles.mjs')
+  const storage=Object.getOwnPropertyDescriptor(globalThis,'localStorage')
+  t.after(()=>{if(storage)Object.defineProperty(globalThis,'localStorage',storage);else delete globalThis.localStorage})
+  const data=new Map()
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
+    getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)
+  }})
+  const a={slot:'a'.repeat(64)},b={slot:'b'.repeat(64)}
+  rememberProfile(a); rememberProfile(b); rememberProfile(a)
+  assert.deepEqual(knownSlots(),[a.slot,b.slot])
+  signOut(a)
+  assert.ok(signedOut(a))
+  assert.equal(signedOut(b),false)
+  rememberProfile(a)
+  assert.equal(signedOut(a),false)
+  assert.equal(lockMinutes(),5)
+  assert.equal(setLockMinutes(1),true)
+  assert.equal(setLockMinutes(0),false)
+  assert.equal(lockMinutes(),1)
+})

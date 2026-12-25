@@ -1,6 +1,8 @@
 import {vaultDatabase} from './accounts.mjs'
 import {mountRecovery} from './access.mjs'
-import {chooseProfile,previousProfile,rememberProfile} from './profiles.mjs'
+import {deviceAvailable} from './passkey.mjs'
+import {mountDeviceSettings} from './access-device.mjs'
+import {knownSlots,signedOut,signOut,lockMinutes,setLockMinutes,chooseProfile,previousProfile,rememberProfile} from './profiles.mjs'
 import {checkpoint} from './journal-sync-state.mjs'
 import * as vaultStore from './vault.mjs'
 import {customizeJournal,syncBadge} from './journal-home.mjs'
@@ -32,7 +34,7 @@ const icon=name=>'<svg aria-hidden="true" class="hm-symbol" viewBox="0 0 24 24">
 const dateLabel=date=>new Date(date+'T12:00:00').toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'})
 let profile=previousProfile()
 let account,controller,cleanup,existing=false,toastTimer,loginBusy=false
-const checkVisibility=backgroundLock(lock,()=>account&&!account.demo)
+const checkVisibility=backgroundLock(lock,()=>account&&!account.demo,Date.now,setTimeout,clearTimeout,()=>lockMinutes()*60000)
 const changes=typeof BroadcastChannel==='function'?new BroadcastChannel('hair-stills-change'):null
 let refreshBadge=()=>{}
 let stale=false,beforeLeave,activeView,pendingJobs=0,updateState={}
@@ -149,6 +151,8 @@ function gate(mode=existing?'unlock':'home',connection=null){
   activeView={gate:mode}
   header()
   const home=mode==='home', fresh=mode==='create', importing=mode==='restore'
+  const slots=knownSlots()
+  const number=slots.indexOf(profile.slot)+1
   const content=home?
     '<div class="hm-eyebrow">Personal photo journal</div><h1>See your hair change over time.</h1>'+
     '<p>Take a photo from the same angle each time. Compare your hairline, part or crown side by side, at your own pace.</p>'+
@@ -163,6 +167,7 @@ function gate(mode=existing?'unlock':'home',connection=null){
     (connection?'<p>Connected to '+esc(connection.email)+'. Unlock the saved journal on this device.</p>':
       existing&&GOOGLE_CLIENT_ID?'<button class="primary" id="google">Continue with Google</button>':'')+
     '<p>'+(importing?'Choose an encrypted backup and use its original recovery key or password.':'This browser has a saved journal. You can unlock it offline.')+'</p>'+
+    (!importing?'<button id="device" hidden>Unlock with passkey</button>':'')+
     '<form id="auth" class="stack">'+
     (importing?'<label>Backup file<input type="file" required id="file"></label>':'')+
     '<label>Recovery key or password<input type="password" autocomplete="current-password" id="password" required minlength="6" maxlength="256" autocapitalize="off" spellcheck="false"></label>'+
@@ -177,6 +182,34 @@ function gate(mode=existing?'unlock':'home',connection=null){
     ['front','crown'].flatMap(v=>[0,2].map(i=>'<figure><canvas aria-hidden="true" data-study="'+v+'" data-index="'+i+'"></canvas><figcaption><strong>'+(v==='front'?'Front':'Crown')+'</strong><span>'+(i?'Jul 8':'Jan 8')+'</span></figcaption></figure>')).join('')+
     '</div></div></div>'
   main.querySelectorAll('canvas').forEach(c=>study(c,c.dataset.study,Number(c.dataset.index)))
+  if(!connection&&(home||mode==='unlock')&&slots.length){
+    const selector=document.createElement('details')
+    selector.innerHTML='<summary>Saved journals on this browser'+(number?' · No. '+number:'')+'</summary><div class="row"></div>'
+    slots.forEach((slot,index)=>{
+      const button=document.createElement('button')
+      button.textContent='Journal '+(index+1)
+      button.disabled=profile.slot===slot
+      button.onclick=()=>attempt(async()=>{
+        if(!await exists({slot}))return notify('Journal unavailable. Reconnect with Google or use a backup.')
+        profile={slot}
+        existing=true
+        gate()
+      })
+      selector.lastElementChild.append(button)
+    })
+    main.querySelector('.hm-auth').append(selector)
+  }
+  if(byId('device')&&!signedOut(profile)&&vaultStore.hasDeviceUnlock){
+    const signal=controller.signal, button=byId('device')
+    Promise.all([vaultStore.hasDeviceUnlock(profile),deviceAvailable()]).then(([ready,available])=>{
+      if(!signal.aborted)button.hidden=!(ready&&available)
+    }).catch(()=>{})
+    button.onclick=()=>attempt(async()=>{
+      const vault=await vaultStore.unlockWithDevice({...profile,signal})
+      if(signal.aborted||signedOut(profile)){vault.close();return}
+      enter(vault,vault.journal,connection?.expires>Date.now()?connection:null)
+    })
+  }
   if(home){
     byId('start').onclick=()=>{if(!loginBusy)gate('create')}
     byId('restore').onclick=()=>{if(!loginBusy)gate('restore')}
@@ -211,7 +244,7 @@ function gate(mode=existing?'unlock':'home',connection=null){
     btn.disabled=true;btn.textContent='Opening…'
     try {await task()}catch(e){
       const status=byId('problem')
-      const text=['AUTH','PASSWORD','INVALID_BACKUP','CORRUPT','EXISTS','MISMATCH'].includes(e.code)?e.message:
+      const text=['AUTH','PASSWORD','INVALID_BACKUP','CORRUPT','EXISTS','MISMATCH','DEVICE','DEVICE_CANCELED'].includes(e.code)?e.message:
         'Could not open this journal. Check browser storage, the file and your password.'
       if(status){status.hidden=false;status.textContent=text}else notify(text)
     }finally{loginBusy=false;btn.disabled=false;btn.textContent=label}
@@ -289,6 +322,19 @@ function enter(vault,journal,connection){
   }
   checkVisibility(document.hidden)
   go('journal')
+}
+function accessPanel(root,ctx){
+  root.innerHTML='<div class="stack"><label>Lock after time in the background<select id="lock-delay">'+
+    [1,5,15].map(n=>'<option value="'+n+'">'+n+' minute'+(n===1?'':'s')+'</option>').join('')+
+    '</select></label><p class="hint">Applies to all journals in this browser. Closing the page locks immediately.</p>'+
+    '<div id="device-panel"></div><p class="hint">Lock keeps your passkey shortcut. Log out also pauses that shortcut until you enter your key or password. Both end this tab’s Google connection. Saved journals and your Google sign-in outside Hair Stills stay in place.</p></div>'
+  const delay=root.querySelector('#lock-delay')
+  delay.value=String(lockMinutes())
+  delay.onchange=()=>{
+    if(!setLockMinutes(Number(delay.value)))ctx.notify('Could not change the lock time on this browser.')
+    delay.value=String(lockMinutes())
+  }
+  return mountDeviceSettings(root.querySelector('#device-panel'),ctx)
 }
 function lock(){
   const old=account
