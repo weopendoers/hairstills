@@ -76,3 +76,11 @@
   .hm-insights-photos{gap:7px}
   .hm-insights-photo figcaption{font-size:.85rem}
 }
+.hm-insights-month{gap:9px}
+.hm-insights-month>button{justify-self:start}
+.hm-insights-month .hm-insights-disclosure{
+  border:0;border-top:1px solid var(--line);border-radius:0;padding:0
+}
+.hm-insights-month .hm-insights-disclosure summary{min-height:44px;color:var(--green)}
+.hm-insights-month .hm-insights-heading>.hm-insights-link{flex:1 1 13rem}
+.hm-insights-month h3{margin-block:10px}

@@ -3,10 +3,10 @@ import { test } from 'node:test'
 import { planAnalysis } from '../src/ai.mjs'
 import { metricCoverage } from '../src/ai-observations.mjs'
 import { validate } from '../src/vault.mjs'
-import { comparisonPlan, evidenceJournal } from '../src/compare.mjs'
+import { comparisonPlan, evidenceJournal, sessionLabels } from '../src/compare.mjs'
 import { emptyJournal, removeHistoryPhoto } from '../src/shared.mjs'
 import { sample } from '../src/sample.mjs'
-import { insightsData, insightsRange, latestLengthInterval, manualDifference, reading, startOfRange } from '../src/insights-data.mjs'
+import { insightsData, insightsRange, latestLengthInterval, manualDifference, monthlyReview, reading, startOfRange } from '../src/insights-data.mjs'
 
 const photo = id => ({ id, blob: new Blob(['fictional'], { type: 'image/jpeg' }) })
 const session = (id, date, condition = 'dry', observations = []) => ({
@@ -190,4 +190,44 @@ test('sample replay resets exact dates, evidence, favorites, gaps, and the measu
   validate(reset)
   assert.equal(getLength(reset).difference, 1.3)
   assert.deepEqual(reset.reports.map(item => item.photoIds), first.reports.map(item => item.photoIds))
+})
+
+test('monthly review counts only current photos and includes only full pairs from local dates', () => {
+  const prior = session('prior', '2025-12-31')
+  const first = session('first', '2026-01-01', 'dry', [entry('32', '', 0)])
+  const second = session('second', first.date, 'unknown')
+  second.created += 1000
+  delete second.photos.crown
+  second.history = [{ photo: photo('archived'), view: 'top', date: first.date, condition: 'dry' }]
+  second.events = [{ type: 'cut', note: 'Short trim' }]
+  const last = session('last', '2026-01-31', 'wet')
+  const after = session('after', '2026-02-01')
+  const journal = { ...emptyJournal(), sessions: [second, first, last, after, prior] }
+  journal.reports = [
+    report('saved', 1, [prior.id, first.id, second.id, last.id, after.id], [
+      finding('02', 'top', 2, [prior.photos.top.id, first.photos.top.id]),
+      finding('02', 'top', 3, [first.photos.top.id, last.photos.top.id]),
+      finding('02', 'top', 4, [last.photos.top.id, after.photos.top.id]),
+      finding('02', 'top', 1, ['archived'], 'single'),
+    ]),
+  ]
+  const data = insightsData(journal)
+  const month = monthlyReview(data, '2026-01')
+  assert.deepEqual(month.sessions.map(row => row.id), ['first', 'second', 'last'])
+  assert.equal(month.days, 2)
+  assert.equal(month.photoCount, 5)
+  assert.deepEqual([...month.angles], [['top', 3], ['crown', 2]])
+  assert.deepEqual(month.events.map(item => item.session.id), ['second'])
+  assert.deepEqual(month.entries.map(item => reading(item)), ['0 cm'])
+  assert.deepEqual(month.changes.map(item => reading(item, true)), ['Could not assess'])
+  assert.equal(monthlyReview(data, '2026-03').sessions.length, 0)
+})
+
+test('month sources keep the same check-in numbers as Compare when creation times tie', () => {
+  const journal = emptyJournal()
+  journal.sessions = [session('a', '2026-04-05'), session('b', '2026-04-05')]
+  const labels = sessionLabels(journal)
+  const { sessions } = monthlyReview(insightsData(journal), '2026-04')
+  assert.deepEqual(sessions.map(item => labels.get(item.id)),
+    ['Apr 5, 2026 · Check-in 1', 'Apr 5, 2026 · Check-in 2'])
 })

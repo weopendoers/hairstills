@@ -66,7 +66,7 @@ function choose(root, label, value) {
   select.dispatchEvent(new Event('change'))
 }
 
-function mountFixture(t, initial) {
+function mountFixture(t, initial, chatAvailable = false) {
   const root = new Element('main')
   const controller = new AbortController()
   const prior = Object.getOwnPropertyDescriptor(globalThis, 'document')
@@ -81,7 +81,7 @@ function mountFixture(t, initial) {
   const navigation = []
   const messages = []
   const cleanup = mountInsights(root, {
-    demo: true, get: () => journal, signal: controller.signal,
+    demo: true, chatAvailable, get: () => journal, signal: controller.signal,
     go: (page, options) => navigation.push([page, options]),
     notify: message => messages.push(message),
     async update(mutator) {
@@ -108,7 +108,7 @@ test('Insights edits a sample measurement and scopes a routine review to the exa
   }))
   journal.draft = structuredClone(journal.sessions[2])
   journal.draft.notes = 'Unsaved note in Capture'
-  const { root, journal: current, navigation, messages } = mountFixture(t, journal)
+  const { root, journal: current, navigation, messages } = mountFixture(t, journal, true)
   click(root, 'Measured hair length')
   click(root, 'Add entry')
   const form = root.querySelector('form')
@@ -125,10 +125,14 @@ test('Insights edits a sample measurement and scopes a routine review to the exa
   choose(root, 'Routine event', '0')
   choose(root, 'Earlier check-in', 'date-0')
   choose(root, 'Later check-in', 'date-2')
+  const picker = root.querySelector('.hm-insights-month').querySelector('select')
+  picker.value = '2026-01'
+  picker.dispatchEvent(new Event('change'))
   click(root, 'Prepare AI review')
+  click(root, 'Ask in chat')
   assert.deepEqual(navigation, [['ai', {
     sessionIds: ['date-0', 'date-2'], views: ['top'], metrics: ['01'], baselineId: 'date-0',
-  }]])
+  }], ['chat', { sessionIds: ['date-0', 'date-2'], views: ['top'] }]])
 })
 
 test('Insights shows custom-angle findings and discloses the moisture clarification', t => {
@@ -184,4 +188,56 @@ test('Insights uses new Capture for a historical photo and edit Capture for toda
     ['capture', { view: custom }],
     ['capture', { editId: 'current', view: 'crown' }],
   ])
+})
+
+test('monthly review scopes events, observations and missing angles to their original check-ins', async t => {
+  const journal = emptyJournal()
+  const custom = 'custom-11111111-1111-4111-8111-111111111111'
+  journal.prefs.custom = [{ id: custom, label: 'Crown' }]
+  const photo = id => ({ id, blob: new Blob(['fictional'], { type: 'image/jpeg' }) })
+  journal.sessions = [
+    { id: 'first', date: '2026-02-12', created: 1, condition: 'dry', photos: { [custom]: photo('detail') } },
+    { id: 'second', date: '2026-02-12', created: 2, condition: 'dry', photos: { crown: photo('crown') },
+      events: [{ type: 'cut', note: 'Trim' }], observations: [{ metric: '10', view: 'crown', value: 0 }] },
+    { id: 'third', date: '2026-03-03', created: 3, condition: 'wet', photos: { back: photo('back') } },
+  ]
+  const { root, journal: current, navigation } = mountFixture(t, journal)
+  const month = () => root.querySelector('.hm-insights-month')
+  const picker = month().querySelector('select')
+  assert.equal(picker.value, '2026-03')
+  assert.deepEqual(picker.options.map(item => item.value), ['2026-03', '2026-02'])
+  picker.value = '2026-02'
+  picker.dispatchEvent(new Event('change'))
+  assert.ok(labeled(month(), 'p', '2 check-ins · 1 day · 2 photos · 1 event'))
+  assert.ok(labeled(month(), 'strong', 'Feb 12, 2026 · Check-in 2'))
+  assert.equal(labeled(root, 'button', 'Ask in chat'), undefined)
+  click(month(), 'Compare month')
+  click(month(), 'Crown · Custom 1 · 1 of 2')
+  click(month(), 'View photos')
+  labeled(month(), 'strong', 'Crown coverage · Broad scalp exposure').parentElement.dispatchEvent(new Event('click'))
+  click(root, 'Open source photo')
+  click(root, 'Close')
+  const sessionIds = ['first', 'second']
+  assert.deepEqual(navigation, [
+    ['compare', { sessionIds, views: [custom, 'crown'] }],
+    ['compare', { sessionIds, views: [custom] }],
+    ['compare', { sessionIds: ['second'], views: ['crown'] }],
+    ['compare', { sessionIds: ['second'], views: ['crown'], photoIds: ['crown'] }],
+  ])
+  click(month(), 'Add event')
+  const form = root.querySelector('form')
+  assert.deepEqual(form.querySelector('select').options.map(item => item.value), ['second', 'first'])
+  choose(form, 'Check-in', 'first')
+  choose(form, 'Event', 'routine')
+  form.dispatchEvent(new Event('submit', { cancelable: true }))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(current().sessions[0].events[0].type, 'routine')
+  assert.ok(labeled(month(), 'p', '2 check-ins · 1 day · 2 photos · 2 events'))
+  assert.equal(document.activeElement, month().querySelector('select'))
+})
+
+test('empty monthly review leads to a manual check-in', t => {
+  const { root, navigation } = mountFixture(t, emptyJournal())
+  click(root.querySelector('.hm-insights-month'), 'New check-in')
+  assert.deepEqual(navigation, [['capture', undefined]])
 })

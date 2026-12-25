@@ -1,14 +1,17 @@
 import { METRICS, METRIC_BY_ID, validObservationValue } from './metrics.mjs'
-import { today, labels, removeHistoryPhoto } from './shared.mjs'
+import { angleNames, openSelection } from './compare-selection.mjs'
+import { today, removeHistoryPhoto } from './shared.mjs'
 import { directionFor, metricApplies } from './ai-observations.mjs'
 import {
   CHANGE_TOPICS, EVENT_NAMES, contextBetween, insightsData, insightsRange,
-  latestLengthInterval, manualDifference, reading,
+  latestLengthInterval, manualDifference, monthlyReview, reading,
 } from './insights-data.mjs'
 
 const groups = [...new Set(METRICS.map(({ group }) => group))]
 const ranges = [[3, '3 months'], [6, '6 months'], [12, '12 months'], [0, 'All']]
 const dateFormat = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' })
+const monthFormat = new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+const countLabel = (n, noun) => n + ' ' + noun + (n === 1 ? '' : 's')
 const dateLabel = date => dateFormat.format(new Date(date + 'T00:00:00Z'))
 const createdLabel = created => {
   const date = new Date(created)
@@ -105,6 +108,7 @@ export function mountInsights(root, ctx) {
   let dialogGeneration = 0
   let data, range, journal, viewNames, sessionNames
   let months = 12
+  let reviewMonth
   let group = groups[0]
   let metricId
   let view
@@ -116,7 +120,7 @@ export function mountInsights(root, ctx) {
     data = insightsData(journal)
     const end = ctx.demo && data.sessions.length ? data.sessions.at(-1).date : today()
     range = insightsRange(data, end, months)
-    viewNames = labels(journal)
+    viewNames = angleNames(journal)
     sessionNames = new Map()
     const totals = new Map()
     const seen = new Map()
@@ -405,11 +409,13 @@ export function mountInsights(root, ctx) {
     popup(metric.name, content)
   }
 
-  function editEvent(existing, preferredType = '') {
-    if (!data.sessions.length) return
+  function editEvent(existing, preferredType = '', monthSessions) {
+    const eligible = monthSessions ?? data.sessions
+    const focus = monthSessions ? 'month' : 'context-events'
+    if (!eligible.length) return
     const content = node('form', undefined, 'stack')
-    const date = selectField('Check-in', [...data.sessions].reverse().map(session => [session.id, sessionName(session)]),
-      existing?.session.id ?? data.sessions.at(-1).id)
+    const date = selectField('Check-in', [...eligible].reverse().map(session => [session.id, sessionName(session)]),
+      existing?.session.id ?? eligible.at(-1).id)
     date.select.disabled = !!existing
     const type = selectField('Event', Object.entries(EVENT_NAMES), existing?.type ?? preferredType, 'Choose an event')
     type.select.required = true
@@ -424,7 +430,7 @@ export function mountInsights(root, ctx) {
     actions.append(submit)
     if (existing) actions.append(button('Remove event', () => confirm('Remove this event?',
       'This removes the event and its note from the check-in.', 'Remove event',
-      onError => save(changeEvent(null), 'Event removed.', 'context-events', onError)), 'danger'))
+      onError => save(changeEvent(null), 'Event removed.', focus, onError)), 'danger'))
     content.append(control(date), control(type), noteField, error, actions)
 
     function changeEvent(event) {
@@ -449,7 +455,7 @@ export function mountInsights(root, ctx) {
       if (!Object.hasOwn(EVENT_NAMES, type.select.value)) return
       submit.disabled = type.select.disabled = date.select.disabled = note.disabled = true
       const value = { type: type.select.value, note: note.value.trim() }
-      await save(changeEvent(value), 'Event saved.', 'context-events', text => { error.textContent = text })
+      await save(changeEvent(value), 'Event saved.', focus, text => { error.textContent = text })
       submit.disabled = type.select.disabled = note.disabled = false
       date.select.disabled = !!existing
     })
@@ -552,8 +558,10 @@ export function mountInsights(root, ctx) {
       if (routine) result.append(node('p', 'Other changes may have happened in the same interval. The photos alone cannot establish a cause.', 'hint'))
       const actions = node('div', undefined, 'row')
       actions.append(button('Compare source photos', () => showEvidence(frames, 'Source photos')),
-        button('Prepare AI review', () => ctx.go('ai', { sessionIds: [first.id, second.id],
-          views: [selectedView], metrics: [topicId], baselineId: first.id })))
+        button('Prepare AI review', () => openSelection(ctx, 'ai', [first, second], [selectedView],
+          { metrics: [topicId], baselineId: first.id })))
+      if (ctx.chatAvailable) actions.append(button('Ask in chat', () =>
+        openSelection(ctx, 'chat', [first, second], [selectedView])))
       result.append(actions)
     }
 
@@ -730,9 +738,8 @@ export function mountInsights(root, ctx) {
         const withAngle = range.sessions.filter(session => session.photos[view])
         if (withAngle.length) {
           const latest = withAngle.at(-1)
-          actions.append(button('Review ' + dateLabel(latest.date) + ' with AI', () => ctx.go('ai', {
-            sessionIds: [latest.id], views: [view], metrics: [metric.id],
-          })))
+          actions.append(button('Review ' + sessionName(latest) + ' with AI', () =>
+            openSelection(ctx, 'ai', [latest], [view], { metrics: [metric.id] })))
           if (!journal.draft && latest.date === today()) {
             actions.append(button('Retake ' + viewName(view), () => ctx.go('capture',
               latest.date === today() ? { editId: latest.id, view } : { view }), 'quiet'))
@@ -756,6 +763,92 @@ export function mountInsights(root, ctx) {
     view = angle
     visible = 6
     render('metric-detail', true)
+  }
+
+  function monthlyPanel() {
+    const section = node('section', undefined, 'panel hm-insights-summary hm-insights-month')
+    const header = node('div', undefined, 'hm-insights-heading')
+    header.append(heading('Monthly review'))
+    section.append(header)
+    if (!data.sessions.length) {
+      section.append(node('p', 'Save a check-in to review your photos and events here.'),
+        button('New check-in', () => ctx.go('capture'), 'primary'))
+      return section
+    }
+    const available = [...new Set(data.sessions.map(session => session.date.slice(0, 7)))].reverse()
+    if (!available.includes(reviewMonth)) reviewMonth = available[0]
+    const picker = selectField('Month', available.map(key =>
+      [key, monthFormat.format(new Date(key + '-01T00:00:00Z'))]), reviewMonth)
+    picker.select.dataset.insightsFocus = 'month'
+    picker.select.setAttribute('aria-label', picker.name)
+    const content = node('div', undefined, 'hm-insights-summary')
+    picker.select.addEventListener('change', () => {
+      reviewMonth = picker.select.value
+      renderMonth(content)
+    })
+    header.append(picker.select)
+    section.append(content)
+    renderMonth(content)
+    return section
+  }
+
+  function renderMonth(section) {
+    const { sessions, days, angles, photoCount, events, entries, changes } = monthlyReview(data, reviewMonth)
+    const views = [...angles.keys()]
+    const summary = [countLabel(sessions.length, 'check-in'), countLabel(days, 'day'),
+      countLabel(photoCount, 'photo'), countLabel(events.length, 'event')]
+    const activity = node('p', summary.join(' · '))
+    activity.setAttribute('role', 'status')
+    section.replaceChildren(activity)
+    if (days === 1) section.append(node('p', 'One date recorded. A trend needs photos or entries from different dates.', 'hint'))
+    const actions = node('div', undefined, 'row')
+    actions.append(button(sessions.length > 1 ? 'Compare month' : 'View photos',
+      () => openSelection(ctx, 'compare', sessions, views)),
+      button('Add event', () => editEvent(null, '', sessions)))
+    section.append(actions)
+
+    const sources = details('Check-ins and angles')
+    sources.firstChild.dataset.insightsFocus = 'month-sources'
+    sources.append(list(sessions.toReversed().map(session => {
+      const selected = Object.keys(session.photos)
+      const open = button('', () => openSelection(ctx, 'compare', [session], selected), 'hm-insights-link')
+      open.append(node('strong', sessionName(session)), node('small', conditions[session.condition] + ' · ' +
+        selected.map(viewName).join(', ')))
+      return open
+    })))
+    sources.append(heading('Check-ins with each angle', 'h3'), list(views.map(id =>
+      button(viewName(id) + ' · ' + angles.get(id) + ' of ' + sessions.length,
+        () => openSelection(ctx, 'compare', sessions, [id]), 'hm-insights-link'))))
+    section.append(sources)
+
+    if (events.length) {
+      const context = details('Events · ' + [...new Set(events.map(event => EVENT_NAMES[event.type]))].join(', '))
+      context.firstChild.dataset.insightsFocus = 'month-events'
+      context.append(list(events.toReversed().map(event => {
+        const row = node('div', undefined, 'hm-insights-heading')
+        const selected = event.session
+        const edit = button('', () => editEvent(event, '', sessions), 'hm-insights-link')
+        edit.append(node('strong', EVENT_NAMES[event.type] + ' · ' + sessionName(selected)))
+        if (event.note) edit.append(node('small', event.note))
+        row.append(edit, button('View photos', () =>
+          openSelection(ctx, 'compare', [selected], Object.keys(selected.photos))))
+        return row
+      })))
+      context.append(node('p', 'Events show timing. Photos alone cannot establish a cause.', 'hint'))
+      section.append(context)
+    }
+
+    if (entries.length || changes.length) {
+      const observations = details('Observations and comparisons (' + (entries.length + changes.length) + ')')
+      observations.firstChild.dataset.insightsFocus = 'month-observations'
+      observations.append(list([...entries, ...changes].sort((a, b) => b.session.date.localeCompare(a.session.date)).map(item => {
+        const link = button('', () => showEntry(item), 'hm-insights-link')
+        link.append(node('strong', METRIC_BY_ID[item.metric].name + ' · ' + reading(item, item.frames.length === 2)),
+          node('small', pointCaption(item, sessionName) + ' · ' + viewName(item.view) + ' · ' + item.source))
+        return link
+      })))
+      section.append(observations)
+    }
   }
 
   function previews() {
@@ -878,7 +971,7 @@ export function mountInsights(root, ctx) {
     }
     rangeBar.append(rangeButtons, node('p', range.sessions.length +
       (range.sessions.length === 1 ? ' check-in' : ' check-ins') + ' in range', 'hint'))
-    body.replaceChildren(header, rangeBar, previews(), topicBrowser())
+    body.replaceChildren(header, monthlyPanel(), rangeBar, previews(), topicBrowser())
     if (metricId) body.append(detailPanel(METRIC_BY_ID[metricId], journal.prefs.favorites?.includes(metricId) ?? false))
     body.append(journalExtras())
     for (const el of body.querySelectorAll('summary[data-insights-focus]')) {

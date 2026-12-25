@@ -1,0 +1,32 @@
+# Compare photos and review a month
+
+Both views work offline with the unlocked journal. Opening them makes no AI request. In the sample, try the January, April and July check-ins.
+
+## Compare
+
+The first view shows the photos side by side. Each card names the date and hair condition. A baseline stays on the left even if it is the later photo.
+
+- **Dates** lists individual check-ins, including multiple visits on one day. The shortcuts replace the date selection with a pair ending at the latest selected check-in. **Previous** uses the preceding check-in, which can be on the same date. The 3, 6 and 12 month buttons show the nearest day in the target calendar month. Ties favor the later check-in. An empty month disables the shortcut.
+- **Pinned baseline** saves your preferred reference. Excluding it temporarily uses the earliest selected check-in and keeps the pin for later. Choose **Earliest selected** while the pin is included to clear it.
+- **Angles** lets you keep one or several angles. **All angles** follows the selected check-ins. A missing angle leaves a gap. In the sample, add April and look at Crown. April has no crown photo. Include Top to see the warning about damp hair.
+- **Zoom** moves and scales the photos together. **Align** below a complete pair moves or resizes only the named photo relative to the baseline. Each control group has its own **Reset**. Adjustments last until you leave Compare and never modify a saved image.
+- **Split slider** places the baseline on the left of the divider. Choose a second check-in when several are available. A missing photo keeps the two slots separate.
+- **Timeline** steps through the selected check-ins in chronological order. Pick one angle for a single frame or follow several angles together. Drag the date slider or press **Play**. Playback pauses on manual input or when the page is hidden and stops at the last check-in. Press **Play** at the end to restart. It uses equal time per check-in regardless of the interval between visits.
+
+**Review** uses all selected dates and angles, including those outside the current split pair or timeline frame. **Review with AI** carries the baseline into the review. **Ask in chat** appears when chat is available. Both open a separate step to review what to share before sending. A changed photo or condition requires a fresh selection. Only the viewer uses your zoom and alignment settings.
+
+Opening a saved review's sources restricts Compare to the cited photo versions, dates and conditions. It cannot add other check-ins or start another AI review. The displayed photos are journal sources. Temporary request crops and covers are unavailable here.
+
+## Insights
+
+**Monthly review** starts with the latest month containing check-ins. It uses saved dates, independently of the trend range below it. Same-day check-ins count separately but contribute one day. Photo totals count current versions. A single date cannot establish a trend.
+
+- Open **Check-ins and angles** to inspect a check-in or compare one angle across the month, including missing slots.
+- Choose **Add event** in the month panel to record a haircut, color change, routine change or other event on one of that month's check-ins. Expand **Events** to edit a record or see the photos from that visit. Timing alone cannot establish a cause.
+- Open **Observations and comparisons** to inspect a reading, its source and any supporting photos. Paired findings require both dates in the month. Earlier versions remain available through **Earlier photos** and linked saved reviews. See the [observation catalog](observations.md) for limits on interpretation.
+
+## Integration checks
+
+Compare and Insights use the existing mount and cleanup interfaces. Set `ctx.chatAvailable` to enable the optional chat action in Compare and in an Insights pair review. Both call `ctx.go('chat', { sessionIds, views })`. The destination must review the selection and require separate confirmation before sending. No notes, shared files, credentials or provider calls are part of this navigation.
+
+Run `node --test test/compare*.test.mjs test/insights*.test.mjs` with Node 24.13 or newer on the 24 line. In the integrated shell, check 320 px, 390 × 844 and desktop layouts. Verify the first pair is visible before scrolling, controls wrap at larger text sizes, and the keyboard can select dates, reset alignment, stop playback and return from a source photo.

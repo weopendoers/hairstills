@@ -1,3 +1,4 @@
+import { sorted } from './shared.mjs'
 import { METRIC_BY_ID, validObservationValue } from './metrics.mjs'
 
 export const EVENT_NAMES = { cut: 'Haircut', color: 'Color change', routine: 'Routine change', other: 'Other event' }
@@ -23,7 +24,8 @@ function frame(session, view, photo, date, condition, archived) {
 }
 
 export function insightsData(journal) {
-  const sessions = [...journal.sessions].sort(chronological)
+  // Match Compare's same-day numbering even when creation times tie.
+  const sessions = sorted(journal).reverse()
   const photos = new Map()
   const history = []
   const entries = []
@@ -109,6 +111,28 @@ export function insightsRange(data, end, months) {
     entries: data.entries.filter(entry => within(entry.session.date)),
     changes: data.changes.filter(entry => entry.frames.every(frame => within(frame.date))),
     events: data.events.filter(event => within(event.session.date)),
+  }
+}
+
+// A calendar month follows saved check-in dates, regardless of when the
+// photos were imported or reviewed. Never include half of a paired finding.
+export function monthlyReview(data, month) {
+  const within = item => item.date.slice(0, 7) === month
+  const sessions = data.sessions.filter(within)
+  const days = new Set(sessions.map(session => session.date)).size
+  const angles = new Map()
+  let photoCount = 0
+  for (const session of sessions) {
+    for (const view of Object.keys(session.photos)) {
+      angles.set(view, (angles.get(view) ?? 0) + 1)
+      photoCount++
+    }
+  }
+  return {
+    sessions, days, angles, photoCount,
+    events: data.events.filter(event => within(event.session)),
+    entries: data.entries.filter(entry => within(entry.session)),
+    changes: data.changes.filter(entry => entry.frames.every(within)),
   }
 }
 
