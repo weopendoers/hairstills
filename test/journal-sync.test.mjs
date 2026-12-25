@@ -901,3 +901,130 @@ for (const chosenFirst of [true, false]) {
     reopened.vault.close();
   });
 }
+
+test('while drafting, pull unrelated check-ins but defer a remote edit or deletion of the source', async () => {
+  const cloud = simulatedDrive();
+  const db = globalThis.indexedDB = memoryDatabase();
+  const remote = await device(await create(password, pairOfSessions()), db, cloud, null);
+  await remote.sync();
+  const [base] = await cloud.api().listJournals();
+  const db2 = globalThis.indexedDB = memoryDatabase();
+  const local = await device(await restore(await cloud.api().downloadJournal(base), password), db2, cloud, base.id);
+  const draft = structuredClone(local.store.get().sessions[0]);
+  draft.notes = 'Unfinished local changes';
+  draft.photos.top = { id: crypto.randomUUID(), blob: jpeg() };
+  await local.store.update(next => { next.draft = draft; });
+  await remote.store.update(next => { next.sessions[1].notes = 'Edited elsewhere'; });
+  await remote.sync();
+  const engine = createJournalSync({ vault: local.vault, store: local.store, drive: { connection: owner },
+    persistence: local.persistence, connect: cloud.api, signal: signal() });
+  try {
+    await engine.run();
+    assert.equal(engine.read().result.kind, 'synced');
+    assert.match(engine.read().statusText, /draft stays on this device/i);
+    assert.equal(local.store.get().sessions[1].notes, 'Edited elsewhere');
+    assert.deepEqual(local.store.get().draft, draft);
+    for (const edit of [
+      next => { next.sessions[0].notes = 'Edited elsewhere'; },
+      next => { removeSession(next, draft.id); },
+    ]) {
+      await remote.store.update(edit);
+      await remote.sync();
+      await engine.run();
+      assert.equal(engine.read().result.kind, 'draft');
+      assert.equal(local.store.get().sessions[0].notes, 'Fictional check-in');
+      assert.deepEqual(local.store.get().draft, draft);
+    }
+    assert.deepEqual(await savedCounts(cloud, local.vault), [2, 2, 2, 1]);
+  } finally {
+    engine.close();
+    local.vault.close();
+    remote.vault.close();
+  }
+  const reopened = await device(await unlock(password), db2, cloud);
+  assert.deepEqual(reopened.store.get().draft, draft);
+  await reopened.store.update(next => { next.draft = null; });
+  assert.equal((await reopened.sync()).kind, 'synced');
+  assert.equal(reopened.store.get().sessions.length, 1);
+  assert.equal(cloud.puts.length, 4);
+  reopened.vault.close();
+});
+
+test('a previously prepared upload can finish after a draft opens without sharing the draft', async () => {
+  const cloud = simulatedDrive();
+  const database = globalThis.indexedDB = memoryDatabase();
+  const local = await device(await create(password, emptyJournal()), database, cloud, null);
+  try {
+    await local.sync();
+    await local.store.update(next => { next.sessions.push(session('01', 'Fictional check-in')); });
+    await assert.rejects(local.sync(undefined, { api: failBeforeSend(cloud) }), { code: 'REQUEST_FAILED' });
+    const { record } = (await local.persistence.read()).pending;
+    await local.store.update(next => { next.draft = session('02', 'Private draft'); });
+    assert.equal((await local.sync()).kind, 'synced');
+    assert.deepEqual(await savedCounts(cloud, local.vault), [0, 1]);
+    assert.equal(cloud.puts.at(-1).id, record.id);
+    assert.equal(local.store.get().draft.notes, 'Private draft');
+  } finally {
+    local.vault.close();
+  }
+});
+
+test('draft-time uploads require an independently checked committed backup and track its own revision', async () => {
+  const cloud = simulatedDrive();
+  const database = globalThis.indexedDB = memoryDatabase();
+  const local = await device(await create(password, emptyJournal()), database, cloud, null);
+  try {
+    await local.sync();
+    await local.store.update(next => { next.sessions.push(session('01', 'Fictional check-in')); });
+    // A real encrypted backup from before the draft models the vault projection.
+    const snapshot = { revision: local.vault.revision, blob: await local.vault.backup() };
+    await local.store.update(next => { next.draft = session('02', 'Private draft'); });
+    const revision = local.vault.revision;
+    const full = await local.vault.backup();
+    assert.equal((await local.vault.readBackup(full)).draft.notes, 'Private draft');
+    local.vault.committedBackup = undefined;
+    assert.equal((await local.sync(undefined, { checkRemote: true })).kind, 'draft');
+    local.vault.committedBackup = async () => ({ revision, blob: full });
+    await assert.rejects(local.sync(), { code: 'INVALID_SNAPSHOT' });
+    assert.equal(cloud.puts.length, 1);
+    local.vault.committedBackup = async () => snapshot;
+    cloud.interrupt();
+    await assert.rejects(local.sync(), { code: 'REQUEST_FAILED' });
+    const { pending } = await local.persistence.read();
+    assert.equal(pending.record.revision, snapshot.revision);
+    assert.equal(pending.localRevision, revision);
+    cloud.recover();
+    assert.equal((await local.sync()).kind, 'synced');
+    assert.equal((await local.persistence.read()).revision, revision);
+    assert.equal(local.store.get().draft.notes, 'Private draft');
+    await local.store.update(next => { next.draft.notes = 'More draft text'; });
+    assert.equal((await local.sync(undefined, { checkRemote: true })).kind, 'synced');
+    await local.store.update(next => { next.draft = null; });
+    assert.equal((await local.sync()).kind, 'synced');
+    assert.deepEqual(await savedCounts(cloud, local.vault), [0, 1]);
+  } finally {
+    local.vault.close();
+  }
+});
+
+test('paused settings are local to the storage ID without changing the remote journal ID', async () => {
+  const cloud = simulatedDrive();
+  const database = globalThis.indexedDB = memoryDatabase();
+  const vault = await create(password, emptyJournal());
+  const store = writer(vault, vault.journal, () => true);
+  const scoped = Object.create(vault, { storageId: { value: 'isolated-' + vault.journalId } });
+  const engine = createJournalSync({ vault: scoped, store, drive: { connection: owner }, connect: cloud.api });
+  try {
+    assert.equal(engine.read().paused, false);
+    await engine.configure(true);
+    await engine.run();
+    assert.equal((await cloud.api().listJournals())[0].journalId, vault.journalId);
+    await engine.configure(false);
+    assert.equal(engine.read().paused, true);
+    assert.equal(await checkpoint(vault.journalId, database).read(), null);
+    assert.equal((await checkpoint(scoped.storageId, database).read()).enabled, false);
+  } finally {
+    engine.close();
+    vault.close();
+  }
+});

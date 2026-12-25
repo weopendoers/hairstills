@@ -12,15 +12,16 @@ const stopMessage = 'Drive transfer stopped. You can reconnect to check its prog
 
 export function createJournalSync({
   vault, store, drive, signal, notify = noOp, onRemoteChange = noOp,
-  persistence = checkpoint(vault.journalId), connect = createCloud,
+  persistence = checkpoint(vault.storageId ?? vault.journalId), connect = createCloud,
 }) {
+  const storageId = vault.storageId ?? vault.journalId;
   const lifetime = new AbortController();
   const active = signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal;
   const listeners = new Set();
   let state, inventory, result = { kind: 'loading' }, job, photoJob, photoStatus = '', queued = false;
   let timer, expiry, editedAt = 0, failures = 0, later = null, configuring = false;
   const channel = typeof BroadcastChannel === 'function' ?
-    new BroadcastChannel('hair-stills-sync-settings-' + vault.journalId) : null;
+    new BroadcastChannel('hair-stills-sync-settings-' + storageId) : null;
   let connectionController = new AbortController();
   let journalController = new AbortController();
 
@@ -28,7 +29,7 @@ export function createJournalSync({
     if (!state?.enabled) return { kind: 'off' };
     if (!drive.connection || drive.connection.accountId !== state.accountId) return { kind: 'reconnect' };
     if (!availability()) return { kind: 'offline' };
-    if (store.get().draft) return { kind: 'draft' };
+    if (store.get().draft && !vault.committedBackup) return { kind: 'draft' };
     return { kind: 'waiting' };
   }
   function hasLocalChanges() {
@@ -134,7 +135,7 @@ export function createJournalSync({
     editedAt = Date.now();
     if (job) queued = true;
     set(pendingResult());
-    if (drive.connection && !job && !photoJob && !store.get().draft) schedule(editDelay);
+    if (drive.connection && !job && !photoJob) schedule(editDelay);
   }
   function resume() {
     if (!globalThis.document?.hidden && failures <= retryDelays.length) changedSoon();
@@ -184,12 +185,11 @@ export function createJournalSync({
           return set({ kind: 'reconnect' });
         }
         if (!availability()) return set({ kind: 'offline' });
-        if (store.get().draft) return set({ kind: 'draft' });
         if (photoJob && !resolution) return set({ kind: 'waiting' });
         set({ kind: 'busy', text: 'Checking for journal changes…' });
         const step = await reconcileJournal({
           vault, store, api: connect(account.token, operation), persistence, state, signal: operation,
-          progress: text => set({ kind: 'busy', text }), onRemoteChange, resolve: resolution,
+          progress: text => set({ kind: 'busy', text }), onRemoteChange, resolve: resolution, checkRemote: true,
           onInventory: summary => { inventory = summary; emit(); },
         });
         operation.throwIfAborted();
@@ -207,7 +207,7 @@ export function createJournalSync({
         if (error?.reconnect) {
           if (drive.connection === account) disconnect();
         } else if (error?.code === 'LOCAL_EDIT') {
-          queued = !store.get().draft;
+          queued = true;
           set(pendingResult());
         } else if (error?.code === 'CHECKPOINT_CHANGED') {
           state = await persistence.read();
@@ -228,7 +228,7 @@ export function createJournalSync({
     if (state?.enabled && result.kind === 'synced') set(pendingResult());
     job = Promise.resolve().then(async () => {
       try {
-        if (locks) await locks.request('hair-stills-journal-' + vault.journalId, { signal: operation }, work);
+        if (locks) await locks.request('hair-stills-journal-' + storageId, { signal: operation }, work);
         else await work();
       } catch (error) {
         if (!operation.aborted) set({ kind: 'error', text: driveError(error, 'Journal sync could not start. Try again.') });
@@ -237,7 +237,7 @@ export function createJournalSync({
         const again = queued;
         queued = false;
         if (!operation.aborted && state?.enabled && drive.connection && !photoJob && !globalThis.document?.hidden) {
-          if (again && !store.get().draft) schedule(Math.max(150, editedAt + editDelay - Date.now()));
+          if (again) schedule(Math.max(150, editedAt + editDelay - Date.now()));
           else if (later !== null) schedule(later);
           else if (result.kind === 'synced') schedule(pollInterval);
         }
@@ -274,7 +274,7 @@ export function createJournalSync({
       get: store.get,
       assertCurrent: verify,
       async reservePhoto(photoId, generate) {
-        const saved = checkpoint('photo:' + vault.journalId + ':' + account.accountId + ':' + photoId);
+        const saved = checkpoint('photo:' + storageId + ':' + account.accountId + ':' + photoId);
         const entry = await saved.read();
         pending.throwIfAborted();
         if (entry) return entry.id;
@@ -356,7 +356,7 @@ export function createJournalSync({
     changed, close, mountStatus, connected, disconnect, configure, run, subscribe, photoTransfer,
     busy: () => Boolean(job || photoJob),
     stopPhoto: () => photoJob?.abort(),
-    read: () => ({ result, inventory, enabled: Boolean(state?.enabled), photoStatus, statusText: statusText(), photoBusy: Boolean(photoJob), syncing: Boolean(job) }),
+    read: () => ({ result, inventory, enabled: Boolean(state?.enabled), paused: Boolean(state && !state.enabled), photoStatus, statusText: statusText(), photoBusy: Boolean(photoJob), syncing: Boolean(job) }),
     async downloadVersion(file, pending) {
       const account = drive.connection;
       if (!account || account.accountId !== state?.accountId) throw new JournalSyncError('ACCOUNT', 'Reconnect the journal’s Google account.');
@@ -385,7 +385,9 @@ export function journalStatus(result) {
     case 'offline': return 'Changes are saved here. Journal sync resumes when you’re online.';
     case 'draft': return 'Draft saved on this device. Sync resumes after you save or discard it.';
     case 'conflict': return 'Journal versions need review in Drive sync.';
-    case 'synced': return result.at ? 'Journal synced · ' + new Date(result.at).toLocaleString() : 'Journal is up to date.';
+    case 'synced':
+      if (result.draft) return 'Saved changes synced. Your draft stays on this device.';
+      return result.at ? 'Journal synced · ' + new Date(result.at).toLocaleString() : 'Journal is up to date.';
     default: return '';
   }
 }
