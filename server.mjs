@@ -5,8 +5,9 @@ import { fileURLToPath } from 'node:url';
 import { contentTypes, securityHeaders } from './build.mjs';
 
 const host = '127.0.0.1';
-const port = 47639;
-const origin = `http://${host}:${port}`;
+const defaultPort = 47639;
+// Request paths are resolved against a fixed origin. The listening port is separate.
+const origin = `http://${host}`;
 const dist = new URL('./dist/', import.meta.url);
 
 function reply(response, status, headers, bytes) {
@@ -66,6 +67,16 @@ export async function previewServer(directory, base = '/') {
   });
 }
 
+// Browsers keep separate storage per port, so parallel previews need their own.
+export function previewPort(value) {
+  if (value === undefined || value === '') return defaultPort;
+  const port = Number(value);
+  if (!/^\d+$/.test(value) || port < 1024 || port > 65535) {
+    throw new Error('HAIR_STILLS_PORT must be a port from 1024 to 65535.');
+  }
+  return port;
+}
+
 if (import.meta.main) {
   const directory = fileURLToPath(dist);
   try {
@@ -76,8 +87,9 @@ if (import.meta.main) {
   }
 
   const base = process.env.HAIR_STILLS_BASE_PATH ?? '/';
+  const port = previewPort(process.env.HAIR_STILLS_PORT);
   const server = await previewServer(directory, base);
   server.listen(port, host, () => {
-    console.log(`Hair Stills preview at ${origin}${base}`);
+    console.log(`Hair Stills preview at http://${host}:${port}${base}`);
   });
 }

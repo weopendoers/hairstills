@@ -52,6 +52,15 @@ npm start
 
 Open [the local app](http://127.0.0.1:47639/). The server serves only the built directory on loopback. Stop it with Ctrl+C. Verification runs synthetic tests, creates a fresh static build and checks the file hashes. Use a disposable browser profile for test journals. Only deploy a verified build from a reviewed GitHub revision. Keep hosting configuration outside Git.
 
+Set `HAIR_STILLS_PORT` to preview another checkout at the same time. Each port has its own journal storage.
+
+The optional browser suite has its own lockfile in `browser/`, so the app itself stays free of dependencies. It builds the app, serves it on port 47700 or `HAIR_STILLS_PORT` and runs each workflow with phone touch emulation at 390 × 844 and on desktop at 1280 × 800. It uses installed Google Chrome. To use Playwright's own Chromium instead, install it with `npx playwright install chromium` and set `HAIR_STILLS_BROWSER_CHANNEL` to an empty value.
+
+```sh
+npm ci --prefix browser --ignore-scripts
+npm test --prefix browser
+```
+
 ## Design references and future work
 
 - [Product brief](docs/product.md) covers capture templates, manual comparison, self-reports and optional AI.

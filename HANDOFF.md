@@ -190,7 +190,7 @@ Update this after each step. Put evidence in [docs/progress.md](docs/progress.md
 
 | Step | Status | Branch and commit | Unit and browser tests | User test | Open items |
 | --- | --- | --- | --- | --- | --- |
-| 0 Foundations | Not started | | | | |
+| 0 Foundations | Baseline user test running | `fix/real-features` | 766 unit, 4 browser (Chrome, 2 sizes) pass | Pending | Playwright 1.66.1, Apache-2.0 |
 | 1A Compare and gallery | Not started | | | | |
 | 1B Capture | Not started | | | | |
 | 1C Trends | Not started | | | | |

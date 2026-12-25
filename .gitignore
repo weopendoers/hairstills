@@ -19,3 +19,5 @@ node_modules/
 *.mp4
 /backups/
 /private/
+/browser/test-results/
+/browser/playwright-report/

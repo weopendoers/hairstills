@@ -1,0 +1,33 @@
+import { defineConfig } from '@playwright/test';
+
+// Parallel checkouts need separate ports. Browser storage is also per origin.
+const port = process.env.HAIR_STILLS_PORT || '47700';
+const baseURL = `http://127.0.0.1:${port}/`;
+// Use installed Chrome locally. CI can set this to an empty value for Playwright's Chromium.
+const channel = process.env.HAIR_STILLS_BROWSER_CHANNEL ?? 'chrome';
+
+export default defineConfig({
+  testDir: './tests',
+  fullyParallel: true,
+  forbidOnly: !!process.env.CI,
+  workers: process.env.CI ? 2 : 3,
+  timeout: 45_000,
+  reporter: 'list',
+  use: {
+    baseURL,
+    channel: channel || undefined,
+    trace: 'off',
+    screenshot: 'only-on-failure',
+  },
+  projects: [
+    { name: 'phone', use: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 } },
+    { name: 'desktop', use: { viewport: { width: 1280, height: 800 } } },
+  ],
+  webServer: {
+    command: 'npm run build && npm start',
+    cwd: '..',
+    url: baseURL,
+    env: { HAIR_STILLS_PORT: port },
+    reuseExistingServer: false,
+  },
+});
