@@ -9,7 +9,10 @@ function storage() {
     databases,
     open(name) {
       const request = {}
-      setImmediate(() => {
+      const delay = database.nextOpen
+      database.nextOpen = null
+      setImmediate(async () => {
+        if (delay) await delay
         if (!databases.has(name)) {
           databases.set(name, new Map())
           request.result = { createObjectStore() {} }
@@ -69,14 +72,14 @@ async function setup(t) {
   replace(t, 'BroadcastChannel', undefined)
   const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
   const encode = value => new TextEncoder().encode(value)
-  function tab(journalId = 'fictional') {
+  function tab(journalId = 'fictional', storageId) {
     const lifetime = new AbortController()
     t.after(() => lifetime.abort())
     const binding = (slot, iv) => ({
-      name: 'AES-GCM', iv, additionalData: encode('hair-stills/v1/private/' + journalId + '/' + slot),
+      name: 'AES-GCM', iv, additionalData: encode('hair-stills/v1/private/' + (storageId ?? journalId) + '/' + slot),
     })
     const vault = {
-      journalId,
+      journalId, storageId,
       async sealPrivate(slot, state) {
         const iv = crypto.getRandomValues(new Uint8Array(12))
         const bytes = await crypto.subtle.encrypt(binding(slot, iv), key, encode(JSON.stringify(state)))
@@ -181,7 +184,9 @@ test('competing appends merge while consent holds, without overwriting other ent
   const block = pause(first.vault, 'sealPrivate')
   const pending = [first.record('backup'), save(first, 1)]
   await block.waiting
-  await second.record('sync')
+  await second.activity()
+  await second.history()
+  assert.equal(await second.record('sync'), true)
   await save(second, 2)
   block.resume()
   assert.deepEqual(await Promise.all(pending), [true, true])
@@ -218,6 +223,7 @@ test('retention trims oldest first, clear and opt-out invalidate even unsaved re
   await first.setHistoryLimit(20, null)
   for (let i = 0; i < 6; i++) await save(first, i)
   await second.setHistoryLimit(5, (await second.history()).revision)
+  await first.history()
   await save(first, 6)
   const { rows, revision } = await first.history()
   assert.deepEqual(rows.map(row => row.answer), [6, 5, 4, 3, 2].map(n => exchange(n).answer))
@@ -237,6 +243,7 @@ for (const reverse of [false, true]) test('concurrent deletes keep the control a
   const [a, b] = reverse ? [second, first] : [first, second]
   await a.setHistoryLimit(5, null)
   await save(a, 0)
+  await b.history()
   await save(b, 1)
   const { rows: [target, control], revision } = await a.history()
   const queued = await start(a)
@@ -266,6 +273,7 @@ test('a concurrent append wins before deletion only if the user can review the r
   const block = pause(first.vault, 'sealPrivate')
   const pending = first.deleteChat(target.id, revision)
   await block.waiting
+  await second.history()
   await save(second, 2)
   block.resume()
   await assert.rejects(pending, { code: 'CHANGED' })
@@ -289,10 +297,13 @@ test('lock stops active transactions, delayed decryptions and submissions', asyn
   await assert.rejects(reading, { name: 'AbortError' })
   await assert.rejects(delayed(exchange(1)), { name: 'AbortError' })
   assert.equal(await first.record('ai'), false)
+  await second.activity()
   db.beforeCommit = second.lock
   assert.equal(await second.record('sync'), false)
+  assert.ok(second.signal.aborted)
   assert.deepEqual((await tab().activity()).rows, [])
   const third = tab()
+  await third.history()
   const sealing = pause(third.vault, 'sealPrivate')
   const pending = save(third, 2)
   await sealing.waiting
@@ -318,6 +329,7 @@ test('write failure leaves prior state intact, authenticated slots prevent swapp
   await assert.rejects(first.resetDamaged('chats', original.revision))
   await first.resetDamaged('chats', stored().get('chats').revision)
   assert.equal(await start(second), null)
+  await second.activity()
   assert.equal(await second.record('export'), true)
 })
 
@@ -447,4 +459,115 @@ test('demo never opens private storage', async t => {
   const { root } = page(t, first, true)
   assert.equal(db.databases.size, 0)
   assert.equal(root.find('select'), undefined)
+})
+
+for (const change of ['enable', 'clear', 're-enable']) test('a delayed first open cannot adopt consent from a later ' + change, async t => {
+  const { first, second, db } = await setup(t)
+  if (change !== 'enable') {
+    await second.setActivity(true, null)
+    await second.setHistoryLimit(5, null)
+  }
+  const gate = Promise.withResolvers()
+  db.nextOpen = gate.promise
+  const activity = first.record('unlock')
+  const chat = start(first)
+  if (change === 'clear') {
+    await second.clearActivity((await second.activity()).revision)
+    await second.clearHistory((await second.history()).revision)
+  } else {
+    if (change === 're-enable') {
+      await second.setActivity(false, (await second.activity()).revision)
+      await second.setHistoryLimit(0, (await second.history()).revision)
+    }
+    await second.setActivity(true, (await second.activity()).revision)
+    await second.setHistoryLimit(5, (await second.history()).revision)
+  }
+  gate.resolve()
+  assert.deepEqual([await activity, Boolean(await chat)], [false, false])
+  assert.deepEqual((await first.activity()).rows, [])
+  assert.deepEqual((await first.history()).rows, [])
+  assert.equal(await first.record('sync'), true)
+  assert.equal(await save(first, 1), true)
+})
+
+test('same journal in different local profiles has independent preferences, records and authenticated scopes', async t => {
+  const { tab, db } = await setup(t)
+  const a = tab('shared', 'profile-a'), b = tab('shared', 'profile-b')
+  await a.setActivity(true, null)
+  await a.setHistoryLimit(5, null)
+  await save(a, 1)
+  assert.equal((await b.activity()).enabled, false)
+  assert.equal((await b.history()).limit, 0)
+  const [source, other] = [...db.databases.values()]
+  other.set('chats', source.get('chats'))
+  await assert.rejects(b.history(), { code: 'DAMAGED' })
+  a.vault.storageId = 'profile-b'
+  await assert.rejects(a.history(), { name: 'AbortError' })
+  assert.equal(await a.record('sync'), false)
+})
+
+test('retention uses event minutes across delayed commits, with most recent commit first on ties', async t => {
+  const { first, second } = await setup(t)
+  let now = 60000
+  t.mock.method(Date, 'now', () => now)
+  await first.setActivity(true, null)
+  await first.setHistoryLimit(5, null)
+  await second.activity()
+  await second.history()
+  const block = pause(first.vault, 'sealPrivate')
+  const slow = first.record('backup')
+  const oldChat = await start(first)
+  const late = oldChat(exchange(1))
+  await block.waiting
+  for (let n = 2; n <= 51; n++) {
+    now = n * 60000
+    assert.equal(await second.record('sync'), true)
+    if (n <= 6) assert.equal(await save(second, n), true)
+  }
+  block.resume()
+  const saved = await Promise.all([slow, late])
+  const rows = (await second.activity()).rows
+  assert.deepEqual(rows.map(row => row.at / 60000), Array.from({ length: 50 }, (_, i) => 51 - i))
+  assert.deepEqual((await second.history()).rows.map(row => row.at / 60000), [6, 5, 4, 3, 2])
+  assert.deepEqual(saved, [false, false])
+  await first.record('export')
+  assert.deepEqual((await second.activity()).rows.slice(0, 2).map(row => row.action), ['export', 'sync'])
+  const prior = await start(first)
+  now += 60000
+  await save(second, 53)
+  assert.equal(await prior(exchange(52)), true)
+  assert.equal(await save(first, 54), true)
+  assert.deepEqual((await second.history()).rows.map(row => row.answer), [54, 53, 52, 6, 5].map(n => exchange(n).answer))
+})
+
+test('an open tab cannot use a new consent generation without observing it before dispatch', async t => {
+  const { first, second } = await setup(t)
+  await second.setActivity(true, null)
+  await second.setHistoryLimit(5, null)
+  await first.activity()
+  await first.history()
+  await second.clearActivity((await second.activity()).revision)
+  await second.clearHistory((await second.history()).revision)
+  // No broadcast or refresh. The first attempts discover the new generation.
+  assert.equal(await first.record('backup'), false)
+  assert.equal(await start(first), null)
+  assert.deepEqual((await second.activity()).rows, [])
+  assert.deepEqual((await second.history()).rows, [])
+  assert.equal(await first.record('sync'), true)
+  assert.equal(await save(first, 1), true)
+})
+
+test('a late consent read cannot undo a more recent choice observed by this tab', async t => {
+  const { first, second } = await setup(t)
+  await first.setActivity(true, null)
+  const original = first.vault.openPrivate
+  const block = pause(first.vault, 'openPrivate')
+  const old = first.activity()
+  await block.waiting
+  await second.clearActivity((await second.activity()).revision)
+  first.vault.openPrivate = original
+  await first.activity()
+  block.resume()
+  await assert.rejects(old, { code: 'CHANGED' })
+  assert.equal(await first.record('sync'), true)
 })

@@ -8,19 +8,19 @@ The [module](../src/private-data.mjs) provides two independent, opt-in lists for
 
 ## Integration
 
-Add these methods inside the object returned by `vault()` in [vault.mjs](../src/vault.mjs). They reuse its existing key, random nonce, authenticated purpose, encoder, decoder and lock guard. The slot includes the list name and its revision. The key stays in the vault.
+Add these methods inside the object returned by `vault()` in [vault.mjs](../src/vault.mjs). They reuse its existing key, random nonce, authenticated purpose, encoder, decoder and lock guard. Use the same device storage identity for encryption and database selection. The slot includes the list name and its revision. The key stays in the vault.
 
 ```js
 async sealPrivate(slot, value) {
   checkOpen()
-  const blob = await seal(key, 'private', this.journalId + '/' + slot, encoder.encode(JSON.stringify(value)))
+  const blob = await seal(key, 'private', (this.storageId ?? this.journalId) + '/' + slot, encoder.encode(JSON.stringify(value)))
   checkOpen()
   return blob
 },
 
 async openPrivate(slot, blob) {
   checkOpen()
-  const bytes = await unseal(key, 'private', this.journalId + '/' + slot, blob)
+  const bytes = await unseal(key, 'private', (this.storageId ?? this.journalId) + '/' + slot, blob)
   checkOpen()
   return JSON.parse(decoder.decode(bytes))
 },
@@ -30,12 +30,14 @@ Import both functions from `./private-data.mjs`. In the shell's `enter` function
 
 ```js
 current.privateData = createPrivateData(vault, lifetime.signal)
-void current.privateData.record('unlock')
+void current.privateData.activity().catch(() => {})
 ```
+
+Consent must already be known when an event occurs. Until the first successful read or setting change, each list skips recording. A skipped attempt can refresh the choice for future events. Never replay skipped events. If the shell prepares the session before completing unlock, it can record `unlock` at completion when the above read has already succeeded. An immediate `record('unlock')` on a new session always skips that unlock. Keep unlocking independent of storage availability.
 
 Call `void ctx.privateData?.record(action)` at the event itself. Only `unlock`, `sync` (completed Drive sync), `backup` (encrypted backup requested), `export` (journal export requested), `ai` (AI dispatched) and `chat-export` are accepted. The private data page already records its own download request. Do not pass event details. Skip temporary chats. Recording returns a promise of a boolean and never needs to delay the main task. False covers off, cancellation, unknown action or failure. A storage failure sets a session warning on the activity panel.
 
-In Chat, capture the saving choice at the start of each send. Bind it to that single exchange and its explicit temporary flag. Missing or non-boolean flags default to no history. Keep any storage errors separate from the provider request. For example, capture a promise without awaiting it on the send path.
+In Chat, read `await ctx.privateData.history()` before offering the save checkbox in the request review. Use only its `limit` to decide whether to offer saving. Keep the checkbox off by default. Call `beginChat` only when the user opts in, at the start of that send. Bind it to that single exchange and its explicit temporary flag. Missing or non-boolean flags default to no history. Keep any storage errors separate from the provider request. For example, capture a promise without awaiting it on the send path.
 
 ```js
 const pendingSave = ctx.privateData?.beginChat({ temporary }).catch(() => {
@@ -61,7 +63,9 @@ Each field must be nonblank plain text up to 32,000 UTF-16 code units. The write
 
 ## Storage and verification
 
-[Storage](../src/private-data-store.mjs) uses IndexedDB database `hair-stills-private-v1-<journalId>`, store `local`, keys `activity` and `chats`. Each entry contains a random revision and an authenticated encrypted Blob. Preferences and consent generations are encrypted with the list. Browser storage can reveal the database name, which lists exist and approximate ciphertext sizes. The database is separate from the vault. A future journal removal or key rotation flow should account for this database before discarding access to the old key.
+[Storage](../src/private-data-store.mjs) uses IndexedDB database `hair-stills-private-v1-<storageId>`, store `local`, keys `activity` and `chats`. Vaults without a storage ID fall back to the journal ID. Each entry contains a random revision and an authenticated encrypted Blob. Preferences and consent generations are encrypted with the list. Browser storage can reveal the database name, which lists exist and approximate ciphertext sizes. The database is separate from the vault. A future journal removal or key rotation flow should account for this database before discarding access to the old key.
+
+Both lists retain the newest event minutes, independent of storage delays. Chat uses the minute of the send, even if the reply arrives much later. Within a minute, the last committed entry comes first. An older entry outside the current limit is discarded before writing.
 
 `activity()` and `history()` return fresh snapshots including `revision` and `rows`. Pass the displayed revision to `setActivity(enabled, revision)`, `clearActivity(revision)`, `setHistoryLimit(limit, revision)`, `deleteChat(id, revision)`, `clearHistory(revision)` or `exportHistory(revision, deliver)`. Downloads use a synchronous Blob receiver during the final read transaction. A stale revision fails with `CHANGED`. Explicit changes rotate the consent generation, so outstanding appends cannot undo deletion or a change of consent. Competing appends can retry within one generation. Other conflicts require reviewing the latest list. BroadcastChannel and window focus refresh open panels. Transactions enforce the checks independently of notifications.
 

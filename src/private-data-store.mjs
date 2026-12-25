@@ -113,7 +113,23 @@ export function createPrivateData(vault, signal) {
     })
   }
 
+  // Cache only authenticated consent, never rows. A slow read must not
+  // replace the choice observed by a newer read or committed write.
+  const consent = {}, latest = {}
+  function remember(kind, state) {
+    latest[kind] = null
+    consent[kind] = (kind === 'activity' ? state.enabled : state.limit) ? state.generation : null
+  }
+
   async function read(kind) {
+    const ticket = latest[kind] = {}
+    const state = await snapshot(kind)
+    check()
+    if (latest[kind] === ticket) remember(kind, state)
+    return state
+  }
+
+  async function snapshot(kind) {
     const raw = await transact(kind, 'readonly', value => value)
     check()
     if (raw === undefined) return { revision: null, generation: null, rows: [], ...(kind === 'activity' ? { enabled: false } : { limit: 0 }) }
@@ -122,6 +138,8 @@ export function createPrivateData(vault, signal) {
       const state = await vault.openPrivate(kind + '/' + raw.revision, raw.blob)
       check()
       if (!validState(kind, state)) throw unavailable()
+      // Normalize earlier snapshots that may have been written out of order.
+      state.rows.sort((a, b) => b.at - a.at)
       return { ...state, revision: raw.revision }
     } catch {
       check()
@@ -136,6 +154,7 @@ export function createPrivateData(vault, signal) {
     check()
     await compare(kind, before, 'readwrite', store => store.put({ revision, blob }, kind))
     check()
+    remember(kind, state)
     if (kind === 'activity' && !state.rows.length) missed = false
     events.dispatchEvent(new Event(kind))
     try { channel?.postMessage(kind) } catch { /* The write already committed. */ }
@@ -163,7 +182,11 @@ export function createPrivateData(vault, signal) {
       const state = await read(kind)
       const limit = kind === 'activity' ? (state.enabled ? 50 : 0) : state.limit
       if (!limit || state.generation !== generation) return false
-      state.rows = [row, ...state.rows.slice(0, limit - 1)]
+      // Equal minutes use reverse commit order without storing finer times.
+      const index = state.rows.findIndex(item => item.at <= row.at)
+      if (index < 0 && state.rows.length >= limit) return false
+      state.rows.splice(index < 0 ? state.rows.length : index, 0, row)
+      if (state.rows.length > limit) state.rows.pop()
       try {
         await write(kind, state)
         return true
@@ -184,28 +207,28 @@ export function createPrivateData(vault, signal) {
   }
   function record(action) {
     if (!validAction(action) || signal.aborted) return Promise.resolve(false)
+    // Never let a later database open or preference change authorize this event.
+    const generation = consent.activity
+    if (!generation) return read('activity').then(() => false, missedActivity)
     const row = { action, at: minute() }
-    // Capture consent before joining the queue, even during bursts of activity.
-    const start = read('activity').then(state => state.enabled && state.generation, missedActivity)
-    const job = tail.then(async () => {
-      const generation = await start
-      return generation ? append('activity', generation, row) : false
-    })
+    const job = tail.then(() => append('activity', generation, row))
     tail = job.catch(missedActivity)
     return tail
   }
 
   async function beginChat({ temporary } = {}) {
     if (temporary !== false) return null
-    const { generation, limit } = await read('chats')
+    const generation = consent.chats
+    const at = minute()
+    const state = await read('chats')
     check()
-    if (!limit) return null
+    if (!generation || !state.limit || state.generation !== generation) return null
     let used = false
     return async ({ question, answer, temporary = false } = {}) => {
       check()
       if (used || temporary !== false || !textOnly(question) || !textOnly(answer)) return false
       used = true
-      return append('chats', generation, { id: crypto.randomUUID(), at: minute(), question, answer })
+      return append('chats', generation, { id: crypto.randomUUID(), at, question, answer })
     }
   }
 

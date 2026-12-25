@@ -183,7 +183,7 @@ export function mountPrivateData(root, ctx) {
     void refresh()
   }
   panel('activity', 'Local activity',
-    'Keep the latest 50 actions and their time to the minute. Actions can include unlocks, Drive syncs, downloads and AI sends. No names, photos or message contents. A request can still fail after sending.',
+    'Keep up to 50 actions and their time to the minute, including Drive syncs, downloads and AI sends. Actions during startup may be skipped. No names, photos or message contents. A request can still fail after sending.',
     data.activity, activityControls)
   panel('chats', 'Chat history',
     'Keep completed questions and answers as text. Text can describe photos. Photos and temporary chats are excluded. Saved exchanges are never added to new requests automatically. The oldest exchange drops off when you reach your limit.',
