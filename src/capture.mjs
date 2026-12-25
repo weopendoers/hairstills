@@ -397,7 +397,15 @@ export function mountCapture(root, ctx) {
   const feedback = element("p", "", "capture-status")
   feedback.setAttribute("role", "status")
   const retry = button("Retry draft save", async () => {
-    if (await persistDraft() && working() && pendingShot) finishShot(pendingShot)
+    if (processing || saving || retry.hidden || !working()) return
+    const shot = pendingShot
+    const version = revision
+    const cameraAtRetry = cameraVersion
+    const write = persistDraft()
+    if (!await write || !working() || !shot || draft.photos[shot.view]?.id !== shot.id) return
+    // A new import or camera session can start before this retry resolves.
+    if (draftWrite?.promise === write && version === revision && cameraVersion === cameraAtRetry &&
+        !processing && !saving && !finished && !cancelCountdown && !importDialog.open) finishShot(shot)
   }, "quiet")
   retry.hidden = true
   root.append(title)
@@ -504,7 +512,7 @@ export function mountCapture(root, ctx) {
   qualityFields.append(field("Size for new photos", quality), qualityHint)
   qualityOptions.append(element("summary", "Photo quality"), qualityFields)
   anglePanel.append(qualityOptions)
-  let fileView
+  let filePicker
   const importDialog = element("dialog", "", "capture-import")
   const fileInput = element("input")
   fileInput.type = "file"
@@ -520,7 +528,7 @@ export function mountCapture(root, ctx) {
       return
     }
     if (!date.reportValidity()) return
-    fileView = selected
+    filePicker = { view: selected }
     fileInput.click()
   })
   const remove = button("Remove photo", () => {
@@ -769,6 +777,12 @@ export function mountCapture(root, ctx) {
           { finishOnNavigation: true }
         )
         persisted = Math.max(persisted, version)
+        // A later notes or settings write can save a previously failed
+        // photo too. Retire only the warning covered by this snapshot.
+        if (pendingShot && snapshot?.photos[pendingShot.view]?.id === pendingShot.id) {
+          if (working() && shotStatus.textContent === pendingShot.warning) shotStatus.textContent = ""
+          pendingShot = undefined
+        }
         if (working() && version === revision && !saving) {
           draftMessage(snapshot ? (ctx.demo ? "Draft saved for this demo." : "Draft saved on this device.") :
             "Photo quality saved.")
@@ -789,18 +803,25 @@ export function mountCapture(root, ctx) {
 
   async function beforeLeave() {
     cancelCountdown?.()
-    if (finished || !working()) return true
-    if (importDialog.open) return false
-    if (finalization) {
-      departureWaitingForFinalization = true
-      try {
-        if (!await finalization) return false
-      } finally {
-        departureWaitingForFinalization = false
+    const initialPicker = filePicker
+    // Keep editing available while a write drains. Recheck every guard
+    // after each await, including work that has not changed the draft yet.
+    while (working() && !finished) {
+      if (importDialog.open || (filePicker && filePicker !== initialPicker)) return false
+      if (finalization) {
+        departureWaitingForFinalization = true
+        try {
+          if (!await finalization) return false
+        } finally {
+          departureWaitingForFinalization = false
+        }
+        continue
       }
-    }
-    if (photoTask && !await photoTask) return false
-    while (working() && !finished && persisted < revision) {
+      if (photoTask) {
+        if (!await photoTask) return false
+        continue
+      }
+      if (persisted >= revision) break
       const version = revision
       await (writeTimer || draftWrite?.version !== version ? persistDraft() : draftWrite.promise)
       if (version === revision && persisted < version) {
@@ -851,6 +872,7 @@ export function mountCapture(root, ctx) {
     template.disabled = saving || processing
     for (const control of detailsPanel.querySelectorAll("button, input, select, textarea")) control.disabled = saving
     const busy = processing || saving
+    retry.disabled = busy
     quality.disabled = busy
     for (const control of angleList.querySelectorAll("button")) control.disabled = busy
     for (const control of anglePanel.querySelectorAll("button, input, select")) control.disabled = busy
@@ -1389,7 +1411,6 @@ export function mountCapture(root, ctx) {
   }
 
   function finishShot(shot) {
-    pendingShot = undefined
     if (selected === shot.view && draft.photos[shot.view]?.id === shot.id) {
       const following = nextUnfilledAngle()
       if (following && !focusedCapture) {
@@ -1430,6 +1451,7 @@ export function mountCapture(root, ctx) {
     processing = true
     blockedControls()
     shotStatus.textContent = "Preparing photo…"
+    let shot
     let saved = false
     try {
       const { blob, hint, batch } = await prepare()
@@ -1445,16 +1467,17 @@ export function mountCapture(root, ctx) {
         Object.assign(draft.photos, Object.fromEntries(additions))
         selected = imported[0]
         lastPhotoChange = { view: selected, imported, observations: [], hint: batch[0].hint }
-        pendingShot = { view: selected, id: draft.photos[selected].id, imported }
+        shot = { view: selected, id: draft.photos[selected].id, imported }
         shotStatus.textContent = "Saving selected photos…"
       } else {
         const previous = draft.photos[view]
         const id = uid()
         lastPhotoChange = { view, previous, hint, observations: takePhotoObservations(view) }
-        pendingShot = { view, id, hint }
+        shot = { view, id, hint }
         draft.photos[view] = { id, blob }
         shotStatus.textContent = "Saving " + name(view) + " photo…"
       }
+      pendingShot = undefined
       saved = await updateDraft()
       return saved
     } catch (error) {
@@ -1467,11 +1490,13 @@ export function mountCapture(root, ctx) {
       processing = false
       if (working()) {
         blockedControls()
-        if (saved) finishShot(pendingShot)
-        else if (pendingShot) {
+        if (saved) finishShot(shot)
+        else if (shot) {
           refresh()
-          shotStatus.textContent = pendingShot.imported ? "Selected photos are waiting to be saved." :
-            name(pendingShot.view) + " photo is waiting to be saved."
+          const warning = shot.imported ? "Selected photos are waiting to be saved." :
+            name(shot.view) + " photo is waiting to be saved."
+          pendingShot = { ...shot, warning }
+          shotStatus.textContent = warning
           retry.focus()
         } else (cameraCapture ?? importPhoto).focus()
       }
@@ -1572,11 +1597,13 @@ export function mountCapture(root, ctx) {
     customMode = false
     setViews([...views])
   }, listenerOptions)
+  fileInput.addEventListener("cancel", () => { filePicker = undefined }, listenerOptions)
   fileInput.addEventListener("change", () => {
     const files = Array.from(fileInput.files ?? [])
     fileInput.value = ""
-    if (ctx.demo || !working() || processing || saving || !files.length || fileView !== selected) return
-    fileView = undefined
+    const view = filePicker?.view
+    filePicker = undefined
+    if (ctx.demo || !working() || processing || saving || !files.length || view !== selected) return
     if (files.length === 1) {
       void startPhoto(() => prepareImport(files[0]))
       return
