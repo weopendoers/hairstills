@@ -189,7 +189,7 @@ for (const phone of [true, false]) test('Settings shows local estimates and keep
   })
   const sync = {
     mountStatus() {},
-    read: () => ({ enabled: false, result: { kind: 'off' } }),
+    read: () => ({ enabled: true, result: { kind: 'waiting' } }),
     subscribe(listener, signal) {
       listeners.add(listener)
       signal.addEventListener('abort', () => listeners.delete(listener))
@@ -239,7 +239,7 @@ for (const phone of [true, false]) test('Settings shows local estimates and keep
   assert.doesNotMatch(text(root), /NaN|Invalid photo size/)
   refresh(atSize(JOURNAL_LIMIT + 1))
   assert.equal(meter.hidden, false)
-  walk(root).find(item => item.tag === 'button' && item.textContent === 'Backups & export').onclick()
+  walk(root).find(item => item.tag === 'button' && text(item).includes('Backups & export')).onclick()
   assert.ok(walk(root).some(item => item.id === 'download' && !item.disabled))
   cleanup()
   assert.equal(listeners.size, 0)

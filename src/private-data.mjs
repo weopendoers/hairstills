@@ -89,16 +89,28 @@ function historyControls(body, data, { limit, rows, revision }, run, download) {
   body.append(list, transfers)
 }
 
-export function mountPrivateData(root, ctx) {
+const lists = {
+  activity: {
+    title: 'Activity log', read: data => data.activity(), render: activityControls,
+    description: 'A private diary of what this app did: unlocks, Drive syncs, downloads and requests to OpenAI. It keeps the latest 50 with their time to the minute, and no names, photos or message text. A request can still fail after sending. Actions during startup may be skipped.',
+  },
+  chats: {
+    title: 'Chat history', read: data => data.history(), render: historyControls,
+    description: 'Choose a limit here, then check Save for each reply you want to keep. Only the text is saved, never photos. Saved exchanges are never added to new requests automatically. The oldest drops off when you reach your limit.',
+  },
+}
+
+export function mountPrivateData(root, ctx, kind) {
+  const { title, description, read, render } = lists[kind]
   const data = ctx.privateData
-  const view = node('div', '', 'stack hm-settings')
-  view.append(node('h1', 'Private data'))
-  root.replaceChildren(view)
+  const view = node('div', '', 'stack')
+  root.append(view)
   if (ctx.demo || !data || data.signal.aborted || ctx.signal.aborted) {
-    view.append(node('p', 'Open your own journal to manage private data.'))
+    view.append(node('p', 'This browser could not open private storage for this journal.'))
     return () => view.remove()
   }
-  view.append(node('p', 'Both lists start off. They stay encrypted in this browser, outside Drive sync and journal backups. Clearing browser data removes them.'))
+  view.append(node('p', description),
+    node('p', 'Off until you turn it on. Encrypted in this browser and left out of Drive sync and journal backups. Clearing browser data removes it.', 'hint'))
   const controller = new AbortController()
   const { signal } = controller
   const urls = new Set()
@@ -124,90 +136,80 @@ export function mountPrivateData(root, ctx) {
     setTimeout(() => { if (urls.delete(url)) URL.revokeObjectURL(url) }, 30000)
   }
 
-  function panel(kind, title, description, read, render) {
-    const section = node('section', '', 'panel stack')
-    const status = node('p', '', 'hint')
-    status.setAttribute('role', 'status')
-    const body = node('div', '', 'stack')
-    section.append(node('h2', title), node('p', description), status, body)
-    view.append(section)
-    let version = 0, busy = false, displayed
-    async function refresh({ message = '', focus = false, background = false, retry = true } = {}) {
-      if (signal.aborted || busy) return
-      const request = ++version
-      if (!background) {
-        displayed = undefined
-        body.replaceChildren()
-        status.hidden = false
-        status.textContent = 'Checking…'
-      }
-      try {
-        const state = await read()
-        if (signal.aborted || version !== request) return
-        // A focus check should not close an exchange or reset a pending choice.
-        if (displayed && state.revision === displayed.revision && state.missed === displayed.missed) return
-        body.replaceChildren()
-        render(body, data, state, run, download)
-        displayed = { revision: state.revision, missed: state.missed }
-        status.textContent = message
-        status.hidden = !message
-      } catch (error) {
-        if (signal.aborted || version !== request) return
-        displayed = null
-        body.replaceChildren()
-        // A competing write can land during decryption. Only retry the read.
-        if (error.code === 'CHANGED' && retry) return refresh({ focus, retry: false })
-        status.hidden = false
-        status.textContent = error.code === 'CHANGED' ? 'This list changed. Try again.' :
-          'Could not read this list. Check browser storage and try again.'
-        body.append(button('Try again', () => refresh({ focus: true })))
-        if (error.code === 'DAMAGED') body.append(button('Delete unreadable list and turn off', () => {
-          if (confirm('Delete this unreadable list and stop saving? This cannot be undone.'))
-            return run(() => data.resetDamaged(kind, error.revision), 'List deleted. Saving is off.')
-        }, 'danger'))
-      }
-      if (focus && !status.hidden) {
-        status.tabIndex = -1
-        status.focus()
-      }
-    }
-    async function run(work, success, { download = false } = {}) {
-      if (signal.aborted || busy) return
-      const finish = ctx.beginTask?.()
-      busy = true
-      version++
+  const status = node('p', '', 'hint')
+  status.setAttribute('role', 'status')
+  const body = node('div', '', 'stack')
+  view.append(status, body)
+  let version = 0, busy = false, displayed
+  async function refresh({ message = '', focus = false, background = false, retry = true } = {}) {
+    if (signal.aborted || busy) return
+    const request = ++version
+    if (!background) {
       displayed = undefined
-      status.hidden = false
-      status.textContent = 'Working…'
       body.replaceChildren()
-      try {
-        await ctx.assertCurrent?.({ finishOnNavigation: !download })
-        // Confirmed changes belong to the unlock. Readable files require this view.
-        if (download) signal.throwIfAborted()
-        data.signal.throwIfAborted()
-        await work()
-      } catch (error) {
-        success = error.code === 'CHANGED' ? 'This list changed. Review it and try again.' :
-          'Could not finish. Check your journal and browser storage, then try again.'
-      } finally {
-        finish?.()
-        busy = false
-        await refresh({ message: success, focus: true })
-        if (signal.aborted && !download && !data.signal.aborted) ctx.sessionNotice?.(title + ' · ' + success)
-      }
+      status.hidden = false
+      status.textContent = 'Checking…'
     }
-    data.events.addEventListener(kind, () => refresh(), { signal })
-    window.addEventListener('focus', () => {
-      // An error panel (null) can recover. Leave an initial or post-action read alone.
-      if (displayed !== undefined) void refresh({ background: true })
-    }, { signal })
-    void refresh()
+    try {
+      const state = await read(data)
+      if (signal.aborted || version !== request) return
+      // A focus check should not close an exchange or reset a pending choice.
+      if (displayed && state.revision === displayed.revision && state.missed === displayed.missed) return
+      body.replaceChildren()
+      render(body, data, state, run, download)
+      displayed = { revision: state.revision, missed: state.missed }
+      status.textContent = message
+      status.hidden = !message
+    } catch (error) {
+      if (signal.aborted || version !== request) return
+      displayed = null
+      body.replaceChildren()
+      // A competing write can land during decryption. Only retry the read.
+      if (error.code === 'CHANGED' && retry) return refresh({ focus, retry: false })
+      status.hidden = false
+      status.textContent = error.code === 'CHANGED' ? 'This list changed. Try again.' :
+        'Could not read this list. Check browser storage and try again.'
+      body.append(button('Try again', () => refresh({ focus: true })))
+      if (error.code === 'DAMAGED') body.append(button('Delete unreadable list and turn off', () => {
+        if (confirm('Delete this unreadable list and stop saving? This cannot be undone.'))
+          return run(() => data.resetDamaged(kind, error.revision), 'List deleted. Saving is off.')
+      }, 'danger'))
+    }
+    if (focus && !status.hidden) {
+      status.tabIndex = -1
+      status.focus()
+    }
   }
-  panel('activity', 'Local activity',
-    'Keep up to 50 actions and their time to the minute, including Drive syncs, downloads and AI sends. Actions during startup may be skipped. No names, photos or message contents. A request can still fail after sending.',
-    data.activity, activityControls)
-  panel('chats', 'Chat history',
-    'Choose a limit here, then check Save for each reply you want to keep. Clearing the temporary conversation leaves saved text here. Text can describe photos. Photos and temporary chats are excluded. Saved exchanges are never added to new requests automatically. The oldest exchange drops off when you reach your limit.',
-    data.history, historyControls)
+  async function run(work, success, { download = false } = {}) {
+    if (signal.aborted || busy) return
+    const finish = ctx.beginTask?.()
+    busy = true
+    version++
+    displayed = undefined
+    status.hidden = false
+    status.textContent = 'Working…'
+    body.replaceChildren()
+    try {
+      await ctx.assertCurrent?.({ finishOnNavigation: !download })
+      // Confirmed changes belong to the unlock. Readable files require this view.
+      if (download) signal.throwIfAborted()
+      data.signal.throwIfAborted()
+      await work()
+    } catch (error) {
+      success = error.code === 'CHANGED' ? 'This list changed. Review it and try again.' :
+        'Could not finish. Check your journal and browser storage, then try again.'
+    } finally {
+      finish?.()
+      busy = false
+      await refresh({ message: success, focus: true })
+      if (signal.aborted && !download && !data.signal.aborted) ctx.sessionNotice?.(title + ' · ' + success)
+    }
+  }
+  data.events.addEventListener(kind, () => refresh(), { signal })
+  window.addEventListener('focus', () => {
+    // An error panel (null) can recover. Leave an initial or post-action read alone.
+    if (displayed !== undefined) void refresh({ background: true })
+  }, { signal })
+  void refresh()
   return cleanup
 }
