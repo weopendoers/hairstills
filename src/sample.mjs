@@ -1,4 +1,4 @@
-import {emptyJournal,TEMPLATES} from './shared.mjs'
+import {emptyJournal,STANDARD_VIEWS} from './shared.mjs'
 
 const sampleId = number => 'b8bb82e1-1e3b-4a7e-89d5-' + String(number).padStart(12, '0')
 const dates = ['2026-01-08', '2026-04-09', '2026-07-08']
@@ -51,7 +51,7 @@ export async function sample(){
       'Just washed my hair. I skipped the crown this time.',
       'Same window, dry hair. Comparing with January.',
     ][index], condition: index === 1 ? 'damp' : 'dry', photos: {} }
-    const views = index === 1 ? TEMPLATES.Standard.filter(view => view !== 'crown') : [...TEMPLATES.Standard, 'part']
+    const views = index === 1 ? STANDARD_VIEWS.filter(view => view !== 'crown') : [...STANDARD_VIEWS, 'part']
     for (const [angle, view] of views.entries()) {
       session.photos[view] = await samplePhoto(view, index, 10 + index * 10 + angle)
     }

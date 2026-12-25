@@ -993,7 +993,11 @@ function mountJournal(root,ctx){
     const el=document.createElement('article')
     el.className='stack hm-record'
     const pinned=s.id===j.prefs.baseline
-    const {prior,reference}=checkInPair(sessions,sessions.indexOf(s),baseline)
+    const pair=checkInPair(sessions,sessions.indexOf(s),baseline)
+    // Offer only a comparison that has two photos of the same area to show.
+    const comparable=row=>row&&Object.keys(row.photos).some(view=>s.photos[view])
+    const reference=comparable(pair.reference)?pair.reference:null
+    const prior=comparable(pair.prior)?pair.prior:null
     const showPrior=prior&&prior!==reference
     const compareLabel=reference&&'Compare with '+(reference===baseline?'baseline':titles.get(reference.id))
     const title=esc(titles.get(s.id))

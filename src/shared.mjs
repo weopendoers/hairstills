@@ -4,8 +4,14 @@ export const VIEWS = Object.freeze({
   'left-side': 'Left side', 'right-side': 'Right side', part: 'Center part',
   scalp: 'Scalp close-up', ends: 'Hair ends'
 })
-const first = n => Object.keys(VIEWS).slice(0,n)
-export const TEMPLATES = {Quick:first(3), Standard:first(4), Full:first(9)}
+// What each angle shows, in the words people use to look for it.
+export const AREAS = Object.freeze({
+  front: 'Hairline', top: 'Seen from above', crown: 'Swirl at the back', back: 'Below the crown',
+  'left-temple': 'Hairline corner', 'right-temple': 'Hairline corner',
+  'left-side': 'Around the ear', 'right-side': 'Around the ear', part: 'How wide your part is',
+  scalp: 'Skin up close', ends: 'Tips of the hair'
+})
+export const STANDARD_VIEWS = Object.freeze(['front','top','crown','back'])
 // Restored labels can repeat or even match a picker action. Keep the saved
 // labels and IDs intact. Number customs by journal order, as in Compare.
 export function angleNames(journal) {
@@ -83,7 +89,7 @@ export function idleLock(lock, isOpen, duration, busy=()=>false, now=Date.now, s
 }
 export const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]))
 export function emptyJournal(){
-  return {sessions:[], prefs:{views:[...TEMPLATES.Standard], custom:[], baseline:null}, draft:null, reports:[]}
+  return {sessions:[], prefs:{views:[...STANDARD_VIEWS], custom:[], baseline:null}, draft:null, reports:[]}
 }
 export function removeSession(j,id){
   if(j.draft?.id===id) j.draft=null

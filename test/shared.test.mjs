@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  archiveRetakes, cloneJournal, removeHistoryPhoto, emptyJournal, removeSession, writer, TEMPLATES, comparison, esc, today, backgroundLock, idleLock,
+  archiveRetakes, cloneJournal, removeHistoryPhoto, emptyJournal, removeSession, writer, STANDARD_VIEWS, comparison, esc, today, backgroundLock, idleLock,
 } from '../src/shared.mjs'
 test('create, unlock and restore use the initial hide time even with suspended timers',()=>{
   for (const completed of [0,30000,301000]){
@@ -41,8 +41,8 @@ test('an idle page locks once, activity moves the deadline and pending work fini
   open=true;idle.start();minutes=1;idle.start()
   assert.equal(pending.ms,60000)
 })
-test('capture templates and local dates',()=>{
-  assert.deepEqual(Object.values(TEMPLATES).map(t=>t.length),[3,4,9])
+test('starting angles and local dates',()=>{
+  assert.deepEqual(emptyJournal().prefs.views,STANDARD_VIEWS)
   assert.equal(today(new Date(2026,2,5,23,59)),'2026-03-05')
   assert.equal(esc('<a title="x">&'), '&lt;a title=&quot;x&quot;&gt;&amp;')
 })

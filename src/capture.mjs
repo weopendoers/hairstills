@@ -1,4 +1,4 @@
-import { VIEWS, TEMPLATES, archiveRetakes, labels, newestFirst, today, uid } from "./shared.mjs"
+import { AREAS, STANDARD_VIEWS, VIEWS, archiveRetakes, labels, newestFirst, today, uid } from "./shared.mjs"
 import { METRICS, METRIC_BY_ID, validObservationValue } from "./metrics.mjs"
 import { MIN_CAPTURE_EDGE, angleNames, captureQualityHint } from "./capture-guidance.mjs"
 import { openLens, rememberLens, lensError, permissionDenied, stopTracks } from "./capture-lens.mjs"
@@ -21,20 +21,6 @@ export const PHOTO_QUALITY = {
 
 function captureQuality(value) {
   return Object.hasOwn(PHOTO_QUALITY, value) ? value : "balanced"
-}
-
-const areas = {
-  front: "Hairline",
-  top: "Seen from above",
-  crown: "Swirl at the back",
-  back: "Below the crown",
-  "left-temple": "Hairline corner",
-  "right-temple": "Hairline corner",
-  "left-side": "Around the ear",
-  "right-side": "Around the ear",
-  part: "How wide your part is",
-  scalp: "Skin up close",
-  ends: "Tips of the hair"
 }
 
 const directions = {
@@ -371,7 +357,7 @@ export function mountCapture(root, ctx) {
     id: uid(), date: today(), created: Date.now(), notes: "", condition: "unknown", photos: {}
   }
   const preferences = {
-    views: (journal.prefs.views.length ? journal.prefs.views : TEMPLATES.Standard).slice(0, MAX_VIEWS),
+    views: (journal.prefs.views.length ? journal.prefs.views : STANDARD_VIEWS).slice(0, MAX_VIEWS),
     custom: journal.prefs.custom.map(view => ({ ...view })),
     quality: captureQuality(journal.prefs.quality)
   }
@@ -1113,7 +1099,7 @@ export function mountCapture(root, ctx) {
         input.addEventListener("change", () => toggleAngle(view, input))
         const title = element("span")
         const text = element("span")
-        text.append(title, element("small", areas[view] ?? "Your own angle"))
+        text.append(title, element("small", AREAS[view] ?? "Your own angle"))
         const label = element("label", "", "capture-choice")
         label.append(input, text)
         choiceList.append(label)
@@ -1225,7 +1211,7 @@ export function mountCapture(root, ctx) {
   function refreshAngles() {
     angleList.replaceChildren()
     const angles = allAngles()
-    const compact = angles.every(view => TEMPLATES.Standard.includes(view))
+    const compact = angles.every(view => STANDARD_VIEWS.includes(view))
     angleList.dataset.compact = String(compact)
     let current
     for (const view of angles) {
@@ -1320,7 +1306,7 @@ export function mountCapture(root, ctx) {
     const missingSample = ctx.demo && !sampleFor(selected)
     const asset = builtIn ? new URL("./capture-guides/" + selected + ".svg", import.meta.url).href : ""
     instruction.hidden = Boolean(cameraSource || draft.photos[selected])
-    examples.hidden = !TEMPLATES.Standard.includes(selected)
+    examples.hidden = !STANDARD_VIEWS.includes(selected)
     if (!examples.hidden) {
       examples.dataset.angle = selected
       examples.setAttribute("aria-label", name(selected) + " examples with long and short hair")

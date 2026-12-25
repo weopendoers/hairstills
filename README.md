@@ -14,7 +14,7 @@ On return, unlock offline with your password or an enrolled device. **Storage** 
 
 Choose **Use password → Forgot password?** for [recovery options](docs/access.md#change-or-reset-the-journal-password). To review records from a backup of the selected journal, choose **Restore a local backup → Unlock to review backup**. You can also check for updates, read the privacy notice and prepare feedback before unlocking.
 
-For a new journal, choose and confirm your own password. Save it somewhere private. Google and OpenDoers cannot reset your password. For automatic device verification, open **Settings → Journal access → Set up Face ID or passkey**. In **Capture → Capture settings**, use Quick (3), Standard (4), Full (9) or customize your angles. One photo is enough. Open the date row to change the local date, record hair condition or add notes. Wait for a saved draft before closing. Open **Capture settings → Photo quality** for Compact, Balanced (default) or Detail. New images are re-encoded as JPEGs up to 1,600, 2,560 or 3,200 pixels on the long edge and 4 MiB each. Changes apply to future photos. Keep your original separately if you need it.
+For a new journal, choose and confirm your own password. Save it somewhere private. Google and OpenDoers cannot reset your password. For automatic device verification, open **Settings → Journal access → Set up Face ID or passkey**. In **Capture → Choose angles**, select the areas you want to follow. One photo is enough. Open the date row to change the local date, record hair condition or add notes. Wait for a saved draft before closing. Open **Choose angles → Photo quality** for Compact, Balanced (default) or Detail. New images are re-encoded as JPEGs up to 1,600, 2,560 or 3,200 pixels on the long edge and 4 MiB each. Changes apply to future photos. Keep your original separately if you need it.
 
 On phones, use the bottom bar for **Capture** and **Chat**. The gear opens **Settings**. After the first check-in, **Overview** shows recent photos at the selected angle and any tracked readings. In **Journal**, open **Search & filter** to find a date, angle, hair condition, event or visible note. **Clear filters** returns to all dates. Open **Settings → Check-in reminders** for a local reminder every 7, 14, 30 or 90 days. It appears in Overview and Journal. No notifications or emails are sent.
 
@@ -63,7 +63,7 @@ npm test --prefix browser
 
 ## Design references and future work
 
-- [Product brief](docs/product.md) covers capture templates, manual comparison, self-reports and optional AI.
+- [Product brief](docs/product.md) covers photo angles, manual comparison, self-reports and optional AI.
 - [Observation catalog](docs/observations.md) covers the 33 topics, their sources and their evidence limits.
 - [Development plan](docs/development.md) covers data ownership, architecture, delivery order and acceptance tests.
 - [Working agreements](AGENTS.md) cover development and review.

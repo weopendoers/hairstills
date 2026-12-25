@@ -87,3 +87,11 @@ test('a saved hair length shows with its check-in', async ({ page }) => {
   await page.getByRole('button', { name: 'Save check-in' }).click();
   await expect(page.locator('#records')).toContainText('18.5 cm long');
 });
+
+test('Journal search finds plain words for an area', async ({ page }) => {
+  await openSample(page);
+  await visit(page, 'Journal');
+  await page.locator('summary', { has: page.locator('svg') }).filter({ hasNot: page.locator('#home-notes') }).first().click();
+  await page.locator('#journal-query').fill('hairline');
+  await expect(page.locator('#match-count')).toContainText(/^[1-9]\d* of /);
+});
