@@ -16,7 +16,7 @@ import {emptyJournal,writer,removeSession,checkInPair,esc,newestFirst,today,back
 import {create,exists,unlock,restore} from './vault.mjs'
 import {mountCapture} from './capture.mjs'
 import {mountCompare} from './compare.mjs'
-import {createPrivateData,mountPrivateData} from './private-data.mjs'
+import {createPrivateData} from './private-data.mjs'
 import {mountChat} from './chat.mjs'
 import {mountAISettings,clearAISession,prepareAI} from './ai-settings.mjs'
 import {mountSettings,settingsBusy} from './settings.mjs'
@@ -161,7 +161,7 @@ function privacy(){message('Your photos and data',
   '<p><strong>Google Drive</strong><br>Optional journal sync stores encrypted journal versions in your Google Drive. They can include saved photos, notes and reviews. Drafts stay in this browser until saved or discarded. Your journal password unlocks them. Deletions sync to other devices, and older Drive versions can still contain deleted data.</p>'+
   '<p>On a trusted device, you can save encrypted Drive access separately for this journal. Anyone who unlocks it here can sync. Disconnect or log out to forget that access.</p>'+
   '<p><strong>Exports</strong><br>Photo exports make readable JPEG copies in the destination you choose. Deleting a check-in leaves separately exported files and downloaded backups in place.</p>'+
-  '<p><strong>AI and Chat</strong><br>Optional AI sends your selection to OpenAI using your own key. You can skip future reviews by request type and restore them in Settings → Review before sending. Charges and provider retention can apply. Use your key once, until lock or encrypted in this browser. Manage it in Settings → Provider &amp; model. Chat shares your question and chosen context. Optional saved text and activity stay encrypted in this browser, outside backups and sync. Manage them in Privacy center.</p>'+
+  '<p><strong>AI and Chat</strong><br>Optional AI sends your selection to OpenAI using your own key. You can skip future reviews by request type and restore them in Settings → Review before sending. Charges and provider retention can apply. Use your key once, until lock or encrypted in this browser. Manage it in Settings → Provider &amp; model. Chat shares your question and chosen context. Optional saved text and activity stay encrypted in this browser, outside backups and sync. Manage them in Settings under Activity log, Chat history and Usage &amp; cost.</p>'+
   '<p>For personal observation. For sudden hair loss, painful or inflamed skin, seek professional care.</p><a href="./privacy.html" target="_blank" rel="noopener noreferrer">Privacy policy</a>')}
 function header(page){
   queueMicrotask(updates.refreshBlock)
@@ -815,9 +815,9 @@ function showPage(page,options){
     switchAccount:GOOGLE_CLIENT_ID?()=>leave(()=>{lock();googleStart()}):null,
     openAccess:root=>accessPanel(root,ctx),openAISettings:root=>mountAISettings(root,ctx),
     beginTask,sessionNotice:text=>{if(account===current)notify(text)},
-    privateData:current.privateData,openPrivateData:root=>mountPrivateData(root,ctx),
+    privateData:current.privateData,
     openBackupImport:root=>mountBackupImport(root,ctx),
-    privacy,closeSettings:()=>{if(back&&!signal.aborted)go(back.page,back.options)},
+    closeSettings:()=>{if(back&&!signal.aborted)go(back.page,back.options)},
     checkUpdate:()=>updates.check({manual:true}),updateNow:updates.updateNow,whatsNew,
     getUpdates:()=>updateState,refreshUpdates:()=>{
       updates.refreshBlock()
@@ -924,11 +924,11 @@ function mountJournal(root,ctx){
   const urls=[]
   const savedId=ctx.options.savedId
   delete ctx.options.savedId
-  // A backdated import can be many pages down. Show that exact visit with
-  // the normal Clear filters escape, and never fall back to a different one.
+  // A backdated import can be many pages down. Bring that exact visit into view.
   if(savedId){
     ctx.options.focusId=savedId
-    if(sessions[0]?.id!==savedId)ctx.options.sessionId=savedId
+    // Show enough dates to include it, without hiding the others behind a filter.
+    ctx.options.limit=Math.max(8,sessions.findIndex(row=>row.id===savedId)+1)
   }
   let limit=8, matches=sessions, originId
   ctx.snapshot=()=>({...ctx.options,limit,focusId:originId})

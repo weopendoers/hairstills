@@ -445,7 +445,9 @@ export function mountCompare(root, ctx) {
       hd.addEventListener('click', () => ctx.go('sync', {fileId: frame.photo.remote.fileId}));
       content.append(hd);
     }
-    if (isBaseline) content.append(el('span', 'compare-baseline', 'Baseline'));
+    // A pin outside these dates keeps its name. The earliest check-in only stands in for it.
+    if (isBaseline) content.append(el('span', 'compare-baseline',
+      savedBaseline && savedBaseline !== frame.session.id ? 'Earliest' : 'Baseline'));
     return content;
   }
 

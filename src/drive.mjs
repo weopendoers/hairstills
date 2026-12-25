@@ -281,7 +281,7 @@ export function mountDrive(root, ctx, { client = GOOGLE_CLIENT_ID } = {}) {
 
   const preview = node('div', '', 'drive-preview stack');
   const destinations = node('section', '', 'drive-destinations panel stack');
-  const privacy = node('p', 'Exported JPEGs are unencrypted. Anyone with access to the destination can view them. ZIP and folder exports use the local images below, including any previews. Removing them from your journal does not remove exported copies.', 'hint');
+  const privacy = node('p', 'Exported JPEGs are unencrypted. Anyone with access to the destination can view them. ZIP and folder exports use the images saved on this device, including any previews. Removing them from your journal does not remove exported copies.', 'hint');
   const localActions = node('div', '', 'row drive-actions');
   const verify = demo ? noop : () => ctx.assertCurrent();
   const zipDownload = button('Download ZIP', () => run('Checking photos…', async signal => {
