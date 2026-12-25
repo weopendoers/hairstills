@@ -241,3 +241,31 @@ test('empty monthly review leads to a manual check-in', t => {
   click(root.querySelector('.hm-insights-month'), 'New check-in')
   assert.deepEqual(navigation, [['capture', undefined]])
 })
+
+test('a monthly finding keeps original report numbers without expanding its evidence subset', t => {
+  const journal = emptyJournal()
+  const photo = id => ({ id, blob: new Blob(['fictional'], { type: 'image/jpeg' }) })
+  journal.sessions = ['a', 'b'].map((id, i) => ({
+    id, date: '2026-06-0' + (i + 1), created: i, condition: 'dry',
+    photos: { top: photo(id + '-top'), crown: photo(id + '-crown') },
+  }))
+  journal.reports = [{
+    id: 'report', created: 3, sessionIds: ['a', 'b'], text: 'P3 and P4',
+    photoIds: ['a-top', 'b-top', 'a-crown', 'b-crown'],
+    findings: [{ metric: '10', view: 'crown', value: 2, comparability: 'matched',
+      uncertainty: 'low', issues: [], photoIds: ['a-crown', 'b-crown'] }],
+  }]
+  const { root, navigation } = mountFixture(t, journal)
+  const month = root.querySelector('.hm-insights-month')
+  labeled(month, 'strong', 'Crown coverage · No clear difference').parentElement.dispatchEvent(new Event('click'))
+  assert.ok(labeled(root, 'strong', 'P3 · Crown · Jun 1, 2026'))
+  assert.ok(labeled(root, 'strong', 'P4 · Crown · Jun 2, 2026'))
+  click(root, 'Open in Compare')
+  assert.deepEqual(navigation[0], ['compare', {
+    sessionIds: ['a', 'b'], views: ['crown'], photoIds: ['a-crown', 'b-crown'],
+    photoNumbers: { 'a-crown': 3, 'b-crown': 4 },
+  }])
+  click(root, 'Read saved review')
+  click(root, 'Compare source photos')
+  assert.deepEqual(navigation[1][1].photoNumbers, { 'a-top': 1, 'b-top': 2, 'a-crown': 3, 'b-crown': 4 })
+})

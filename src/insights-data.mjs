@@ -1,4 +1,4 @@
-import { sorted } from './shared.mjs'
+import { chronologicalSessions } from './compare-selection.mjs'
 import { METRIC_BY_ID, validObservationValue } from './metrics.mjs'
 
 export const EVENT_NAMES = { cut: 'Haircut', color: 'Color change', routine: 'Routine change', other: 'Other event' }
@@ -24,8 +24,7 @@ function frame(session, view, photo, date, condition, archived) {
 }
 
 export function insightsData(journal) {
-  // Match Compare's same-day numbering even when creation times tie.
-  const sessions = sorted(journal).reverse()
+  const sessions = chronologicalSessions(journal)
   const photos = new Map()
   const history = []
   const entries = []

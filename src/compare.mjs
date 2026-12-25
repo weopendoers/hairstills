@@ -1,16 +1,16 @@
 import { adjustments, alignPhoto } from './compare-adjust.mjs';
 import { startOfRange } from './insights-data.mjs';
-import { angleNames, openSelection } from './compare-selection.mjs';
-import { comparison, sorted } from './shared.mjs';
+import { angleNames, chronologicalSessions, openSelection, sessionLabels } from './compare-selection.mjs';
+import { comparison } from './shared.mjs';
 
 const dateFormat = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' });
 const conditions = { dry: 'Dry', damp: 'Damp', wet: 'Wet', unknown: 'Condition unknown' };
 
 export function comparisonSessions(journal, sessionIds) {
-  const newest = sorted(journal);
-  if (sessionIds === undefined && newest.length < 2) return newest;
-  const requested = new Set(sessionIds ?? comparison(journal, newest[0].id));
-  return newest.filter(({ id }) => requested.has(id)).reverse();
+  const sessions = chronologicalSessions(journal);
+  if (sessionIds === undefined && sessions.length < 2) return sessions;
+  const requested = new Set(sessionIds ?? comparison(journal, sessions.at(-1).id));
+  return sessions.filter(({ id }) => requested.has(id));
 }
 
 // Check-ins are chronological. Never bridge a missing month or infer a
@@ -83,18 +83,7 @@ function slider(min, max, value, step = 1) {
   return control;
 }
 
-export function sessionLabels(journal) {
-  const sessions = sorted(journal).reverse();
-  const totals = new Map();
-  const seen = new Map();
-  for (const { date } of sessions) totals.set(date, (totals.get(date) ?? 0) + 1);
-  return new Map(sessions.map(({ date, id }) => {
-    const ordinal = (seen.get(date) ?? 0) + 1;
-    seen.set(date, ordinal);
-    const dateLabel = dateFormat.format(new Date(`${date}T00:00:00Z`));
-    return [id, totals.get(date) > 1 ? `${dateLabel} · Check-in ${ordinal}` : dateLabel];
-  }));
-}
+export { sessionLabels };
 
 export function evidenceJournal(journal, { sessionIds, photoIds } = {}) {
   if (!photoIds) return journal;
@@ -133,7 +122,7 @@ export function mountCompare(root, ctx) {
   const listeners = new AbortController();
   const { signal } = listeners;
   const urls = new Map();
-  const allSessions = sorted(journal).reverse();
+  const allSessions = chronologicalSessions(journal);
   const viewLabels = angleNames(journal);
   const originals = ctx.get();
   const originalLabels = sessionLabels(originals);
@@ -170,7 +159,9 @@ export function mountCompare(root, ctx) {
     const back = button('Back to Insights');
     back.addEventListener('click', () => ctx.go('insights'), {signal});
     heading.append(back);
-    page.append(el('p', 'hint', 'These are the saved journal photos behind this report. Crops and covers used for the request are not saved.'));
+    page.append(el('p', 'hint', options.photoNumbers
+      ? 'Photo numbers match the saved review. These are journal sources without any request crops or covers.'
+      : 'Only the selected source photos are shown.'));
   }
   root.append(page);
 
@@ -350,7 +341,7 @@ export function mountCompare(root, ctx) {
   function picture(frame, view, usedUrls) {
     const viewport = el('div', 'compare-viewport');
     if (!frame.photo) {
-      viewport.append(el('p', 'compare-missing', evidence ? 'Not used in this report' : 'No photo for this angle'));
+      viewport.append(el('p', 'compare-missing', evidence ? 'Outside this selection' : 'No photo for this angle'));
       return viewport;
     }
     const { blob } = frame.photo;
@@ -370,8 +361,8 @@ export function mountCompare(root, ctx) {
   function caption(frame, isBaseline) {
     const { id, condition } = frame.session;
     const content = el('div', 'compare-caption');
-    const index = evidence && frame.photo ? options.photoIds.indexOf(frame.photo.id) : -1;
-    const prefix = index >= 0 ? 'P' + (index + 1) + ' · ' : '';
+    const number = evidence && frame.photo && options.photoNumbers?.[frame.photo.id];
+    const prefix = Number.isSafeInteger(number) && number > 0 ? 'P' + number + ' · ' : '';
     content.append(el('strong', '', prefix + dateLabels.get(id)), el('span', 'hint', conditions[condition]));
     if (frame.photo && frame.session.archivedIds?.includes(frame.photo.id))
       content.append(el('span', 'hint', 'Earlier photo version'));

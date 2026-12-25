@@ -139,3 +139,15 @@ test('shortcuts respect check-in order, calendar months, ties and gaps', () => {
   const tie = ['2025-12-02', '2025-12-04', '2025-12-04', '2026-03-03'].map(date => ({ date }));
   assert.equal(previousCheckIn(tie, tie.at(-1), 3), tie[2]);
 });
+
+test('same-day numbering matches the AI picker with identical creation times', async () => {
+  const { planAnalysis } = await import('../src/ai.mjs');
+  const sessions = [session('z', july.date, 1, 'dry', ['crown']), session('a', july.date, 1, 'dry', ['crown'])];
+  const journal = { ...emptyJournal(), sessions };
+  const titles = sessionLabels(journal);
+  const plan = planAnalysis(journal, { sessionIds: ['a', 'z'], views: ['crown'], metrics: ['10'] });
+  assert.deepEqual(comparisonSessions(journal, ['a', 'z']), sessions);
+  for (const { id, title } of plan.dates) {
+    assert.equal(titles.get(id).split('Check-in ')[1], title.match(/check-in (\d+)/)[1]);
+  }
+});

@@ -1,5 +1,5 @@
 import { METRICS, METRIC_BY_ID, validObservationValue } from './metrics.mjs'
-import { angleNames, openSelection } from './compare-selection.mjs'
+import { angleNames, openSelection, sessionLabels } from './compare-selection.mjs'
 import { today, removeHistoryPhoto } from './shared.mjs'
 import { directionFor, metricApplies } from './ai-observations.mjs'
 import {
@@ -121,15 +121,7 @@ export function mountInsights(root, ctx) {
     const end = ctx.demo && data.sessions.length ? data.sessions.at(-1).date : today()
     range = insightsRange(data, end, months)
     viewNames = angleNames(journal)
-    sessionNames = new Map()
-    const totals = new Map()
-    const seen = new Map()
-    for (const { date } of data.sessions) totals.set(date, (totals.get(date) ?? 0) + 1)
-    for (const { id, date } of data.sessions) {
-      const count = (seen.get(date) ?? 0) + 1
-      seen.set(date, count)
-      sessionNames.set(id, dateLabel(date) + (totals.get(date) > 1 ? ' · Check-in ' + count : ''))
-    }
+    sessionNames = sessionLabels(journal)
   }
 
   const viewName = id => id ? viewNames[id] ?? id : 'Overall'
@@ -194,13 +186,27 @@ export function mountInsights(root, ctx) {
     }
   }
 
-  function photoFigure(frame) {
+  function sourceSelection(frames, report) {
+    const photoIds = frames.map(frame => frame.photo.id)
+    const selection = {
+      sessionIds: [...new Set(frames.map(frame => frame.sessionId))],
+      views: [...new Set(frames.map(frame => frame.view))],
+      photoIds,
+    }
+    // Keep only the finding's IDs. Its P numbers refer to the whole saved report.
+    if (report) selection.photoNumbers = Object.fromEntries(photoIds.map(id => [id, report.photoIds.indexOf(id) + 1]))
+    return selection
+  }
+
+  function photoFigure(frame, report) {
     const figure = node('figure', undefined, 'hm-insights-photo')
     const caption = node('figcaption')
-    caption.append(node('strong', viewName(frame.view) + ' · ' + frameName(frame)),
+    const number = report ? report.photoIds.indexOf(frame.photo.id) + 1 : 0
+    const prefix = number ? 'P' + number + ' · ' : ''
+    caption.append(node('strong', prefix + viewName(frame.view) + ' · ' + frameName(frame)),
       node('small', conditions[frame.condition] + (frame.photo.remote?.preview ? ' · Local preview' : '')))
     const img = node('img')
-    img.alt = viewName(frame.view) + ' on ' + frameName(frame)
+    img.alt = prefix + viewName(frame.view) + ' on ' + frameName(frame)
     img.loading = 'lazy'
     img.decoding = 'async'
     const url = URL.createObjectURL(frame.photo.blob)
@@ -210,15 +216,11 @@ export function mountInsights(root, ctx) {
     return figure
   }
 
-  function evidenceActions(frames) {
+  function evidenceActions(frames, report) {
     const actions = node('div', undefined, 'row')
     if (frames.length) {
       actions.append(button(frames.length > 1 ? 'Open in Compare' : 'Open source photo', () =>
-        ctx.go('compare', {
-          sessionIds: [...new Set(frames.map(frame => frame.sessionId))],
-          views: [...new Set(frames.map(frame => frame.view))],
-          photoIds: frames.map(frame => frame.photo.id),
-        })))
+        ctx.go('compare', sourceSelection(frames, report))))
     }
     return actions
   }
@@ -228,7 +230,7 @@ export function mountInsights(root, ctx) {
     if (frames.length) content.append(node('div', undefined, 'hm-insights-photos'), evidenceActions(frames))
     else content.append(node('p', 'No source photo is available.'))
     popup(title, content, true)
-    if (frames.length) content.firstChild.append(...frames.map(photoFigure))
+    if (frames.length) content.firstChild.append(...frames.map(frame => photoFigure(frame)))
   }
 
   function showEntry(entry) {
@@ -246,12 +248,12 @@ export function mountInsights(root, ctx) {
       if (entry.report.model) content.append(node('p', entry.report.model, 'hint'))
     }
     if (entry.frames.length) content.append(node('div', undefined, 'hm-insights-photos'))
-    const actions = evidenceActions(entry.frames)
+    const actions = evidenceActions(entry.frames, entry.report)
     if (entry.report) actions.append(button('Read saved review', () => showReport(entry.report)))
     else actions.append(button('Edit entry', () => editObservation(metric, entry.view, entry)))
     content.append(actions)
     popup(metric.name, content, entry.frames.length > 0)
-    content.querySelector('.hm-insights-photos')?.append(...entry.frames.map(photoFigure))
+    content.querySelector('.hm-insights-photos')?.append(...entry.frames.map(frame => photoFigure(frame, entry.report)))
   }
 
   function confirm(title, explanation, label, action) {
@@ -279,10 +281,7 @@ export function mountInsights(root, ctx) {
     const actions = node('div', undefined, 'row')
     if (frames.length) {
       actions.append(button(frames.length > 1 ? 'Compare source photos' : 'View source photo',
-        () => ctx.go('compare', {
-          sessionIds: report.sessionIds, views: [...new Set(frames.map(frame => frame.view))],
-          photoIds: frames.map(frame => frame.photo.id),
-        })))
+        () => ctx.go('compare', sourceSelection(frames, report))))
     }
     actions.append(button('Delete review', () => confirm('Delete this review?',
       'This permanently deletes the review from this journal. Its source photos stay in the journal.',

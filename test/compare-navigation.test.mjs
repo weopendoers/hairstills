@@ -180,3 +180,17 @@ test('changing the baseline saves only an explicit pin and updates the AI refere
   root.button('Review with AI').click();
   assert.deepEqual(navigation, [['ai', { sessionIds: ids, views: [custom], baselineId: 'jan' }]]);
 });
+
+test('a filtered finding preserves P3 and P4 including the archived photo', t => {
+  const { root } = fixture(t, { sessionIds: ids, views: [custom], photoIds: ['archived', 'jul-custom'],
+    photoNumbers: { archived: 3, 'jul-custom': 4 } });
+  assert.deepEqual(root.querySelectorAll('strong').map(node => node.textContent),
+    ['P4 · Jul 8, 2026', 'P3 · Dec 23, 2025']);
+  assert.equal(root.querySelectorAll('img').length, 2);
+});
+
+test('manual sources never acquire report numbers or report copy', t => {
+  const { root } = fixture(t, { sessionIds: ['jan'], views: [custom], photoIds: ['jan-custom'] });
+  assert.deepEqual(root.querySelectorAll('strong').map(node => node.textContent), ['Jan 8, 2026']);
+  assert.equal(root.querySelectorAll('p').some(node => /report|request/.test(node.textContent)), false);
+});
