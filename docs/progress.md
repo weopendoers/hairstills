@@ -12,12 +12,19 @@ Base `28764aa` on December 24, 2026. Track implementation, independent review, p
 
 | Work | Acceptance criteria | Status |
 | --- | --- | --- |
-| Camera | Switch lenses, remember direction, mirror only the selfie preview and its reference, recover on failure and release tracks on exit. | In progress |
-| Capture and review | Keep the viewfinder open between angles, retain guidance and timer, review before saving, avoid empty drafts from template changes. | In progress |
-| AI preferences | Support one-time, session and optional encrypted device-only credentials. Remember model defaults. Exclude keys from backups and sync. | In progress |
-| AI recovery | Preserve unsent work through short interruptions. Give specific recovery actions without retrying paid requests. | In progress |
+| Camera | Switch lenses, remember direction, mirror only the selfie preview and its reference, recover on failure and release tracks on exit. | Implemented in `28ac084` and `99fece4`. Independent recheck passed for pinned references and playback recovery. |
+| Capture and review | Keep the viewfinder open between angles, retain guidance and timer, review before saving, avoid empty drafts from template changes. | Implemented in `99fece4`. 78 capture tests and independent review passed. Existing drafts remain readable. |
+| AI preferences | Support one-time, session and optional encrypted device-only credentials. Remember model defaults. Exclude keys from backups and sync. | Implemented in `8faad29` with dispatch guards in `c3ce6c3`. Independent cross-review and synthetic storage tests passed. |
+| AI recovery | Preserve unsent work through short interruptions. Give specific recovery actions without retrying paid requests. | Implemented in `c3ce6c3`. Independent review and mocked request tests passed, including interruption, access, quota and connection errors. |
 
-Later rounds cover navigation, Overview, Journal, Compare and general visual design. Keep physical iPhone and Android checks open until performed on those devices.
+### Verification and follow-up
+
+- **Local integration** at `99fece4` on Node 24.13.0 passed all 531 tests with no skips. Build `a84e98b25456` without Google configuration passed all 85 checksum checks. The old inline camera, one-shot readiness listener, template-only draft writes and unconditional cancellation of unsent Chat reviews were removed.
+- **In-app browser** used a disposable loopback site, same-origin test frames and synthetic video. On `456a939934b9`, denied permission, single-camera recovery and a mirrored preview with an unmirrored saved frame passed. On `5ee1f1e6ded2`, checked 320 × 568, 375 × 667, 390 × 844, 430 × 932, 844 × 390, 749 and 750 × 900 and 1280 × 900. The viewfinder fit without the global navigation or save bar. Tested switching, reopening, skipping, timer, grid, overlay, retake, two-photo save and reload. Changing just the template left no draft.
+- **AI settings** on `5ee1f1e6ded2` used an inert marker. After reload and unlock, Chat preview reused the device key and changed defaults. A one-time override required new input. After clearing and reopening, the key was absent and the defaults remained. No paid request or real credential was used.
+- **Final review layout** on `a84e98b25456` showed full photos, thumbnail selection and save controls at 390 × 844 and 320 × 568. The built-in sample saved two angles together. No remote publication, deployment or live verification in this round.
+- **Open device checks** for the release owner include iPhone and Android browsers and installed PWAs. Check physical switching, permission prompts, anatomical left and right, rotation, app backgrounding, file picker recovery and reopening encrypted preferences after terminating the app. Live provider behavior remains unverified.
+- **Later rounds** cover navigation, Overview, Journal, Compare and general visual design.
 
 ## 0.2.0 production candidate
 
