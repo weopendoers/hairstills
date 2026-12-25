@@ -27,6 +27,7 @@ class Element extends EventTarget {
   replaceChildren(...items) { this.children = items; }
   setAttribute(name, value) { this[name] = value; }
   focus() { document.activeElement = this; }
+  scrollIntoView() {}
   getBoundingClientRect() { return { width: 400, height: 500 }; }
   click() { if (!this.disabled) this.dispatchEvent(new Event('click')); }
   change(value, event = 'change') { this.value = value; this.dispatchEvent(new Event(event)); }
@@ -360,7 +361,7 @@ test('a picture can be handed to the share sheet, and cancelling says so', async
   share.click();
   await flush();
   assert.deepEqual(Object.keys(shared[0]), ['files']);
-  assert.equal(shared[0].files[0].name, 'Hair-Stills-comparison.jpg');
+  assert.equal(shared[0].files[0].name, 'Hair-Stills-2026-07-08-2026-01-08.jpg');
   share.click();
   await flush();
   assert.equal(status.textContent, 'Not shared.');

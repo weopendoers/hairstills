@@ -35,7 +35,7 @@ A finding keeps its original report numbers even when it opens only two of the s
 
 Choose **Save picture** below a photo or pair, or **Share** at the top. The preview is the exact JPEG that will be saved: the photos on screen with their dates, zoom and alignment. A split view keeps its divider. A timeline saves the photo it shows. **Photos in this picture** switches to another angle or date. **Share** starts with the photos you last touched.
 
-- **Save picture** downloads `Hair-Stills-comparison.jpg`.
+- **Save picture** downloads a JPEG named after the angle and dates, such as `Hair-Stills-front-2026-01-08-2026-07-08.jpg`. A custom angle has only the dates.
 - **Share picture…** appears when the browser can share files. It opens the device's share menu, and that app receives only the picture.
 
 The file is **not protected by the journal password**. Compare draws it on this device from pixels alone, so camera details and other metadata stay behind. Custom angle names stay out. Conditions appear when known. Nothing is saved or shared without a tap.

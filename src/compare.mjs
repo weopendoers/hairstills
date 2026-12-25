@@ -468,6 +468,8 @@ export function mountCompare(root, ctx) {
     const scene = {
       node, layout,
       name: angleLabel(view) + ' · ' + frames.map(frame => dateLabels.get(frame.session.id)).join(' and '),
+      file: ['Hair-Stills', Object.hasOwn(VIEWS, view) && view, ...frames.filter(usable).map(frame => frame.session.date)]
+        .filter(Boolean).join('-') + '.jpg',
       title: [Object.hasOwn(VIEWS, view) && VIEWS[view], shared && frames[0].session.condition !== 'unknown' &&
         conditions[frames[0].session.condition], ctx.demo && 'Fictional sample'].filter(Boolean).join(' · '),
       photos: frames.map(frame => ({

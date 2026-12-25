@@ -231,7 +231,7 @@ test('a saved picture has the pixels, zoom and alignment on screen', async ({ pa
   await page.getByRole('button', { name: 'Zoom in' }).click();
   for (const key of ['ArrowRight', 'ArrowDown', 'ArrowDown']) await page.keyboard.press(key);
   const zoomed = await save();
-  expect(zoomed.name).toBe('Hair-Stills-comparison.jpg');
+  expect(zoomed.name).toBe('Hair-Stills-front-2026-01-08-2026-07-08.jpg');
   // Only the plain image header: no camera, place or color data segments.
   expect(zoomed.bytes.includes('Exif')).toBe(false);
   expect(zoomed.bytes.includes('http')).toBe(false);
@@ -280,6 +280,7 @@ test('the page of all dates starts photos level and is saved with them', async (
   await page.getByRole('button', { name: 'Share or save this comparison' }).click();
   await page.getByText('All selected dates and angles on one page').click();
   const images = page.locator('.compare-sheet img');
+  await expect(page.getByRole('button', { name: 'Save page with photos' })).toBeInViewport();
   await expect(images.first()).toBeVisible();
   // Force one caption to wrap, as a long label does on a phone.
   await page.locator('.compare-sheet figcaption').first().evaluate(node => { node.textContent += ' · Earlier photo version · P12'; });

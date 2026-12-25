@@ -239,7 +239,7 @@ export function previewComparison(page, ctx, plan, isCurrent, signal) {
       async make(index, job) {
         const scene = plan.scenes[index];
         const blob = await comparisonPicture(scene, plan.zoom, job);
-        const file = new File([blob], 'Hair-Stills-comparison.jpg', { type: 'image/jpeg' });
+        const file = new File([blob], scene.file, { type: 'image/jpeg' });
         return { file, view: url => {
           const image = node('img');
           image.alt = 'Picture to save: ' + scene.name;
@@ -255,7 +255,7 @@ export function previewComparison(page, ctx, plan, isCurrent, signal) {
     body.append(pickLabel, preview,
       node('p', 'This is the whole picture, with your zoom and alignment. Your journal password does not protect it, so anyone who gets it can see the photos and dates.' +
         (share.hidden ? '' : ' Nothing is sent until you choose an app and send it there.')),
-      status, actions);
+      actions, status);
   }
 
   const count = plan.photoCount === 1 ? '1 photo' : plan.photoCount + ' photos';
@@ -287,10 +287,12 @@ export function previewComparison(page, ctx, plan, isCurrent, signal) {
   include.addEventListener('change', report.prepare);
   more.append(node('summary', `All selected dates and angles on one page (${count})`),
     node('p', 'A web page to print or open in any browser. It shows the full photos, including any faces and parts outside your zoom. Alignment is kept. Your journal password does not protect it. Notes, custom angle names and review text stay out.'),
-    label, preview, status, save);
-  more.addEventListener('toggle', () => {
-    if (more.open) report.prepare();
-    else report.clear();
+    label, save, status, preview);
+  more.addEventListener('toggle', async () => {
+    if (!more.open) return report.clear();
+    await report.prepare();
+    // The preview makes the room to scroll into.
+    if (more.open) more.scrollIntoView({ block: 'start' });
   });
   body.append(more);
   dialog.append(heading, body);
