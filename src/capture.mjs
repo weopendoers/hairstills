@@ -44,7 +44,7 @@ const directions = {
   "right-temple": "Bring the phone just in front of your own right temple. Gently move your hair so the hairline corner is visible.",
   "left-side": "Hold the phone level with your own left ear. Aim across at your profile and include the hair above your ear.",
   "right-side": "Hold the phone level with your own right ear. Aim across at your profile and include the hair above your ear.",
-  part: "Make the same part as your last check-in. Hold the phone overhead and frame the exposed line from end to end.",
+  part: "Make the same part each time. Hold the phone overhead and frame the exposed line from end to end.",
   scalp: "Move the phone close to the same exposed area of scalp in similar light. Move back a little if the lens cannot focus.",
   ends: "Hold a small section of hair against a plain background. Aim the phone at the tips in even light."
 }
@@ -428,7 +428,8 @@ export function mountCapture(root, ctx) {
     const visible = new Set([...photographed, ...available])
     return [...new Set([...planned.filter(view => visible.has(view)), ...photographed])]
   }
-  let selected = target ?? allAngles().find(view => !draft.photos[view]) ?? allAngles()[0]
+  let selected = target ?? (original && !journal.draft ? allAngles().find(view => draft.photos[view]) : undefined) ??
+    allAngles().find(view => !draft.photos[view]) ?? allAngles()[0]
 
   root.classList.add("capture")
   const title = element("h1", original ? "Edit check-in" : "New check-in")
@@ -479,6 +480,8 @@ export function mountCapture(root, ctx) {
     element("p", "Select the areas you want to follow. Your choice is kept for next time.", "hint"),
     choiceList, choiceStatus)
   const choices = new Map()
+  // Remember where a cleared angle was, in case it is selected again.
+  let angleOrder = [...preferences.views]
   const otherAngles = button("Show all my angles", () => {
     focusedCapture = false
     if (!allAngles().includes(selected)) {
@@ -495,7 +498,6 @@ export function mountCapture(root, ctx) {
   templateEditor.append(element("summary", "Add your own angle or change the order"), templateContent)
   settingsBody.append(angleChoices, templateEditor, otherAngles)
 
-  const shotHeading = element("h2")
   function placementDiagram() {
     const image = element("img", "", "capture-diagram")
     image.alt = ""
@@ -684,7 +686,7 @@ export function mountCapture(root, ctx) {
   recovery.append(review, retake, remove, undo)
   const shotFeedback = element("div", "", "capture-shot-feedback")
   actions.append(openCamera, importPhoto)
-  shotPanel.append(shotHeading, angleSlot, instruction, preview, observationNotice,
+  shotPanel.append(angleSlot, instruction, preview, observationNotice,
     actions, shotFeedback, restoreActions)
   if (!ctx.demo) {
     shotPanel.append(fileInput)
@@ -805,9 +807,15 @@ export function mountCapture(root, ctx) {
   const discardConfirmation = element("div", "", "capture-discard-confirmation")
   discardConfirmation.append(
     element("p", original ? "Your saved check-in will stay as it is." : "Photos and notes in this draft will be deleted."),
+    // Keep comes first because it can land where Discard was just tapped.
+    button(original ? "Keep editing" : "Keep draft", () => {
+      discard.open = false
+      discardSummary.focus()
+    }),
     button(original ? "Yes, discard changes" : "Yes, discard draft", () => finalize(discardDraft), "danger")
   )
-  discard.append(element("summary", original ? "Discard changes" : "Discard draft"), discardConfirmation)
+  const discardSummary = element("summary", original ? "Discard changes" : "Discard draft")
+  discard.append(discardSummary, discardConfirmation)
   discard.addEventListener("toggle", () => {
     if (discard.open) discardConfirmation.scrollIntoView?.({ block: "center" })
   })
@@ -994,6 +1002,7 @@ export function mountCapture(root, ctx) {
     const removed = removedViews().length
     if (removed) warnings.push("Saving will delete " + removed + (removed === 1 ? " saved photo." : " saved photos."))
     if (!date.validity.valid) warnings.push("Enter a valid date before leaving.")
+    else if (date.value > today()) warnings.push("This date is in the future.")
     if (!length.validity.valid) warnings.push("Enter a length of 0 cm or more, or clear the field before leaving.")
     if (affected) warnings.push("Saving these changes removes " + affected +
       (affected === 1 ? " report" : " reports") + " affected by photo removal or a change to the date or hair condition.")
@@ -1035,6 +1044,11 @@ export function mountCapture(root, ctx) {
     if (processing || saving) return
     cancelCountdown?.()
     preferences.views = views
+    const known = views.filter(view => angleOrder.includes(view))
+    angleOrder = angleOrder.map(view => views.includes(view) ? known.shift() : view)
+    views.forEach((view, index) => {
+      if (!angleOrder.includes(view)) angleOrder.splice(angleOrder.indexOf(views[index - 1]) + 1, 0, view)
+    })
     if (!allAngles().includes(selected)) {
       stopCamera()
       selected = allAngles()[0]
@@ -1070,9 +1084,9 @@ export function mountCapture(root, ctx) {
       choiceStatus.textContent = "You can have up to " + MAX_VIEWS + " angles. Clear one or remove a photo first."
       return
     }
-    // Return an angle to its usual place without disturbing a saved order.
-    const catalog = angleCatalog()
-    const following = chosen.findIndex(item => catalog.indexOf(item) > catalog.indexOf(view))
+    // Return an angle to its last place, or its usual one, without disturbing the order.
+    const order = angleOrder.includes(view) ? angleOrder : angleCatalog()
+    const following = chosen.findIndex(item => order.indexOf(item) > order.indexOf(view))
     setViews(following < 0 ? [...chosen, view] : chosen.toSpliced(following, 0, view))
   }
 
@@ -1199,9 +1213,6 @@ export function mountCapture(root, ctx) {
     const angles = allAngles()
     const compact = angles.every(view => TEMPLATES.Standard.includes(view))
     angleList.dataset.compact = String(compact)
-    // A long list can scroll past the current angle.
-    shotHeading.hidden = angles.length <= 6
-    shotHeading.textContent = name(selected)
     let current
     for (const view of angles) {
       const item = element("li")
@@ -1220,8 +1231,6 @@ export function mountCapture(root, ctx) {
     }
     if (current && cameraSource) {
       angleList.scrollLeft = current.offsetLeft - (angleList.clientWidth - current.offsetWidth) / 2
-    } else if (current && angleList.scrollHeight > angleList.clientHeight) {
-      angleList.scrollTop = current.offsetTop - (angleList.clientHeight - current.offsetHeight) / 2
     }
   }
 
@@ -1251,18 +1260,19 @@ export function mountCapture(root, ctx) {
     importPhoto.disabled = !cancelImport && (busy || sampleMissing)
     undo.disabled = busy
     const toDelete = deletionTarget()
-    // For a new single shot, Delete already does what Undo would do.
-    undo.hidden = !lastPhotoChange || Boolean(toDelete === lastPhotoChange.view &&
-      !lastPhotoChange.imported && !lastPhotoChange.previous)
-    undo.textContent = lastPhotoChange?.imported ? "Undo import" : "Undo"
+    // Delete removes a new single shot. Undo would do the same to an angle out of view.
+    undo.hidden = !lastPhotoChange || (!lastPhotoChange.imported && !lastPhotoChange.previous)
+    undo.textContent = lastPhotoChange?.imported ? "Undo import" :
+      lastPhotoChange && lastPhotoChange.view !== selected ? "Undo change to " + name(lastPhotoChange.view) : "Undo"
     if (lastPhotoChange) undo.setAttribute("aria-label", lastPhotoChange.imported ?
       "Undo import of " + lastPhotoChange.imported.length + (lastPhotoChange.imported.length === 1 ? " photo" : " photos") :
       "Undo change to " + name(lastPhotoChange.view))
     review.disabled = busy
-    review.hidden = !lastPhotoChange || selected === lastPhotoChange.view || !draft.photos[lastPhotoChange.view] ||
-      Boolean(cameraSource && draft.photos[selected])
+    // Outside the camera, the angle buttons already open every photo.
+    review.hidden = !cameraSource || !lastPhotoChange || selected === lastPhotoChange.view || !draft.photos[lastPhotoChange.view] ||
+      Boolean(draft.photos[selected])
     if (!review.hidden) review.textContent = "Review " + name(lastPhotoChange.view)
-    retake.hidden = review.hidden || !cameraSource
+    retake.hidden = review.hidden
     retake.disabled = busy
     if (!retake.hidden) retake.textContent = "Retake " + name(lastPhotoChange.view)
     remove.disabled = busy

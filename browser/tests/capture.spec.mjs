@@ -102,7 +102,7 @@ test('keeps an own angle, its order and photographed angles', async ({ page }) =
   await expect(choice(page, 'Left scar')).toBeFocused();
   await expect(angles(page)).toHaveText(['Front', 'Crown']);
   await page.keyboard.press('Space');
-  await expect(angles(page)).toHaveText(['Front', 'Crown', 'Left scar']);
+  await expect(angles(page)).toHaveText(['Front', 'Left scar', 'Crown']);
 
   await page.getByRole('button', { name: 'Continue to photos' }).click();
   await addBoth(page);
@@ -133,12 +133,19 @@ test('explains a missing photo, keeps length and notes, and edits the saved chec
   await page.locator('#records summary').first().click();
   await page.getByRole('button', { name: /^Edit/ }).click();
   await expect(page.getByRole('heading', { name: 'Edit check-in' })).toBeVisible();
+  await expect(page.getByAltText('Front photo')).toBeVisible();
   await page.locator('.capture-details > summary').click();
   await expect(page.getByLabel('Hair length in cm')).toHaveValue('12.5');
   await page.getByLabel('Date', { exact: true }).fill('2026-01-05');
-  await page.locator('summary', { hasText: 'Discard changes' }).click();
-  await expect(page.getByRole('button', { name: 'Yes, discard changes' })).toBeInViewport();
-  await page.locator('summary', { hasText: 'Discard changes' }).click();
+  // Two quick taps must never discard anything.
+  const discard = page.locator('summary', { hasText: 'Discard changes' });
+  const confirm = page.getByRole('button', { name: 'Yes, discard changes' });
+  await discard.dblclick({ delay: 40 });
+  await expect(page.getByRole('heading', { name: 'Edit check-in' })).toBeVisible();
+  if (!await confirm.isVisible()) await discard.click();
+  await expect(confirm).toBeInViewport();
+  await page.getByRole('button', { name: 'Keep editing' }).click();
+  await expect(confirm).toBeHidden();
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(page.locator('#records')).toContainText('Jan 5, 2026');
 });
@@ -152,4 +159,7 @@ test('adds a sample photo without moving the page or repeating the action', asyn
   await expect(page.getByRole('button', { name: 'Add sample photo' })).toBeHidden();
   await page.getByText('Add length or notes').click();
   await expect(page.getByLabel('Date', { exact: true })).toBeInViewport({ ratio: 1 });
+  await page.locator('summary', { hasText: 'Discard draft' }).dblclick({ delay: 40 });
+  await expect(page).toHaveTitle('Hair Stills · Capture');
+  await expect(page.getByRole('button', { name: 'Front, photo added' })).toBeAttached();
 });

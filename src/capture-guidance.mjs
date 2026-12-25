@@ -71,5 +71,5 @@ export function captureQualityHint(source, width, height) {
     canvas.width = 0
     canvas.height = 0
   }
-  return longEdge < MIN_CAPTURE_EDGE ? "The original is small and may show less detail." : ""
+  return longEdge < MIN_CAPTURE_EDGE ? "This photo is small, so fine detail may be hard to see. You can still use it." : ""
 }

@@ -1,12 +1,12 @@
 # Take or import photos
 
-Open **Capture** to start a check-in or resume the current draft. The selected angle is highlighted. Tap an angle to switch directly. The four standard angles show paired long and short hair examples. Those fictional guides are separate from your photos. Long or custom lists also show the selected name above the angle buttons. One photo is enough. Check the date above **Save check-in**, especially for older photos. Open the date row, such as **Today · Add length or notes**, to change the date, record hair condition, hair length in centimeters, notes and events, or discard the draft. A check-in needs a photo. Until you add one, the page says so beside **Save check-in** and keeps your details in the draft. Use separate check-ins for different dates.
+Open **Capture** to start a check-in or resume the current draft. The selected angle is highlighted. Tap an angle to switch directly. The four standard angles show paired long and short hair examples. Those fictional guides are separate from your photos. One photo is enough. Check the date above **Save check-in**, especially for older photos. Open the date row, such as **Today · Add length or notes**, to change the date, record hair condition, hair length in centimeters, notes and events, or discard the draft. A future date shows a reminder. A check-in needs a photo. Until you add one, the page says so beside **Save check-in** and keeps your details in the draft. Use separate check-ins for different dates.
 
 ## Choose what to photograph
 
 Open **Choose angles** next to the title and select the areas you want to follow. Each angle has a short description, such as **Front · Hairline** or **Crown · Swirl at the back**. New journals start with Front, Top, Crown and Back. Every change takes effect at once, stays for later check-ins and never starts a draft. Choose **Continue to photos** when you are done. At least one angle stays selected. If you clear an angle that already has a photo in this check-in, the photo stays until you delete it.
 
-**Add your own angle or change the order** creates and renames custom angles and moves the selected ones. Clearing a custom angle keeps its name and photos. Select it again at any time. **Photo quality** in the same panel applies to new photos.
+**Add your own angle or change the order** creates and renames custom angles and moves the selected ones. An angle you clear and select again before leaving Capture returns to its place. Clearing a custom angle keeps its name and photos. Select it again at any time. **Photo quality** in the same panel applies to new photos.
 
 After **Save check-in**, Journal places the confirmation beside the saved date. A backdated entry opens on its own if a newer entry exists. Choose **Clear filters** to see all dates. The confirmation applies to this browser. Check sync separately before changing devices.
 
@@ -19,7 +19,7 @@ After **Save check-in**, Journal places the confirmation beside the saved date. 
 5. A dot marks each photographed angle. The camera advances after each successful draft write. Tap another angle or **Skip** to keep shooting. Choose **Retake Front** to try the front angle again or **Delete Front** to drop just that photo. To delete another photo, tap its marked angle and check the name on the delete button. **Library** switches to import.
 6. Choose **Done** to review the photos or finish all angles to return automatically. Tap a checked angle to review or replace its photo, or choose **Delete photo** to remove it from the draft. Empty angles stay available for another photo. Check the date, then choose **Save check-in** or open the date row and choose **Save & review with AI**. AI review still requires a separate confirmation before sending anything.
 
-Use **Undo** to restore a deleted photo before changing another photo or leaving Capture. Deleting the last photo leaves an empty draft. You can take another photo or discard the draft. A saved check-in needs at least one photo.
+**Undo** names the angle when the change is out of view. Use it to restore a deleted photo before changing another photo or leaving Capture. Deleting the last photo leaves an empty draft. You can take another photo or discard the draft. A saved check-in needs at least one photo.
 
 When editing a saved check-in, review warnings about photos, observations and reports before choosing **Save changes**. If a saved angle is missing and **Undo** cannot bring back the original, choose its restore button, such as **Restore saved Top**. This also restores that photo’s manual observations and keeps your other edits, even after resuming the draft. Saving the deletion ends this recovery option. To delete a whole saved check-in, use **Delete** in Journal.
 

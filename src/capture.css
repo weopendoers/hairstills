@@ -52,7 +52,6 @@
 .capture-details > .stack { gap: 12px; padding: 6px 0 12px; }
 .capture-details .capture-optional { margin-top: -4px; }
 .capture-first-hint { text-align: center; margin-top: 10px; }
-.capture-shot > h2 { font-size: 1.05rem; }
 
 .capture-layout :is(button, input, select, textarea, summary, h2) {
   scroll-margin-bottom: 9rem;
@@ -103,6 +102,10 @@
   gap: 10px;
   margin-block: 4px 12px;
 }
+
+.capture-discard-confirmation > p { flex: 1 1 100%; }
+/* A second tap on Discard must land on Keep. */
+.capture-discard-confirmation > button:first-of-type { min-width: 10.5rem; }
 
 .capture-choices {
   display: grid;
@@ -436,8 +439,6 @@
   position: sticky;
   z-index: 3;
   bottom: var(--capture-bottom, 0px);
-  max-height: 45vh;
-  overflow: auto;
   padding: 8px 0;
   background: var(--bg);
 }
@@ -484,9 +485,10 @@
 .capture-discard > summary::after { display: none; }
 
 .capture-discard-confirmation {
-  display: grid;
-  gap: 6px;
-  justify-items: start;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 8px;
 }
 
 .capture-import {
@@ -593,6 +595,7 @@
 }
 
 .capture-angle-slot .capture-angle-list {
+  max-height: none;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
   align-items: stretch;
