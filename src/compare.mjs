@@ -1,12 +1,11 @@
 import { previewComparison } from './compare-export.mjs';
-import { alignmentFor, alignPhoto, showAlignment } from './compare-adjust.mjs';
+import { alignmentsFor, alignPhoto, showAlignment } from './compare-adjust.mjs';
 import { photoZoom } from './compare-zoom.mjs';
 import { startOfRange } from './insights-data.mjs';
-import { chronologicalSessions, openSelection, selectionSource, sessionLabels } from './compare-selection.mjs';
-import { comparison } from './shared.mjs';
+import { chronologicalSessions, conditions, openSelection, selectionSource, sessionLabels } from './compare-selection.mjs';
+import { comparison, VIEWS } from './shared.mjs';
 
 const dateFormat = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' });
-const conditions = { dry: 'Dry', damp: 'Damp', wet: 'Wet', unknown: 'Condition unknown' };
 
 export function comparisonSessions(journal, sessionIds) {
   const sessions = chronologicalSessions(journal);
@@ -132,11 +131,14 @@ export function mountCompare(root, ctx) {
   const originals = ctx.get();
   const journal = evidenceJournal(originals, options);
   const evidence = !!options.photoIds;
+  const alignmentFor = alignmentsFor(ctx.vault?.journalId);
   const listeners = new AbortController();
   const { signal } = listeners;
   const urls = new Map();
   const failedPhotos = new Set();
   let activeRender;
+  let scenes = [];
+  let lastTouched;
   const usable = frame => frame.photo && !failedPhotos.has(frame.photo.id);
   const allSessions = chronologicalSessions(journal);
   const source = selectionSource(journal, originals);
@@ -279,10 +281,10 @@ export function mountCompare(root, ctx) {
   actions.append(ai);
   if (ctx.chat !== false) actions.append(chat);
   const reviewButton = evidence ? null : tool('review', 'Review', scope, actions,
-    el('p', 'hint', 'An AI review uses only the photos its topics need. You can preview what to share before sending. Zoom and alignment stay here.'));
+    el('p', 'hint', 'An AI review uses only the photos its topics need. You can preview what to share before sending. It does not use your zoom or alignment.'));
 
-  const exportButton = button('Export');
-  exportButton.setAttribute('aria-label', 'Export comparison');
+  const exportButton = button('Share');
+  exportButton.setAttribute('aria-label', 'Share or save this comparison');
   filters.append(exportButton);
 
   const viewer = el('section', 'compare-viewer stack');
@@ -460,6 +462,34 @@ export function mountCompare(root, ctx) {
     return figure;
   }
 
+  // What one shown angle needs to become a picture. Custom names stay private.
+  function addScene(node, view, layout, frames, reference, belowPhoto) {
+    if (!frames.some(usable)) return;
+    const shared = frames.every(frame => frame.session.condition === frames[0].session.condition);
+    const scene = {
+      node, layout,
+      name: angleLabel(view) + ' · ' + frames.map(frame => dateLabels.get(frame.session.id)).join(' and '),
+      file: ['Hair-Stills', Object.hasOwn(VIEWS, view) && view, ...frames.filter(usable).map(frame => frame.session.date)]
+        .filter(Boolean).join('-') + '.jpg',
+      title: [Object.hasOwn(VIEWS, view) && VIEWS[view], shared && frames[0].session.condition !== 'unknown' &&
+        conditions[frames[0].session.condition], ctx.demo && 'Fictional sample'].filter(Boolean).join(' · '),
+      photos: frames.map(frame => ({
+        date: dateLabels.get(frame.session.id),
+        note: shared ? '' : conditions[frame.session.condition],
+        photo: usable(frame) ? frame.photo : undefined,
+        missing: frame.photo ? 'Photo could not be opened' : evidence ? 'Outside this selection' : 'No photo for this angle',
+        alignment: frame !== reference && usable(frame) && reference && usable(reference)
+          ? alignmentFor(reference.photo, frame.photo) : undefined,
+      })),
+    };
+    scenes.push(scene);
+    const save = button('Save picture');
+    save.setAttribute('aria-label', 'Save picture of ' + scene.name);
+    save.disabled = savingBaseline;
+    save.addEventListener('click', () => share(scene));
+    belowPhoto.append(save);
+  }
+
   function angleSection(angle, baseline, usedUrls) {
     const { view, frames, pairs } = angle;
     const section = el('section', 'stack compare-angle');
@@ -475,11 +505,16 @@ export function mountCompare(root, ctx) {
         showAlignment(card, alignment);
         if (Object.keys(alignment).length) card.querySelectorAll('.compare-caption')[0].append(el('span', 'hint', 'Aligned'));
       }
-      section.append(card);
+      const below = el('div', 'compare-below');
+      section.append(card, below);
+      addScene(card, view, 'pairs', [frame], reference, below);
       return section;
     }
     if (!pairs.length) {
-      section.append(photoCard(frames[0], view, null, usedUrls));
+      const card = photoCard(frames[0], view, null, usedUrls);
+      const below = el('div', 'compare-below');
+      section.append(card, below);
+      addScene(card, view, 'pairs', [frames[0]], undefined, below);
       return section;
     }
 
@@ -487,7 +522,8 @@ export function mountCompare(root, ctx) {
     if (sharedCondition) title.append(el('span', 'hint', conditions[baseline.condition]));
     const shownPairs = mode === 'split' ? pairs.filter(([, frame]) => frame.session.id === splitSessionId) : pairs;
     for (const [base, other] of shownPairs) {
-      let target;
+      let target, shown;
+      const below = el('div', 'compare-below');
       const complete = usable(base) && usable(other);
       if (mode === 'split' && complete) {
         const figure = el('figure', 'compare-card');
@@ -501,16 +537,18 @@ export function mountCompare(root, ctx) {
         divider.setAttribute('aria-hidden', 'true');
         stage.append(divider);
         figure.append(label, stage);
-        section.append(figure);
+        shown = figure;
       } else {
         const pair = el('div', mode === 'stacked' ? 'stack compare-stacked' : 'compare-pair');
         target = photoCard(other, view, baseline, usedUrls, sharedCondition);
         pair.append(photoCard(base, view, baseline, usedUrls, sharedCondition), target);
-        section.append(pair);
+        shown = pair;
       }
+      section.append(shown, below);
       if (complete) {
-        section.append(alignPhoto(target, alignmentFor(base.photo, other.photo), dateLabels.get(other.session.id)));
+        below.append(alignPhoto(target, alignmentFor(base.photo, other.photo), dateLabels.get(other.session.id)));
       }
+      addScene(shown, view, mode === 'split' && !complete ? 'pairs' : mode, [base, other], base, below);
     }
     return section;
   }
@@ -578,6 +616,8 @@ export function mountCompare(root, ctx) {
     }
     const usedUrls = new Set();
     activeRender = usedUrls;
+    scenes = [];
+    lastTouched = undefined;
     const content = sessions.length ? angles.map((angle) => angleSection(angle, baseline, usedUrls)) : [];
     if (!sessions.length || !angles.length) {
       content.push(el('p', 'panel', sessions.length
@@ -678,7 +718,7 @@ export function mountCompare(root, ctx) {
   }
   moveSplit(options.split ?? 50);
   splitSlider.addEventListener('input', () => moveSplit(splitSlider.valueAsNumber), { signal });
-  exportButton.addEventListener('click', () => {
+  function share(scene) {
     pause();
     const { sessions, views } = selection();
     const plan = comparisonPlan(sessions, views, savedBaseline);
@@ -696,9 +736,24 @@ export function mountCompare(root, ctx) {
       ctx.notify('The photos or labels changed. Refresh Compare before exporting.');
       return;
     }
+    // The shape of the frame on this screen, which zoom and alignment are relative to.
+    const aspects = new Map(plan.angles.map(({ view }, i) => {
+      const box = photos.children[i].querySelectorAll('.compare-viewport')[0]?.getBoundingClientRect();
+      return [view, box?.height ? box.width / box.height : 4 / 5];
+    }));
+    for (const item of scenes) {
+      const box = item.node.querySelectorAll('.compare-viewport')[0].getBoundingClientRect();
+      item.aspect = box.height ? box.width / box.height : 4 / 5;
+      item.split = splitSlider.valueAsNumber;
+    }
     previewComparison(page, ctx, {
       ...plan, demo: ctx.demo, evidence, dateLabels, photoNumbers: evidence ? options.photoNumbers : undefined,
+      alignmentFor, aspects, scenes, scene, zoom: zoom.state(),
     }, isCurrent, signal);
+  }
+  exportButton.addEventListener('click', () => share(lastTouched ?? scenes[0]), { signal });
+  photos.addEventListener('pointerdown', event => {
+    lastTouched = scenes.find(({ node }) => node.contains(event.target)) ?? lastTouched;
   }, { signal });
   function prepare(page) {
     const { sessions, views } = selection();
