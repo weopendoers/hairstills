@@ -239,7 +239,7 @@ export function createJournalSync({
     if (state?.enabled && result.kind === 'synced') set(pendingResult());
     job = Promise.resolve().then(async () => {
       try {
-        if (locks) await locks.request('hair-stills-journal-' + storageId, { signal: operation }, work);
+        if (locks) await locks.request('hair-stills-journal-' + vault.journalId, { signal: operation }, work);
         else await work();
       } catch (error) {
         if (!operation.aborted) set({ kind: 'error', text: driveError(error, 'Journal sync could not start. Try again.') });

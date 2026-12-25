@@ -43,6 +43,7 @@ let account,controller,cleanup,existing=false,toastTimer,loginBusy=false
 const checkVisibility=backgroundLock(lock,()=>account&&!account.demo,Date.now,setTimeout,clearTimeout,()=>lockMinutes()*60000)
 const changes=typeof BroadcastChannel==='function'?new BroadcastChannel('hair-stills-change'):null
 let refreshBadge=()=>{}
+let priorGoogleSelection
 let stale=false,beforeLeave,activeView,pendingJobs=0,updateState={}
 const navNames={journal:'Journal',capture:'Capture',compare:'Compare',insights:'Insights',chat:'Chat'}
 const updates=createAppUpdates({
@@ -134,7 +135,7 @@ function header(page){
     (demo?'<div class="hm-banner">Sample · Fictional photos. Changes disappear on exit.</div>':'')
   bar.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>{
     if(loginBusy||activeView?.gate==='google')return
-    if(!account) return gate()
+    if(!account){restoreSelection();return gate()}
     if(b.getAttribute('aria-current') && b.dataset.page===page)return
     go(b.dataset.page)
   })
@@ -169,6 +170,7 @@ function gate(mode=existing?'unlock':'home',connection=null){
   clearView()
   activeView={gate:mode}
   header()
+  const viewSignal=controller.signal
   const home=mode==='home', fresh=mode==='create', importing=mode==='restore'
   const slots=knownSlots()
   const number=slots.indexOf(profile.slot)+1
@@ -193,7 +195,7 @@ function gate(mode=existing?'unlock':'home',connection=null){
     '<p class="problem" role="alert" id="problem" hidden></p><button class="primary">'+(importing?'Restore backup':'Unlock journal')+'</button></form>'+
     '<details><summary>Need help unlocking?</summary><p class="hint">Use your saved key or original password. Google can locate your files but cannot reset the key. If another device still opens, keep it intact and export your data there.</p></details>')+
     (existing?'<button class="quiet" id="sample">Explore the sample journal</button>'+
-      (profile.slot?'<button class="quiet" id="original">Open browser-only storage</button>':'')+
+      (profile.slot&&!connection?'<button class="quiet" id="original">Open browser-only storage</button>':'')+
       (connection?'<button class="quiet" id="back">Disconnect and go back</button>':''):
       '<button class="quiet" id="back">Go back</button>')
   main.innerHTML='<div class="hm-start"><div class="stack hm-auth">'+content+'</div><div class="hm-study">'+
@@ -210,6 +212,7 @@ function gate(mode=existing?'unlock':'home',connection=null){
       button.disabled=profile.slot===slot
       button.onclick=()=>attempt(async()=>{
         if(!await exists({slot}))return notify('Journal unavailable. Reconnect with Google or use a backup.')
+        viewSignal.throwIfAborted()
         profile={slot}
         existing=true
         gate()
@@ -236,6 +239,7 @@ function gate(mode=existing?'unlock':'home',connection=null){
   if(byId('google'))byId('google').onclick=()=>{if(!loginBusy)googleStart()}
   if(byId('original'))byId('original').onclick=()=>attempt(async()=>{
     const saved=await exists()
+    viewSignal.throwIfAborted()
     profile={}
     existing=saved
     gate()
@@ -254,7 +258,11 @@ function gate(mode=existing?'unlock':'home',connection=null){
       }finally{loginBusy=false}
     }})
   }
-  if(byId('back'))byId('back').onclick=()=>{if(!loginBusy)gate()}
+  if(byId('back'))byId('back').onclick=()=>{
+    if(loginBusy)return
+    restoreSelection()
+    gate()
+  }
   async function attempt(task){
     if(loginBusy)return
     loginBusy=true
@@ -262,13 +270,19 @@ function gate(mode=existing?'unlock':'home',connection=null){
     const label=btn.textContent
     btn.disabled=true;btn.textContent='Opening…'
     try {await task()}catch(e){
+      if(viewSignal.aborted)return
       const status=byId('problem')
       const text=['AUTH','PASSWORD','INVALID_BACKUP','CORRUPT','EXISTS','MISMATCH','DEVICE','DEVICE_CANCELED'].includes(e.code)?e.message:
         'Could not open this journal. Check browser storage, the file and your password.'
       if(status){status.hidden=false;status.textContent=text}else notify(text)
     }finally{loginBusy=false;btn.disabled=false;btn.textContent=label}
   }
-  if(byId('sample'))byId('sample').onclick=()=>attempt(async()=>enter(null,await sample()))
+  if(byId('sample'))byId('sample').onclick=()=>attempt(async()=>{
+    const entries=await sample()
+    viewSignal.throwIfAborted()
+    restoreSelection()
+    enter(null,entries)
+  })
   if(byId('auth'))byId('auth').onsubmit=event=>{
     event.preventDefault()
     attempt(async()=>{
@@ -284,7 +298,14 @@ function gate(mode=existing?'unlock':'home',connection=null){
   main.focus({preventScroll:true})
 }
 
+function restoreSelection(){
+  if(!priorGoogleSelection)return
+  profile=priorGoogleSelection.profile
+  existing=priorGoogleSelection.existing
+  priorGoogleSelection=null
+}
 function googleStart(){
+  priorGoogleSelection={profile,existing}
   clearView()
   activeView={gate:'google'}
   header()
@@ -307,7 +328,7 @@ function googleStart(){
     createVault:(key,journal)=>create(key,journal,target),
     restoreVault:(file,key)=>restore(file,key,target),
     getCheckpoint:id=>checkpoint(target.slot?vaultDatabase(target)+':'+id:id),
-    onBack:()=>{if(!signal.aborted)gate()},
+    onBack:()=>{if(!signal.aborted){restoreSelection();gate()}},
     onOpen:(vault,connection)=>{
       if(signal.aborted){vault.close();return}
       profile=target
@@ -320,6 +341,7 @@ function googleStart(){
 }
 
 function enter(vault,journal,connection){
+  priorGoogleSelection=null
   const lifetime=new AbortController()
   const aiSession={}
   let grant=connection
@@ -393,7 +415,11 @@ document.addEventListener('visibilitychange',()=>{
   checkVisibility(document.hidden)
   if(!document.hidden)void updates.check()
 })
-window.addEventListener('pagehide',lock)
+window.addEventListener('pagehide',()=>{
+  if(account)return lock()
+  restoreSelection()
+  gate()
+})
 window.addEventListener('online',()=>void updates.check())
 function conflict(){
   stale=true
@@ -450,7 +476,11 @@ function showPage(page,options){
   const ctx={demo:current.demo,signal,options,get:current.store.get,
     assertCurrent,drive:current.drive,sync:current.sync,
     vault:current.vault,settled:current.store.settled,aiSession:current.aiSession,chatAvailable:true,
-    lock:()=>leave(lock),logOut:()=>leave(()=>{signOut(profile);lock()}),
+    lock:()=>leave(lock),logOut:()=>leave(()=>{
+      const paused=signOut(profile)
+      lock()
+      if(!paused)message('Journal locked','<p>This browser could not save your log-out choice. A passkey may still work after reopening. Turn off device unlock before sharing this browser.</p>')
+    }),
     switchAccount:GOOGLE_CLIENT_ID?()=>leave(()=>{lock();googleStart()}):null,
     openAccess:root=>accessPanel(root,ctx),openAISettings:root=>mountAISettings(root,ctx),
     privateData:current.privateData,openPrivateData:root=>mountPrivateData(root,ctx),

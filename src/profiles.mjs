@@ -15,7 +15,7 @@ export function rememberProfile(options) {
   const key=signedOutKey(options)
   signedOutHere.delete(key)
   try {
-    localStorage.removeItem(key)
+    localStorage.setItem(key,'available')
     if(options.slot)localStorage.setItem(registered,JSON.stringify([...new Set([...knownSlots(),options.slot])]))
     if (options.slot) localStorage.setItem(last, options.slot)
     else localStorage.removeItem(last)
@@ -50,13 +50,13 @@ const signedOutKey = options => 'hair-stills-signed-out-'+vaultDatabase(options)
 const signedOutHere = new Set()
 export function signedOut(options){
   const key=signedOutKey(options)
-  try {return signedOutHere.has(key)||localStorage.getItem(key)==='yes'}
+  try {return signedOutHere.has(key)||localStorage.getItem(key)!=='available'}
   catch {return true}
 }
 export function signOut(options){
   const key=signedOutKey(options)
   signedOutHere.add(key)
-  try {localStorage.setItem(key,'yes')} catch {}
+  try {localStorage.removeItem(key);return localStorage.getItem(key)===null} catch {return false}
 }
 const delayKey='hair-stills-lock-minutes'
 export function lockMinutes(){

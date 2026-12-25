@@ -104,9 +104,9 @@ async function fixture(t,{configured,existing=false,linked=false}){
       get('auth').onsubmit({preventDefault(){}})
       await setImmediate()
     },
-    openFromGoogle(connection){
+    openFromGoogle(connection,close){
       storage={enabled:true,result:{kind:'waiting'}}
-      googleFlow.onOpen({journal:emptyJournal()},connection)
+      googleFlow.onOpen({journal:emptyJournal(),close},connection)
     },
     connect(email){
       nav.onLine=true
@@ -173,4 +173,19 @@ test('a linked journal opens offline and updates the account label when reconnec
   assert.equal(app.get('global-sync-label').textContent,'Synced')
   assert.equal(app.get('storage-mode').textContent,'Google Drive · sample@example.invalid')
   assert.equal(app.get('cloud').textContent,'Manage Drive sync')
+})
+
+test('pagehide leaves setup and discards a late Google journal',async t=>{
+  const app=await fixture(t,{configured:true})
+  app.get('start').onclick()
+  assert.ok(app.get('setup-key'))
+  window.dispatchEvent(new Event('pagehide'))
+  assert.equal(app.get('setup-key'),undefined)
+  app.get('google').onclick()
+  window.dispatchEvent(new Event('pagehide'))
+  let closed=false
+  app.openFromGoogle({accountId:'fictitious'},()=>{closed=true})
+  assert.equal(closed,true)
+  assert.ok(app.get('start'))
+  assert.equal(app.connection(),undefined)
 })

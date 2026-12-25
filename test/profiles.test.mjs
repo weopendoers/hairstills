@@ -49,3 +49,22 @@ test('offline selectors contain no account details and logout only pauses the se
   assert.equal(setLockMinutes(0),false)
   assert.equal(lockMinutes(),1)
 })
+
+test('passkeys require positive browser state and logout works even at quota',async t=>{
+  const {signedOut,signOut}=await import('../src/profiles.mjs')
+  const storage=Object.getOwnPropertyDescriptor(globalThis,'localStorage')
+  t.after(()=>{if(storage)Object.defineProperty(globalThis,'localStorage',storage);else delete globalThis.localStorage})
+  const data=new Map()
+  let full=false
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
+    getItem:k=>data.get(k)??null,setItem:(k,v)=>{if(full)throw Error();data.set(k,v)},removeItem:k=>data.delete(k)
+  }})
+  const account={slot:'c'.repeat(64)}
+  assert.equal(signedOut(account),true)
+  rememberProfile(account)
+  assert.equal(signedOut(account),false)
+  full=true
+  assert.equal(signOut(account),true)
+  const reload=await import('../src/profiles.mjs?reload')
+  assert.equal(reload.signedOut(account),true)
+})

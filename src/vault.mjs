@@ -687,8 +687,6 @@ function vault(db, key, journal, header, refs) {
       }
     },
 
-    // Project only committed records out of the authenticated local manifest.
-    // Reuse their ciphertext, never a draft-only object or the full manifest.
     async sealPrivate(slot, value) {
       checkOpen()
       const scope = this.storageId + '/' + slot
@@ -704,6 +702,8 @@ function vault(db, key, journal, header, refs) {
       return JSON.parse(decoder.decode(bytes))
     },
 
+    // Project only committed records out of the authenticated local manifest.
+    // Reuse their ciphertext, never a draft-only object or the full manifest.
     async committedBackup() {
       checkOpen()
       const expected = header.revision
@@ -726,6 +726,7 @@ function vault(db, key, journal, header, refs) {
         parts.push(bytes)
       }
       checkOpen()
+      await this.assertCurrent()
       if (header.revision !== expected) throw failure('CONFLICT', 'The journal changed before syncing.')
       return { revision, blob: new Blob(parts, { type: 'application/octet-stream' }) }
     },
@@ -751,6 +752,8 @@ function vault(db, key, journal, header, refs) {
         parts.push(ciphertext)
       }
       checkOpen()
+      await this.assertCurrent()
+      if (header.revision !== expected) throw failure('CONFLICT', 'The journal changed before backup.')
       return new Blob(parts, { type: 'application/octet-stream' })
     },
 
