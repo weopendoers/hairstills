@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { cleanBackups } from '../src/backup-cleanup.mjs';
 import { downloadVersion } from '../src/linked-photos.mjs';
+import { earlierBackup, earlierNote, earlierPassword, withPassword } from './fixtures/earlier-journal.mjs';
 import { mockDrive } from './fixtures/photo-drive.mjs';
 import { createCloud } from '../src/cloud.mjs';
 import { createJournalSync } from '../src/sync.mjs';
@@ -2063,6 +2064,60 @@ test('password rotation sends a fresh version despite unchanged content, preserv
   reopened.close()
   first.vault.close()
   second.vault.close()
+})
+
+test('a 6-character password from an earlier version still syncs, joins, opens from Drive and can be replaced',async t=>{
+  const cloud=simulatedDrive()
+  const firstDB=globalThis.indexedDB=memoryDatabase()
+  const first=await device(await restore(earlierBackup(),earlierPassword),firstDB,cloud,null)
+  assert.equal((await first.sync()).kind,'synced')
+  const api=cloud.api()
+  const [original]=await api.listJournals()
+  const secondDB=globalThis.indexedDB=memoryDatabase()
+  const second=await device(await restore(await api.downloadJournal(original),earlierPassword),secondDB,cloud,original.id)
+  assert.equal(second.vault.journal.sessions[0].notes,earlierNote)
+  const engine=passwordEngine(t,first,cloud)
+  await engine.run()
+  await assert.rejects(engine.changePassword(resetOptions({currentPassword:earlierPassword,newPassword:'sample2'})),{code:'PASSWORD'})
+  assert.equal((await engine.changePassword(resetOptions({currentPassword:earlierPassword}))).synced,true)
+  engine.close()
+  const joining=passwordEngine(t,second,cloud)
+  await joining.run()
+  assert.equal((await joining.changePassword(resetOptions({currentPassword:earlierPassword,adoptDrive:true}))).synced,true)
+  first.vault.close()
+  second.vault.close()
+})
+
+test('a 6-character Drive password can be adopted but not chosen',async t=>{
+  // An earlier version on another device changed the shared password to "sample".
+  const cloud=simulatedDrive()
+  const firstDB=globalThis.indexedDB=memoryDatabase()
+  const first=await device(await create(password,emptyJournal()),firstDB,cloud,null)
+  await first.sync()
+  const api=cloud.api()
+  const [original]=await api.listJournals()
+  const bytes=await api.downloadJournal(original)
+  await first.store.update(j=>{j.prefs.quality='detail'})
+  await first.sync()
+  const latest=(await api.listJournals()).find(item=>item.id!==original.id)
+  const converted=await withPassword(await api.downloadJournal(latest),password,earlierPassword)
+  const sealed=Buffer.from(await converted.arrayBuffer())
+  const entry=cloud.files.get(latest.id)
+  Object.assign(entry,{bytes:sealed,sha256Checksum:hash(sealed)})
+  entry.appProperties.digest=hash(sealed)
+  const secondDB=globalThis.indexedDB=memoryDatabase()
+  const second=await device(await restore(bytes,password),secondDB,cloud,original.id)
+  const engine=passwordEngine(t,second,cloud)
+  await engine.run()
+  await assert.rejects(engine.changePassword(resetOptions({newPassword:earlierPassword})),{code:'PASSWORD'})
+  await assert.rejects(engine.changePassword(resetOptions({newPassword:'wrong1',adoptDrive:true})),{code:'AUTH'})
+  await engine.changePassword(resetOptions({newPassword:earlierPassword,adoptDrive:true}))
+  engine.close()
+  second.vault.close()
+  const reopened=await unlock(earlierPassword)
+  assert.equal(reopened.journalId,original.journalId)
+  reopened.close()
+  first.vault.close()
 })
 
 test('a lost rotation receipt resumes with the new local password without a duplicate upload',async t=>{

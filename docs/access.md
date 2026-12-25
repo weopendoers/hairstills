@@ -25,9 +25,28 @@ const cleanup = mountPassword(outlet, {
 })
 ```
 
-Both local and Drive setup ask for **Password** and **Confirm password**. Use 6–256 characters, including at least one non-space character. Save a unique, strong password somewhere safe. Your password manager can fill the form. The app compares the two values exactly, including spaces, case and Unicode. A mismatch clears only the confirmation. Submitting twice cannot launch two creates. The fields clear on success or exit. Never log or forward passwords.
+Both local and Drive setup ask for **Password** and **Confirm password**. A new password needs 15 to 256 characters. See [password rules](#password-rules). Save it somewhere safe. Your password manager can fill the form. The app compares the two values exactly, including spaces, case and Unicode. A mismatch clears only the confirmation. Submitting twice cannot launch two creates. The fields clear on success or exit. Never log or forward passwords.
 
 For Drive, review the connected account and storage disclosure before **Create and sync journal**. If a local creation succeeds but sync setup fails, open the saved journal and reconnect from Settings. A Google sign-in alone cannot unlock your journal. Google and OpenDoers cannot reset your password.
+
+## Password rules
+
+These rules live in [new-password.mjs](../src/new-password.mjs). Current guidance was checked on 2026-12-25.
+
+| Password | Rule | Where |
+| --- | --- | --- |
+| New | 15 to 256 characters, not easy to guess | Create a local or Drive journal, change the password, save a copy with a new password |
+| Existing | 6 to 256 characters, exactly as typed | Unlock, restore, merge, open or recover from Drive, repair photos, set up or turn off device unlock, the current password and **Use latest Drive password** |
+
+Never raise the limit for existing passwords. It would lock people out of journals and backups that nobody can reset. **Use latest Drive password** counts as existing because that password already protects the journal in Drive. The vault accepts it only through `adopt`, and [the password change](../src/password-change.mjs) opens the current Drive version with it before saving. The app cannot tell how long an existing password is and records nothing about it. Settings mentions the benefit of a longer one beside **Change password**.
+
+**Why 15.** [NIST SP 800-63B-4](https://pages.nist.gov/800-63-4/sp800-63b.html), section 3.1.1, requires at least 15 characters when a password is the only factor. [OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html) also calls shorter passwords weak without a second factor. Both assume a service that can slow down guessing. A copied backup or Drive file has no such protection, so a lower number would be hard to justify. A shorter password with mixed character types is not accepted as an alternative. Both sources advise against composition rules and scheduled changes, so neither is used. Length counts Unicode characters.
+
+**Easy to guess.** A small offline check rejects long passwords made mostly of a common word, a repeat, a sequence or a keyboard run. It cannot recognize leaked passwords or personal details. A breach list large enough to help would be a large download, and an online check would send information about the password.
+
+**Suggested passwords.** `crypto.getRandomValues` supplies 80 bits. Five made-up words such as `lusab-babad-gutih-tugad-mudof` each encode 16 bits, with 16 consonants and 4 vowels, so every result is equally likely. Lowercase letters avoid lookalike characters. The person sees the password, saves it, then enters it once after it is hidden. **Copy** uses the device clipboard. Inputs stay masked and visible passwords are page text, because a browser may save the contents of a text input with its session. The fields use `autocomplete="new-password"` so a password manager can offer to save the value.
+
+**Key derivation.** PBKDF2-HMAC-SHA-256 with 600,000 iterations matches the [OWASP minimum](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) for PBKDF2. OWASP prefers Argon2id, which Web Crypto does not provide. NIST asks for a cost as high as practical and raised over time. The HAIRST1 format has no iteration field, so a higher count needs a new format version that still reads this one.
 
 ## Google selection
 
@@ -51,7 +70,7 @@ On a device already set up for this journal, choose **Use password** if needed, 
 
 1. Open the journal in its original browser. Keep your site data. If linked to Drive, reconnect the same Google account and finish syncing all devices first.
 2. Open **Settings → Journal access → Change password**. Enter the current journal password. If you forgot it, unlock with an enrolled passkey and choose **Use Face ID or passkey instead**. This requires fresh device verification even if you just unlocked. Without either method, Google and OpenDoers cannot recover the encrypted journal.
-3. Enter the new password twice and save. Wait for confirmation. If the change saved here but Drive sync is pending, use the new password here and retry sync before switching devices. Keep both passwords until you have verified the result.
+3. Enter a new password twice, or choose **Suggest a password**, save it and enter it once. Then save the change. Wait for confirmation. If the change saved here but Drive sync is pending, use the new password here and retry sync before switching devices. Keep both passwords until you have verified the result.
 4. Download a new encrypted backup. Set up device unlock again. On another linked device, open its local copy with its previous password or passkey, reconnect, then choose **Settings → Journal access → Use latest Drive password**. Verify local access and enter the new journal password. Sync retains local drafts and checks saved edits for conflicts.
 
 Earlier backups, earlier Drive files and other browsers keep their prior protection. Changing the password cannot revoke copies already made or end other sessions. If the app cannot establish a common version, save each copy separately before resolving the differences. Never clear site data to resolve a password mismatch.

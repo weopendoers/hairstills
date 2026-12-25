@@ -1,3 +1,6 @@
+import { NEW_PASSWORD_MIN } from './new-password.mjs'
+import { newPasswordFields } from './new-password-fields.mjs'
+
 const safeErrors = new Set(['PASSWORD_CHANGE', 'AUTH', 'PASSWORD', 'DEVICE', 'DEVICE_CANCELED', 'CONFLICT'])
 
 // The host checks the active vault and Drive version. Only submit invokes
@@ -15,14 +18,15 @@ export function mountPasswordSettings(root, ctx, { signal, refreshDevice, setBus
     node.onclick = action
     return node
   }
-  function field(text, autocomplete) {
+  // Passwords already in use keep the original limits.
+  function field(text) {
     const label = element('label', text)
     const input = element('input')
     input.type = 'password'
     input.required = true
     input.minLength = 6
     input.maxLength = 256
-    input.autocomplete = autocomplete
+    input.autocomplete = 'current-password'
     input.autocapitalize = 'off'
     input.spellcheck = false
     label.append(input)
@@ -37,34 +41,39 @@ export function mountPasswordSettings(root, ctx, { signal, refreshDevice, setBus
   const latest = button('Use latest Drive password', () => edit(true))
   const reconnect = button('Open Drive sync', () => ctx.go('sync'))
   const form = element('form', '', 'stack')
+  form.noValidate = true
   const proof = button('', toggleProof)
-  const current = field('Current journal password', 'current-password')
-  const next = field('New journal password', 'new-password')
-  const repeat = field('Confirm new password', 'new-password')
-  const drive = field('Latest Drive journal password', 'current-password')
-  const rules = element('p', 'Use 6 to 256 characters. Keep your new password somewhere safe.', 'hint')
-  const notice = element('p', '', 'hint')
+  const current = field('Current journal password')
   const submit = element('button', '', 'primary')
   submit.type = 'submit'
+  const next = newPasswordFields(root.ownerDocument, {
+    id: 'new-password', title: 'New journal password', repeatId: 'confirm-new-password', repeatTitle: 'Confirm new password', submit,
+  })
+  const chosen = element('div', '', 'stack')
+  chosen.append(...next.nodes)
+  const drive = field('Latest Drive journal password')
+  const notice = element('p', '', 'hint')
   const cancel = button('Cancel', () => {
     const opener = adoptDrive ? latest : change
     reset()
     status.textContent = ''
     opener.focus()
   })
-  form.append(proof, current.label, next.label, repeat.label, rules, drive.label, notice, submit, cancel)
+  form.append(proof, current.label, chosen, drive.label, notice, submit, cancel)
   root.append(title, hint, change, latest, reconnect, form, status)
   let enrolled = false, useDevice = false, adoptDrive = false, busy = false, scope, connection
   let recovering = !!ctx.options?.recoverPassword
 
   function clear() {
-    current.input.value = next.input.value = repeat.input.value = drive.input.value = ''
+    current.input.value = drive.input.value = ''
+    next.clear()
   }
   const canChange = () => scope === 'drive' || scope === 'local'
   function reset() {
     clear()
     form.hidden = true
-    for (const field of [current, next, repeat, drive]) field.input.disabled = true
+    current.input.disabled = drive.input.disabled = true
+    next.disable(true)
     change.hidden = !canChange()
     latest.hidden = scope !== 'drive'
     reconnect.hidden = scope !== 'blocked' || !ctx.go
@@ -85,6 +94,7 @@ export function mountPasswordSettings(root, ctx, { signal, refreshDevice, setBus
       blocked ? 'Reconnect the linked account and turn on journal sync before updating this password.' :
       enabled ? 'Sync all devices before changing your password. Already changed it elsewhere? Use the latest password from your Drive journal.' :
         'This changes the journal in this browser only.'
+    if (canChange()) hint.textContent += ` A password shorter than ${NEW_PASSWORD_MIN} characters still works, but a longer one protects your backups and Drive copies better.`
     if (recovering && enrolled) edit(false, true)
   }
   function renderProof() {
@@ -103,7 +113,7 @@ export function mountPasswordSettings(root, ctx, { signal, refreshDevice, setBus
     useDevice = !useDevice
     current.input.value = ''
     renderProof()
-    if (useDevice) (adoptDrive ? drive : next).input.focus()
+    if (useDevice) (adoptDrive ? drive.input : next.password).focus()
     else current.input.focus()
   }
   function edit(adopt, device = false) {
@@ -115,13 +125,13 @@ export function mountPasswordSettings(root, ctx, { signal, refreshDevice, setBus
     change.hidden = latest.hidden = true
     form.hidden = false
     drive.label.hidden = drive.input.disabled = !adopt
-    for (const field of [next, repeat]) field.label.hidden = field.input.disabled = adopt
-    rules.hidden = adopt
+    chosen.hidden = adopt
+    next.disable(adopt)
     status.textContent = ''
     renderProof()
     if (useDevice) {
       root.scrollIntoView({ block: 'start' })
-      next.input.focus()
+      next.password.focus()
     } else current.input.focus()
   }
   function problem(message, field) {
@@ -129,20 +139,18 @@ export function mountPasswordSettings(root, ctx, { signal, refreshDevice, setBus
     status.textContent = message
     field?.focus()
   }
+  form.oninput = () => { status.textContent = '' }
   form.onsubmit = async event => {
     event.preventDefault()
     if (busy || root.inert || signal.aborted || form.hidden) return
     update()
     if (form.hidden) return
-    const password = adoptDrive ? drive.input : next.input
     if (!useDevice && !current.input.value) return problem('Enter your current journal password.', current.input)
-    if (password.value.length < 6 || password.value.length > 256 || !password.value.trim()) {
-      return problem('Enter 6 to 256 characters, including a non-space character.', password)
-    }
-    if (!adoptDrive && password.value !== repeat.input.value) {
-      repeat.input.value = ''
-      return problem('Passwords do not match. Confirm the new password again.', repeat.input)
-    }
+    // The latest Drive password already exists. The vault checks it against Drive.
+    if (adoptDrive && !drive.input.value) return problem('Enter the latest Drive journal password.', drive.input)
+    const wrong = adoptDrive ? null : next.check()
+    if (wrong) return problem(wrong.message, wrong.input)
+    const password = adoptDrive ? drive.input : next.password
     const finish = ctx.beginTask?.()
     busy = form.inert = submit.disabled = true
     setBusy(true)
@@ -176,7 +184,7 @@ export function mountPasswordSettings(root, ctx, { signal, refreshDevice, setBus
   }
   signal.addEventListener('abort', () => {
     clear()
-    form.onsubmit = null
+    form.onsubmit = form.oninput = null
     root.remove()
   }, { once: true })
   update()

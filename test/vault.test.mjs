@@ -9,9 +9,12 @@ import { reconcileJournal } from '../src/journal-sync-engine.mjs'
 import { sha256 } from '../src/cloud.mjs'
 import { previewMerge } from '../src/drive-merge.mjs'
 import { initialBackup } from './fixtures/hair-stills-backups.mjs'
+import { earlierBackup, earlierNote, earlierPassword, withPassword } from './fixtures/earlier-journal.mjs'
 
 const PASSWORD = 'Fictional rehearsal only'
+// Too short to choose now. Journals from earlier versions can still use it.
 const SHORT_PASSWORD = 'sample'
+const NEXT_PASSWORD = 'Fictional replacement words'
 const JPEG_BYTES = Buffer.from(
   '/9j/4AAQSkZJRgABAgAAAQABAAD//gAQTGF2YzYyLjExLjEwMAD/2wBDAAgEBAQEBAUFBQUFBQYGBgYGBgYGBgYGBgYHBwcICAgHBwcGBgcHCAgICAkJCQgICAgJCQoKCgwMCwsODg4RERT/xABKAAEAAAAAAAAAAAAAAAAAAAAAAQEAAAAAAAAAAAAAAAAAAAAAEAEAAAAAAAAAAAAAAAAAAAAAEQEAAAAAAAAAAAAAAAAAAAAA/8AAEQgACAAIAwEiAAIRAAMRAP/aAAwDAQACEQMRAD8AAA//2Q==',
   'base64',
@@ -391,12 +394,25 @@ test('a committed sync projection excludes draft notes and draft-only photos, pr
   await assert.rejects(vault.committedBackup(), {code:'CLOSED'})
 })
 
+// Install a journal as an earlier version would have left it.
+async function createEarlier(password, journal, options) {
+  const current = globalThis.indexedDB
+  isolatedStorage()
+  const vault = await create(PASSWORD, journal)
+  const backup = await withPassword(await vault.backup(), PASSWORD, password)
+  vault.close()
+  globalThis.indexedDB = current
+  return restore(backup, password, options)
+}
+
 test('creates encrypted independent photos, locks, and reopens with the same bytes', async () => {
   const source = journal()
   assert.equal(await exists(), false)
   await assert.rejects(unlock(PASSWORD), { code: 'MISSING' })
-  await assert.rejects(create('x'.repeat(5), source), { code: 'PASSWORD' })
-  await assert.rejects(create('x'.repeat(257), source), { code: 'PASSWORD' })
+  for (const weak of ['x'.repeat(5), SHORT_PASSWORD, 'fourteen chars', 'passwordpassword', 'y'.repeat(257)]) {
+    await assert.rejects(create(weak, source), { code: 'PASSWORD' })
+  }
+  assert.equal(await exists(), false)
   const vault = await create(PASSWORD, source)
   assert.equal(await exists(), true)
   await assertJournal(vault.journal, source)
@@ -691,7 +707,7 @@ test('closing while a save is preparing ciphertext leaves the previous revision 
 test('round trips a six-character password, Drive references and photo bytes into independent storage', async () => {
   const initial = journal()
   initial.sessions.push(session())
-  const owner = await create(SHORT_PASSWORD, initial)
+  const owner = await createEarlier(SHORT_PASSWORD, initial)
   const expected = structuredClone(initial)
   const deletedId = expected.sessions.pop().id
   expected.sessions[0].notes = 'Fictional notes after edit'
@@ -722,7 +738,7 @@ test('round trips a six-character password, Drive references and photo bytes int
   restored.close()
   assert.equal(await exists(), true)
   await assert.rejects(restore(backup, SHORT_PASSWORD), { code: 'EXISTS' })
-  await assert.rejects(create(SHORT_PASSWORD, emptyJournal()), { code: 'EXISTS' })
+  await assert.rejects(create(PASSWORD, emptyJournal()), { code: 'EXISTS' })
   const reopened = await unlock(SHORT_PASSWORD)
   await assertJournal(reopened.journal, expected)
   assert.equal(reopened.journal.sessions.some(item => item.id === deletedId), false)
@@ -1101,7 +1117,7 @@ test('explicit device setup and local revocation leave journal, backup and manua
 
 test('missing PRF, cancellation, invalid verification and failed writes never install access', async t => {
   const platform = mockPlatform(t)
-  const owner = await create(SHORT_PASSWORD, emptyJournal())
+  const owner = await createEarlier(SHORT_PASSWORD, emptyJournal())
   for (const [patch, code] of [
     [{ enabled: false }, 'DEVICE'],
     [{ flags: 1 }, 'DEVICE_CANCELED'],
@@ -1194,10 +1210,10 @@ test('dispatch starts only on the current durable revision and an active signal'
 test('a password copy preserves the original hyphenated password, drafts and backups', async () => {
   const original = 'TEST-TEST-TEST-TEST-TEST-TEST-TEST-TEST'
   const state = journal()
-  const source = await create(original, state)
+  const source = await createEarlier(original, state)
   const before = await source.backup()
   const originalId = source.journalId
-  await assert.rejects(source.passwordCopy('short'), { code: 'PASSWORD' })
+  for (const weak of ['short', SHORT_PASSWORD, 'fourteen chars']) await assert.rejects(source.passwordCopy(weak), { code: 'PASSWORD' })
   const copy = await source.passwordCopy(PASSWORD)
   assert.deepEqual(await before.arrayBuffer(), await (await source.backup()).arrayBuffer())
   await assert.rejects(source.readBackup(copy), { code: 'DIFFERENT_JOURNAL' })
@@ -1223,12 +1239,12 @@ test('a password copy preserves the original hyphenated password, drafts and bac
 test('a canceled or stale password copy cannot complete', async () => {
   const source = await create(PASSWORD, journal())
   const stop = new AbortController()
-  const copy = source.passwordCopy(SHORT_PASSWORD, { signal: stop.signal })
+  const copy = source.passwordCopy(NEXT_PASSWORD, { signal: stop.signal })
   stop.abort()
   await assert.rejects(copy, { name: 'AbortError' })
   const other = await unlock(PASSWORD)
   await other.save(journal())
-  await assert.rejects(source.passwordCopy(SHORT_PASSWORD), { code: 'CONFLICT' })
+  await assert.rejects(source.passwordCopy(NEXT_PASSWORD), { code: 'CONFLICT' })
   other.close()
   source.close()
 })
@@ -1246,7 +1262,7 @@ async function mergeFixture() {
   removeSession(edited, deleted.id)
   edited.draft.notes = local.draft.notes = 'Unfinished changes stay here'
   await source.save(edited)
-  const device = await create(SHORT_PASSWORD, remote, { slot: await accountSlot('fixture-second-device') })
+  const device = await createEarlier(SHORT_PASSWORD, remote, { slot: await accountSlot('fixture-second-device') })
   const blob = await device.backup()
   const file = {
     id: 'first', journalId: device.journalId, revision: device.revision, parents: [],
@@ -1470,14 +1486,38 @@ test('password change checks the current credential and rejects invalid or uncha
   const vault = await create(PASSWORD, journal())
   const before = await vault.backup()
   const change = (newPassword, currentPassword = PASSWORD) => vault.changePassword({ currentPassword, newPassword })
-  for (const invalid of ['', 'short', '      ', 'x'.repeat(257), 'example\ud800', PASSWORD]) {
+  for (const invalid of ['', 'short', SHORT_PASSWORD, 'fourteen chars', 'passwordpassword', '      ', 'x'.repeat(257), 'example\ud800', PASSWORD]) {
     await assert.rejects(change(invalid), { code: 'PASSWORD' })
   }
-  await assert.rejects(change(SHORT_PASSWORD, 'Wrong fictional password'), { code: 'AUTH' })
-  await assert.rejects(vault.changePassword({ useDevice: true, newPassword: SHORT_PASSWORD }), { code: 'DEVICE' })
+  await assert.rejects(change(NEXT_PASSWORD, 'Wrong fictional password'), { code: 'AUTH' })
+  await assert.rejects(vault.changePassword({ useDevice: true, newPassword: NEXT_PASSWORD }), { code: 'DEVICE' })
   assert.deepEqual(await (await vault.backup()).bytes(), await before.bytes())
-  await assert.rejects(unlock(SHORT_PASSWORD), { code: 'AUTH' })
+  await assert.rejects(unlock(NEXT_PASSWORD), { code: 'AUTH' })
   vault.close()
+})
+
+test('a journal from an earlier version keeps its 6-character password until its owner chooses a longer one', async t => {
+  mockPlatform(t)
+  const restored = await restore(earlierBackup(), earlierPassword)
+  const { journalId } = restored
+  assert.equal(restored.journal.sessions[0].notes, earlierNote)
+  restored.close()
+  const vault = await unlock(earlierPassword)
+  const saved = structuredClone(vault.journal)
+  await assertJournal(await vault.readBackup(earlierBackup()), saved)
+  await vault.enableDeviceUnlock(earlierPassword)
+  await vault.revokeDeviceUnlock(earlierPassword)
+  const change = newPassword => vault.changePassword({ currentPassword: earlierPassword, newPassword })
+  await assert.rejects(change('sample2'), { code: 'PASSWORD' })
+  await change(NEXT_PASSWORD)
+  vault.close()
+  await assert.rejects(unlock(earlierPassword), { code: 'AUTH' })
+  const changed = await unlock(NEXT_PASSWORD)
+  assert.equal(changed.journalId, journalId)
+  await assertJournal(changed.journal, saved)
+  changed.close()
+  isolatedStorage()
+  await assertJournal((await restore(earlierBackup(), earlierPassword)).journal, saved)
 })
 
 test('repeated password changes preserve journal identity, evidence and private records without exporting old keys', async () => {
@@ -1492,7 +1532,7 @@ test('repeated password changes preserve journal identity, evidence and private 
   const ancestor = await owner.committedBackup()
   const firstPrivate = await owner.sealPrivate('chats/first', { example: 'before' })
   const stale = await unlock(PASSWORD, options)
-  await owner.changePassword({ currentPassword: PASSWORD, newPassword: SHORT_PASSWORD })
+  await owner.changePassword({ currentPassword: PASSWORD, newPassword: NEXT_PASSWORD })
   assert.notEqual(owner.revision, revision)
   assert.equal(owner.storageId, storageId)
   assert.equal(owner.journalId, journalId)
@@ -1510,11 +1550,11 @@ test('repeated password changes preserve journal identity, evidence and private 
   const secondPrivate = await owner.sealPrivate('chats/second', { example: 'after' })
   owner.close()
 
-  const intermediate = await unlock(SHORT_PASSWORD, options)
+  const intermediate = await unlock(NEXT_PASSWORD, options)
   const latest = 'Fictional replacement password'
-  await intermediate.changePassword({ currentPassword: SHORT_PASSWORD, newPassword: latest })
+  await intermediate.changePassword({ currentPassword: NEXT_PASSWORD, newPassword: latest })
   intermediate.close()
-  await assert.rejects(unlock(SHORT_PASSWORD, options), { code: 'AUTH' })
+  await assert.rejects(unlock(NEXT_PASSWORD, options), { code: 'AUTH' })
   const current = await unlock(latest, options)
   assert.equal(current.storageId, storageId)
   assert.equal(current.journalId, journalId)
@@ -1555,14 +1595,14 @@ test('device password reset requires fresh verification even after device unlock
   owner.close()
   const vault = await unlockWithDevice()
   const before = await vault.backup()
-  const reset = (newPassword = SHORT_PASSWORD, signal) => vault.changePassword({ useDevice: true, newPassword, signal })
+  const reset = (newPassword = NEXT_PASSWORD, signal) => vault.changePassword({ useDevice: true, newPassword, signal })
   const initial = platform.gets
   platform.beforeGet = () => { throw new DOMException('Canceled', 'NotAllowedError') }
   await assert.rejects(reset(), { code: 'DEVICE_CANCELED' })
   assert.equal(platform.gets, initial + 1)
   const controller = new AbortController()
   platform.beforeGet = () => controller.abort()
-  await assert.rejects(reset(SHORT_PASSWORD, controller.signal), { name: 'AbortError' })
+  await assert.rejects(reset(NEXT_PASSWORD, controller.signal), { name: 'AbortError' })
   platform.beforeGet = null
   platform.flags = 1
   await assert.rejects(reset(), { code: 'DEVICE_CANCELED' })
@@ -1579,9 +1619,9 @@ test('device password reset requires fresh verification even after device unlock
   vault.close()
   await assert.rejects(unlockWithDevice(), { code: 'DEVICE' })
   await assert.rejects(unlock(PASSWORD), { code: 'AUTH' })
-  const reopened = await unlock(SHORT_PASSWORD)
+  const reopened = await unlock(NEXT_PASSWORD)
   await assertJournal(reopened.journal, expected)
-  await reopened.enableDeviceUnlock(SHORT_PASSWORD)
+  await reopened.enableDeviceUnlock(NEXT_PASSWORD)
   reopened.close()
   const enrolled = await unlockWithDevice()
   await assertJournal(enrolled.journal, expected)
@@ -1596,12 +1636,12 @@ test('password change rolls back photo, private and device access together when 
   await vault.enableDeviceUnlock(PASSWORD)
   const privateBlob = await vault.sealPrivate('activity/one', { kind: 'fixture' })
   const before = await vault.backup()
-  const change = () => vault.changePassword({ currentPassword: PASSWORD, newPassword: SHORT_PASSWORD })
+  const change = () => vault.changePassword({ currentPassword: PASSWORD, newPassword: NEXT_PASSWORD })
   storage.interruptNextWrite = 'put'
   await assert.rejects(change(), { name: 'QuotaExceededError' })
   assert.equal(storage.interruptNextWrite, null)
   assert.deepEqual(await (await vault.backup()).bytes(), await before.bytes())
-  await assert.rejects(unlock(SHORT_PASSWORD), { code: 'AUTH' })
+  await assert.rejects(unlock(NEXT_PASSWORD), { code: 'AUTH' })
   for (const restored of [await unlock(PASSWORD), await unlockWithDevice()]) {
     await assertJournal(restored.journal, expected)
     assert.deepEqual(await restored.openPrivate('activity/one', privateBlob), { kind: 'fixture' })
@@ -1619,7 +1659,7 @@ test('concurrent changes to the journal or device enrollment invalidate an in-fl
   const owner = await create(PASSWORD, expected)
   await owner.enableDeviceUnlock(PASSWORD)
   const other = await unlock(PASSWORD)
-  const reset = vault => vault.changePassword({ useDevice: true, newPassword: SHORT_PASSWORD })
+  const reset = vault => vault.changePassword({ useDevice: true, newPassword: NEXT_PASSWORD })
   platform.beforeGet = () => other.revokeDeviceUnlock(PASSWORD)
   await assert.rejects(reset(owner), { code: 'CONFLICT' })
   assert.equal(await hasDeviceUnlock(), false)
@@ -1629,7 +1669,7 @@ test('concurrent changes to the journal or device enrollment invalidate an in-fl
   platform.beforeGet = () => other.save(expected)
   await assert.rejects(reset(owner), { code: 'CONFLICT' })
   platform.beforeGet = null
-  await assert.rejects(unlock(SHORT_PASSWORD), { code: 'AUTH' })
+  await assert.rejects(unlock(NEXT_PASSWORD), { code: 'AUTH' })
   const restored = await unlockWithDevice()
   await assertJournal(restored.journal, expected)
   restored.close()
@@ -1641,7 +1681,7 @@ test('only one of two concurrent password changes commits across tabs', async ()
   const expected = journalWithObservations()
   const tabs = [await create(PASSWORD, expected), await unlock(PASSWORD)]
   const before = await tabs[0].sealPrivate('settings', { mode: 'example' })
-  const passwords = [SHORT_PASSWORD, 'Another fictional password']
+  const passwords = [NEXT_PASSWORD, 'Another fictional password']
   const changes = await Promise.allSettled(tabs.map((tab, index) =>
     tab.changePassword({ currentPassword: PASSWORD, newPassword: passwords[index] })))
   const winner = changes.findIndex(change => change.status === 'fulfilled')
@@ -1686,13 +1726,13 @@ test('a manual unlock cannot open a stale snapshot after another tab changes its
   const pending = unlock(PASSWORD)
   await started.promise
   try {
-    await owner.changePassword({ currentPassword: PASSWORD, newPassword: SHORT_PASSWORD })
+    await owner.changePassword({ currentPassword: PASSWORD, newPassword: NEXT_PASSWORD })
   } finally {
     resume.resolve()
   }
   await assert.rejects(pending, { code: 'CONFLICT' })
   owner.close()
-  const current = await unlock(SHORT_PASSWORD)
+  const current = await unlock(NEXT_PASSWORD)
   await assertJournal(current.journal, expected)
   current.close()
 })

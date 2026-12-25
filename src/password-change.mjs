@@ -62,7 +62,7 @@ export async function changeJournalPassword({ vault, persistence, drive, connect
     if (latest.heads.length !== 1 || !equivalent(head, latest.heads[0])) changed()
   }
   return vault.changePassword({
-    currentPassword, useDevice, newPassword, signal,
+    currentPassword, useDevice, newPassword, adopt: adoptDrive === true, signal,
     syncParent: adoptDrive ? null : previous?.head ?? null,
     beforeCommit: verifyDrive,
     commitGuard: replace => withSyncSettings(storageId, signal, async () => {

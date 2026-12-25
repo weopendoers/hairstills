@@ -1,0 +1,156 @@
+import { generatePassword, NEW_PASSWORD_MIN, newPasswordProblem } from './new-password.mjs'
+
+const GUIDE = `At least ${NEW_PASSWORD_MIN} characters. A few unrelated words work well.`
+
+// The two fields and the optional suggestion, shared by every form that sets a
+// password. The host places the nodes, owns submission and calls clear().
+// The inputs always stay masked. A visible password is plain page text, because
+// browsers may save the contents of a text input with the session.
+export function newPasswordFields(document, { id, title, repeatId, repeatTitle, submit }) {
+  function element(tag, text = '', style = '') {
+    const node = document.createElement(tag)
+    node.textContent = text
+    node.className = style
+    return node
+  }
+  function field(text, inputId) {
+    const label = element('label', text)
+    const input = element('input')
+    input.type = 'password'
+    input.value = ''
+    input.id = inputId
+    input.autocomplete = 'new-password'
+    input.required = true
+    input.minLength = NEW_PASSWORD_MIN
+    input.autocapitalize = 'off'
+    input.spellcheck = false
+    label.append(input)
+    return { label, input }
+  }
+  function button(text, action, style = '') {
+    const node = element('button', text, style)
+    node.type = 'button'
+    node.onclick = action
+    return node
+  }
+
+  const next = field(title, id)
+  const repeat = field(repeatTitle, repeatId)
+  const guide = element('p', GUIDE, 'hint')
+  guide.id = id + '-guide'
+  next.input.setAttribute('aria-describedby', guide.id)
+  const visible = element('p')
+  visible.id = id + '-visible'
+  visible.tabIndex = -1
+  visible.setAttribute('aria-describedby', guide.id)
+  visible.setAttribute('translate', 'no')
+  visible.setAttribute('style', 'font:1.1rem/1.6 ui-monospace,Menlo,Consolas,monospace;color:var(--ink);' +
+    'background:var(--mint);border-radius:12px;padding:10px 12px;white-space:pre-wrap;user-select:all;-webkit-user-select:all')
+  const suggest = button('Suggest a password', () => {
+    next.input.value = generatePassword()
+    show('new')
+    visible.focus()
+  })
+  const reveal = button('', () => {
+    revealed = !revealed
+    render()
+  })
+  const copy = button('Copy', async () => {
+    const value = next.input.value
+    let copied = true
+    try { await navigator.clipboard.writeText(value) } catch { copied = false }
+    if (next.input.value !== value || stage !== 'new') return
+    note.textContent = copied ? 'Copied. Now paste it somewhere safe.' : 'Couldn’t copy. Select the password above or write it down.'
+  })
+  const saved = button('I’ve saved it', () => {
+    show('saved')
+    repeat.input.focus()
+  }, 'primary')
+  const again = button('Show it again', () => {
+    show('new')
+    visible.focus()
+  })
+  const own = button('Choose my own', () => {
+    next.input.value = ''
+    show('own')
+    next.input.focus()
+  }, 'quiet')
+  const tools = element('div', '', 'row')
+  tools.append(copy, saved, again, suggest, reveal, own)
+  const note = element('p', '', 'hint')
+  note.id = id + '-note'
+  note.setAttribute('role', 'status')
+  repeat.input.setAttribute('aria-describedby', note.id)
+  const reason = element('p', 'Nobody can reset this password, including OpenDoers and Google. Anyone who gets a copy of your journal, such as a lost backup, can keep guessing on their own computer. A long password makes that far harder.', 'hint')
+
+  // own: typed by the person. new: a suggestion on screen. saved: hidden again
+  // so that entering it shows they have it somewhere else.
+  let stage = 'own'
+  let revealed = false
+
+  function render() {
+    const value = next.input.value
+    const typed = stage === 'own'
+    const fresh = stage === 'new'
+    visible.textContent = fresh || (typed && revealed) ? value : ''
+    visible.hidden = !visible.textContent
+    copy.hidden = saved.hidden = !fresh
+    again.hidden = stage !== 'saved'
+    own.hidden = typed
+    suggest.hidden = stage === 'saved'
+    suggest.textContent = fresh ? 'Suggest another' : 'Suggest a password'
+    reveal.hidden = !typed || !value
+    reveal.textContent = revealed ? 'Hide password' : 'Show password'
+    // Saving the suggestion comes first. Enter still reaches check().
+    repeat.label.hidden = submit.hidden = fresh
+    const problem = typed && value && newPasswordProblem(value)
+    const length = [...value].length
+    guide.textContent = fresh ? 'Save it now in a password manager, or write it down and keep it safe. You’ll enter it once from there to check.' :
+      !typed ? 'Your suggested password is hidden.' : !value ? GUIDE :
+      length < NEW_PASSWORD_MIN ? `${length} of ${NEW_PASSWORD_MIN} characters` : problem || 'Good length.'
+  }
+  function show(value) {
+    stage = value
+    revealed = false
+    repeat.input.value = ''
+    note.textContent = value === 'saved' ? 'Enter the password from where you saved it. This checks that you can open your journal later.' : ''
+    render()
+  }
+  function compare() {
+    const [value, typed] = [next.input.value, repeat.input.value]
+    note.textContent = !typed || typed.length < value.length ? '' : typed === value ? 'Passwords match.' : 'Passwords don’t match yet.'
+  }
+  next.input.oninput = () => {
+    // Editing a suggestion makes it the person's own password.
+    if (stage !== 'own') show('own')
+    render()
+    compare()
+  }
+  repeat.input.oninput = compare
+  render()
+
+  return {
+    nodes: [next.label, visible, guide, tools, repeat.label, note, reason],
+    password: next.input,
+    repeat: repeat.input,
+    // Returns what to fix and where, or null if the password can be used.
+    check() {
+      if (stage === 'new') {
+        show('saved')
+        return { message: 'Enter the password you saved to continue.', input: repeat.input }
+      }
+      const message = newPasswordProblem(next.input.value)
+      if (message) return { message, input: next.input }
+      if (next.input.value === repeat.input.value) return null
+      repeat.input.value = note.textContent = ''
+      return { message: 'Passwords do not match. Confirm your password again.', input: repeat.input }
+    },
+    disable(disabled) {
+      for (const node of [next.input, repeat.input, suggest, reveal, copy, saved, again, own]) node.disabled = disabled
+    },
+    clear() {
+      next.input.value = ''
+      show('own')
+    },
+  }
+}
