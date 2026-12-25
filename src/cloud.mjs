@@ -4,6 +4,7 @@ const FILES = 'https://www.googleapis.com/drive/v3/files';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files';
 const PHOTO_MARKER = 'photo-sync-v1';
 const FOLDER_MARKER = 'photo-export-v1';
+const PHOTO_ROOT = 'Hair Stills';
 const FOLDER = 'application/vnd.google-apps.folder';
 const JPEG = 'image/jpeg';
 const MAX_SIZE = 4 * 1024 * 1024;
@@ -109,7 +110,7 @@ function photoPath({ sessionId, viewId, date, photoId }) {
   const fragment = id => id.replaceAll('-', '').toLowerCase().slice(-16);
   const angle = viewId.startsWith('custom-') ? 'custom-' + fragment(viewId.slice(7)) : viewId;
   return {
-    folders: ['Hair Stills', date.slice(0, 4), date.slice(0, 7), date, 'session-' + fragment(sessionId)],
+    folders: [PHOTO_ROOT, date.slice(0, 4), date.slice(0, 7), date, 'session-' + fragment(sessionId)],
     name: angle + '-' + fragment(photoId) + '.jpg',
   };
 }
@@ -290,6 +291,23 @@ export function createCloud(token, signal, request = fetch) {
   }
 
   const fileURL = (id, params) => FILES + '/' + id + '?' + new URLSearchParams(params);
+
+  async function photoFolderId(accountId) {
+    if (typeof accountId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(accountId)) return null;
+    // Drive resolves the root alias in the query and returns the actual parent
+    // ID. Pin it across a fresh read so a moved folder cannot supply the link.
+    const fields = BASE_FIELDS + ',owners(permissionId)';
+    const matches = await find(`name = '${PHOTO_ROOT}' and 'root' in parents and mimeType = '${FOLDER}' and ` +
+      `appProperties has { key='hair-stills' and value='${FOLDER_MARKER}' }`, fields);
+    const valid = file => privateOwned(file) && fileId(file.id) && file.id !== 'root' &&
+      file.name === PHOTO_ROOT && file.mimeType === FOLDER && file.appProperties?.['hair-stills'] === FOLDER_MARKER &&
+      belongsTo(file, 'root') && file.parents[0] !== file.id && Array.isArray(file.owners) &&
+      file.owners.length === 1 && file.owners[0]?.permissionId === accountId;
+    if (matches.length !== 1 || !valid(matches[0])) return null;
+    const [folder] = matches;
+    const current = await call(fileURL(folder.id, { fields }));
+    return valid(current) && current.id === folder.id && current.parents[0] === folder.parents[0] ? current.id : null;
+  }
 
   async function verifyFile(item) {
     if (!validPhoto(item) || !fileId(item.fileId) || !validSize(item.size) || !validHash(item.sha256)) {
@@ -476,7 +494,7 @@ export function createCloud(token, signal, request = fetch) {
     }
   }
 
-  return { list, upload, download, verifyFile, ...journalCloud({ call, find, fileURL, signal }) };
+  return { list, upload, download, verifyFile, photoFolderId, ...journalCloud({ call, find, fileURL, signal }) };
 }
 
 const JOURNAL = 'application/octet-stream';

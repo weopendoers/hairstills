@@ -86,7 +86,43 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=connectWin
   }
   let operation,rows=null,unavailable,urls=[],expiry,photoWasBusy=false,lastConnection=drive.connection
   const release=()=>{for(const url of urls)URL.revokeObjectURL(url);urls=[]}
+  const folder=el('div')
+  let folderCheck
+  function clearFolder(){
+    folderCheck?.abort()
+    folder.firstElementChild?.removeAttribute('href')
+    folder.replaceChildren()
+    folder.hidden=true
+  }
+  signal.addEventListener('abort',clearFolder,{once:true})
+  async function checkFolder(connection){
+    const {accountId,token}=connection
+    if(!accountId)return
+    folderCheck=new AbortController()
+    const pending=AbortSignal.any([signal,folderCheck.signal])
+    const current=()=>!pending.aborted && drive.connection===connection && connection.accountId===accountId &&
+      connection.token===token && connection.expires>Date.now()
+    try{
+      const id=await cloud(pending,connection).photoFolderId(accountId)
+      if(!current())return
+      if(typeof id!=='string'||!/^[A-Za-z0-9_-]+$/.test(id))throw new SyncError('Folder unavailable.')
+      await ctx.assertCurrent()
+      if(!current())return
+      const link=el('a','Open JPEG folder in Drive','drive-result-link')
+      link.href='https://drive.google.com/drive/folders/'+id
+      link.target='_blank'
+      link.rel='noopener noreferrer'
+      link.onclick=event=>{if(!current())event.preventDefault()}
+      folder.replaceChildren(link)
+    }catch(error){
+      if(!current())return
+      folder.replaceChildren(hint(error.reconnect?'Reconnect to check the JPEG folder.':
+        'Could not verify the JPEG folder. Check its location and sharing, then refresh the photo list.'))
+    }
+    folder.hidden=false
+  }
   const disconnect=()=>{
+    clearFolder()
     clearTimeout(expiry)
     if(sync)sync.disconnect()
     else drive.connection=null
@@ -134,6 +170,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=connectWin
     return connect(active.token,pending)
   }
   async function refresh(pending){
+    clearFolder()
     await ctx.assertCurrent()
     if(sync?.read().photoBusy)return
     const preferred=new Set(ctx.get().sessions.flatMap(s=>Object.values(s.photos).map(p=>p.remote?.fileId)))
@@ -147,6 +184,8 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=connectWin
     pending.throwIfAborted()
     rows=result
     unavailable=blocked
+    // Folder lookup must never hold up the photo controls.
+    if(rows.length)void checkFolder(connection)
     if(options.fileId && !rows.some(r=>r.fileId===options.fileId)){
       return 'Photo unavailable. Check the account and whether the file is still private in Drive.'
     }
@@ -176,7 +215,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=connectWin
     const actions=el('div','','row')
     const refreshButton=button('Refresh photo list',()=>run('Checking dates and angles…',refresh))
     refreshButton.disabled=Boolean(photoBusy)
-    actions.append(refreshButton,button('Disconnect',()=>{
+    actions.append(folder,refreshButton,button('Disconnect',()=>{
       disconnect()
       status.textContent='Disconnected. Drive files are unchanged.'
       render()
@@ -356,6 +395,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=connectWin
     lastConnection=drive.connection
     if((photoBusy||photoWasBusy) && transferStatus.textContent!==photoStatus)transferStatus.textContent=photoStatus
     stopPhoto.hidden=!photoBusy
+    if(connectionChanged||photoBusy)clearFolder()
     if(connectionChanged){
       rows=null
       transferStatus.textContent=''
@@ -372,7 +412,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=connectWin
     waitForExpiry()
     void run('Checking dates and angles…',refresh)
   }
-  return ()=>{operation?.abort();clearTimeout(expiry);unbind?.();unmountJournal?.();release();root.replaceChildren()}
+  return ()=>{operation?.abort();clearFolder();clearTimeout(expiry);unbind?.();unmountJournal?.();release();root.replaceChildren()}
 }
 
 function versionDate(file) {
