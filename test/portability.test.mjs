@@ -202,3 +202,35 @@ test('paired exports identify what changed even when a topic name suggests the o
   assert.equal(csv.at(-1)[columns.indexOf('direction')], '')
   assert.ok(records.filter(row => row.type === 'observation').every(row => !('direction' in row)))
 })
+
+test('manual grid and ruler readings link to exact current photos in both formats without claiming missing evidence', async () => {
+  const journal = fixture()
+  const [first] = journal.sessions
+  first.photos.top = photo()
+  first.observations[1].measure = { span: 0, reference: 2 }
+  first.observations.push(
+    { metric: '02', view: 'top', value: 0, measure: { points: [] } },
+    { metric: '01', view: 'crown', value: 1 }, // Earlier photo only.
+    { metric: '01', view: 'front', value: 2 }, // Unsupported angle in an older entry.
+  )
+  first.history.push({ photo: photo(), view: 'crown', date: first.date, condition: 'wet' })
+  journal.sessions[1].observations.push({ metric: '07', view: 'front', value: 2 })
+  validate(journal)
+  const { records } = JSON.parse(await readableFile(journal, 'json').text())
+  const observations = records.filter(row => row.type === 'observation')
+  const [header, ...lines] = (await readableFile(journal, 'csv').text()).trimEnd().split('\r\n')
+  const column = header.split(',').indexOf('photoIds')
+  const csv = lines.filter(line => line.startsWith('"observation",')).map(line => line.slice(1, -1).split('","'))
+  for (const [i, row] of observations.entries()) {
+    if (row.metric === '32' || row.metric === '01') {
+      assert.equal(row.photoIds, undefined)
+      assert.equal(csv[i][column], '')
+      continue
+    }
+    const session = journal.sessions.find(item => item.id === row.sessionId)
+    assert.equal(row.percent, session === first ? 0 : undefined)
+    assert.deepEqual(row.photoIds, [session.photos[row.view].id])
+    assert.equal(csv[i][column], session.photos[row.view].id)
+    assert.notEqual(csv[i][column], first.history[0].photo.id)
+  }
+})

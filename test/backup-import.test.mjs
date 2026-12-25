@@ -111,6 +111,7 @@ test('HAIRST1 verifies every photo before consent, rolls back failed imports and
   const source = await create(password, emptyJournal())
   const base = await source.backup()
   const journal = sample()
+  journal.sessions[0].observations.push({ metric: '07', view: 'front', value: 0, measure: { span: 0, reference: 2 } })
   const deleted = session()
   journal.sessions.push(deleted)
   await source.save(journal)
@@ -121,6 +122,15 @@ test('HAIRST1 verifies every photo before consent, rolls back failed imports and
   const file = await source.backup()
   assert.deepEqual(source.journal, expected)
   source.close()
+
+  // Restoring the entire file includes the draft and preferences as well.
+  globalThis.indexedDB = profile()
+  const full = await restore(file, password)
+  full.close()
+  const restored = await unlock(password)
+  assert.deepEqual(restored.journal, expected)
+  assert.deepEqual(await restored.journal.draft.photos.front.blob.bytes(), await expected.draft.photos.front.blob.bytes())
+  restored.close()
 
   // An empty snapshot retains this journal's salt and unlocked key.
   globalThis.indexedDB = profile()
@@ -312,6 +322,7 @@ test('only reviewed, explicitly selected records can return after deletion, even
   ctx.update = async () => { throw new Error('Sensitive details') }
   await add.onclick()
   assert.ok(sessionBox.checked)
+  assert.equal(document.activeElement, add)
   assert.match(ui.root.all('p').find(node => node.role === 'alert').textContent, /storage/)
   ctx.update = previous
   await Promise.all([add.onclick(), add.onclick()])
@@ -391,8 +402,12 @@ test('review choices identify the cited photos in order and distinguish same-day
   for (const [i, item] of incoming.reports.entries()) {
     assert.ok(titles[i].includes('Created ' + times.format(item.created)))
   }
+  const firstReview = ui.root.all('span')[2]
+  assert.match(firstReview.textContent, /Select #1, #2 first/)
   select(ui.boxes()[0])
+  assert.match(firstReview.textContent, /Select #2 first/)
   select(ui.boxes()[1])
+  assert.doesNotMatch(firstReview.textContent, /Select/)
   select(ui.boxes()[3])
   await ui.root.all('button').at(-1).onclick()
   assert.deepEqual(ctx.get().reports, [incoming.reports[1]])
@@ -428,4 +443,96 @@ test('refreshes Backups once with the committed snapshot after a successful impo
   assert.deepEqual(snapshots, [{ page: 'settings', options: { section: 'backups' },
     journal: vault.journal, revision: vault.revision }])
   assert.deepEqual(await vault.readBackup(await download), ctx.get())
+})
+
+test('a matching review cannot count as identical when its cited photo bytes conflict', async () => {
+  const incoming = sample(), local = structuredClone(incoming)
+  local.sessions[0].history[0].photo.blob = photo(9).blob
+  const plan = await preview(fixture(local, incoming))
+  assert.equal(plan.unchanged, 1)
+  assert.equal(plan.conflicts.length, 2)
+  assert.match(plan.conflicts[1], /linked check-in/)
+  assert.deepEqual(plan.reports, [])
+})
+
+test('the preview distinguishes repeated angles and links a same-day retake to its exact review', async t => {
+  const incoming = sample(), local = emptyJournal()
+  const angle = 'custom-' + uid()
+  local.prefs.custom.push({ id: angle, label: ' Front ' })
+  incoming.prefs.custom = structuredClone(local.prefs.custom)
+  const [first] = incoming.sessions
+  first.photos[angle] = photo(3)
+  first.history.push({ ...first.history[0], photo: photo(4) })
+  const report = incoming.reports[0]
+  report.photoIds = [first.history[1].photo.id]
+  report.findings[0].photoIds = report.photoIds
+  const ui = mount(t, fixture(local, incoming))
+  await ui.check()
+  const details = ui.root.all('details')[0]
+  details.open = true
+  details.ontoggle()
+  const captions = details.all('img').map(image => image.alt)
+  assert.equal(new Set(captions).size, 4)
+  assert.match(captions[1], /Front · Custom 1/)
+  assert.match(captions[3], /wet/)
+  const title = ui.root.all('span').at(-1).textContent
+  assert.ok(title.includes(captions[3]))
+  assert.ok(!title.includes(captions[2]))
+  assert.ok(ui.boxes().every(box => !box.checked))
+})
+
+test('preview discloses manual measurements, paired findings and abstentions before selection', async t => {
+  const incoming = sample()
+  const [first, second] = incoming.sessions
+  first.photos.top = photo(5)
+  first.observations.push(
+    { metric: '02', view: 'top', value: 0, measure: { points: [] } },
+    { metric: '07', view: 'front', value: 0, measure: { span: 3, reference: 2 } })
+  const report = incoming.reports[0]
+  report.photoIds = [first.photos.front.id, second.photos.front.id]
+  report.findings = [
+    { metric: '07', view: 'front', photoIds: report.photoIds, value: 4,
+      comparability: 'matched', uncertainty: 'low', issues: [] },
+    { metric: '09', view: 'front', photoIds: report.photoIds, value: null,
+      comparability: 'unusable', uncertainty: 'high', issues: ['lighting'] },
+  ]
+  const ui = mount(t, fixture(emptyJournal(), incoming))
+  await ui.check()
+  const text = ui.root.all('p').map(node => node.textContent).join('\n')
+  assert.match(text, /Scalp hidden.*0%.*5x5 grid/)
+  assert.match(text, /Mostly straight.*150%.*3 \/ 2/)
+  assert.match(text, /More.*setback of the visible frontal edge/)
+  assert.match(text, /Could not assess.*lighting/)
+  assert.ok(ui.boxes().every(box => !box.checked))
+})
+
+test('file errors give local recovery steps and return keyboard focus without exposing raw errors', async t => {
+  const ctx = fixture(), ui = mount(t, ctx)
+  for (const [code, action] of [['INVALID_BACKUP', /complete.*\.enc/i], ['STORAGE', /storage/i],
+    ['DIFFERENT_JOURNAL', /password change/]]) {
+    ctx.vault.readBackup = async () => { throw Object.assign(new Error('Private detail'), { code }) }
+    await ui.check()
+    assert.match(ui.status(), action)
+    assert.doesNotMatch(ui.status(), /Private detail/)
+    assert.equal(document.activeElement, ui.root.all('input')[0])
+    assert.equal(ui.boxes().length, 0)
+  }
+})
+
+test('an unreadable thumbnail warns locally and a late image error cannot affect a replacement preview', async t => {
+  const ctx = fixture(), ui = mount(t, ctx)
+  await ui.check()
+  const details = ui.root.all('details')[0]
+  details.open = true
+  details.ontoggle()
+  const [first, late] = details.all('img')
+  first.onerror()
+  assert.equal(first.hidden, true)
+  assert.ok(details.all('p').some(node => node.textContent.includes('could not be displayed')))
+  assert.ok(ui.boxes().every(box => !box.checked))
+  await ui.check()
+  late.onerror()
+  assert.ok(!late.hidden)
+  assert.ok(!ui.root.all('p').some(node => node.textContent.includes('could not be displayed')))
+  assert.deepEqual(ctx.get(), emptyJournal())
 })

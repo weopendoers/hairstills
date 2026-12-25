@@ -1,4 +1,4 @@
-import { labels, sorted } from './shared.mjs'
+import { angleNames, labels, sorted } from './shared.mjs'
 import { validate } from './vault.mjs'
 
 const createdTime = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'medium' })
@@ -64,6 +64,8 @@ export async function compareSavedRecords(current, backup, signal) {
   const local = photoKeys(current.draft ? [...current.sessions, current.draft] : current.sessions)
   const incoming = photoKeys(backup.sessions)
   const here = labels(current), there = labels(backup)
+  // Compare the original names, but display the destination's unambiguous labels.
+  const display = angleNames(current)
   const sessions = [], reports = [], conflicts = []
   const blocked = new Set()
   const evidence = new Map()
@@ -73,9 +75,13 @@ export async function compareSavedRecords(current, backup, signal) {
     signal.throwIfAborted()
     const existing = saved.get(session.id)
     const photos = frames(session)
-    // History frames carry their own capture date, even after a retake.
-    for (const { photo, view, date } of photos) {
-      evidence.set(photo.id, (date ?? session.date) + ' · ' + (there[view] || 'Unnamed angle') + (date ? ' (earlier)' : ''))
+    // Give each frame one number in this preview. Even a retake on the same
+    // day with the same condition and angle must identify a distinct photo.
+    for (const { photo, view, date, condition } of photos) {
+      const name = here[view] === there[view] ? display[view] : there[view] || 'Unnamed angle'
+      const caption = (date ?? session.date) + ' · ' + name + (date ? ' (earlier)' : '') +
+        ' · ' + (condition ?? session.condition) + (photo.remote?.preview ? ' · Preview' : '')
+      evidence.set(photo.id, 'Photo ' + (evidence.size + 1) + ' · ' + caption)
     }
     let reason
     if (photos.some(({ view }) => here[view] !== there[view])) {
@@ -108,16 +114,16 @@ export async function compareSavedRecords(current, backup, signal) {
     const photos = report.photoIds.map(id => evidence.get(id)).join(', ')
     const links = photos || report.sessionIds.map(id => dates.get(id)).join(', ') || 'No linked check-ins'
     const title = 'Review ' + (index + 1) + ' · ' + time + ' · ' + links
-    if (existing) {
+    if (report.sessionIds.some(id => blocked.has(id))) {
+      conflicts.push(title + ' · A linked check-in conflicts with this journal.')
+    } else if (existing) {
       if (metadata(existing) === metadata(report)) unchanged++
       else conflicts.push(title + ' · This review has a different version here.')
-    } else if (report.sessionIds.some(id => blocked.has(id))) {
-      conflicts.push(title + ' · A linked check-in conflicts with this journal.')
     } else {
       reports.push({ report, title, needs: report.sessionIds.filter(id => !saved.has(id)) })
     }
   }
-  return { sessions, reports, unchanged, conflicts, labels: there, hasDraft: Boolean(backup.draft) }
+  return { sessions, reports, unchanged, conflicts, labels: display, evidence, hasDraft: Boolean(backup.draft) }
 }
 
 // Only the unlocked vault authenticates the file. Keep the exact reviewed

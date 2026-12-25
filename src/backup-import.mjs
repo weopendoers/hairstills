@@ -1,4 +1,4 @@
-import { METRIC_BY_ID } from './metrics.mjs'
+import { readingFields } from './portability.mjs'
 import { previewBackup } from './backup-import-plan.mjs'
 
 function element(tag, text = '', className = '') {
@@ -16,7 +16,16 @@ function button(text, className) {
 
 const count = (n, label) => n + ' ' + label + (n === 1 ? '' : 's')
 
-function showPhotos(details, session, labels, urls, signal) {
+function reading(entry) {
+  const { topic, label, direction, value, unit, percent, method, points, span, reference } =
+    readingFields(entry, entry.photoIds?.length === 2)
+  const parts = [topic, label || (unit === 'cm' ? value + ' cm' : '')]
+  if (direction) parts.push(direction)
+  if (method) parts.push(percent + '%', method, points ? points.length + ' of 25' : span + ' / ' + reference)
+  return parts.join(' · ')
+}
+
+function showPhotos(details, session, evidence, urls, signal) {
   const photos = element('div', '', 'row')
   details.append(photos)
   let open = []
@@ -28,10 +37,10 @@ function showPhotos(details, session, labels, urls, signal) {
     open = []
     photos.replaceChildren()
     if (!details.open || signal.aborted) return
-    function show(view, photo, date) {
-      const caption = labels[view] + (date ? ' · Earlier · ' + date : '') + (photo.remote?.preview ? ' · Preview' : '')
+    function show(photo) {
+      const caption = evidence.get(photo.id)
       const figure = element('figure')
-      figure.style.maxWidth = '100%'
+      figure.style.width = 'min(100%, 12rem)'
       const image = element('img')
       image.alt = caption
       image.width = 112
@@ -40,12 +49,17 @@ function showPhotos(details, session, labels, urls, signal) {
       const url = URL.createObjectURL(photo.blob)
       urls.add(url)
       open.push(url)
+      image.onerror = () => {
+        if (signal.aborted || !urls.has(url)) return
+        image.hidden = true
+        figure.append(element('p', 'This photo could not be displayed. Check another copy before adding it.', 'problem'))
+      }
       image.src = url
       figure.append(image, element('p', caption, 'hint'))
       photos.append(figure)
     }
-    for (const [view, photo] of Object.entries(session.photos)) show(view, photo)
-    for (const { view, photo, date } of session.history ?? []) show(view, photo, date)
+    for (const photo of Object.values(session.photos)) show(photo)
+    for (const { photo } of session.history ?? []) show(photo)
   }
 }
 
@@ -66,12 +80,15 @@ function renderPlan(panel, plan, save, urls, signal) {
     'If journal sync is on, additions will also sync to Google Drive and your other devices.'))
   const boxes = new Map(), reviews = new Map()
   const confirm = button('Add selected', 'primary')
-  const selection = fields => new Set([...fields].filter(([, box]) => box.checked).map(([id]) => id))
+  const selection = fields => new Set([...fields].filter(([, item]) => item.box.checked).map(([id]) => id))
+  const numbers = new Map(sessions.map((session, index) => [session.id, '#' + (index + 1)]))
   function refresh() {
-    for (const { report, needs } of reports) {
-      const box = reviews.get(report.id)
-      box.disabled = needs.some(id => !boxes.get(id).checked)
+    for (const { report, needs, title } of reports) {
+      const { box, setTitle } = reviews.get(report.id)
+      const missing = needs.filter(id => !boxes.get(id).box.checked).map(id => numbers.get(id))
+      box.disabled = missing.length > 0
       if (box.disabled) box.checked = false
+      setTitle(title + (box.disabled ? ' · Select ' + missing.join(', ') + ' first' : ''))
     }
     const size = selection(boxes).size + selection(reviews).size
     confirm.disabled = !size
@@ -80,18 +97,24 @@ function renderPlan(panel, plan, save, urls, signal) {
 
   function item(fields, id, title, disclosure) {
     const row = element('div')
-    const label = element('label', '', 'row')
+    const label = element('label', '', 'hs-setting-choice')
     label.style.minHeight = '44px'
     const box = element('input')
     box.type = 'checkbox'
     box.autocomplete = 'off'
     box.checked = false
     box.onchange = refresh
-    fields.set(id, box)
-    label.append(box, element('span', title, 'hint'))
+    const caption = element('span', '', 'hint')
+    label.append(box, caption)
     const details = element('details')
     const summary = element('summary', disclosure)
-    summary.setAttribute('aria-label', disclosure + ' · ' + title)
+    function setTitle(text) {
+      if (caption.textContent === text) return
+      caption.textContent = text
+      summary.setAttribute('aria-label', disclosure + ' · ' + text)
+    }
+    fields.set(id, { box, setTitle })
+    setTitle(title)
     details.append(summary)
     row.append(label, details)
     panel.append(row)
@@ -99,28 +122,31 @@ function renderPlan(panel, plan, save, urls, signal) {
   }
 
   if (sessions.length) panel.append(element('h3', 'Check-ins'))
-  for (const [index, session] of sessions.entries()) {
+  for (const session of sessions) {
     const earlier = session.history?.length ?? 0
-    const title = '#' + (index + 1) + ' · ' + session.date + ' · ' + count(Object.keys(session.photos).length, 'photo') +
+    const title = numbers.get(session.id) + ' · ' + session.date + ' · ' + count(Object.keys(session.photos).length, 'photo') +
       (earlier ? ' + ' + count(earlier, 'earlier photo') : '')
     const details = item(boxes, session.id, title, 'Photos and notes')
     details.append(element('p', 'Hair condition · ' + session.condition + ' · ' +
       count(session.observations?.length ?? 0, 'observation') + ' · ' + count(session.events?.length ?? 0, 'event')))
     if (session.notes) details.append(element('p', session.notes))
-    for (const { metric, value, view } of session.observations ?? []) {
-      const topic = METRIC_BY_ID[metric]
-      const description = topic.kind === 'length' ? value + ' cm' : topic.labels[value]
-      details.append(element('p', [plan.labels[view], topic.name, description].filter(Boolean).join(' · ')))
+    for (const entry of session.observations ?? []) {
+      details.append(element('p', [plan.labels[entry.view], reading(entry)].filter(Boolean).join(' · ')))
     }
     for (const event of session.events ?? []) details.append(element('p', event.type + ' · ' + event.note))
-    showPhotos(details, session, plan.labels, urls, signal)
+    showPhotos(details, session, plan.evidence, urls, signal)
   }
   if (reports.length) panel.append(element('h3', 'Saved reviews'))
-  const numbers = new Map(sessions.map((session, index) => [session.id, '#' + (index + 1)]))
-  for (const { report, title, needs } of reports) {
-    const required = needs.length ? ' · Select ' + needs.map(id => numbers.get(id)).join(', ') + ' first' : ''
-    const details = item(reviews, report.id, title + required, 'Read review')
-    details.append(element('p', report.text))
+  for (const { report, title } of reports) {
+    const details = item(reviews, report.id, title, 'Read review')
+    if (report.text) details.append(element('p', report.text))
+    for (const finding of report.findings ?? []) {
+      const evidence = finding.photoIds.map(id => plan.evidence.get(id)).join(' → ')
+      details.append(element('p', evidence, 'hint'), element('p', [
+        reading(finding), finding.comparability, finding.uncertainty + ' uncertainty',
+        ...finding.issues, finding.clarifiedCondition && 'Confirmed ' + finding.clarifiedCondition,
+      ].filter(Boolean).join(' · ')))
+    }
   }
 
   panel.append(element('p', 'Selected check-ins include notes, observations, events and earlier photos. ' +
@@ -135,7 +161,11 @@ function renderPlan(panel, plan, save, urls, signal) {
 function problem(error) {
   switch (error?.code) {
     case 'DIFFERENT_JOURNAL':
-      return 'This backup belongs to another journal. Restore it in a separate browser profile with its original password.'
+      return 'This file may be from another journal or from before a password change. Restore it in an empty browser profile with its original password.'
+    case 'INVALID_BACKUP':
+      return 'Choose a complete Hair Stills encrypted backup (.enc). Download it again if the file is incomplete.'
+    case 'STORAGE':
+      return 'Could not check local storage. Reopen the journal and try again.'
     case 'AUTH':
       return 'This journal’s password could not verify the backup. Check the file or try another copy.'
     case 'CONFLICT':
@@ -152,7 +182,7 @@ export function mountBackupImport(root, ctx) {
   const section = element('section', '', 'panel stack')
   const choose = element('input')
   choose.type = 'file'
-  const label = element('label', 'Choose an encrypted backup', 'stack')
+  const label = element('label', 'Choose an encrypted backup', 'hs-setting-picker')
   label.append(choose)
   const status = element('p')
   status.setAttribute('role', 'status')
@@ -225,6 +255,7 @@ export function mountBackupImport(root, ctx) {
           panel.disabled = cancel.disabled = choose.disabled = false
           confirm.textContent = 'Retry adding ' + count(sessions.size + reports.size, 'selected item')
           errorText.textContent = 'Could not confirm the save. Check browser storage or choose fewer items and retry.'
+          confirm.focus()
           return
         }
         if (signal.aborted) return
@@ -235,7 +266,9 @@ export function mountBackupImport(root, ctx) {
         ctx.go?.('settings', { section: 'backups' })
       }
     } catch (error) {
-      if (!signal.aborted) reset(problem(error))
+      if (signal.aborted) return
+      reset(problem(error))
+      choose.focus()
     }
   }
 

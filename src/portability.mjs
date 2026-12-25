@@ -2,29 +2,30 @@ import { VIEWS, labels, sorted } from './shared.mjs'
 import { METRIC_BY_ID, measuredPercent, DISTANCE_FEATURE, GRID_FEATURE } from './metrics.mjs'
 import { directionFor } from './ai-observations.mjs'
 
+export function readingFields({ metric, value, measure }, paired = false) {
+  const definition = METRIC_BY_ID[metric]
+  const scale = paired ? METRIC_BY_ID['29'] : definition
+  const percent = measuredPercent(metric, measure)
+  const extra = percent === null ? {} : measure.points ? {
+    percent, method: '5x5 grid · ' + GRID_FEATURE[metric], points: measure.points,
+  } : {
+    percent, method: DISTANCE_FEATURE[metric].join(' / '), span: measure.span, reference: measure.reference,
+  }
+  return {
+    ...extra, metric, topic: definition.name, value,
+    unit: scale.kind === 'length' ? 'cm' : scale.kind,
+    label: value === null ? 'Could not assess' : scale.labels[value] ?? '',
+    // The topic and the compared property can point in opposite directions.
+    ...(paired && definition.source === 'photo' ? { direction: directionFor(metric) } : {}),
+  }
+}
+
 // Keep an allowlist. The vault and the sync system can gain fields without
 // automatically extending the scope of a readable download.
 function* records(journal, includeText) {
   const names = includeText ? labels(journal) : VIEWS
   const angle = view => ({ view, angle: view ? names[view] ?? 'Custom angle' : '' })
   const note = text => includeText ? { text } : {}
-  function observation({ metric, view, value, measure }, paired = false) {
-    const definition = METRIC_BY_ID[metric]
-    const scale = paired ? METRIC_BY_ID['29'] : definition
-    const percent = measuredPercent(metric, measure)
-    const extra = percent === null ? {} : measure.points ? {
-      percent, method: '5x5 grid · ' + GRID_FEATURE[metric], points: measure.points,
-    } : {
-      percent, method: DISTANCE_FEATURE[metric].join(' / '), span: measure.span, reference: measure.reference,
-    }
-    return {
-      ...extra, ...angle(view), metric, topic: definition.name, value,
-      unit: scale.kind === 'length' ? 'cm' : scale.kind,
-      label: value === null ? 'Could not assess' : scale.labels[value] ?? '',
-      // The topic and the compared property can point in opposite directions.
-      ...(paired && definition.source === 'photo' ? { direction: directionFor(metric) } : {}),
-    }
-  }
   for (const session of sorted(journal)) {
     const { id: sessionId, date, condition, created } = session
     const base = { sessionId, date, condition }
@@ -36,7 +37,13 @@ function* records(journal, includeText) {
       yield { type: 'earlierPhoto', sessionId, date, condition, ...angle(view), photoId: photo.id, preview: !!photo.remote?.preview }
     }
     for (const entry of session.observations ?? []) {
-      yield { type: 'observation', ...base, ...observation(entry) }
+      const definition = METRIC_BY_ID[entry.metric]
+      // As in Trends, older entries with a missing or unrelated angle have no photo evidence.
+      const photo = definition.source === 'photo' && definition.views.includes(entry.view) && session.photos[entry.view]
+      yield {
+        type: 'observation', ...base, ...angle(entry.view), ...readingFields(entry),
+        ...(photo ? { photoIds: [photo.id] } : {}),
+      }
     }
     for (const event of session.events ?? []) {
       yield { type: 'event', ...base, event: event.type, ...note(event.note) }
@@ -48,7 +55,7 @@ function* records(journal, includeText) {
     for (const finding of report.findings ?? []) {
       const { photoIds, comparability, uncertainty, issues, clarifiedCondition } = finding
       yield {
-        type: 'finding', reportId, ...observation(finding, photoIds.length === 2),
+        type: 'finding', reportId, ...angle(finding.view), ...readingFields(finding, photoIds.length === 2),
         photoIds, comparability, uncertainty, issues, clarifiedCondition,
       }
     }
