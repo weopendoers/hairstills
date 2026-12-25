@@ -80,31 +80,63 @@ export function sessionLabels(journal) {
   }));
 }
 
-export function evidenceJournal(journal, {sessionIds, photoIds}) {
+export function evidenceJournal(journal, { sessionIds, photoIds } = {}) {
   if (!photoIds) return journal;
   const allowed = new Set(photoIds);
-  const sessions = journal.sessions.filter(s => sessionIds.includes(s.id)).map(session => ({
-    ...session, photos: Object.fromEntries(Object.entries(session.photos).filter(([, p]) => allowed.has(p.id))),
-  }));
-  return {...journal, sessions};
+  const requested = new Set(sessionIds);
+  const sessions = journal.sessions.filter(session => requested.has(session.id)).flatMap(session => {
+    const versions = [
+      ...Object.entries(session.photos).map(([view, photo]) => ({
+        view, photo, date: session.date, condition: session.condition, archived: false,
+      })),
+      ...(session.history ?? []).map(version => ({ ...version, archived: true })),
+    ].filter(({ photo }) => allowed.has(photo.id));
+    const snapshots = [];
+    for (const { view, photo, date, condition, archived } of versions) {
+      let snapshot = snapshots.find(item => item.date === date && item.condition === condition
+        && !Object.hasOwn(item.photos, view));
+      if (!snapshot) {
+        snapshot = {
+          ...session, date, condition, photos: {}, archivedIds: [], sourceSessionId: session.id,
+          id: snapshots.length ? session.id + '/version/' + photo.id : session.id,
+        };
+        snapshots.push(snapshot);
+      }
+      snapshot.photos[view] = photo;
+      if (archived) snapshot.archivedIds.push(photo.id);
+    }
+    return snapshots;
+  });
+  return { ...journal, sessions };
 }
 
 export function mountCompare(root, ctx) {
-  const journal = evidenceJournal(ctx.get(), ctx.options);
-  const evidence = !!ctx.options.photoIds;
+  const options = ctx.options ?? {};
+  const journal = evidenceJournal(ctx.get(), options);
+  const evidence = !!options.photoIds;
   const listeners = new AbortController();
   const { signal } = listeners;
   const urls = new Map();
   const allSessions = sorted(journal).reverse();
   const viewLabels = labels(journal);
-  const dateLabels = sessionLabels(ctx.get());
+  const originals = ctx.get();
+  const originalLabels = sessionLabels(originals);
+  const dateLabels = new Map(originalLabels);
+  if (evidence) {
+    const sourceDates = new Map(originals.sessions.map(session => [session.id, session.date]));
+    for (const { id, sourceSessionId, date } of allSessions) {
+      const originalLabel = originalLabels.get(sourceSessionId);
+      dateLabels.set(id, date === sourceDates.get(sourceSessionId) ? originalLabel
+        : dateFormat.format(new Date(`${date}T00:00:00Z`)));
+    }
+  }
   const knownViews = new Set(Object.keys(viewLabels));
   for (const session of allSessions) {
     for (const view of Object.keys(session.photos)) knownViews.add(view);
   }
-  const selectedIds = new Set(comparisonSessions(journal, ctx.options.sessionIds).map(({ id }) => id));
-  let selectedViews = ctx.options.views === undefined ? null
-    : new Set(ctx.options.views.filter((view) => knownViews.has(view)));
+  const selectedIds = new Set((evidence ? allSessions : comparisonSessions(journal, options.sessionIds)).map(({ id }) => id));
+  let selectedViews = options.views === undefined || evidence && !options.views.length ? null
+    : new Set(options.views.filter((view) => knownViews.has(view)));
   let choices = [];
   let savedBaseline = journal.prefs.baseline;
   let savingBaseline = false;
@@ -135,7 +167,8 @@ export function mountCompare(root, ctx) {
     const empty = el('section', 'panel stack compare-empty');
     const capture = button('New check-in', 'primary');
     capture.addEventListener('click', () => ctx.go('capture'), { signal });
-    empty.append(el('h2', '', 'No check-ins yet'), el('p', 'hint', 'Add a photo to start your journal.'), capture);
+    if (evidence) empty.append(el('h2', '', 'Source photos unavailable'));
+    else empty.append(el('h2', '', 'No check-ins yet'), el('p', 'hint', 'Add a photo to start your journal.'), capture);
     page.append(empty);
     return cleanup;
   }
@@ -251,9 +284,11 @@ export function mountCompare(root, ctx) {
   function caption(frame, isBaseline) {
     const { id, condition } = frame.session;
     const content = el('div', 'compare-caption');
-    const index = evidence && frame.photo ? ctx.options.photoIds.indexOf(frame.photo.id) : -1;
+    const index = evidence && frame.photo ? options.photoIds.indexOf(frame.photo.id) : -1;
     const prefix = index >= 0 ? 'P' + (index + 1) + ' · ' : '';
     content.append(el('strong', '', prefix + dateLabels.get(id)), el('span', 'hint', conditions[condition]));
+    if (frame.photo && frame.session.archivedIds?.includes(frame.photo.id))
+      content.append(el('span', 'hint', 'Earlier photo version'));
     if (frame.photo?.remote?.preview) {
       const hd = button('Preview · Get HD');
       hd.addEventListener('click', () => ctx.go('sync', {fileId: frame.photo.remote.fileId}), {signal});
@@ -349,7 +384,7 @@ export function mountCompare(root, ctx) {
       timelineSlider.setAttribute('aria-valuetext', date);
     }
     wetness.hidden = !mixedWetness;
-    ai.disabled = photoCount === 0;
+    ai.disabled = photoCount === 0 || savingBaseline;
 
     const usedUrls = new Set();
     const content = sessions.length ? angles.map((angle) => angleSection(angle, baseline, usedUrls)) : [];
@@ -377,8 +412,14 @@ export function mountCompare(root, ctx) {
   }, { signal });
   baselineSelect.addEventListener('change', async () => {
     const id = baselineSelect.value || null;
+    if (evidence) {
+      savedBaseline = id;
+      renderResults();
+      return;
+    }
     savingBaseline = true;
     baselineSelect.disabled = true;
+    ai.disabled = true;
     try {
       await ctx.update((next) => {
         if (id && !next.sessions.some((session) => session.id === id)) throw new Error('Check-in was removed');
@@ -415,7 +456,11 @@ export function mountCompare(root, ctx) {
   }, { signal });
   ai.addEventListener('click', () => {
     const { sessions, views } = selection();
-    ctx.go('ai', { sessionIds: sessions.map(({ id }) => id), views });
+    const { baseline } = comparisonPlan(sessions, views, savedBaseline);
+    ctx.go('ai', {
+      sessionIds: sessions.map(({ id }) => id), views,
+      ...(sessions.length > 1 && baseline ? { baselineId: baseline.id } : {}),
+    });
   }, { signal });
 
   renderSelection();

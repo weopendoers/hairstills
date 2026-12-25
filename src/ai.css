@@ -86,3 +86,21 @@
   .ai-choices { grid-template-columns: 1fr; }
   .ai-actions { align-items: stretch; flex-direction: column; }
 }
+
+.ai-groups { display: grid; gap: 6px; }
+.ai-groups > details { border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+.ai-coverage h3 { margin-top: 12px; }
+.ai-coverage li p { margin-bottom: 4px; }
+.ai-gaps li + li { margin-top: 12px; }
+.ai-gaps li button { margin-top: 5px; }
+.ai-finding-sources button { min-height: 44px; }
+.ai-photo:focus { outline: 2px solid var(--green); outline-offset: 3px; }
+
+.ai-clarifications { margin-top: 6px; }
+.ai-clarification-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr));
+  gap: 12px;
+  margin-block: 10px;
+}
+.ai-clarifications .ai-actions { margin-top: 8px; }
