@@ -1,0 +1,49 @@
+// These two display choices belong to the browser. Do not persist journal content or identifiers.
+const layoutKey = 'hair-stills-display'
+export function displayChoices(storage) {
+  try {
+    const { compact, notes } = JSON.parse(storage.getItem(layoutKey))
+    return { compact: compact === true, notes: notes !== false }
+  } catch {
+    return { compact: false, notes: true }
+  }
+}
+
+export function customizeJournal(root, ctx) {
+  let storage
+  if (!ctx.demo) {
+    try { storage = globalThis.localStorage } catch {}
+  }
+  const layout = displayChoices(storage)
+  const compact = root.querySelector('#home-compact')
+  const notes = root.querySelector('#home-notes')
+  function apply() {
+    root.classList?.toggle('hm-compact', compact.checked)
+    root.classList?.toggle('hm-hide-notes', !notes.checked)
+  }
+  compact.checked = layout.compact
+  notes.checked = layout.notes
+  apply()
+  compact.onchange = notes.onchange = () => {
+    apply()
+    if (ctx.demo) return
+    try {
+      storage.setItem(layoutKey, JSON.stringify({ compact: compact.checked, notes: notes.checked }))
+    } catch {
+      ctx.notify('Layout changed for this view. Browser storage is unavailable.')
+    }
+  }
+}
+
+export function syncBadge({ enabled, result, photoBusy, photoStatus, syncing }) {
+  if (photoBusy) return ['Transferring', photoStatus || 'Photo transfer in progress']
+  const labels = {
+    loading: 'Checking', error: 'Check sync', conflict: 'Review changes', offline: 'Offline',
+    reconnect: 'Reconnect', draft: 'Local draft', busy: 'Syncing', waiting: 'Pending',
+    synced: 'Synced', off: 'This browser only',
+  }
+  if (!enabled && !['error','loading'].includes(result.kind)) return [labels.off, 'Set up encrypted Drive sync']
+  if (result.kind === 'synced' && syncing) return ['Checking', 'Checking for Drive changes']
+  const label = labels[result.kind] || 'Check sync'
+  return [label, result.text || label]
+}

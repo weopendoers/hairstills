@@ -123,3 +123,45 @@ button.danger,.problem{color:#982d1c}
  .hm-brand img{width:144px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+
+/* Keep frequent actions visible and secondary controls within reach. */
+.hm-tools .hm-sync-button{font-size:13px;max-width:13rem;border:1px solid var(--line);background:var(--mint)}
+.hm-sync-button[data-state="error"],.hm-sync-button[data-state="conflict"],.hm-sync-button[data-state="reconnect"]{color:#723a13;background:#fff0d5}
+.hm-history{gap:12px}
+.hm-journal-tools,.hm-record-tools{min-width:0}
+.hm-journal-tools summary,.hm-record-tools summary{width:fit-content;min-height:42px;padding:10px 2px;font-weight:600;color:var(--green)}
+.hm-journal-tools>div,.hm-record-tools>div{padding:8px 0}
+.hm-journal-tools label{display:flex;align-items:center;gap:7px;min-height:44px}
+.hm-record-tools[open]{flex:1 1 100%}
+.hm-strip{grid-template-columns:repeat(auto-fit,minmax(min(165px,100%),1fr))}
+.hm-thumb{max-width:340px}
+.hm-compact .hm-strip{display:flex;gap:10px;overflow-x:auto;padding:4px;scroll-snap-type:x proximity}
+.hm-compact .hm-thumb{flex:0 0 106px;scroll-snap-align:start}
+.hm-hide-notes .hm-record .hm-text{display:none}
+.hm-nav button,.hm-tools button{min-height:44px}
+.hm-start-links button{min-height:44px}
+@media(max-width:1080px){
+ .hm-nav{order:3;width:100%;justify-content:space-between}
+ .hm-nav button{flex:1;padding:7px 3px}
+ .bar-inner{gap:4px;padding-block:5px}
+}
+@media(max-width:600px){
+ .hm-nav button{flex-direction:column;gap:2px;font-size:12px}
+ .hm-nav,.hm-tools{gap:1px}
+ .hm-tools button{padding-inline:7px}
+ .hm-tools .hm-sync-button{font-size:12px;gap:4px;max-width:120px;padding:5px 7px}
+ .hm-tools .hm-symbol+span{display:none}
+ .hm-tools #global-sync-label{display:inline}
+ .hm-brand img{width:130px}
+ .hm-strip{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .hm-banner{padding:4px 2%;font-size:12px}
+ .hm-record .hm-bottom button{min-height:44px}
+ .hm-actions{display:grid;grid-template-columns:minmax(0,1fr)}
+ .hm-start-links{justify-content:space-between;gap:6px}
+}
+@media(max-width:385px){
+ .hm-tools .hm-sync-button .hm-symbol{display:none}
+ .hm-tools .hm-sync-button{max-width:91px}
+ .hm-brand img{width:109px}
+ .hm-nav button{font-size:11px}
+}
