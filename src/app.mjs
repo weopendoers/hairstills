@@ -16,6 +16,7 @@ import {emptyJournal,writer,removeSession,checkInPair,esc,newestFirst,today,back
 import {create,exists,unlock,restore} from './vault.mjs'
 import {mountCapture} from './capture.mjs'
 import {mountCompare} from './compare.mjs'
+import {forgetAlignments,openAlignments} from './compare-adjust.mjs'
 import {createPrivateData} from './private-data.mjs'
 import {mountChat} from './chat.mjs'
 import {mountAISettings,clearAISession,prepareAI} from './ai-settings.mjs'
@@ -284,7 +285,9 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
       if(remembered&&!byId('remember-drive').checked)byId('remember-choice').hidden=true
     }).catch(()=>{if(!viewSignal.aborted&&connection)logout.hidden=true})
     if(byId('switch-account'))byId('switch-account').onclick=()=>{
-      if(!loginBusy)googleStart()
+      if(loginBusy)return
+      forgetAlignments()
+      googleStart()
     }
     const showPassword=()=>{
       activeView.prompt?.cancel()
@@ -590,6 +593,8 @@ function googleStart(returned,{copyTarget=null,browseOnly=false,returnSync=false
 
 function enter(vault,journal,connection,resumeSync=false,next=null){
   priorGoogleSelection=null
+  // Every way into a journal passes here: unlock, create, restore, merge and sample.
+  openAlignments(vault?.journalId)
   const lifetime=new AbortController()
   const aiSession={}
   let grant=resumeSync?null:connection
@@ -701,6 +706,7 @@ function closeSession(){
   notify('')
 }
 function finishLogout(forgotten){
+  forgetAlignments()
   const paused=signOut(profile)
   if(account)lock()
   else gate()
@@ -814,7 +820,7 @@ function showPage(page,options){
       changes?.postMessage('changed')
       notify(remembered?'Merge saved here. Check Drive sync before switching devices.':'Merge saved here. Choose the merged journal from Drive next time.')
     },
-    switchAccount:GOOGLE_CLIENT_ID?()=>leave(()=>{lock();googleStart()}):null,
+    switchAccount:GOOGLE_CLIENT_ID?()=>leave(()=>{lock();forgetAlignments();googleStart()}):null,
     openAccess:root=>accessPanel(root,ctx),openAISettings:root=>mountAISettings(root,ctx),
     beginTask,sessionNotice:text=>{if(account===current)notify(text)},
     privateData:current.privateData,

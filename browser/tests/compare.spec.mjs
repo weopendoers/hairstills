@@ -301,30 +301,54 @@ async function saveCheckIn(page, hue) {
   await expect(page).toHaveTitle('Hair Stills · Journal');
 }
 
-test('alignment is still there after locking and unlocking, and is never stored', async ({ page }) => {
+test('alignment survives a lock, and is gone after another journal, log out or a reload', async ({ page }) => {
   await createJournal(page);
   await saveCheckIn(page, 20);
   await saveCheckIn(page, 200);
   await visit(page, 'Compare');
   const align = page.locator('.compare-alignment').first();
-  await align.locator('summary').click();
-  await align.getByRole('slider', { name: 'Up / down' }).fill('-23');
-  await expect(align).toContainText('until you log out or close this page');
-  await navigation(page).getByRole('button', { name: 'Lock journal' }).click();
+  const summary = align.locator('summary');
+  const slider = align.getByRole('slider', { name: 'Up / down', includeHidden: true });
+  const adjust = async () => {
+    await expect(summary).toContainText('Not lined up');
+    await summary.click();
+    await slider.fill('-23');
+    await expect(summary).toContainText('Adjusted');
+  };
+  const lock = () => navigation(page).getByRole('button', { name: 'Lock journal' }).click();
   const unlock = async () => {
     await page.getByLabel('Password', { exact: true }).fill(password);
     await page.getByRole('button', { name: 'Unlock' }).click();
     await expect(page).toHaveTitle('Hair Stills · Overview');
     await visit(page, 'Compare');
   };
+
+  await adjust();
+  await expect(align).toContainText('until you log out or close this page');
+  await lock();
   await unlock();
-  await expect(align.locator('summary')).toContainText('Adjusted');
-  await expect(align.getByRole('slider', { name: 'Up / down', includeHidden: true })).toHaveValue('-23');
+  await expect(summary).toContainText('Adjusted');
+  await expect(slider).toHaveValue('-23');
   const stored = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]));
   expect(stored).not.toContain('shift');
+
+  // Another journal forgets it on opening, without a visit to Compare there.
+  await lock();
+  await page.getByRole('button', { name: 'Explore with sample photos' }).click();
+  await page.getByRole('button', { name: 'Exit sample' }).first().click();
+  await unlock();
+  await adjust();
+
+  await navigation(page).getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Journal access' }).click();
+  await page.getByRole('button', { name: 'Log out', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'You’re logged out' })).toBeVisible();
+  await unlock();
+  await adjust();
+
   await page.reload();
   await unlock();
-  await expect(align.locator('summary')).toContainText('Not lined up');
+  await expect(summary).toContainText('Not lined up');
 });
 
 test('an enlarged journal photo zooms, pans and swipes without mixing them up', async ({ page }, info) => {

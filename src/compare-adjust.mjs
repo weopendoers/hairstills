@@ -6,10 +6,14 @@ let owner;
 export function forgetAlignments() { kept.clear(); }
 globalThis.addEventListener?.('pagehide', forgetAlignments);
 
-// Returns the lookup for one journal. Opening a different journal forgets the last one.
-export function alignmentsFor(journalId) {
+// Opening the same journal again keeps its alignments. Any other journal forgets them.
+export function openAlignments(journalId) {
   if (journalId !== owner) forgetAlignments();
   owner = journalId;
+}
+
+export function alignmentsFor(journalId) {
+  openAlignments(journalId);
   return (baseline, photo) => {
     const pair = baseline.id + '/' + photo.id;
     if (!kept.has(pair)) kept.set(pair, {});
