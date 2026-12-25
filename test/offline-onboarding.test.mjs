@@ -228,7 +228,7 @@ test('unconfigured onboarding explains Drive availability and opens local setup'
 
 test('returning browser-only users unlock locally and can opt in from Journal',async t=>{
   const app=await fixture(t,{configured:true,existing:true})
-  assert.match(app.main(),/Available offline/)
+  assert.match(app.main(),/Saved in this browser/)
   await app.unlock()
   assert.equal(app.get('global-sync-label').textContent,'Local only')
   assert.equal(app.get('cloud'),undefined)
@@ -425,7 +425,7 @@ test('a local password mismatch after Google sign-in offers Drive without anothe
   assert.ok(app.get('drive-choose'))
   assert.equal(app.get('password').value,'')
   app.get('back').onclick()
-  assert.match(app.main(),/Available offline/)
+  assert.match(app.main(),/Saved in this browser/)
   assert.equal(app.counts().changeCount,0)
   assert.equal(app.counts().unlockCount,1)
 })

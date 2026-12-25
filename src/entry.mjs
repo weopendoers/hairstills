@@ -82,7 +82,7 @@ function photoRepair(source, configured) {
 }
 
 function unlock({connection, configured, resumeSync, repairSource, number, loggedOut}, switcher) {
-  const saved = (number ? 'Journal ' + number + ' · ' : '') + 'Available offline'
+  const saved = (number ? 'Journal ' + number + ' · ' : '') + 'Saved in this browser'
   const account = connection ? `
     <div class="row account-actions">${switchAccount}<button class="quiet" id="logout-entry" disabled>Log out</button></div>
     <button class="quiet" id="back">Back to saved journal</button>` :

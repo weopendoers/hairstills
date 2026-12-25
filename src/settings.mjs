@@ -205,7 +205,7 @@ function storageDetails(root, ctx, signal) {
   }
   root.append(
     copies, limitBlock,
-    block('This browser', counts, hint('Choose the size of new photos in Capture settings.'), capacity, persistence, keep,
+    block('This browser', counts, hint('Choose the size of new photos in Capture, under Choose angles.'), capacity, persistence, keep,
       disclosure('Photo and backup sizes', photos, backup)),
   )
   async function estimate() {
