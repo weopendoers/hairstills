@@ -132,8 +132,10 @@ export async function reconcileJournal({
     if (revision === (localRevision ?? record.revision)) return true;
     // A draft can open while a previously committed snapshot is in flight.
     // Only that exact committed content is eligible to continue.
-    return Boolean(store.get().draft && fingerprint && fingerprint === await journalFingerprint(local(), journalId)
-      && revision === vault.revision);
+    if (!store.get().draft || !fingerprint) return false;
+    const current = await journalFingerprint(local(), journalId);
+    if (revision !== vault.revision) throw localEdit();
+    return fingerprint === current;
   }
   async function publishPending() {
     const { record, blob } = state.pending;
@@ -151,6 +153,8 @@ export async function reconcileJournal({
       try {
         const revision = vault.revision;
         if (!await pendingMatches()) throw localEdit();
+        // A vault with a cross-tab dispatch guard holds its write barrier
+        // through this microtask and the transport's immediate request start.
         if (vault.assertCurrentForDispatch) await vault.assertCurrentForDispatch(revision, signal);
         else await vault.assertCurrent();
         signal.throwIfAborted();

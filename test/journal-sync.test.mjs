@@ -1174,3 +1174,30 @@ for (const [code, delays] of [
     }
   });
 }
+
+test('the optional vault dispatch barrier can reject a stale revision before any request body leaves', async () => {
+  const cloud = simulatedDrive();
+  const db = globalThis.indexedDB = memoryDatabase();
+  const a = await device(await create(password, emptyJournal()), db, cloud, null);
+  await a.sync();
+  await a.store.update(next => { next.sessions.push(session('02', 'Fictional check-in')); });
+  const b = await device(await unlock(password), db, cloud);
+  let checks = 0;
+  a.vault.assertCurrentForDispatch = async (revision, signal) => {
+    assert.equal(revision, a.vault.revision);
+    signal.throwIfAborted();
+    checks++;
+    await b.store.update(next => { next.sessions = []; });
+    await a.vault.assertCurrent();
+  };
+  try {
+    await assert.rejects(a.sync(), { code: 'CONFLICT' });
+    assert.equal(checks, 1);
+    assert.equal((await a.persistence.read()).pending.dispatched, false);
+    assert.equal((await b.sync()).kind, 'synced');
+    assert.deepEqual(await savedCounts(cloud, b.vault), [0]);
+  } finally {
+    a.vault.close();
+    b.vault.close();
+  }
+});
