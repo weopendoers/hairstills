@@ -70,6 +70,8 @@ At 0236758 (build `1d4f549a52a1`, synthetic client ID), the lead checked all six
 
 The standalone PWA is at 0.1.0. Run `npm run verify` from this repository with Node 24.13 or later. The clean run used Node 24.13.0, npm 11.6.2 and a separate offline installation of the locked deployment tools. The SHA-256 of `dist/SHA256SUMS` matched in both builds at 1dcafaf, `fd5a6d526b54a919784ad1592008a58d4af4d23b4778f354a8c68c8a8816fb60`. No publication or deployment was performed. Browser evidence applies to the stated local builds only.
 
+At 14b333b the working checkout and clean Git archive each passed 495 tests, zero skipped. The unconfigured build `b5d21a9282ca` verified all 81 assets. Both checksum lists hashed to `889bd3a289ebe4da2cde81d86cd4b9e45d2adcde40d52f862d21fc0ab28e0451`. After the configured browser run at ea41456, the only app code change was offline recovery in 134f9c0. The damaged offline selection case passed in simulation, including a missing replacement client ID, a second window and a replay. That recovery flow needs a real browser check on a disposable installation. A browser that cannot identify the error page cannot offer the one-use recovery action. The new app code is local. The approved Google origin changes are active.
+
 ## Remaining product decisions
 
 Prioritize long-term storage management and event summaries. Evaluate photo grouping, household profiles and consent for any scheduled AI separately. Keep manual capture, comparison, recovery and local summaries useful with no provider.
