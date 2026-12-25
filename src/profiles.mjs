@@ -29,7 +29,15 @@ export function rememberProfile(options) {
 export async function chooseProfile(account, {exists, originalId, checkpoint}) {
   const options = {slot: await accountSlot(account.accountId)}
   if (await exists(options)) return {options, saved:true}
-  const id = await originalId()
+  let id
+  try {
+    id = await originalId()
+  } catch (error) {
+    // A damaged legacy header cannot identify an account. Leave the original
+    // database untouched and let Drive recovery use the empty account slot.
+    if (error?.code !== 'CORRUPT') throw error
+    return {options, saved:false}
+  }
   if (id && (await checkpoint(id).read())?.accountId === account.accountId) {
     return {options:{}, saved:true}
   }

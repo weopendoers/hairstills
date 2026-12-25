@@ -13,6 +13,18 @@ test('select a verified account without claiming another account or unrelated or
   assert.deepEqual(await chooseProfile({accountId:'other'},{...deps,exists:async()=>true}),{...second,saved:true})
   await assert.rejects(chooseProfile({accountId:''},deps))
 })
+test('a damaged original does not block Drive discovery or select the original for restore', async () => {
+  const owner = {accountId:'fixture'}
+  const broken = code => async () => { throw Object.assign(new Error(), {code}) }
+  const deps = {exists:async()=>false, originalId:broken('CORRUPT'), checkpoint:()=>assert.fail()}
+  const expected = await chooseProfile(owner,{...deps,originalId:async()=>null})
+  assert.match(expected.options.slot,/^[a-f0-9]{64}$/)
+  assert.equal(expected.saved,false)
+  assert.deepEqual(await chooseProfile(owner,deps),expected)
+  assert.deepEqual(await chooseProfile(owner,{...deps,exists:async()=>true}),{...expected,saved:true})
+  await assert.rejects(chooseProfile(owner,{...deps,originalId:broken('STORAGE')}),{code:'STORAGE'})
+  await assert.rejects(chooseProfile(owner,{...deps,exists:broken('CORRUPT')}),{code:'CORRUPT'})
+})
 test('only opaque slot hints survive restart, invalid or unavailable pointers fall back to local',t=>{
   const storage=Object.getOwnPropertyDescriptor(globalThis,'localStorage')
   t.after(()=>{if(storage)Object.defineProperty(globalThis,'localStorage',storage);else delete globalThis.localStorage})
