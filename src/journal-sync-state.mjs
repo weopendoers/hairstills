@@ -1,4 +1,4 @@
-const DATABASE = 'hairmoir-journal-sync';
+const DATABASE = 'hair-stills-journal-sync';
 const STORE = 'checkpoint';
 
 export class JournalSyncError extends Error {

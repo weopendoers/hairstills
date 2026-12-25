@@ -20,7 +20,7 @@ export function createJournalSync({
   let state, inventory, result = { kind: 'loading' }, job, photoJob, photoStatus = '', queued = false;
   let timer, expiry, editedAt = 0, failures = 0, later = null, configuring = false;
   const channel = typeof BroadcastChannel === 'function' ?
-    new BroadcastChannel('hairmoir-sync-settings-' + vault.journalId) : null;
+    new BroadcastChannel('hair-stills-sync-settings-' + vault.journalId) : null;
   let connectionController = new AbortController();
   let journalController = new AbortController();
 
@@ -228,7 +228,7 @@ export function createJournalSync({
     if (state?.enabled && result.kind === 'synced') set(pendingResult());
     job = Promise.resolve().then(async () => {
       try {
-        if (locks) await locks.request('hairmoir-journal-' + vault.journalId, { signal: operation }, work);
+        if (locks) await locks.request('hair-stills-journal-' + vault.journalId, { signal: operation }, work);
         else await work();
       } catch (error) {
         if (!operation.aborted) set({ kind: 'error', text: driveError(error, 'Journal sync could not start. Try again.') });

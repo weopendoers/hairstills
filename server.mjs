@@ -16,7 +16,7 @@ function reply(response, status, headers, bytes) {
 
 export async function previewServer(directory, base = '/') {
   if (!/^\/(?:[A-Za-z0-9_-]+\/)*$/.test(base)) {
-    throw new Error('HAIRMOIR_BASE_PATH must be a path such as / or /hairmoir/.');
+    throw new Error('HAIR_STILLS_BASE_PATH must be a path such as / or /hair-stills/.');
   }
   const root = await realpath(directory);
 
@@ -70,13 +70,13 @@ if (import.meta.main) {
   try {
     await stat(join(directory, 'index.html'));
   } catch {
-    console.error('Build Hairmoir with npm run build before starting the preview.');
+    console.error('Build Hair Stills with npm run build before starting the preview.');
     process.exit(1);
   }
 
-  const base = process.env.HAIRMOIR_BASE_PATH ?? '/';
+  const base = process.env.HAIR_STILLS_BASE_PATH ?? '/';
   const server = await previewServer(directory, base);
   server.listen(port, host, () => {
-    console.log(`Hairmoir preview at ${origin}${base}`);
+    console.log(`Hair Stills preview at ${origin}${base}`);
   });
 }

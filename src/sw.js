@@ -1,7 +1,7 @@
 const version = BUILD_VERSION;
 const assets = BUILD_ASSETS;
 const scope = self.registration.scope;
-const prefix = `hairmoir-shell:${encodeURIComponent(scope)}:`;
+const prefix = `hair-stills-shell:${encodeURIComponent(scope)}:`;
 const cacheName = prefix + version;
 const indexURL = new URL('./index.html', scope).href;
 const integrityByURL = new Map(assets.map(([path, integrity]) => [
@@ -44,7 +44,7 @@ self.addEventListener('activate', event => {
 self.addEventListener('message', event => {
   const source = event.source;
   const reply = event.ports[0];
-  if (event.data?.type !== 'hairmoir-activate' || !reply ||
+  if (event.data?.type !== 'hair-stills-activate' || !reply ||
       source?.type !== 'window' || !source.url.startsWith(scope)) return;
 
   event.waitUntil((async () => {

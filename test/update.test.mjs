@@ -118,14 +118,14 @@ test('blocks an active edit, handles another tab and reloads once on explicit ac
 
   block('')
   update.updateNow()
-  assert.deepEqual(waiting.requests[0].message,{type:'hairmoir-activate'})
+  assert.deepEqual(waiting.requests[0].message,{type:'hair-stills-activate'})
   assert.equal(state().applying,true)
   update.updateNow()
   assert.equal(waiting.requests.length,1)
   const replied=nextReport()
   waiting.requests[0].port.postMessage('other-tabs')
   await replied
-  assert.match(state().status,/Close other Hairmoir tabs/)
+  assert.match(state().status,/Close other Hair Stills tabs/)
   assert.equal(reloads(),0)
 
   update.updateNow()

@@ -1,7 +1,7 @@
 import { cloneJournal, VIEWS } from './shared.mjs'
 import { METRIC_BY_ID, validObservationValue } from './metrics.mjs'
 
-const DATABASE = 'hairmoir-vault'
+const DATABASE = 'hair-stills-vault'
 const VAULT_STORE = 'vault'
 const PHOTO_STORE = 'photos'
 const HEADER_KEY = 'journal'
@@ -14,7 +14,7 @@ const OVERHEAD = IV_BYTES + 16 // AES-GCM nonce and authentication tag.
 const ITERATIONS = 600_000
 const encoder = new TextEncoder()
 const decoder = new TextDecoder('utf-8', { fatal: true })
-const MAGIC = encoder.encode('HAIRMO1\n')
+const MAGIC = encoder.encode('HAIRST1\n')
 const REVISION_BYTES = 36
 const BACKUP_HEADER_BYTES = MAGIC.length + SALT_BYTES + REVISION_BYTES + 4
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -299,7 +299,7 @@ async function deriveKey(password, salt) {
 }
 
 function gcm(iv, purpose, key) {
-  return { name: 'AES-GCM', iv, additionalData: encoder.encode(`hairmoir/v1/${purpose}/${key}`), tagLength: 128 }
+  return { name: 'AES-GCM', iv, additionalData: encoder.encode(`hair-stills/v1/${purpose}/${key}`), tagLength: 128 }
 }
 
 async function seal(key, purpose, id, bytes) {
@@ -429,7 +429,7 @@ function openDatabase() {
     request.onerror = () => reject(request.error)
     request.onblocked = () => {
       blocked = true
-      reject(failure('STORAGE', 'Close other Hairmoir tabs and try again.'))
+      reject(failure('STORAGE', 'Close other Hair Stills tabs and try again.'))
     }
     request.onsuccess = () => {
       const db = request.result
@@ -637,7 +637,7 @@ function backupHeader({ salt, revision, ciphertext }) {
 }
 
 async function parseBackup(file) {
-  const invalid = failure('INVALID_BACKUP', 'Choose a complete, supported Hairmoir backup file.')
+  const invalid = failure('INVALID_BACKUP', 'Choose a complete, supported Hair Stills backup file.')
   if (!(file instanceof Blob) || file.size < BACKUP_HEADER_BYTES + OVERHEAD + 1) throw invalid
   const bytes = new Uint8Array(await file.slice(0, BACKUP_HEADER_BYTES).arrayBuffer())
   if (!equalBytes(bytes.subarray(0, MAGIC.length), MAGIC)) throw invalid

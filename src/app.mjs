@@ -25,7 +25,7 @@ const icon=name=>'<svg aria-hidden="true" class="hm-symbol" viewBox="0 0 24 24">
 const dateLabel=date=>new Date(date+'T12:00:00').toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'})
 let account,controller,cleanup,existing=false,toastTimer,loginBusy=false
 const checkVisibility=backgroundLock(lock,()=>account&&!account.demo)
-const changes=typeof BroadcastChannel==='function'?new BroadcastChannel('hairmoir-change'):null
+const changes=typeof BroadcastChannel==='function'?new BroadcastChannel('hair-stills-change'):null
 let stale=false,beforeLeave,activeView,pendingJobs=0,updateState={}
 const navNames={journal:'Journal',capture:'Capture',compare:'Compare',insights:'Insights'}
 const updates=createAppUpdates({
@@ -59,7 +59,7 @@ function renderUpdates(){
   }
 }
 function whatsNew(){
-  message('What’s new in Hairmoir '+APP_VERSION,'<ul>'+RELEASE_NOTES.map(note=>'<li>'+esc(note)+'</li>').join('')+'</ul>')
+  message('What’s new in Hair Stills '+APP_VERSION,'<ul>'+RELEASE_NOTES.map(note=>'<li>'+esc(note)+'</li>').join('')+'</ul>')
 }
 byId('version').textContent=APP_VERSION+' · by OpenDoers'
 byId('whats-new').onclick=whatsNew
@@ -84,7 +84,7 @@ function message(title,html,action,fn){
 byId('dismiss').onclick=()=>dialog.close()
 dialog.onclose=()=>{if(!dialog.open){byId('msg-body').replaceChildren();byId('accept').onclick=null}}
 byId('privacy').onclick=()=>message('Your photos and data',
-  '<p>Hairmoir stores an encrypted journal in this browser. You can use it without an account. The hosting service receives web requests when you load or update the app.</p>'+
+  '<p>Hair Stills stores an encrypted journal in this browser. You can use it without an account. The hosting service receives web requests when you load or update the app.</p>'+
   '<p>Use a password you can keep. OpenDoers cannot recover it. Clearing site data, changing the web address or losing this device can make the journal unavailable. Keep an encrypted backup elsewhere.</p>'+
   '<p>Optional journal sync stores encrypted journal versions in your Google Drive. They can include saved photos, notes and reviews. Drafts stay in this browser until saved or discarded. Your journal password unlocks them. Deletions sync to other devices, and older Drive versions can still contain deleted data.</p>'+
   '<p>Photo exports make readable JPEG copies in the destination you choose. Deleting a check-in leaves separately exported files and downloaded backups in place.</p>'+
@@ -92,7 +92,7 @@ byId('privacy').onclick=()=>message('Your photos and data',
   '<p>For personal observation. For sudden hair loss, painful or inflamed skin, seek professional care.</p>')
 function header(page){
   const demo=account?.demo
-  const brand='<button class="hm-brand" data-page="journal"><img src="./icon-192.png" alt=""><span>Hairmoir<small>by OpenDoers</small></span></button>'
+  const brand='<button class="hm-brand" data-page="journal"><img src="./hair-stills-header.svg" width="157" height="40" alt="Hair Stills by OpenDoers"></button>'
   const nav=Object.entries(navNames).map(([key,label])=>'<button data-page="'+key+'"'+
     (page===key||page==='ai'&&key==='insights'?' aria-current="page"':'')+'>'+icon(key)+label+'</button>').join('')
   bar.innerHTML='<div class="bar-inner">'+brand+(account?
@@ -440,7 +440,7 @@ function mountSettings(root,ctx){
   const current=account
   root.className='stack hm-settings'
   root.innerHTML='<h1>Settings</h1><section class="panel stack"><h2>Private journal</h2>'+
-    '<p>'+(ctx.demo?'You are exploring fictional entries held in memory. Exit the sample to open a personal journal.':'Your password encrypts this browser’s journal. Lock it when you finish. Hairmoir locks after five minutes in the background.')+'</p>'+
+    '<p>'+(ctx.demo?'You are exploring fictional entries held in memory. Exit the sample to open a personal journal.':'Your password encrypts this browser’s journal. Lock it when you finish. Hair Stills locks after five minutes in the background.')+'</p>'+
     '<button id="settings-lock">'+(ctx.demo?'Exit sample':'Lock journal')+'</button></section>'+
     (!ctx.demo?'<section class="panel stack"><h2>Storage and sync</h2><div><strong id="storage-mode"></strong><div id="sync-status"></div></div>'+
       (GOOGLE_CLIENT_ID?'<p>Use Google Drive to open your encrypted journal on another device with the same Google account and journal password.</p><button id="cloud" hidden></button>':
@@ -449,7 +449,7 @@ function mountSettings(root,ctx){
     '<p class="hint">Before switching devices, browsers or app addresses, download a backup. In a fresh browser profile, choose Restore an encrypted backup and use the original password.</p>'+
     '<button id="download" class="primary" '+(ctx.demo?'disabled':'')+'>Download encrypted backup</button><p id="backup-status" role="status" hidden></p></section>'+
     '<section class="panel stack"><h2>Photo exports</h2><p>Make readable JPEGs organized by year, month, check-in and angle. Anyone who can access the destination can view them.</p><button id="drive">Export photos</button></section>'+
-    '<section class="panel stack"><h2>App and offline use</h2><p>Hairmoir '+APP_VERSION+'</p><p id="offline"></p><div class="row"><button id="update-check">Check for updates</button><button class="primary" id="settings-update-now" hidden>Update now</button><button class="quiet" id="settings-whats-new">What’s new</button></div><p id="update-settings-status" class="hint hm-update-status" role="status"></p><p class="hint">To add Hairmoir to your phone, open the browser menu or Share and choose Add to Home Screen. Different browser profiles may have separate storage.</p></section>'
+    '<section class="panel stack"><h2>App and offline use</h2><p>Hair Stills '+APP_VERSION+'</p><p id="offline"></p><div class="row"><button id="update-check">Check for updates</button><button class="primary" id="settings-update-now" hidden>Update now</button><button class="quiet" id="settings-whats-new">What’s new</button></div><p id="update-settings-status" class="hint hm-update-status" role="status"></p><p class="hint">To add Hair Stills to your phone, open the browser menu or Share and choose Add to Home Screen. Different browser profiles may have separate storage.</p></section>'
   byId('settings-lock').onclick=()=>leave(lock)
   if(!ctx.demo)mountStorageStatus(ctx,byId('storage-mode'),byId('sync-status'),byId('cloud'))
   byId('drive').onclick=()=>ctx.go('drive')
@@ -466,7 +466,7 @@ function mountSettings(root,ctx){
       if(ctx.signal.aborted)return
       const a=document.createElement('a')
       a.href=URL.createObjectURL(data)
-      a.download='Hairmoir-'+today()+'.enc'
+      a.download='Hair-Stills-'+today()+'.enc'
       a.click()
       setTimeout(()=>URL.revokeObjectURL(a.href),60000)
       status.textContent='Download requested. Check that the file is saved before leaving this browser.'

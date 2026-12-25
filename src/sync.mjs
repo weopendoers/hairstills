@@ -128,7 +128,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=connectWin
     if(!drive.connection){
       const intro=panel('Connect your Drive')
       intro.append(el('p','Connect to sync your encrypted journal or manage readable photo copies.'),
-        hint('Google grants access to files used with Hairmoir. Choose which feature to use after checking the account below.'))
+        hint('Google grants access to files used with Hair Stills. Choose which feature to use after checking the account below.'))
       intro.append(button('Connect Google Drive',()=>run('Choose your account in the sign-in window…',async pending=>{
         const account=await authorize(client,pending)
         pending.throwIfAborted()
@@ -215,7 +215,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=connectWin
           },journalContext.reservePhoto)
         const locks=globalThis.navigator?.locks
         try{
-          if(locks)await locks.request('hairmoir-photo-export-google',{signal:sig},upload)
+          if(locks)await locks.request('hair-stills-photo-export-google',{signal:sig},upload)
           else await upload()
           sig.throwIfAborted()
         }catch(error){
@@ -327,7 +327,7 @@ function mountJournalControls(root,sync,drive,signal,run){
   let lastConflict
   root.append(el('h2','Encrypted journal sync'),
     hint('Sync saved check-ins, photos, preferences and reports. Finish or discard a draft to resume sync. Your journal password unlocks the files.'),
-    hint('Hairmoir Journals in My Drive holds a full encrypted copy per version, including saved photos. All versions count toward your Drive storage. Earlier copies can include photos you later delete.'),
+    hint('Hair Stills Journals in My Drive holds a full encrypted copy per version, including saved photos. All versions count toward your Drive storage. Earlier copies can include photos you later delete.'),
     status,storage,check,actions,review)
   actions.append(enable,retry,pause)
 
@@ -336,7 +336,7 @@ function mountJournalControls(root,sync,drive,signal,run){
     const url=URL.createObjectURL(blob)
     const link=el('a')
     link.href=url
-    link.download='Hairmoir encrypted version '+file.revision+'.hairmoir'
+    link.download='Hair Stills encrypted version '+file.revision+'.hair-stills'
     root.append(link)
     link.click()
     link.remove()
@@ -481,7 +481,7 @@ export function mountGoogleStart(root,{
     const repeat=fresh&&input(form,'Repeat password','new-password')
     const submit=el('button',fresh?'Create and sync journal':'Restore and sync journal','primary')
     submit.type='submit'
-    form.append(hint('This turns on encrypted sync for saved check-ins, photos and reports. Each version is a full copy in Hairmoir Journals in My Drive, and every copy uses Drive storage. Keep your journal password to open it on another device.'),submit)
+    form.append(hint('This turns on encrypted sync for saved check-ins, photos and reports. Each version is a full copy in Hair Stills Journals in My Drive, and every copy uses Drive storage. Keep your journal password to open it on another device.'),submit)
     content.replaceChildren(el('strong',account.email),
       el('h2',fresh?'Start an encrypted journal':'Restore your encrypted journal'),form,change)
     form.onsubmit=event=>{

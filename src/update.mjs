@@ -1,6 +1,7 @@
 export const APP_VERSION = '0.1.0'
 
 export const RELEASE_NOTES = [
+  'Hair Stills by OpenDoers has a new header and app icon.',
   'Track observations and events alongside your check-ins in Insights.',
   'Keep earlier photos when you retake an angle and revisit the photos behind saved reviews.',
   'Connect Google Drive to sync an encrypted journal across devices.',
@@ -85,7 +86,7 @@ export function createAppUpdates({ workers, blocked, publish, reload, now = Date
         if (applying?.worker === worker) {
           if (!applying.hadController) completed(worker)
         } else if (previous && previous !== worker && controlledBy !== worker) externalActivation(worker)
-        else if (!previous && !registration.waiting) status = 'Hairmoir is up to date.'
+        else if (!previous && !registration.waiting) status = 'Hair Stills is up to date.'
       }
       report()
     })
@@ -149,7 +150,7 @@ export function createAppUpdates({ workers, blocked, publish, reload, now = Date
         track(registration.waiting)
         if (registration.waiting) status = 'An update is ready.'
         else if (registration.installing) status = 'Preparing the app for offline use or an update…'
-        else status = registration.active ? 'Hairmoir is up to date.' : 'Preparing Hairmoir for offline use…'
+        else status = registration.active ? 'Hair Stills is up to date.' : 'Preparing Hair Stills for offline use…'
       } catch {
         checkedAt = -Infinity
         status = 'Could not check for updates. Check your connection and try again.'
@@ -179,12 +180,12 @@ export function createAppUpdates({ workers, blocked, publish, reload, now = Date
     } }
     channel.port1.onmessage = event => {
       if (applying?.worker !== worker) return
-      if (event.data === 'other-tabs') finish('Close other Hairmoir tabs or windows, then try again.')
+      if (event.data === 'other-tabs') finish('Close other Hair Stills tabs or windows, then try again.')
       if (event.data === 'unavailable') finish('Could not activate this update. Check again and retry.')
     }
     status = 'Applying update…'
     report()
-    try { worker.postMessage({ type: 'hairmoir-activate' }, [channel.port2]) }
+    try { worker.postMessage({ type: 'hair-stills-activate' }, [channel.port2]) }
     catch { finish('Could not start this update. Check again and retry.') }
   }
 

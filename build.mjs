@@ -60,7 +60,8 @@ async function build() {
   const src = join(root, 'src');
   const dist = join(root, 'dist');
   const files = (await sourceFiles(src)).sort();
-  for (const required of ['index.html', 'sw.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png']) {
+  for (const required of ['index.html', 'sw.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
+    'hair-stills-header.svg', 'hair-stills-icon.svg']) {
     if (!files.includes(required)) throw new Error(`Missing required PWA asset: src/${required}`);
   }
 

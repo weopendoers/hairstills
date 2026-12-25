@@ -1,8 +1,12 @@
-# Hairmoir 0.1.0 integration contract
+# Hair Stills 0.1.0 integration contract
 
 The navigation guard is registered through `ctx.beforeLeave(fn)`. Wait for a positive result before ordinary navigation or manual lock. Capture can flag a draft write with `{finishOnNavigation: true}`. Background locking takes priority. The local export page uses `mountDrive`. Google transfers use `mountSync`, with the account held only for the unlocked session. See [photo sync](drive.md).
 
 Static, English, no dependencies. Node 24.13+. Browser ES modules under src/, one CSS file per feature. The lead owns src/index.html, app.mjs, style.css, shared.mjs, icons and sample. No innerHTML with unescaped data. Prefer native DOM. No inline handlers or analytics. The optional Google connection loads Google Identity Services in a separate window with no opener. Style attributes allowed. Use unique feature CSS prefixes. Lead supplies Menumoir variables --ink --muted --green --line --bg --mint --white --orange, system fonts, global form controls, buttons (default outlined, .primary filled, .quiet plain, .danger destructive), .row flex wrap, .stack grid gap, .panel white card and .hint. Main column max 1060px. Test 320px. Use restrained spacing, rounded corners and visible controls. Each mount receives its own empty element inside main, includes its own h1, and returns a synchronous cleanup function (remove listeners, close dialogs, stop tracks, abort requests, release URLs). No routing inside modules. App calls cleanup before navigation and lock.
+
+## Storage and deployment identity
+
+Keep the Hair Stills IndexedDB names, backup format and authenticated encryption context, cross-tab channels, locks and Drive identifiers stable across future releases. Browser and Drive storage are separate from the earlier pilot. The production origin and deployment target are documented in the [release procedure](release.md).
 
 ## State
 
@@ -12,7 +16,7 @@ Static, English, no dependencies. Node 24.13+. Browser ES modules under src/, on
 - src/vault.mjs named exports async exists():boolean, create(password,journal):vault, unlock(password):vault, restore(file,password):vault (new browser only), validate(journal) synchronous throws on malformed. Vault has .journal (initial), await .save(nextJournal), await .backup():Blob, .close(). Backup uses current password. Save conflict throws Error with code 'CONFLICT'. No plaintext storage.
 - Feature entrypoints src/capture.mjs mountCapture(root,ctx), src/compare.mjs mountCompare(root,ctx), src/ai.mjs mountAI(root,ctx). Each has its own .css. The shell mounts src/insights.mjs through mountInsights(root,ctx). The shell renders journal, settings including backup/restore, onboarding, lock, navigation and demo. No AI calls in demo. All modules use fictional data in tests. Tests test/*.test.mjs. No author commits on shared branch except lead.
 
-## Extensions to the V0 format
+## Optional journal fields
 
 The [catalog](../src/metrics.mjs) defines stable two-digit IDs and zero-based label indexes. Store measured length in centimeters and keep unknown values distinct from zero. Existing journals may omit the following fields.
 

@@ -1,6 +1,6 @@
 # Observation catalog and research notes
 
-The six groups contain 28 single-session topics and five longitudinal questions. Hairmoir 0.1.0 defines the 33 topics and their response labels in the [metric catalog](../src/metrics.mjs). Topics can overlap. Each describes a specific appearance, personal observation or measurement.
+The six groups contain 28 single-session topics and five longitudinal questions. Hair Stills 0.1.0 defines the 33 topics and their response labels in the [metric catalog](../src/metrics.mjs). Topics can overlap. Each describes a specific appearance, personal observation or measurement.
 
 **Start with five comparison topics.** Prioritize scalp visibility, part width, frontal outline, temple contours and crown coverage. The two temples share one observation definition with separate evidence. In a first session, describe visible features only. Reserve words like "receding" for a comparison with usable prior evidence. Present the photo alongside every observation.
 

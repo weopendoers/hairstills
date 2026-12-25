@@ -4,12 +4,13 @@ import { lstatSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:
 import { extname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
-const repository = 'weopendoers/hairmoir';
+const repository = 'weopendoers/hair-stills';
 const mainRef = 'refs/heads/main';
 const owner = 'jaaack-wang';
 const ownerId = '74220936';
 const project = 'hairmoir-v0';
-const hostname = `${project}.pages.dev`;
+const pagesHostname = `${project}.pages.dev`;
+const hostname = 'hairstills.weopendoers.org';
 const checksumFile = 'SHA256SUMS';
 
 const requiredFiles = ['index.html', 'privacy.html', 'signin.html', 'manifest.webmanifest', 'app.mjs',
@@ -49,9 +50,11 @@ export function checkMain(sha, head, remote) {
 }
 
 export function checkTarget(target) {
-  check(target?.name === project && target.subdomain === hostname
+  check(target?.name === project && target.subdomain === pagesHostname
     && target.production_branch === 'main' && target.source == null,
-  'Expected the existing Hairmoir direct-upload Pages project with production branch main.');
+  'Expected the existing hairmoir-v0 direct-upload Pages project with production branch main.');
+  check(Array.isArray(target.domains) && target.domains.includes(hostname),
+    `Attach ${hostname} to the approved Pages project before publishing.`);
   const id = target.canonical_deployment?.id;
   check(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id),
     'Expected an identifiable existing Pages production deployment.');
@@ -186,7 +189,7 @@ export async function publish(env, { send = fetch, execute = execFileSync, pause
   const head = execute('git', ['rev-parse', 'HEAD'], { cwd: directory, encoding: 'utf8', timeout: 10000 }).trim();
   const wrangler = resolve(directory, '.github/deploy/node_modules/.bin/wrangler');
   // An empty workspace keeps repository Functions and Wrangler configuration out of the upload.
-  const workspace = mkdtempSync(join(env.RUNNER_TEMP, 'hairmoir-pages-'));
+  const workspace = mkdtempSync(join(env.RUNNER_TEMP, 'hair-stills-pages-'));
   try {
     const main = await requestJson(send, `https://api.github.com/repos/${repository}/git/ref/heads/main`, {
       Accept: 'application/vnd.github+json',
@@ -195,7 +198,7 @@ export async function publish(env, { send = fetch, execute = execFileSync, pause
     checkMain(sha, head, main);
     try {
       execute(wrangler, ['pages', 'deploy', dist, '--no-bundle', '--project-name', project,
-        '--branch', 'main', '--commit-hash', sha, '--commit-message', `Hairmoir ${sha.slice(0, 12)} prior Pages ${previous}`], {
+        '--branch', 'main', '--commit-hash', sha, '--commit-message', `Hair Stills ${sha.slice(0, 12)} prior Pages ${previous}`], {
         cwd: workspace,
         encoding: 'utf8',
         stdio: 'pipe',
@@ -213,7 +216,7 @@ export async function publish(env, { send = fetch, execute = execFileSync, pause
       throw new Error('Pages upload failed or timed out. Inspect Cloudflare deployment history before a fresh approval.');
     }
     await verifyPublished(getTarget, previous, sha, servedHashes, send, pause);
-    log(`Verified Hairmoir production commit ${sha}, manifest sha256:${manifestHash}.`);
+    log(`Verified Hair Stills production commit ${sha}, manifest sha256:${manifestHash}.`);
   } finally {
     rmSync(workspace, { recursive: true, force: true });
   }

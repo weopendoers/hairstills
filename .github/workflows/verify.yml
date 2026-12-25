@@ -1,4 +1,4 @@
-name: Verify and release Hairmoir
+name: Verify and release Hair Stills
 
 on:
   pull_request:
@@ -37,11 +37,11 @@ jobs:
       - run: npm run verify
 
   deploy:
-    name: Publish approved Hairmoir release
+    name: Publish approved Hair Stills release
     needs: verify
     if: >-
       success() &&
-      github.repository == 'weopendoers/hairmoir' &&
+      github.repository == 'weopendoers/hair-stills' &&
       github.event_name == 'workflow_dispatch' &&
       github.ref == 'refs/heads/main' &&
       github.actor == 'jaaack-wang' &&
@@ -51,7 +51,7 @@ jobs:
       inputs.approved_sha == github.sha
     environment: production
     concurrency:
-      group: hairmoir-production
+      group: hair-stills-production
       cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 15

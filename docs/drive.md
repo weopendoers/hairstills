@@ -4,13 +4,13 @@
 
 Choose **Continue with Google** on a new device. Check the Google account and use the journal password to restore a saved journal, or create a password and start a new one. **Restore and sync journal** and **Create and sync journal** turn on sync for that account. **This browser only** and restoring a downloaded backup work without a Google account. To link an existing local journal, open **Drive sync**, connect your account and choose **Turn on journal sync**.
 
-Hairmoir saves changes in this browser first. Sync covers committed check-ins, saved photos at their local resolution, previous photo versions, preferences, notes and reports. Sync waits while you have an unfinished draft. Save or discard the draft to resume. Local encrypted backups still include drafts. Google sees the size, upload time and opaque journal and version identifiers for each encrypted file. Your journal password opens the data. Passwords, OAuth access tokens and AI provider keys stay out of synced files.
+Hair Stills saves changes in this browser first. Sync covers committed check-ins, saved photos at their local resolution, previous photo versions, preferences, notes and reports. Sync waits while you have an unfinished draft. Save or discard the draft to resume. Local encrypted backups still include drafts. Google sees the size, upload time and opaque journal and version identifiers for each encrypted file. Your journal password opens the data. Passwords, OAuth access tokens and AI provider keys stay out of synced files.
 
-Watch the sync status in Journal or Drive sync. A saved edit shows as pending until Drive confirms it. Hairmoir batches edits and checks for versions while unlocked and connected. Reconnect the same Google account after locking, reopening or letting access expire. A brief network failure can retry automatically. **Sync now** checks again after a longer interruption. **Pause journal sync** saves your choice for this browser. **Disconnect** clears the current connection. Drive keeps files it has already accepted.
+Watch the sync status in Journal or Drive sync. A saved edit shows as pending until Drive confirms it. Hair Stills batches edits and checks for versions while unlocked and connected. Reconnect the same Google account after locking, reopening or letting access expire. A brief network failure can retry automatically. **Sync now** checks again after a longer interruption. **Pause journal sync** saves your choice for this browser. **Disconnect** clears the current connection. Drive keeps files it has already accepted.
 
 When devices edit separate check-ins offline, sync can combine their changes and preserve deletions. When edits conflict, both encrypted versions remain in Drive. In **Review competing versions**, download either version before choosing which one to continue with. Choosing applies that version to the local journal and creates a new current version for other devices. Older versions can still contain deleted photos or notes. If a version that sync needs is missing, look for it in Drive Trash. The app pauses and leaves your local journal available.
 
-Use **Encrypted backup** in Settings for an independent, downloadable copy. New versions are stored in **Hairmoir Journals** in **My Drive**. Hairmoir checks that the folder is private and you own it before uploading. Earlier versions elsewhere in Drive are still discoverable. Each version is a full encrypted file, up to 256 MiB, and counts toward your Drive storage. Drive sync shows the number and total size of the journal versions it finds. They use the same format as a downloaded journal backup. Restore older versions in a separate browser profile or device.
+Use **Encrypted backup** in Settings for an independent, downloadable copy. New versions are stored in **Hair Stills Journals** in **My Drive**. Hair Stills checks that the folder is private and you own it before uploading. Earlier Hair Stills versions elsewhere in Drive are still discoverable. Each version is a full encrypted file, up to 256 MiB, and counts toward your Drive storage. Drive sync shows the number and total size of the journal versions it finds. They use the same format as a downloaded journal backup. Restore older versions in a separate browser profile or device.
 
 ## Export readable JPEGs
 
@@ -23,10 +23,10 @@ Transfers continue as you move around the unlocked journal. The Drive sync scree
 - **Get HD** downloads the selected saved JPEG. If it creates a new check-in, the check-in starts with an unknown hair condition and blank notes.
 - **Replace full photos with previews** offers a smaller version for each verified Drive photo. Review the change for that photo, then confirm it. The app checks that the full copy is private, owned by the connected account and matches the saved file. If the preview saves space, it replaces the full photo in the journal. Linked devices receive the preview when they sync, including devices linked later. New backups and exports use the saved preview. Keep the full JPEG in Drive and use **Get HD** before making a full-resolution backup.
 
-Readable photo exports remain separate from encrypted sync. Removing or editing a check-in leaves its exported copies behind. Manage those copies directly in Drive. Keep export folders private. The visible tree uses stable session and photo identifiers, for example
+Readable photo exports remain separate from encrypted sync. Removing or editing a check-in leaves its exported copies behind. Manage those copies directly in Drive. Keep export folders private. The **Hair Stills** export tree uses stable session and photo identifiers, for example
 
 ```text
-Hairmoir/2026/2026-10/2026-10-14/session-8000000000000001/crown-8000000000000002.jpg
+Hair Stills/2026/2026-10/2026-10-14/session-8000000000000001/crown-8000000000000002.jpg
 ```
 
 Date corrections leave exported folder names intact. A Drive photo added to an existing check-in uses that check-in's current date. Files uploaded manually may be outside the app's file-specific permission.
@@ -40,11 +40,11 @@ Date corrections leave exported folder names intact. A Drive photo added to an e
 | Detail | 3,200 px | 0.92 |
 | Local preview | 1,024 px | 0.84 |
 
-Camera and imported photos are re-encoded. Small images keep their original dimensions. Capture lowers JPEG quality before reducing the long edge toward 1,600 px to fit 4 MiB. Smaller photos remain usable locally, in encrypted sync and in manual exports. HD means the JPEG resolution saved by Hairmoir. Keep camera originals separately if needed.
+Camera and imported photos are re-encoded. Small images keep their original dimensions. Capture lowers JPEG quality before reducing the long edge toward 1,600 px to fit 4 MiB. Smaller photos remain usable locally, in encrypted sync and in manual exports. HD means the JPEG resolution saved by Hair Stills. Keep camera originals separately if needed.
 
 ## Maintainer setup
 
-Use a dedicated Google Cloud project and enable the Drive API. Configure the OAuth audience, user support, public home and privacy links. Use a Web OAuth client registered for the exact HTTPS origin and the [drive.file scope](https://developers.google.com/workspace/drive/api/guides/api-specific-auth). The one-time sign-in window has no opener. Grants and email addresses live in memory. IndexedDB keeps an opaque account identifier and sync checkpoints, including an encrypted file while a journal upload is pending. Revocation and remote file deletion are Google account actions.
+Enable the Drive API in the Google Cloud project. Configure the OAuth audience, user support, public home and privacy links for Hair Stills. Authorize `https://hairstills.weopendoers.org` as a JavaScript origin on the web OAuth client and use the [drive.file scope](https://developers.google.com/workspace/drive/api/guides/api-specific-auth). The one-time sign-in window has no opener. Grants and email addresses live in memory. IndexedDB keeps an opaque account identifier and sync checkpoints, including an encrypted file while a journal upload is pending. Revocation and remote file deletion are Google account actions.
 
 Supply the public web client ID as `GOOGLE_CLIENT_ID`. The build can also run without Google configuration for local journals and manual exports. Keep client secrets, tokens and personal test data out of builds. The sample stays in memory and has no Google connection.
 

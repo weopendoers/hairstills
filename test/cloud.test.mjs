@@ -28,7 +28,7 @@ function file(item = photo(), fileId = 'fixture-photo', bytes = 'fictional JPEG 
   return {
     id: fileId, mimeType: jpeg, ownedByMe: true, shared: false, trashed: false,
     size: String(size), sha256Checksum: sha256, bytes,
-    appProperties: { hairmoir: 'photo-sync-v1', date, created: String(created), sessionId, photoId, viewId, edge: String(edge) },
+    appProperties: { 'hair-stills': 'photo-sync-v1', date, created: String(created), sessionId, photoId, viewId, edge: String(edge) },
     ...overrides,
   };
 }
@@ -64,11 +64,11 @@ function mockDrive({ initial = [], pageSize = 1000 } = {}) {
       assert.match(q, /^trashed = false and \(/);
       const name = q.match(/name = '([^']+)'/)?.[1];
       const parent = q.match(/'([^']+)' in parents/)?.[1];
-      const marker = q.match(/appProperties has \{ key='hairmoir' and value='([^']+)' \}/)?.[1];
+      const marker = q.match(/appProperties has \{ key='hair-stills' and value='([^']+)' \}/)?.[1];
       const type = q.match(/mimeType = '([^']+)'/)?.[1];
       const start = Number(url.searchParams.get('pageToken') || 0);
       const result = [...files.values()].filter(file => !file.trashed && !state.hidden.has(file.id) &&
-        (!marker || file.appProperties?.hairmoir === marker) && (!name || file.name === name) &&
+        (!marker || file.appProperties?.['hair-stills'] === marker) && (!name || file.name === name) &&
         (!parent || file.parents?.includes(parent)) && (!type || file.mimeType === type));
       const cursor = start + pageSize;
       return Response.json({
@@ -122,7 +122,7 @@ function mockDrive({ initial = [], pageSize = 1000 } = {}) {
     assert.equal(url.pathname, '/drive/v3/files');
     const body = JSON.parse(options.body);
     assert.equal(body.mimeType, folderType);
-    assert.deepEqual(body.appProperties, { hairmoir: 'photo-export-v1' });
+    assert.deepEqual(body.appProperties, { 'hair-stills': 'photo-export-v1' });
     state.writes.push({ method, body });
     const entry = { ...base, ...body };
     files.set(entry.id, entry);
@@ -167,7 +167,7 @@ test('concurrent identical uploads keep a linked copy usable and conflicts do no
 test('refuses malformed private metadata and incomplete pages', async () => {
   const bad = [
     { size: '0042' }, { sha256Checksum: 'bad' }, { mimeType: 'image/png' },
-    { id: '../injected' }, { appProperties: { hairmoir: 'photo-sync-v1' } },
+    { id: '../injected' }, { appProperties: { 'hair-stills': 'photo-sync-v1' } },
   ];
   for (const fields of bad) {
     const drive = mockDrive({ initial: [file(undefined, undefined, undefined, fields)] });
@@ -217,7 +217,7 @@ test('uploads selected JPEGs using the export hierarchy, caches folder lookups, 
   assert.deepEqual(imageWrites.map(write => write.bytes), ['fictional JPEG bytes', 'other fictional JPEG']);
   assert.deepEqual(Object.keys(imageWrites[0].body).sort(), ['appProperties', 'mimeType', 'name', 'parents']);
   assert.deepEqual(imageWrites[0].body.appProperties, {
-    hairmoir: 'photo-sync-v1', sessionId: first.sessionId, photoId: first.photoId, viewId: first.viewId,
+    'hair-stills': 'photo-sync-v1', sessionId: first.sessionId, photoId: first.photoId, viewId: first.viewId,
     date: first.date, created: String(first.created), edge: String(first.edge),
   });
   assert.equal(drive.state.calls.filter(({ url }) => url.searchParams.get('q')?.includes('photo-export-v1')).length, 5);
@@ -285,8 +285,8 @@ test('refuses shared sync IDs and folders before sending any new photo', async (
   assert.equal(drive.state.writes.length, 0);
 
   const shared = mockDrive({ initial: [{
-    id: 'fixture-folder', name: 'Hairmoir', parents: [rootId], mimeType: folderType, ownedByMe: true,
-    shared: true, trashed: false, appProperties: { hairmoir: 'photo-export-v1' },
+    id: 'fixture-folder', name: 'Hair Stills', parents: [rootId], mimeType: folderType, ownedByMe: true,
+    shared: true, trashed: false, appProperties: { 'hair-stills': 'photo-export-v1' },
   }] });
   await assert.rejects(client(shared).upload([photo()], shared.verify), { code: 'PRIVATE_REQUIRED' });
   assert.deepEqual(shared.state.writes, []);

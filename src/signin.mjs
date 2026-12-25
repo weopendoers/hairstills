@@ -11,7 +11,7 @@ if(window.opener || !GOOGLE_CLIENT_ID || !/^[a-f0-9-]{36}$/.test(nonce)){
   status.textContent='Start sign-in from your journal.'
 }else{
   const auth=new AbortController()
-  const channel=new BroadcastChannel('hairmoir-login-'+nonce)
+  const channel=new BroadcastChannel('hair-stills-login-'+nonce)
   let sent=false
   // The journal may have canceled before this window finished loading.
   let timer=setTimeout(()=>end(),10000)

@@ -27,7 +27,7 @@ The comparison uses [Menumoir at 42b6906](https://github.com/weopendoers/menumoi
 | [Public PWA](https://github.com/weopendoers/menumoir/blob/42b6906/README.md) | Begin with a small static client, browser modules, deterministic builds and synthetic tests. Reassess the supported Node version before implementation. One source for the offline app and a fictional in-memory sample. |
 | [Request preview](https://github.com/weopendoers/menumoir/blob/42b6906/src/ai-review.mjs) and [selected context](https://github.com/weopendoers/menumoir/blob/42b6906/src/chat-context.mjs) | Share selection logic. Generate the review from the actual provider payload. Confirm the intended images, recipient and cost before sending. |
 | [Structured requests](https://github.com/weopendoers/menumoir/blob/42b6906/src/structured-run.mjs) | Freeze a reviewed request, validate the response and handle duplicate, late and failed calls explicitly. |
-| [Photo cache](https://github.com/weopendoers/menumoir/blob/42b6906/src/photo-cache.mjs) and [backup formats](https://github.com/weopendoers/menumoir/blob/42b6906/docs/portability.md) | Menumoir can evict meal photos after a day or at count and size limits. Its journal backup excludes images. Hairmoir needs independent durable photo objects inside the recovery plan. |
+| [Photo cache](https://github.com/weopendoers/menumoir/blob/42b6906/src/photo-cache.mjs) and [backup formats](https://github.com/weopendoers/menumoir/blob/42b6906/docs/portability.md) | Menumoir can evict meal photos after a day or at count and size limits. Its journal backup excludes images. Hair Stills needs independent durable photo objects inside the recovery plan. |
 
 Defer invitation quotas, managed provider billing, unattended summaries, and a central backend. Favor an accessible phone workflow with keyboard support on desktop. Verify updates without losing a draft or opening an incompatible data version.
 
@@ -74,4 +74,4 @@ A retake creates a new version. Keep previous findings visibly tied to the older
 
 ## Open choices for later review
 
-Confirm the smallest usable capture template with people trying it independently. Choose the recovery flow after measuring backup size and ease of restoration. Evaluate direct provider support and operating cost only after the manual flow works. Revisit native capture if real devices cannot reproduce the required angles. Review the provisional name, license, clinical claims and privacy terms separately before any public launch.
+Confirm the smallest usable capture template with people trying it independently. Choose the recovery flow after measuring backup size and ease of restoration. Evaluate direct provider support and operating cost only after the manual flow works. Revisit native capture if real devices cannot reproduce the required angles. Review the license, clinical claims and privacy terms separately before any public launch.

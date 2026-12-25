@@ -15,7 +15,7 @@ const checkIn = (photos = { crown: photo() }, day = date, id = sessionId) => ({
 });
 const plan = (sessions = [checkIn()], dates = [date]) => planPhotoExport(sessions, new Set(dates));
 const signal = () => new AbortController().signal;
-const firstPath = 'Hairmoir/2026/2026-10/2026-10-14/session-8000000000000001/crown-8000000000000002.jpg';
+const firstPath = 'Hair Stills/2026/2026-10/2026-10-14/session-8000000000000001/crown-8000000000000002.jpg';
 
 test('plans only selected dates, retains same-day check-ins and versions, and uses safe custom names', () => {
   const entries = plan([
@@ -25,8 +25,8 @@ test('plans only selected dates, retains same-day check-ins and versions, and us
   ]);
   assert.deepEqual(entries.map(entry => entry.path), [
     firstPath,
-    'Hairmoir/2026/2026-10/2026-10-14/session-8000000000000004/front-8000000000000003.jpg',
-    'Hairmoir/2026/2026-10/2026-10-14/session-8000000000000004/custom-8000000000000004-8000000000000004.jpg',
+    'Hair Stills/2026/2026-10/2026-10-14/session-8000000000000004/front-8000000000000003.jpg',
+    'Hair Stills/2026/2026-10/2026-10-14/session-8000000000000004/custom-8000000000000004-8000000000000004.jpg',
   ]);
   assert.deepEqual(Object.keys(entries[0]), ['date', 'viewId', 'blob', 'parts', 'path']);
   const [retake] = plan([checkIn({ crown: photo(retakeId) })]);

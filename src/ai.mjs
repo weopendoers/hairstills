@@ -970,7 +970,7 @@ export function mountAI(root, ctx) {
       ' go directly to OpenAI. Your key authorizes the request. Notes, original photos and journal identifiers stay on this device.', 'hint')
     const pricing = element('p', '', 'ai-cost hint')
     const costing = element('p', 'Photos add input tokens. OpenAI reports actual token use after processing. Check your OpenAI project for billing, including after a request stops or fails.', 'hint')
-    const retention = element('p', 'Hairmoir requests store: false. OpenAI may retain data under its API data policies. The key stays in memory on this screen. Use a dedicated project key you can revoke.', 'hint')
+    const retention = element('p', 'Hair Stills requests store: false. OpenAI may retain data under its API data policies. The key stays in memory on this screen. Use a dedicated project key you can revoke.', 'hint')
     const policies = element('p', '', 'ai-policy')
     for (const [title, href] of [
       ['API pricing', 'https://openai.com/api/pricing/'],

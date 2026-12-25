@@ -121,7 +121,7 @@ export function connectWindow(client, signal, host=window) {
   signal.throwIfAborted()
   if (!client || !host.BroadcastChannel) throw new ExportError('Use a browser with support for sign-in windows.')
   const nonce=crypto.randomUUID()
-  const channel=new host.BroadcastChannel('hairmoir-login-'+nonce)
+  const channel=new host.BroadcastChannel('hair-stills-login-'+nonce)
   return new Promise((resolve,reject)=>{
     let timeout, settled=false
     const finish=(error,result)=>{

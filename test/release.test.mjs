@@ -11,7 +11,7 @@ const stale = 'b'.repeat(40);
 const previous = '11111111-1111-4111-8111-111111111111';
 const next = '22222222-2222-4222-8222-222222222222';
 const approved = {
-  GITHUB_REPOSITORY: 'weopendoers/hairmoir',
+  GITHUB_REPOSITORY: 'weopendoers/hair-stills',
   GITHUB_EVENT_NAME: 'workflow_dispatch',
   GITHUB_REF: 'refs/heads/main',
   GITHUB_SHA: sha,
@@ -24,6 +24,7 @@ const approved = {
 const main = { ref: 'refs/heads/main', object: { type: 'commit', sha } };
 const target = {
   name: 'hairmoir-v0', subdomain: 'hairmoir-v0.pages.dev', production_branch: 'main', source: null,
+  domains: ['hairmoir-v0.pages.dev', 'hairstills.weopendoers.org'],
   canonical_deployment: { id: previous },
 };
 const deployed = {
@@ -36,7 +37,7 @@ const deployed = {
 test('requires a fresh manual approval by the owner for the exact SHA on upstream main', () => {
   assert.equal(checkApproval(approved), sha);
   for (const [field, value] of Object.entries({
-    GITHUB_REPOSITORY: 'fictional/hairmoir', GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/tags/main',
+    GITHUB_REPOSITORY: 'fictional/hair-stills', GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/tags/main',
     GITHUB_SHA: stale, GITHUB_ACTOR: 'other-user', GITHUB_ACTOR_ID: '1234',
     TRIGGERING_ACTOR: 'other-user', GITHUB_RUN_ATTEMPT: '2', APPROVED_SHA: sha.slice(0, 12),
   })) {
@@ -67,7 +68,7 @@ test('binds publication to the pre-existing static Pages target and records the 
 });
 
 function fixture(t) {
-  const root = mkdtempSync(join(tmpdir(), 'hairmoir-release-'));
+  const root = mkdtempSync(join(tmpdir(), 'hair-stills-release-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const dist = join(root, 'dist');
   mkdirSync(dist);
@@ -144,7 +145,7 @@ function rehearsal(t, options = {}) {
     }
     assert.equal(file, join(root, '.github/deploy/node_modules/.bin/wrangler'));
     assert.deepEqual(args, ['pages', 'deploy', dist, '--no-bundle', '--project-name', 'hairmoir-v0',
-      '--branch', 'main', '--commit-hash', sha, '--commit-message', `Hairmoir ${sha.slice(0, 12)} prior Pages ${previous}`]);
+      '--branch', 'main', '--commit-hash', sha, '--commit-message', `Hair Stills ${sha.slice(0, 12)} prior Pages ${previous}`]);
     assert.deepEqual(readdirSync(config.cwd), []);
     assert.equal(config.env.CLOUDFLARE_API_TOKEN, env.CLOUDFLARE_API_TOKEN);
     assert.equal(config.env.GH_TOKEN, undefined);
@@ -164,7 +165,7 @@ function rehearsal(t, options = {}) {
       const result = options.afterUpload ?? (postUploadReads > (options.staleReads ?? 0) ? deployed : target);
       return Response.json({ success: true, result });
     }
-    if (url === 'https://api.github.com/repos/weopendoers/hairmoir/git/ref/heads/main') {
+    if (url === 'https://api.github.com/repos/weopendoers/hair-stills/git/ref/heads/main') {
       assert.equal(config.headers.Authorization, `Bearer ${env.GH_TOKEN}`);
       calls.push('remote main');
       if (options.githubStatus) return Response.json({}, { status: options.githubStatus });
@@ -172,7 +173,7 @@ function rehearsal(t, options = {}) {
     }
     assert.equal(config.headers, undefined);
     const { origin, pathname } = new URL(url);
-    assert.equal(origin, 'https://hairmoir-v0.pages.dev');
+    assert.equal(origin, 'https://hairstills.weopendoers.org');
     calls.push(pathname);
     const path = { '/': 'index.html', '/signin': 'signin.html', '/privacy': 'privacy.html' }[pathname]
       ?? decodeURIComponent(pathname.slice(1));
@@ -206,7 +207,8 @@ test('rejects invalid identity or environment before reading any remote state', 
 
 test('does not upload when the project, checkout or GitHub tip fails verification', async t => {
   for (const [options, message] of [
-    [{ target: { ...target, name: 'different-project' } }, /existing Hairmoir/],
+    [{ target: { ...target, name: 'different-project' } }, /existing hairmoir-v0/],
+    [{ target: { ...target, domains: ['different.example.invalid'] } }, /Attach hairstills\.weopendoers\.org/],
     [{ head: stale }, /approved SHA/],
     [{ main: { ...main, object: { ...main.object, sha: stale } } }, /approved SHA/],
     [{ githubStatus: 403 }, /GitHub main request failed \(HTTP 403\)/],

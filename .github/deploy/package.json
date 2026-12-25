@@ -1,5 +1,5 @@
 {
-  "name": "hairmoir-release-tools",
+  "name": "hair-stills-release-tools",
   "private": true,
   "dependencies": {
     "wrangler": "4.176.0"

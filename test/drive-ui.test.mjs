@@ -20,7 +20,7 @@ test('sign-in opens without an opener and abort closes its one-time channel', as
   const pending = connectWindow('fake', controller.signal, host);
   assert.match(opened[2], /noopener/);
   assert.match(opened[0], /^\.\/signin\.html#[a-f0-9-]{36}$/);
-  assert.equal(channel.name, 'hairmoir-login-' + opened[0].split('#')[1]);
+  assert.equal(channel.name, 'hair-stills-login-' + opened[0].split('#')[1]);
   channel.onmessage({data:{type:'ready'}});
   controller.abort();
   await assert.rejects(pending, /canceled/);
@@ -129,7 +129,7 @@ test('demo previews the latest date, supports adding dates and ZIP, and cannot i
   });
   await activate(button(root, 'Download ZIP'));
   assert.ok(archive.href.startsWith('blob:'));
-  assert.equal(archive.download, 'Hairmoir-photos.zip');
+  assert.equal(archive.download, 'Hair-Stills-photos.zip');
   assert.equal(head.children.length, 0);
   assert.equal(externalCalls, 0);
   signal.abort();

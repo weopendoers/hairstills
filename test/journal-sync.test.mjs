@@ -101,10 +101,11 @@ function simulatedDrive() {
     assert.equal(file.mimeType, binary);
     assert.equal(file.parents.length, 1);
     const folder = folders.get(file.parents[0]);
-    assert.equal(folder.name, 'Hairmoir Journals');
+    assert.equal(folder.name, 'Hair Stills Journals');
     assert.equal(folder.shared, false);
     assert.deepEqual(folder.parents, [rootId]);
-    assert.equal(file.appProperties.hairmoir, 'journal-snapshot-v1');
+    assert.equal(file.appProperties['hair-stills'], 'journal-snapshot-v1');
+    assert.equal(file.name, `Hair Stills encrypted journal ${file.appProperties.revision}.hair-stills`);
     assert.ok(!files.has(file.id), 'reserved IDs cannot create a duplicate version');
     assert.ok(!bytes.includes('Fictional check-in'), 'only encrypted journal bytes leave the browser');
     files.set(file.id, entry);
@@ -149,8 +150,8 @@ function simulatedDrive() {
     }
     if (pathname === '/drive/v3/files' && method === 'POST') {
       const folder = JSON.parse(options.body);
-      assert.deepEqual(folder, { mimeType: folderType, name: 'Hairmoir Journals', parents: ['root'],
-        appProperties: { hairmoir: 'journal-folder-v1' } });
+      assert.deepEqual(folder, { mimeType: folderType, name: 'Hair Stills Journals', parents: ['root'],
+        appProperties: { 'hair-stills': 'journal-folder-v1' } });
       const id = 'journal-folder-' + (folders.size + 1);
       const entry = { ...folder, id, parents: [rootId], ownedByMe: true, shared: false, trashed: false };
       folders.set(id, entry);

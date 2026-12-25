@@ -2,23 +2,10 @@ import assert from 'node:assert/strict'
 import { beforeEach, test } from 'node:test'
 import { create, exists, restore, unlock, validate } from '../src/vault.mjs'
 import { archiveRetakes, emptyJournal, removeHistoryPhoto, writer } from '../src/shared.mjs'
+import { initialBackup } from './fixtures/hair-stills-backups.mjs'
 
 const PASSWORD = 'Fictional rehearsal only'
 const SHORT_PASSWORD = 'sample'
-// Exported by the 2343675 vault with PASSWORD and one synthetic JPEG.
-const LEGACY_BACKUP = Buffer.from([
-  'SEFJUk1PMQr665czShYgGsvuxfwRLu9oODUyOGMzMGQtMGI1Zi00Y2M2LWJjYjktZDc3MmEyYzI1NzcyAAABv/ZMPq5hv2c6',
-  'SqXLUCrcEgK3QY8n/y55x2jD7GpxZmX/sFJUk9UYg2tI+UFbMPfKTs3ntS/CmqVudnw1JCnKfdy7/BjBae9Xf+CpN43OvH3',
-  'NmgT0PwMyVn2kXDE0QQjjarxDirJ+FLF4uQeMAgDOXPvlGAmukpcdROMQ/GhuBm1TrT8sPuaiK9HDg7t19Gx726BYRpb22Ek',
-  'tpJfXR2vlYblIEbeWGGcy2KTMWPB6pOz2Tw1fvpMlArpYXDAFcIF+t6/WlsOi1bAMe1IB6wtZXi/Tco7XaLz6bXYlNFgbOle',
-  'PwcTFeGF2+tcOo8TA8Vd18dYvpMvP3cNLHnap4xzuG9iLZGMPPvvvc3ORyu8lKielYSXKYyzv6NdJYGDP2OlhXWD1m7gqkHD',
-  'BA4UxkhDI0KzPKDsHhBF9pt7rMWLbR94IvRstUCo4MmcL6OwqDiE9HAq81PB9RHsM/uPwHlTiSJbtUpwKnumg//L2OHOMqK0',
-  '2MYytYFI/ZLVKlBntOgRdB8Hn/ajxit+azMnQC6efIWJGbwZKeTl3LdruN5HG2trYbDV3CZ0xszYTtHaF5436VOk7GKLgqie',
-  'nKsw3eYLu35DSUmQPcf96SoPHcPNxmwM+n8Y6cux4BpRiOaUqp1V/KFB8WqnifKMQFbYUE/4Rp8eWPjgU842CIF5NPwQ07QY',
-  'iL8RDhyoBluW8XmjeuVpAxgwecoMPBUzvrnBvn8jJADboQUk69nDI1rDXoRc5dlgRbvdl/yC+uGD5cxr8Bo++/aAqHfsu4Oc/',
-  'IboYgmiQtlFB9NJQ6wE4q9aHFfque0fFCgN/ujLSIZDW3+FeoMwgi5QYnPUvyZ/lJNQ95FVGcKEPLxw21G3WNDoY3fYbQrB',
-  'd3jkKXfQpphJcH6D9TnkE8uyAs97cktsiePR+puo+qJceKriWwYkH',
-].join(''), 'base64')
 const JPEG_BYTES = Buffer.from(
   '/9j/4AAQSkZJRgABAgAAAQABAAD//gAQTGF2YzYyLjExLjEwMAD/2wBDAAgEBAQEBAUFBQUFBQYGBgYGBgYGBgYGBgYHBwcICAgHBwcGBgcHCAgICAkJCQgICAgJCQoKCgwMCwsODg4RERT/xABKAAEAAAAAAAAAAAAAAAAAAAAAAQEAAAAAAAAAAAAAAAAAAAAAEAEAAAAAAAAAAAAAAAAAAAAAEQEAAAAAAAAAAAAAAAAAAAAA/8AAEQgACAAIAwEiAAIRAAMRAP/aAAwDAQACEQMRAD8AAA//2Q==',
   'base64',
@@ -401,7 +388,7 @@ test('creates encrypted independent photos, locks, and reopens with the same byt
   reopened.close()
 })
 
-test('restores a backup produced by the old vault with its original password', async () => {
+test('restores a fixed Hair Stills backup with its original password', async () => {
   const saved = session({ front: { id: '00000000-0000-4000-8000-000000000002', blob: jpeg() } })
   saved.id = '00000000-0000-4000-8000-000000000001'
   const expected = {
@@ -410,13 +397,13 @@ test('restores a backup produced by the old vault with its original password', a
     draft: null,
     reports: [],
   }
-  const restored = await restore(new Blob([LEGACY_BACKUP]), PASSWORD)
+  const restored = await restore(initialBackup, PASSWORD)
   await assertJournal(restored.journal, expected)
   restored.close()
 
   const reopened = await unlock(PASSWORD)
   await assertJournal(reopened.journal, expected)
-  await assertJournal(await reopened.readBackup(new Blob([LEGACY_BACKUP])), expected)
+  await assertJournal(await reopened.readBackup(initialBackup), expected)
   reopened.close()
 })
 
@@ -449,7 +436,7 @@ test('round trips retakes and observations and reads an earlier same-journal bac
   assert.equal(owner.revision, savedRevision)
   assert.equal(sourceStorage.stores.get('vault').get('journal'), installed)
   assert.deepEqual([...sourceStorage.stores.get('photos').keys()], photoKeys)
-  await assert.rejects(owner.readBackup(new Blob([LEGACY_BACKUP])), { code: 'DIFFERENT_JOURNAL' })
+  await assert.rejects(owner.readBackup(initialBackup), { code: 'DIFFERENT_JOURNAL' })
   await assert.rejects(owner.readBackup(backup.slice(0, -1)), { code: 'INVALID_BACKUP' })
   const tampered = new Uint8Array(await backup.arrayBuffer())
   tampered[tampered.length - 1] ^= 1

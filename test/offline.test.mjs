@@ -12,6 +12,8 @@ const source = {
   'index.html': '<!doctype html><link rel="manifest" href="./manifest.webmanifest">',
   'app.mjs': 'export const revision = "first";',
   'style.css': 'body { color: green; }',
+  'hair-stills-header.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>',
+  'hair-stills-icon.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>',
   'icon-192.png': 'Synthetic icon fixture',
   'icon-512.png': 'Synthetic icon fixture',
   'parts/angled view.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>',
@@ -20,7 +22,7 @@ const source = {
 };
 
 async function fixture(t) {
-  const root = await mkdtemp(join(tmpdir(), 'hairmoir-offline-'));
+  const root = await mkdtemp(join(tmpdir(), 'hair-stills-offline-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const src = join(root, 'src');
   const dist = join(root, 'dist');
@@ -59,7 +61,7 @@ test('builds the same checksummed shell, deploy headers and relative manifest tw
   await writeFile(join(dist, 'stale.mjs'), 'An old build file.');
   assert.deepEqual(await deployment(), first);
   assert.deepEqual((await readdir(dist)).sort(), [
-    'SHA256SUMS', '_headers', 'app.mjs', 'icon-192.png', 'icon-512.png',
+    'SHA256SUMS', '_headers', 'app.mjs', 'hair-stills-header.svg', 'hair-stills-icon.svg', 'icon-192.png', 'icon-512.png',
     'index.html', 'manifest.webmanifest', 'parts', 'style.css', 'sw.js',
   ]);
 
@@ -69,6 +71,8 @@ test('builds the same checksummed shell, deploy headers and relative manifest tw
   assert.match(checksum.stdout, /^parts\/angled view\.svg: OK$/m);
 
   const manifest = JSON.parse(await readDist('manifest.webmanifest'));
+  assert.equal(manifest.name, 'Hair Stills');
+  assert.equal(manifest.short_name, 'Hair Stills');
   assert.equal(manifest.start_url, './');
   assert.equal(manifest.scope, './');
   assert.equal(manifest.id, './');
@@ -139,7 +143,7 @@ function workerEnvironment() {
         const replies = [];
         let result;
         handlers.get('message')({
-          data: { type: 'hairmoir-activate' }, source,
+          data: { type: 'hair-stills-activate' }, source,
           ports: [{ postMessage(message) { replies.push(message); } }],
           waitUntil(promise) { result = promise; },
         });
@@ -179,7 +183,7 @@ function workerEnvironment() {
 test('serves an offline subpath, rejects mixed releases and keeps an open tab on its version', async t => {
   const { src, deployment } = await fixture(t);
   const first = await deployment();
-  const scope = 'https://fixture.invalid/apps/hairmoir/';
+  const scope = 'https://fixture.invalid/apps/hair-stills/';
   const { stored, worker, requests, deploy, goOffline, goOnline } = workerEnvironment();
 
   deploy(scope, first);
@@ -187,6 +191,7 @@ test('serves an offline subpath, rejects mixed releases and keeps an open tab on
   await current.lifecycle('install');
   await current.lifecycle('activate');
   const [currentCache] = stored.keys();
+  assert.ok(currentCache.startsWith(`hair-stills-shell:${encodeURIComponent(scope)}:`));
   assert.equal(requests.length, first.files.size);
   assert.ok(requests.every(request => request.url.startsWith(scope) && request.cache === 'no-store'));
   assert.ok(requests.some(request => request.url === scope && request.redirect === 'error'));
@@ -196,6 +201,8 @@ test('serves an offline subpath, rejects mixed releases and keeps an open tab on
   assert.equal(await current.request('./?display=standalone', { mode: 'navigate' }), source['index.html']);
   assert.equal(await current.request('./index.html', { mode: 'navigate' }), source['index.html']);
   assert.equal(await current.request('./app.mjs'), source['app.mjs']);
+  assert.equal(await current.request('./hair-stills-header.svg'), source['hair-stills-header.svg']);
+  assert.equal(await current.request('./hair-stills-icon.svg'), source['hair-stills-icon.svg']);
   assert.equal(await current.request('./parts/angled%20view.svg'), source['parts/angled view.svg']);
   assert.equal(current.request('./app.mjs?token=fictional'), undefined);
   assert.equal(current.request('./app.mjs', { method: 'POST' }), undefined);
@@ -259,7 +266,7 @@ test('serves an offline subpath, rejects mixed releases and keeps an open tab on
 test('grants explicit activation to a sole window in scope', async t => {
   const { deployment } = await fixture(t);
   const { worker: code } = await deployment();
-  const scope = 'https://fixture.invalid/apps/hairmoir/';
+  const scope = 'https://fixture.invalid/apps/hair-stills/';
   const waiting = workerEnvironment().worker(code, scope);
   const tab = { id: 'main', url: scope + '?installed=1', type: 'window' };
   const other = { id: 'other', url: scope + 'index.html', type: 'window' };
@@ -292,7 +299,7 @@ test('preview serves dist and enforces matching headers at root and subpath', as
   const { dist, root, deployment, readDist } = await fixture(t);
   await deployment();
   const server = await previewServer(dist);
-  const subpath = await previewServer(dist, '/apps/hairmoir/');
+  const subpath = await previewServer(dist, '/apps/hair-stills/');
   const page = await previewRequest(server, '/');
   assert.equal(page.status, 200);
   assert.equal(page.body, source['index.html']);
@@ -311,17 +318,17 @@ test('preview serves dist and enforces matching headers at root and subpath', as
   }
   assert.match(headers, /^\/\*\.mjs\n  Content-Type: text\/javascript; charset=utf-8$/m);
 
-  const redirect = await previewRequest(subpath, '/apps/hairmoir?install=1');
+  const redirect = await previewRequest(subpath, '/apps/hair-stills?install=1');
   assert.equal(redirect.status, 308);
-  assert.equal(redirect.headers.Location, '/apps/hairmoir/?install=1');
-  assert.equal((await previewRequest(subpath, '/apps/hairmoir/')).body, source['index.html']);
+  assert.equal(redirect.headers.Location, '/apps/hair-stills/?install=1');
+  assert.equal((await previewRequest(subpath, '/apps/hair-stills/')).body, source['index.html']);
 
-  const worker = await previewRequest(subpath, '/apps/hairmoir/sw.js', 'HEAD');
+  const worker = await previewRequest(subpath, '/apps/hair-stills/sw.js', 'HEAD');
   assert.equal(worker.status, 200);
   assert.equal(worker.headers['Content-Type'], 'text/javascript; charset=utf-8');
   assert.equal(worker.headers['Cache-Control'], 'no-cache');
   assert.equal(worker.body, undefined);
-  const module = await previewRequest(subpath, '/apps/hairmoir/app.mjs');
+  const module = await previewRequest(subpath, '/apps/hair-stills/app.mjs');
   assert.equal(module.status, 200);
   assert.equal(module.body, source['app.mjs']);
   assert.equal(module.headers['Content-Type'], 'text/javascript; charset=utf-8');

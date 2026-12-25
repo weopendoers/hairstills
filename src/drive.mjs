@@ -32,7 +32,7 @@ export function planPhotoExport(sessions, dates) {
     if (!dates.has(session.date)) continue;
     if (!validDate(session.date)) throw new ExportError('A selected check-in has an invalid date.');
     const date = session.date;
-    const folders = ['Hairmoir', date.slice(0, 4), date.slice(0, 7), date,
+    const folders = ['Hair Stills', date.slice(0, 4), date.slice(0, 7), date,
       'session-' + idFragment(session.id)];
     const folder = folders.join('/');
     if (checkIns.has(folder) && checkIns.get(folder) !== session.id) {
@@ -216,7 +216,7 @@ function details(title) {
 
 function exclusive(name, signal, work) {
   const locks = globalThis.navigator?.locks;
-  return locks ? locks.request('hairmoir-photo-export-' + name, { signal }, work) : work();
+  return locks ? locks.request('hair-stills-photo-export-' + name, { signal }, work) : work();
 }
 
 const countPhotos = count => count + (count === 1 ? ' photo' : ' photos');
@@ -290,7 +290,7 @@ export function mountDrive(root, ctx) {
     if (!zipURL) return;
     const link = node('a');
     link.href = zipURL;
-    link.download = selected.size === 1 ? 'Hairmoir-' + [...selected][0] + '.zip' : 'Hairmoir-photos.zip';
+    link.download = selected.size === 1 ? 'Hair-Stills-' + [...selected][0] + '.zip' : 'Hair-Stills-photos.zip';
     link.click();
     showStatus('Download requested. Check your downloads for the ZIP.');
   }), 'primary');
@@ -429,13 +429,13 @@ export function mountDrive(root, ctx) {
   if (canPickFolder) localActions.append(chooseFolder);
   localActions.append(zipPrepare, zipDownload);
   const localHelp = canPickFolder
-    ? 'To browse by date in Google Drive, choose a synced folder such as My Drive. Hairmoir creates a dated folder inside it.'
-    : 'To browse by date in Google Drive, unzip the archive and upload the Hairmoir folder. On a phone, you can also open the extracted photos in Files.';
+    ? 'To browse by date in Google Drive, choose a synced folder such as My Drive. Your photos go in the Hair Stills folder, organized by date.'
+    : 'To browse by date in Google Drive, unzip the archive and upload the Hair Stills folder. On a phone, you can also open the extracted photos in Files.';
   const destinationTitle = node('h2', 'Save photos');
   destinations.append(destinationTitle, privacy, node('p', localHelp, 'hint'), localActions);
   if (canPickFolder) {
     const zipHelp = details('Using a ZIP');
-    zipHelp.append(node('p', 'Unzip the download and upload the Hairmoir folder to Drive if you want to browse the photos there. ZIPs are limited to 128 MB of photos per download.', 'hint'));
+    zipHelp.append(node('p', 'Unzip the download and upload the Hair Stills folder to Drive if you want to browse the photos there. ZIPs are limited to 128 MB of photos per download.', 'hint'));
     destinations.append(zipHelp);
   }
 
