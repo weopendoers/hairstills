@@ -39,14 +39,72 @@
 
 .capture-template-editor > summary,
 .capture-quality > summary,
-.capture-discard > summary {
+.capture-discard > summary,
+.capture-guided > summary,
+.capture-optional > summary,
+.capture-live-guide > summary {
   color: var(--green);
   font-weight: 550;
   padding: 9px 0;
 }
 
-.capture-quality {
+.capture-quality,
+.capture-guided,
+.capture-optional {
   border-top: 1px solid var(--line);
+}
+
+.capture-guided-fields,
+.capture-optional-fields,
+.capture-event-list {
+  display: grid;
+  gap: 10px;
+  margin-block: 4px 12px;
+}
+
+.capture-goal-list {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  max-height: 18rem;
+  margin: 0;
+  overflow: auto;
+  min-inline-size: 0;
+  padding: 4px 9px 8px;
+}
+
+.capture-goal-list > legend {
+  padding-inline: 5px;
+  font-weight: 550;
+}
+
+.capture-goal-list > label {
+  display: grid;
+  grid-template-columns: 1.5rem minmax(0, 1fr);
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.capture-goal-list input {
+  width: 1rem;
+  height: 1rem;
+}
+
+.capture-optional-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+}
+
+.capture-event {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+  padding-block: 6px;
+}
+
+.capture-event > label {
+  flex: 1 1 130px;
 }
 
 .capture-quality-fields {
@@ -141,6 +199,18 @@
   margin-top: -3px;
 }
 
+.capture-instruction {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+
+.capture-diagram {
+  display: block;
+  width: min(100%, 286px);
+  height: auto;
+}
+
 .capture-preview,
 .capture-frame {
   background: #16251d;
@@ -151,7 +221,8 @@
 
 .capture-preview img,
 .capture-frame > img,
-.capture-frame > video {
+.capture-frame > video,
+.capture-reference {
   display: block;
   width: 100%;
   height: min(52vh, 420px);
@@ -163,9 +234,22 @@
   gap: 10px;
 }
 
-.capture-frame > .capture-reference,
-.capture-guide,
-.capture-countdown {
+.capture-live-guide {
+  border-top: 1px solid var(--line);
+}
+
+.capture-live-guide > summary {
+  min-height: 44px;
+  padding-block: 11px;
+}
+
+.capture-live-guide > .capture-diagram {
+  width: min(100%, 184px);
+  margin-bottom: 6px;
+}
+
+.capture-reference-layer,
+.capture-guide {
   position: absolute;
   inset: 0;
   pointer-events: none;
@@ -178,17 +262,6 @@
   z-index: 1;
 }
 
-.capture-countdown {
-  display: grid;
-  place-items: center;
-  color: white;
-  background: #17251d55;
-  font-size: clamp(3rem, 20vw, 6rem);
-  font-weight: 700;
-  text-shadow: 0 2px 10px #16251d;
-  z-index: 2;
-}
-
 .capture-reference-controls {
   display: flex;
   flex-wrap: wrap;
@@ -197,10 +270,6 @@
 
 .capture-reference-controls > label {
   flex: 1 1 140px;
-}
-
-.capture-camera-controls select {
-  padding-inline: 8px;
 }
 
 .capture-camera-controls {
@@ -247,7 +316,8 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .capture-details > h2,
-  .capture-details > :last-child {
+  .capture-notes,
+  .capture-optional {
     grid-column: 1 / -1;
   }
   .capture-footer { grid-area: footer; }
