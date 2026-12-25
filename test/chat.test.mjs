@@ -75,6 +75,7 @@ test('each reviewed send discloses exactly the selected versions, message and op
   assert.ok(action(root, 'Send to OpenAI').disabled)
   await tick()
   assert.equal(requests.length, 0)
+  assert.match(text(root), /Your question · No earlier messages · 2 JPEG crops with dates and angles/)
   assert.deepEqual(drawing.map(row => row.slice(0, 4)), [[0, 0, 1000, 563], [0, 0, 1000, 563]])
   const images = all(root, node => node.tag === 'img').map(node => node.src)
   assert.deepEqual(images, [jpeg('OLD'), jpeg('ZOOM')])
@@ -107,6 +108,7 @@ test('each reviewed send discloses exactly the selected versions, message and op
 
   toggle(root, '1 · QUESTION_ONE')
   review(root, 'QUESTION_TWO')
+  assert.match(text(root), /Your question · 1 earlier exchange \(text only\) · No photos/)
   authorize(root)
   await tick()
   const second = JSON.parse(requests[1].options.body).input[0].content
@@ -588,4 +590,141 @@ test('cancel after a lost connection still warns to check usage', async t => {
   assert.match(text(root), /Check your connection and API usage/)
   assert.doesNotMatch(text(root), /Nothing sent/)
   assert.equal(find(root, 'textarea').value, 'QUESTION_ONE')
+})
+
+test('a quick failed Chat request cannot be sent twice by tapping Send again', async t => {
+  let attempts = 0
+  const aiSession = {}
+  const { root } = mount(t, { aiSession, fetchMock: async () => {
+    if (++attempts === 1) throw Error('LOST_ACK')
+    return reply()
+  } })
+  aiSession.readAI().key = key
+  review(root)
+  const send = action(root, 'Send to OpenAI')
+  send.click()
+  await tick()
+  send.click()
+  await tick()
+  assert.equal(attempts, 1)
+  assert.equal(aiSession.readAI().usage.length, 1)
+  assert.equal(aiSession.readAI().chat.turns.length, 0)
+  assert.equal(send.disabled, true)
+  toggle(root, 'another request')
+  assert.equal(send.disabled, false)
+  const model = find(root, 'select')
+  model.value = 'gpt-6-luna'
+  model.dispatchEvent(new Event('change'))
+  assert.equal(send.disabled, true)
+  toggle(root, 'another request')
+  send.click()
+  await tick()
+  assert.equal(attempts, 2)
+  assert.equal(aiSession.readAI().usage.length, 2)
+  assert.equal(aiSession.readAI().chat.turns.length, 1)
+})
+
+test('Chat timeout releases the draft even when the selection check or transport stalls', async t => {
+  for (const phase of ['before', 'sent', 'after']) await t.test(phase, async t => {
+    const timeout = new AbortController()
+    t.mock.method(AbortSignal, 'timeout', () => timeout.signal)
+    const pending = Promise.withResolvers()
+    const aiSession = {}
+    let requests = 0
+    const { root } = mount(t, {
+      aiSession,
+      assertCurrent: async () => {
+        if (phase === (requests ? 'after' : 'before')) await pending.promise
+      },
+      fetchMock: async () => {
+        requests++
+        if (phase === 'sent') await pending.promise
+        return reply({ p1: 'clear' })
+      },
+    })
+    toggle(root, 'Earlier 1')
+    review(root)
+    await tick()
+    type(all(root, node => node['aria-label'] === 'Trim bottom')[0], '15')
+    await tick()
+    authorize(root)
+    await tick()
+    timeout.abort(new DOMException('Time limit', 'TimeoutError'))
+    await tick()
+    assert.equal(find(root, 'textarea')?.value, 'QUESTION_ONE')
+    assert.match(text(root), phase === 'before' ? /Nothing sent/ : /Check OpenAI usage/)
+    if (phase === 'after') assert.match(aiSession.readAI().usage[0].usage, /345 input tokens/)
+    review(root, 'NEW_DRAFT')
+    await tick()
+    assert.equal(Number(all(root, node => node['aria-label'] === 'Trim bottom')[0].value), 15)
+    pending.resolve()
+    await tick()
+    assert.equal(requests, phase === 'before' ? 0 : 1)
+    assert.equal(aiSession.readAI().chat.turns.length, 0)
+    assert.match(text(root), /NEW_DRAFT/)
+  })
+})
+
+test('leaving a failed Chat review keeps the billing warning and draft without reattaching photos', async t => {
+  const aiSession = {}
+  const initial = fixture()
+  const options = { sessionIds: ['PRIVATE_1'], views: ['crown'] }
+  let attempts = 0
+  const config = { aiSession, initial, options, fetchMock: async (_, init) => {
+    if (++attempts === 1) throw Error('LOST_ACK')
+    assert.deepEqual(JSON.parse(init.body).input[0].content, [{ type: 'input_text', text: '{"question":"QUESTION_ONE"}' }])
+    return reply()
+  } }
+  const chat = mount(t, config)
+  review(chat.root)
+  await tick()
+  authorize(chat.root)
+  await tick()
+  chat.controller.abort()
+  const { root } = mount(t, config)
+  assert.equal(find(root, 'textarea').value, 'QUESTION_ONE')
+  assert.match(text(root), /Check your connection and API usage/)
+  assert.equal(all(root, node => node.checked).length, 0)
+  action(root, 'Review before sending').click()
+  authorize(root)
+  await tick()
+  assert.equal(attempts, 2)
+  assert.equal(aiSession.readAI().chat.turns.length, 1)
+})
+
+test('a removed manual Chat selection cannot survive as invisible context after cancel', async t => {
+  const { root, journal } = mount(t)
+  toggle(root, 'Earlier 1')
+  review(root)
+  await tick()
+  journal().sessions[0].history = []
+  action(root, 'Cancel').click()
+  assert.equal(find(root, 'textarea').value, 'QUESTION_ONE')
+  assert.equal(action(root, 'Review before sending').disabled, true)
+  assert.match(text(root), /selection changed/)
+  action(root, 'Choose new context').click()
+  assert.equal(action(root, 'Review before sending').disabled, false)
+})
+
+test('Chat points to the exact invalid crop and requires a visible trim before sending', async t => {
+  const { root } = mount(t)
+  toggle(root, 'Earlier 1')
+  toggle(root, 'PRIVATE_LABEL')
+  review(root)
+  await tick()
+  type(all(root, node => node.type === 'password')[0], key)
+  const trim = all(root, node => node['aria-label'] === 'Trim bottom')[1]
+  type(trim, '0')
+  await tick()
+  const jump = action(root, 'Check photo P2')
+  assert.equal(jump?.hidden, false)
+  assert.equal(action(root, 'Send to OpenAI').disabled, true)
+  jump.click()
+  assert.equal(document.activeElement, all(root, node => node.tag === 'figure')[1])
+  assert.match(text(root), /trim at least one edge/)
+  assert.ok(all(root, node => node.textContent === 'Prepare again').every(node => node.hidden))
+  type(trim, '20')
+  await tick()
+  assert.equal(jump.hidden, true)
+  assert.equal(action(root, 'Send to OpenAI').disabled, false)
 })

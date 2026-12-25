@@ -36,16 +36,18 @@ export function bindSelection(journal, options) {
       } else gaps.push(titles.get(id) + ' · ' + names[view])
       // Keep only identity for a refresh. Two IDs may legitimately share one immutable Blob.
       const source = photo ? new WeakSet([photo.blob]) : null
-      slots.push({ id, date: row.date, condition: row.condition, view, photoId: photo?.id, source })
+      slots.push({ id, title: titles.get(id), date: row.date, condition: row.condition, view, photoId: photo?.id, source })
     }
   }
   if (!valid(photoIds)) throw changed()
   function check(current) {
     const rows = new Map(current.sessions.map(row => [row.id, row]))
     const currentNames = reviewNames(current)
-    for (const { id, date, condition, view, photoId, source } of slots) {
+    const currentTitles = sessionTitles(current.sessions)
+    for (const { id, title, date, condition, view, photoId, source } of slots) {
       const row = rows.get(id)
-      if (!row || row.date !== date || row.condition !== condition || currentNames[view] !== names[view] ||
+      if (!row || row.date !== date || row.condition !== condition ||
+          currentTitles.get(id) !== title || currentNames[view] !== names[view] ||
           row.photos[view]?.id !== photoId || (source && !source.has(row.photos[view].blob))) throw changed()
     }
   }

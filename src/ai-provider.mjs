@@ -9,8 +9,10 @@ export const MODELS = {
 export const EFFORTS = ['low', 'medium', 'high']
 export const KEY_PATTERN = /^sk-[a-zA-Z0-9_-]{20,450}$/
 
+export class ReplyError extends Error {}
+
 export function invalidReply() {
-  return Error('OpenAI returned an incomplete or unsupported result. No report was saved. Check usage before trying again.')
+  return new ReplyError('OpenAI returned an incomplete or unsupported result. No report was saved. Check usage before trying again.')
 }
 
 // Accept one completed assistant message. Some responses omit item-level
@@ -25,7 +27,7 @@ export function structuredOutput(reply) {
   if (messages.length !== 1 || (Object.hasOwn(message, 'role') && message.role !== 'assistant') ||
       !Array.isArray(message.content) || message.content.length !== 1) throw invalidReply()
   const [part] = message.content
-  if (part?.type === 'refusal') throw Error('The model declined this request. Check usage before trying again.')
+  if (part?.type === 'refusal') throw new ReplyError('The model declined this request. Check usage before trying again.')
   if (part?.type !== 'output_text') throw invalidReply()
   return parseUniqueJSON(part.text)
 }

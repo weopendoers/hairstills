@@ -1,5 +1,5 @@
 import { bindSelection, reviewNames } from './ai-selection.mjs'
-import { EFFORTS, MODELS, OPENAI_ENDPOINT, hasKeys, invalidReply, structuredOutput, postOpenAI, ProviderError, usageSummary } from './ai-provider.mjs'
+import { EFFORTS, MODELS, OPENAI_ENDPOINT, hasKeys, invalidReply, structuredOutput, postOpenAI, ProviderError, ReplyError, usageSummary } from './ai-provider.mjs'
 import { MAX_JPEG_CHARS, PHOTO_URL, photoCaption, photoReview, sessionTitles } from './ai-photos.mjs'
 import { button, checkbox, element, panel, selectField } from './ai-ui.mjs'
 import { isCurrent, reviewControls, sessionFor, trackRequest } from './ai-settings.mjs'
@@ -113,16 +113,26 @@ export function planAnalysis(journal, { sessionIds, views, metrics, baselineId }
   return { mode, baselineId, dates, photos, checks, missing, skipped, slots, gaps, views: [...new Set(views)] }
 }
 
+class SelectionChanged extends Error {}
+
+function analysisFailure(error, dispatched) {
+  if (error instanceof ProviderError || error instanceof ReplyError) return error.message
+  const reason = error instanceof SelectionChanged ? error.message
+    : 'Could not verify the review. Refresh the journal and check your AI settings.'
+  return dispatched ? reason + ' Check OpenAI usage before sending again.' : 'Nothing sent. ' + reason
+}
+
 function ensureCurrent(journal, plan) {
   const sessions = new Map(journal.sessions.map(session => [session.id, session]))
   const names = reviewNames(journal)
+  const titles = sessionTitles(journal.sessions)
   if (plan.photos.some(photo => names[photo.view] !== photo.viewName ||
     sessions.get(photo.sessionId)?.photos[photo.view]?.blob !== photo.blob) || plan.dates.some(date => {
     const current = sessions.get(date.id)
-    return current?.date !== date.date || current.condition !== date.condition
+    return current?.date !== date.date || current.condition !== date.condition || titles.get(date.id) !== date.title
   }) || plan.slots.some(({ sessionId, view, photoId }) =>
     (sessions.get(sessionId)?.photos[view]?.id ?? null) !== photoId))
-    throw Error('A selected check-in or photo changed. Review the current selection again.')
+    throw new SelectionChanged('A selected check-in or photo changed. Review the current selection again.')
 }
 
 function schemaObject(properties) {
@@ -481,6 +491,7 @@ export function mountAI(root, ctx) {
       ? 'Explore a fictional example using the same photo selection and review.'
       : 'Describe one check-in or compare the same angles over time. You choose which photos OpenAI receives.', focus)
 
+    if (session.analysisNotice) page.append(element('p', session.analysisNotice, 'ai-status'))
     if (!sessions.length) {
       const empty = panel('Add a photo first', 'Save a check-in before choosing photos for analysis.')
       empty.append(button('New check-in', () => ctx.go('capture'), 'primary'))
@@ -713,6 +724,7 @@ export function mountAI(root, ctx) {
     const actions = element('div', '', 'row ai-actions')
     const status = element('p', '', 'ai-status')
     status.setAttribute('role', 'status')
+    if (!onlyLimits && session.analysisNotice) status.textContent = session.analysisNotice
     const outgoing = panel('Send to OpenAI')
     const fixed = element('p', 'The selected JPEGs, dates, angles, recorded hair conditions and observations' +
       (previous ? ' and the answers listed above' : '') +
@@ -720,8 +732,9 @@ export function mountAI(root, ctx) {
     const technical = element('details', '', 'ai-details')
     const protocol = element('pre')
     technical.append(element('summary', 'Exact text and response format'), protocol)
-    const consent = checkbox('I agree to send these prepared photos and selected context to OpenAI and pay any API charges.',
-      false, refreshAction)
+    const consent = checkbox('I agree to send ' + plan.photos.length +
+      (plan.photos.length === 1 ? ' prepared photo' : ' prepared photos') +
+      ' and the selected context to OpenAI for one request and pay any API charges.', false, refreshAction)
     const controls = review.controls = reviewControls(ctx, { model, effort }, outputLimit(plan), next => {
       model = next.model
       effort = next.effort
@@ -786,7 +799,7 @@ export function mountAI(root, ctx) {
         ensureCurrent(ctx.get(), plan)
       } catch (error) {
         consent.input.checked = false
-        status.textContent = error.message
+        status.textContent = analysisFailure(error, false)
         refreshAction()
         return
       }
@@ -840,6 +853,7 @@ export function mountAI(root, ctx) {
           status.textContent = 'Waiting for OpenAI…'
           const complete = trackRequest(ctx, 'Analysis', model)
           void ctx.privateData?.record('ai')
+          delete session.analysisNotice
           review.dispatched = true
           return requestAnalysis(prepared, plan, credential, signal, fetch, usage => {
             if (pending() && controls.current()) complete(usage)
@@ -854,7 +868,7 @@ export function mountAI(root, ctx) {
         finish(result.findings, result.usage, false)
       } catch (error) {
         if (pending()) {
-          status.textContent = error.message
+          status.textContent = analysisFailure(error, review.dispatched)
           if (error instanceof ProviderError && error.keyRejected && controls.current()) {
             release()
             controls.changeKey()
@@ -874,7 +888,7 @@ export function mountAI(root, ctx) {
     if (!ctx.demo && !onlyLimits) page.append(outgoing)
     if (!ctx.demo && onlyLimits) page.append(element('p',
       'These photos have comparison limits you can review on this device. OpenAI will not receive a request.', 'hint'))
-    page.append(status, actions, coveragePanel(plan))
+    page.append(status, review.photoIssue, actions, coveragePanel(plan))
     refreshReview(false)
   }
 
@@ -1048,6 +1062,8 @@ export function mountAI(root, ctx) {
   function cleanup() {
     if (!active) return
     active = false
+    if (stage?.attempt && stage.dispatched)
+      session.analysisNotice = 'Analysis interrupted. Check OpenAI usage before sending again.'
     clearStage()
     ctx.signal?.removeEventListener('abort', cleanup)
     page.remove()

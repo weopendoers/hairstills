@@ -1,4 +1,4 @@
-import { element, selectField } from './ai-ui.mjs'
+import { button, element, selectField } from './ai-ui.mjs'
 
 const MAX_SIDE = 1024
 export const MAX_JPEG_CHARS = 700_000
@@ -35,6 +35,8 @@ export function redactionGeometry(width, height, mode, values) {
   return { source, mask: [x, y, maskWidth, maskHeight] }
 }
 
+class CropRequired extends Error {}
+
 async function encodePhoto(blob, mode, values, signal) {
   signal.throwIfAborted()
   const image = await createImageBitmap(blob)
@@ -42,7 +44,7 @@ async function encodePhoto(blob, mode, values, signal) {
     signal.throwIfAborted()
     const { source, mask } = redactionGeometry(image.width, image.height, mode, values)
     const [, , width, height] = source
-    if (mode === 'crop' && width === image.width && height === image.height && values.requireCrop) throw Error('Trim an edge before sending.')
+    if (mode === 'crop' && width === image.width && height === image.height && values.requireCrop) throw new CropRequired()
     const scale = Math.min(1, MAX_SIDE / Math.max(width, height))
     const canvas = document.createElement('canvas')
     canvas.width = Math.max(1, Math.round(width * scale))
@@ -85,6 +87,12 @@ function photoEditor(photo, enqueue, framing, initialCopy, cropOnly) {
   framing.set(photo.id, settings)
   const { values } = settings
   const figure = element('figure', '', 'ai-photo')
+  figure.tabIndex = -1
+  const retry = button('Prepare again', () => {
+    figure.focus()
+    refresh()
+  })
+  retry.hidden = true
   const frame = element('div', '', 'ai-frame')
   const image = element('img')
   image.alt = 'Prepared JPEG for ' + photo.title + ' · ' + photo.viewName
@@ -103,13 +111,16 @@ function photoEditor(photo, enqueue, framing, initialCopy, cropOnly) {
   })
   if (cropOnly) edits.append(element('summary', 'Adjust crop'), sliders)
   else edits.append(element('summary', 'Crop or cover an area'), label, sliders)
-  figure.append(frame, element('figcaption', photoCaption(photo)), edits)
+  figure.append(frame, element('figcaption', photoCaption(photo)), retry, edits)
   renderSliders()
   if (initialCopy) displayCopy(initialCopy)
 
-  function displayCopy(copy) {
+  function displayCopy(copy, needsCrop) {
     if (!copy) {
-      message.textContent = cropOnly ? 'Adjust the crop to trim at least one edge or remove this photo.' : 'Could not prepare this photo.'
+      message.textContent = needsCrop ? 'Adjust the crop to trim at least one edge or remove this photo.'
+        : 'Could not prepare this photo. Try again or change your selection.'
+      retry.hidden = needsCrop
+      if (needsCrop) edits.open = true
       return
     }
     image.src = copy
@@ -139,11 +150,12 @@ function photoEditor(photo, enqueue, framing, initialCopy, cropOnly) {
   }
 
   function refresh() {
+    retry.hidden = true
     image.hidden = true
     image.removeAttribute('src')
     message.hidden = false
     message.textContent = 'Preparing JPEG…'
-    enqueue(photo, settings.mode, { ...values, requireCrop: cropOnly }, displayCopy)
+    enqueue(photo, settings.mode, { ...values, requireCrop: cropOnly }, displayCopy, figure)
   }
 
   return { figure, refresh }
@@ -152,18 +164,30 @@ function photoEditor(photo, enqueue, framing, initialCopy, cropOnly) {
 export function photoReview(review, current, refreshReview) {
   review.copies = new Map()
   const versions = new Map()
+  const failures = new Map()
+  const jump = review.photoIssue = button('', () => failures.values().next().value?.focus())
+  jump.hidden = true
+  function updateIssue() {
+    const ref = failures.keys().next().value
+    jump.hidden = !ref
+    jump.textContent = ref ? 'Check photo ' + ref.toUpperCase() : ''
+  }
   let queue = Promise.resolve()
-  function enqueue(photo, mode, values, display) {
+  function enqueue(photo, mode, values, display, figure) {
     const version = (versions.get(photo.ref) ?? 0) + 1
     versions.set(photo.ref, version)
+    if (failures.delete(photo.ref)) updateIssue()
     review.copies.delete(photo.ref)
     refreshReview(true)
     const latest = () => current() && versions.get(photo.ref) === version
     queue = queue.then(async () => {
       if (!latest()) return
       let copy
-      try { copy = await encodePhoto(photo.blob, mode, values, review.controller.signal) } catch {
-        if (latest()) display(null)
+      try { copy = await encodePhoto(photo.blob, mode, values, review.controller.signal) } catch (error) {
+        if (!latest()) return
+        display(null, error instanceof CropRequired)
+        failures.set(photo.ref, figure)
+        updateIssue()
         return
       }
       if (!latest()) return

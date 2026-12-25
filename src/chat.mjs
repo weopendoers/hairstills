@@ -7,7 +7,7 @@ import {
   MAX_IMAGES, MAX_OUTPUT, MAX_PRIOR, MAX_QUESTION, checkPhotos, photoChoices, prepareChat, readChat,
 } from './chat-request.mjs'
 
-// Refreshing this route must not reattach photos after a send or removal.
+// A handoff applies to one visit. Refreshing the route must not reattach photos.
 const consumed = new WeakSet()
 const emptyChat = () => ({ draft: '', turns: [], notice: '' })
 const count = (n, noun) => n + ' ' + noun + (n === 1 ? '' : 's')
@@ -53,7 +53,7 @@ export function mountChat(root, ctx) {
   }
 
   function resetContext() {
-    if (active && (incoming || blocked)) consumed.add(options)
+    if (options && (incoming || blocked)) consumed.add(options)
     incoming = undefined
     blocked = ''
     selected.clear()
@@ -77,11 +77,13 @@ export function mountChat(root, ctx) {
       page.replaceChildren(element('p', 'Your account changed. Reopen Chat.'))
       return
     }
-    if (incoming) {
-      try { incoming.check(ctx.get()) } catch {
-        resetContext()
-        blocked = 'The photo selection changed. Choose your context again. ' + chat.notice
-      }
+    try {
+      const journal = ctx.get()
+      incoming?.check(journal)
+      checkPhotos(journal, [...selected])
+    } catch {
+      resetContext()
+      blocked = 'The photo selection changed. Choose your context again.'
     }
     const header = element('header', '', 'ai-heading')
     header.append(element('h1', chat.turns.length ? 'Chat' : 'What’s on your mind?'), element('p', ctx.demo
@@ -100,7 +102,7 @@ export function mountChat(root, ctx) {
     const choices = element('details', '', 'ai-details')
     const summary = element('summary')
     const chosen = element('ul', '', 'ai-list hint')
-    const status = element('p', blocked || chat.notice, 'ai-status')
+    const status = element('p', [blocked, chat.notice].filter(Boolean).join(' '), 'ai-status')
     status.setAttribute('role', 'status')
     function rejectKey() {
       if (!/sk-[a-zA-Z0-9_-]{20,}/.test(input.value)) return false
@@ -169,10 +171,7 @@ export function mountChat(root, ctx) {
         }
         if (checked) set.add(item)
         else set.delete(item)
-        if (incoming && set === selected) {
-          consumed.add(options)
-          showSelection()
-        }
+        if (incoming && set === selected) showSelection()
         update()
       })
       return field.label
@@ -209,7 +208,7 @@ export function mountChat(root, ctx) {
     clear.addEventListener('blur', () => { clear.textContent = 'Clear chat' })
     const footer = element('div', '', 'hm-heading')
     footer.append(element('p', ctx.demo ? 'This sample stays in memory until you exit.' :
-      'Temporary by default. Each question starts with no context. Manage saved text separately in Settings under Privacy center.', 'hint'), clear)
+      'Chat is temporary by default. Only selected context goes with your question. Manage saved text in Privacy center.', 'hint'), clear)
     composer.append(label)
     function showSelection() {
       chosen.replaceChildren(...[...selected].map(item => element('li', item.title + ' · ' + item.viewName)),
@@ -249,10 +248,17 @@ export function mountChat(root, ctx) {
     const details = element('details', '', 'ai-details')
     const protocol = element('pre')
     details.append(element('summary', 'Exact request text and format'), protocol)
-    const outgoing = panel('Send directly to OpenAI', 'Includes your question' +
-      (prior.length ? ', the earlier text shown here' : '') +
-      (photos.length ? ' and these JPEG crops with dates and angles. Custom names become temporary angle codes.' : '. No photos or journal data added.'))
-    const controls = stage.controls = reviewControls(ctx, settings, MAX_OUTPUT, refresh, refreshAction)
+    const outgoing = panel('Send directly to OpenAI', [
+      'Your question',
+      prior.length ? count(prior.length, 'earlier exchange') + ' (text only)' : 'No earlier messages',
+      photos.length ? count(photos.length, 'JPEG crop') + ' with dates and angles. Custom names become temporary codes.' : 'No photos',
+    ].join(' · '))
+    const retry = checkbox('I agree to another request and any additional API charges.', false, refreshAction)
+    retry.label.hidden = true
+    const controls = stage.controls = reviewControls(ctx, settings, MAX_OUTPUT, refresh, () => {
+      retry.input.checked = false
+      refreshAction()
+    })
     outgoing.append(controls.node, details, element('p', 'Sending authorizes one request and any API charges. Stopping may still incur a charge.'))
     let keep = false
     if (ctx.privateData && !ctx.demo) {
@@ -272,12 +278,15 @@ export function mountChat(root, ctx) {
     page.replaceChildren(title, context)
     if (photos.length) page.append(images)
     if (!ctx.demo) page.append(outgoing)
-    page.append(status, actions)
+    page.append(status, stage.photoIssue)
+    if (!ctx.demo) page.append(retry.label)
+    page.append(actions)
     refresh()
     title.focus()
 
     function refresh() {
       if (!live()) return
+      retry.input.checked = false
       stage.prepared = null
       send.disabled = true
       if (stage.copies.size !== photos.length) {
@@ -299,13 +308,15 @@ export function mountChat(root, ctx) {
       if (document.hidden) {
         if (stage.waiting) return cancel()
         controls.clear()
+        retry.input.checked = false
       }
       refreshAction()
     }, { signal: stage.controller.signal })
 
     function refreshAction() {
+      const needsConfirmation = !retry.label.hidden && !retry.input.checked
       send.disabled = !!document.hidden || stage.waiting || stage.copies.size !== photos.length ||
-        (!ctx.demo && (!stage.prepared || !controls.ready()))
+        (!ctx.demo && (!stage.prepared || !controls.ready() || needsConfirmation))
     }
 
     function finish(answer, usage) {
@@ -333,7 +344,17 @@ export function mountChat(root, ctx) {
       const prepared = stage.prepared
       const model = settings.model
       const key = controls.take()
-      const signal = AbortSignal.any([stage.controller.signal, AbortSignal.timeout(100_000)])
+      const timeout = AbortSignal.timeout(100_000)
+      const signal = AbortSignal.any([stage.controller.signal, timeout])
+      // The journal checks and a stalled transport may not observe an abort.
+      function timedOut() {
+        if (live()) cancel(stage.dispatched
+          ? 'The request timed out. Check OpenAI usage before trying again.'
+          : 'Nothing sent. The selection check timed out. Review your draft and try again.')
+      }
+      timeout.addEventListener('abort', timedOut, { once: true, signal: stage.controller.signal })
+      retry.input.checked = false
+      retry.label.hidden = true
       stage.waiting = send.disabled = images.inert = true
       controls.disable(true)
       back.textContent = 'Stop waiting'
@@ -358,11 +379,11 @@ export function mountChat(root, ctx) {
           stage.dispatched = true
           return postOpenAI(prepared, key, signal)
         })
+        const usage = usageSummary(reply?.usage, model, MAX_OUTPUT)
+        if (live() && current() && controls.current()) complete(usage)
         verify()
         await ctx.assertCurrent()
         verify()
-        const usage = usageSummary(reply?.usage, model, MAX_OUTPUT)
-        complete(usage)
         const answer = readChat(reply, photos)
         finish(answer, usage || 'Usage unavailable. Check OpenAI billing.')
         const completed = saveText && ctx.beginTask?.()
@@ -393,14 +414,18 @@ export function mountChat(root, ctx) {
           back.textContent = 'Cancel'
           status.textContent = stage.failure = error.message
           if (error.keyRejected) controls.changeKey()
+          // With a retained key a second tap could immediately repeat a paid request.
+          retry.label.hidden = !controls.ready()
           refreshAction()
+          if (!retry.label.hidden) retry.input.focus()
+          else controls.focus()
           return
         }
         cancel(stage.dispatched
-          ? signal.reason?.name === 'TimeoutError'
-            ? 'The request timed out. Check OpenAI usage before trying again.'
-            : 'No usable reply. Check OpenAI usage before sending again.'
+          ? 'No usable reply. Check OpenAI usage before sending again.'
           : 'Nothing sent. Check your AI settings, account and photo selection.')
+      } finally {
+        timeout.removeEventListener('abort', timedOut)
       }
     }
   }
@@ -421,6 +446,7 @@ export function mountChat(root, ctx) {
     if (!active) return
     active = false
     if (review?.dispatched) chat.notice = 'Request interrupted. Check OpenAI usage before sending again.'
+    else if (review?.failure) chat.notice = review.failure
     closeReview()
     resetContext()
     document.removeEventListener('keydown', escape)

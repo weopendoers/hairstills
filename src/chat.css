@@ -1,7 +1,5 @@
 .chat-page { max-width: 780px; margin-inline: auto; }
 .chat-page textarea { width: 100%; resize: vertical; font-size: max(16px, 1rem); font-weight: 400; }
-.chat-page .ai-panel { grid-template-columns: minmax(0, 1fr); }
-.chat-page .ai-details > summary { min-height: 44px; overflow-wrap: anywhere; }
 .chat-page .ai-details > h3 { margin-block: 12px 4px; }
 .chat-list { display: grid; gap: 8px; max-height: 265px; overflow: auto; padding: 5px; margin-top: 6px; }
 .chat-exchange { display: grid; min-width: 0; gap: 8px; scroll-margin-top: 16px; }

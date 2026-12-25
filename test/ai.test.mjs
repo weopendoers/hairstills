@@ -948,3 +948,32 @@ test('analysis rejects changed Blob identity and custom labels after preparation
     assert.ok(all(root, node => node.textContent.includes('photo changed')).length)
   }
 })
+
+test('analysis rejects a changed same-day check-in number before preview and before sending', async t => {
+  for (const phase of ['preview', 'send']) await t.test(phase, async t => {
+    const initial = journalFixture()
+    const renumber = () => {
+      initial.sessions.push({
+        id: 'EARLIER', created: 0, date: '2026-01-10', condition: 'dry',
+        photos: { crown: { id: 'OTHER', blob: new Blob(['OTHER']) } },
+      })
+    }
+    let calls = 0
+    const { root } = mountFixture(t, {
+      initial, assertCurrent: async () => renumber(), fetchMock: () => { calls++ },
+    })
+    if (phase === 'preview') renumber()
+    await preview(root)
+    if (phase === 'preview') {
+      assert.equal(all(root, item => item.tag === 'img').length, 0)
+      assert.ok(all(root, item => item.textContent.includes('selected photos changed')).length)
+    } else {
+      enterKey(root)
+      consent(root)
+      withText(root, 'button', 'Send for analysis').click()
+      await tick()
+      assert.equal(calls, 0)
+      assert.ok(all(root, item => item.textContent.includes('Nothing sent')).length)
+    }
+  })
+})
