@@ -113,7 +113,7 @@ function journalSize(journal, { counts, photos, backup, gauge, summary, advice }
 // Local previews and version limits only matter to a journal that can sync.
 const usesDrive = ctx => !!ctx.sync && (!!GOOGLE_CLIENT_ID || ctx.sync.read().enabled)
 
-// The size of new photos belongs to Capture settings, where it is used.
+// The size of new photos belongs to Capture, where it is used.
 function localCopies(ctx, signal) {
   const id = ctx.vault.storageId ?? ctx.vault.journalId
   const message = status()

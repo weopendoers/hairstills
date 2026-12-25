@@ -124,7 +124,9 @@ const illustrated = ['front', 'top', 'crown', 'back']
 export function angleExamples(chosen = []) {
   const shown = chosen.filter(view => illustrated.includes(view)).slice(0, 2)
   const pair = view => `<figure>
-      <div class="capture-examples" data-angle="${view}" role="img" aria-label="${VIEWS[view]} examples with long and short hair"></div>
+      <div class="capture-examples" data-angle="${view}" role="img" aria-label="${VIEWS[view]} examples with long and short hair">
+        <div class="capture-example capture-example-long"></div><div class="capture-example capture-example-short"></div>
+      </div>
       <figcaption>${VIEWS[view]}</figcaption>
     </figure>`
   return `<div class="hm-study">

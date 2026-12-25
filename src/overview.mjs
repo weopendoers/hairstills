@@ -183,7 +183,9 @@ export function mountOverview(root, ctx, icon) {
     for (const row of sessions.slice(0, 4)) {
       const button = document.createElement('button')
       const photo = row.photos[view]
-      const detail = photo ? names[view] + (photo.remote?.preview ? ' · Preview' : '') : 'No ' + names[view] + ' photo'
+      const count = Object.keys(row.photos).length
+      const detail = count + (count === 1 ? ' photo' : ' photos') +
+        (photo ? photo.remote?.preview ? ' · Preview' : '' : ' · No ' + names[view] + ' photo')
       button.innerHTML = '<span>'+esc(labels.get(row.id))+'<small>'+esc(detail)+'</small></span>›'
       if (photo) {
         const thumb = image(photo, view)

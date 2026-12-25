@@ -104,3 +104,13 @@ test('AI review says it needs a paid key before any photos are chosen', async ({
   await page.locator('#review').click();
   await expect(page.getByText('It needs your own OpenAI key')).toBeInViewport();
 });
+
+test('a new journal shows example pictures for its angles', async ({ page }) => {
+  await createJournal(page);
+  const examples = page.locator('.hm-study [role=img] > div');
+  await expect(examples).toHaveCount(4);
+  for (const example of await examples.all()) {
+    await expect(example).toHaveCSS('background-image', /guide-(long|short)\.jpg/);
+    expect((await example.boundingBox()).height).toBeGreaterThan(40);
+  }
+});

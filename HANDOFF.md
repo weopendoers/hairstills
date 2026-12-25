@@ -225,7 +225,11 @@ Each session keeps its state in `.work/briefs/STATUS-*.md`, next to the full bri
 3. Release that as the next 0.x version by the same steps as 0.11.0 in [release.md](docs/release.md).
 4. Wave 3: code structure, leftovers and the deletion list for the owner.
 
-**Known small items.** Drop-down arrows touch the right edge. AI pages show ISO dates. Delete dialogs say “Close” where “Cancel” is clearer. Drive wording appears when Drive is unavailable. `docs/access.md` still says “Available offline”. Lengths are in centimeters only.
+**Fixed by the lead after the testers started on `a88eb94`:** the timeline repeats until paused, Delete data names what is stored separately, recent check-ins show how many photos they have, and a new journal shows its example pictures again.
+
+**2A.** Tester round 4 is running. Its branch keeps Chat hidden because it merged 0.11.0. `2a-show-chat.patch` in the notes folder of that session brings Chat back.
+
+**Known small items.** Drop-down arrows touch the right edge. AI pages show ISO dates. Delete dialogs say “Close” where “Cancel” is clearer. Drive wording appears when Drive is unavailable. Lengths are in centimeters only. Deleting the last check-in also deletes its dated events. A resumed draft forgets the choice to keep a check-in separate. Photos linked to Drive cannot move to another angle.
 
 ## Working record
 
