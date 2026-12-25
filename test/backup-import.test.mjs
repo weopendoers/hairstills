@@ -275,8 +275,8 @@ function mount(t, ctx) {
   const cleanup = mountBackupImport(root, ctx)
   t.after(() => { cleanup(); delete globalThis.document })
   const choose = root.all('input')[0]
-  function check() {
-    choose.files = [initialBackup]
+  function check(file = initialBackup) {
+    choose.files = [file]
     return choose.onchange()
   }
   return { root, messages, check, controller, boxes: () => root.all('input').slice(1),
@@ -370,4 +370,62 @@ test('sample journal never exposes the picker or authenticates a file', async t 
   ctx.vault.readBackup = () => assert.fail('Do not open files in the sample')
   assert.deepEqual(mount(t, ctx).root.children, [])
   await assert.rejects(preview(ctx), stale)
+})
+
+test('review choices identify the cited photos in order and distinguish same-day reviews with identical text', async t => {
+  const incoming = sample()
+  const second = incoming.sessions[1]
+  second.photos = { crown: second.photos.front }
+  const [report] = incoming.reports
+  report.created = Date.parse('2026-03-10T12:00:00Z')
+  incoming.reports.push({ ...report, id: uid(), created: report.created + 1000, photoIds: [...report.photoIds].reverse() })
+  incoming.reports.push({ ...report, id: uid() })
+  const ctx = fixture(emptyJournal(), incoming)
+  const ui = mount(t, ctx)
+  await ui.check()
+  const titles = ui.root.all('span').slice(2).map(node => node.textContent)
+  assert.equal(new Set(titles).size, 3)
+  assert.match(titles[0], /2026-03-01 · Front \(earlier\).*2026-03-09 · Crown/)
+  assert.match(titles[1], /2026-03-09 · Crown.*2026-03-01 · Front \(earlier\)/)
+  const times = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'medium' })
+  for (const [i, item] of incoming.reports.entries()) {
+    assert.ok(titles[i].includes('Created ' + times.format(item.created)))
+  }
+  select(ui.boxes()[0])
+  select(ui.boxes()[1])
+  select(ui.boxes()[3])
+  await ui.root.all('button').at(-1).onclick()
+  assert.deepEqual(ctx.get().reports, [incoming.reports[1]])
+})
+
+test('refreshes Backups once with the committed snapshot after a successful import into an empty journal', async t => {
+  globalThis.indexedDB = profile()
+  t.after(() => { delete globalThis.indexedDB })
+  const vault = await create('Fictional refresh test', sample())
+  t.after(() => vault.close())
+  const file = await vault.backup()
+  await vault.save(emptyJournal())
+  const ctx = context(vault)
+  const snapshots = []
+  let download
+  ctx.go = (page, options) => {
+    snapshots.push({ page, options, journal: ctx.get(), revision: vault.revision })
+    download = vault.backup()
+  }
+  const ui = mount(t, ctx)
+  const original = vault.revision
+  await ui.check(file)
+  select(ui.boxes()[0])
+  const add = ui.root.all('button').at(-1)
+  const update = ctx.update
+  ctx.update = async () => { throw new Error('Storage full') }
+  await add.onclick()
+  assert.deepEqual(snapshots, [])
+  ctx.update = update
+  await Promise.all([add.onclick(), add.onclick()])
+  assert.notEqual(ctx.vault.revision, original)
+  assert.equal(ctx.get().sessions.length, 1)
+  assert.deepEqual(snapshots, [{ page: 'settings', options: { section: 'backups' },
+    journal: vault.journal, revision: vault.revision }])
+  assert.deepEqual(await vault.readBackup(await download), ctx.get())
 })

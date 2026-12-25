@@ -1,6 +1,8 @@
 import { labels, sorted } from './shared.mjs'
 import { validate } from './vault.mjs'
 
+const createdTime = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'medium' })
+
 function stale() {
   return Object.assign(new Error('Check the backup again.'), { code: 'VIEW_STALE' })
 }
@@ -64,12 +66,17 @@ async function compare(current, backup, signal) {
   const here = labels(current), there = labels(backup)
   const sessions = [], reports = [], conflicts = []
   const blocked = new Set()
+  const evidence = new Map()
   let unchanged = 0
 
   for (const session of sorted(backup)) {
     signal.throwIfAborted()
     const existing = saved.get(session.id)
     const photos = frames(session)
+    // History frames carry their own capture date, even after a retake.
+    for (const { photo, view, date } of photos) {
+      evidence.set(photo.id, (date ?? session.date) + ' · ' + (there[view] || 'Unnamed angle') + (date ? ' (earlier)' : ''))
+    }
     let reason
     if (photos.some(({ view }) => here[view] !== there[view])) {
       reason = 'A custom angle is missing or has a different name here.'
@@ -94,9 +101,13 @@ async function compare(current, backup, signal) {
   }
 
   const dates = new Map(backup.sessions.map(item => [item.id, item.date]))
-  for (const report of backup.reports) {
+  for (const [index, report] of backup.reports.entries()) {
     const existing = reviews.get(report.id)
-    const title = 'Review · ' + (report.sessionIds.map(id => dates.get(id)).join(', ') || 'No linked check-ins')
+    const created = new Date(report.created)
+    const time = Number.isFinite(created.valueOf()) ? 'Created ' + createdTime.format(created) : 'Creation time unavailable'
+    const photos = report.photoIds.map(id => evidence.get(id)).join(', ')
+    const links = photos || report.sessionIds.map(id => dates.get(id)).join(', ') || 'No linked check-ins'
+    const title = 'Review ' + (index + 1) + ' · ' + time + ' · ' + links
     if (existing) {
       if (metadata(existing) === metadata(report)) unchanged++
       else conflicts.push(title + ' · This review has a different version here.')

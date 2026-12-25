@@ -230,8 +230,9 @@ export function mountBackupImport(root, ctx) {
         if (signal.aborted) return
         const message = 'Saved ' + count(sessions.size, 'check-in') + ' and ' + count(reports.size, 'review') + ' in this browser.'
         reset(message)
-        choose.focus()
         ctx.notify(message)
+        if (!ctx.go) choose.focus()
+        ctx.go?.('settings', { section: 'backups' })
       }
     } catch (error) {
       if (!signal.aborted) reset(problem(error))
