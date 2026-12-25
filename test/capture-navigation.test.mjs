@@ -582,7 +582,8 @@ test("one shot reveals the primary save action without opening optional settings
   const app = fixture(context, journal, true)
   mockLibraryCodec(context, app, async () => ({ width: 720, height: 540, close() {} }))
   const form = app.root.querySelector("form")
-  const [header, shot, details, hint, footer] = form.children
+  const [header, shot, details, discard, hint, footer] = form.children
+  assert.equal(discard.hidden, true)
   assert.equal(header.querySelector("details").open, false)
   assert.ok(shot.querySelectorAll("button").includes(app.button("Try camera")))
   assert.ok(shot.querySelectorAll("button").includes(app.button("Add sample photo")))
@@ -611,6 +612,7 @@ test("one shot reveals the primary save action without opening optional settings
   assert.equal(app.activeAngle(), "front")
   assert.equal(app.button("Front").getAttribute("aria-label"), "Front, photo added")
   assert.equal(hint.hidden, true)
+  assert.equal(Boolean(discard.hidden), false)
   assert.equal(Boolean(details.open), false)
   form.dispatchEvent(new Event("submit", { cancelable: true }))
   app.updates[1].commit()

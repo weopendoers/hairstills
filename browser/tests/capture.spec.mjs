@@ -104,11 +104,16 @@ test('keeps an own angle, its order and photographed angles', async ({ page }) =
   await page.keyboard.press('Space');
   await expect(angles(page)).toHaveText(['Front', 'Left scar', 'Crown']);
 
+  // A long list shows every angle without its own scroll area.
+  for (const name of ['Left temple', 'Right temple', 'Left side', 'Right side', 'Center part']) await choice(page, name).check();
+  const list = page.getByRole('list', { name: 'Angles' });
+  await expect(angles(page)).toHaveCount(8);
+  expect(await list.evaluate(node => node.scrollHeight - node.clientHeight)).toBeLessThanOrEqual(0);
   await page.getByRole('button', { name: 'Continue to photos' }).click();
   await addBoth(page);
   await openChoices(page);
   await choice(page, 'Front').uncheck();
-  await expect(page.getByText('Front stays in this check-in because it has a photo.')).toBeVisible();
+  await expect(page.getByText('Front stays in this check-in because it has a photo.')).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole('button', { name: 'Front, photo added' })).toBeVisible();
   await page.getByRole('button', { name: 'Save check-in' }).click();
   await expect(page.locator('#records img')).toHaveCount(2);

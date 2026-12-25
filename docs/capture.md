@@ -1,6 +1,6 @@
 # Take or import photos
 
-Open **Capture** to start a check-in or resume the current draft. The selected angle is highlighted. Tap an angle to switch directly. The four standard angles show paired long and short hair examples. Those fictional guides are separate from your photos. One photo is enough. Check the date above **Save check-in**, especially for older photos. Open the date row, such as **Today · Add length or notes**, to change the date, record hair condition, hair length in centimeters, notes and events, or discard the draft. A future date shows a reminder. A check-in needs a photo. Until you add one, the page says so beside **Save check-in** and keeps your details in the draft. Use separate check-ins for different dates.
+Open **Capture** to start a check-in or resume the current draft. The selected angle is highlighted. Tap an angle to switch directly. The four standard angles show paired long and short hair examples. Those fictional guides are separate from your photos. One photo is enough. Check the date above **Save check-in**, especially for older photos. Open the date row, such as **Today · Add length or notes**, to change the date, record hair condition, hair length in centimeters, notes and events. **Discard draft** sits below that row once there is something to discard. A future date shows a reminder. A check-in needs a photo. Until you add one, the page says so beside **Save check-in** and keeps your details in the draft. Use separate check-ins for different dates.
 
 ## Choose what to photograph
 

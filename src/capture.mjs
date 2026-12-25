@@ -464,7 +464,7 @@ export function mountCapture(root, ctx) {
   const header = element("div", "", "capture-heading")
   header.append(title, anglePanel)
   const firstShotHint = element("p", "One photo is enough.", "hint capture-first-hint")
-  form.append(header, shotPanel, detailsPanel, firstShotHint, footer)
+  form.append(header, shotPanel, detailsPanel)
 
   const angleHeading = element("summary")
   angleHeading.title = "Choose angles and photo quality"
@@ -819,7 +819,9 @@ export function mountCapture(root, ctx) {
   discard.addEventListener("toggle", () => {
     if (discard.open) discardConfirmation.scrollIntoView?.({ block: "center" })
   })
-  detailsBody.append(saveReview, discard)
+  detailsBody.append(saveReview)
+  // Changing your mind must not require opening the length and notes.
+  form.append(discard, firstShotHint, footer)
   footer.append(impact, feedback, retry, save)
 
   function working() {
@@ -1022,7 +1024,9 @@ export function mountCapture(root, ctx) {
   }
 
   function blockedControls() {
-    for (const control of detailsPanel.querySelectorAll("button, input, select, textarea")) control.disabled = saving
+    for (const panel of [detailsPanel, discard]) {
+      for (const control of panel.querySelectorAll("button, input, select, textarea")) control.disabled = saving
+    }
     const busy = processing || saving
     retry.disabled = busy
     quality.disabled = busy
@@ -1063,6 +1067,11 @@ export function mountCapture(root, ctx) {
     return Object.keys(labels({ prefs: preferences }))
   }
 
+  function explainChoice(message) {
+    choiceStatus.textContent = message
+    choiceStatus.scrollIntoView?.({ block: "nearest" })
+  }
+
   function toggleAngle(view, input) {
     if (processing || saving) return
     const chosen = preferences.views
@@ -1070,18 +1079,18 @@ export function mountCapture(root, ctx) {
     if (!input.checked) {
       if (chosen.length === 1) {
         input.checked = true
-        choiceStatus.textContent = "Keep at least one angle."
+        explainChoice("Keep at least one angle.")
         return
       }
       if (draft.photos[view]) {
-        choiceStatus.textContent = name(view) + " stays in this check-in because it has a photo."
+        explainChoice(name(view) + " stays in this check-in because it has a photo.")
       }
       setViews(chosen.filter(item => item !== view))
       return
     }
     if (allAngles().length >= MAX_VIEWS && !draft.photos[view]) {
       input.checked = false
-      choiceStatus.textContent = "You can have up to " + MAX_VIEWS + " angles. Clear one or remove a photo first."
+      explainChoice("You can have up to " + MAX_VIEWS + " angles. Clear one or remove a photo first.")
       return
     }
     // Return an angle to its last place, or its usual one, without disturbing the order.

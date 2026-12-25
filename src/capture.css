@@ -53,7 +53,8 @@
 .capture-details .capture-optional { margin-top: -4px; }
 .capture-first-hint { text-align: center; margin-top: 10px; }
 
-.capture-layout :is(button, input, select, textarea, summary) {
+.capture-layout :is(button, input, select, textarea, summary),
+.capture-choices .capture-status {
   scroll-margin-bottom: 9rem;
   overflow-wrap: anywhere;
 }
@@ -230,7 +231,6 @@
   flex-wrap: wrap;
   align-content: start;
   gap: 6px;
-  max-height: 11rem;
   padding: 6px;
   margin: -6px;
   overflow-y: auto;
@@ -471,6 +471,7 @@
   }
 }
 
+.capture-discard { margin-top: 12px; }
 /* An action that asks first. It should not look like another section. */
 .capture-discard > summary {
   width: fit-content;
@@ -595,7 +596,6 @@
 }
 
 .capture-angle-slot .capture-angle-list {
-  max-height: none;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
   align-items: stretch;
@@ -625,6 +625,7 @@
   font-weight: 680;
 }
 .capture-angle-slot button:focus-visible { outline-offset: -3px; }
+.capture-angle-slot .capture-angle-filled { padding-inline: 8px; }
 .capture-angle-slot .capture-angle-filled::before {
   order: 1;
   width: 5px;
@@ -639,11 +640,10 @@
 
 @media (max-width: 749px) {
   .capture-preview img {
-    height: clamp(145px, 100dvh - 500px - env(safe-area-inset-bottom), 420px);
+    height: clamp(145px, 100dvh - 545px - env(safe-area-inset-bottom), 420px);
   }
   .capture-shot.panel:has(.capture-preview:not([hidden])) { gap: 8px; }
   .capture-instruction .capture-diagram { max-width: 220px; }
-  .capture-angle-slot .capture-angle-list { max-height: 8.4rem; }
 }
 @media (max-width: 350px) {
   .capture-angle-slot button { font-size: .83rem; }
