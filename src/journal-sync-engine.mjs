@@ -1,5 +1,6 @@
 import { JOURNAL_LIMIT, sha256 } from './cloud.mjs';
-import { validate } from './vault.mjs';
+import { equivalent, mergeJournals, normalized } from './journal-sync-merge.mjs';
+export { mergeJournals };
 import { JournalSyncError } from './journal-sync-state.mjs';
 
 const missingVersion = () => new JournalSyncError('MISSING_VERSION',
@@ -74,58 +75,10 @@ function commonBase(files, left, right) {
   return latest.size === 1 ? files.get([...latest][0]) : null;
 }
 
-// Authenticated photo IDs identify immutable bytes. Size and type add a check
-// without reading every photo a second time during metadata comparison.
-function normalized(value) {
-  if (value instanceof Blob) return { size: value.size, type: value.type };
-  if (Array.isArray(value)) return value.map(normalized);
-  if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.keys(value).sort().map(key => [key, normalized(value[key])]));
-  }
-  return value;
-}
-
 export function journalFingerprint(journal, journalId) {
   // The local checkpoint keeps a salted content fingerprint instead of a
   // plaintext base journal or a full download for every small local edit.
   return sha256(new Blob([journalId, JSON.stringify(normalized(journal))]));
-}
-
-function equivalent(left, right) {
-  return left === right || JSON.stringify(normalized(left)) === JSON.stringify(normalized(right));
-}
-
-export function mergeJournals(base, left, right) {
-  if (equivalent(left, right)) return left;
-  if (!base) return null;
-  const conflict = Symbol();
-  function pick(before, a, b) {
-    if (equivalent(a, b) || equivalent(before, b)) return a;
-    if (equivalent(before, a)) return b;
-    throw conflict;
-  }
-  function records(before, a, b) {
-    const maps = [before, a, b].map(list => new Map(list.map(item => [item.id, item])));
-    const keys = new Set(maps.flatMap(map => [...map.keys()]));
-    return [...keys].map(id => pick(...maps.map(map => map.get(id)))).filter(Boolean);
-  }
-  try {
-    const prefs = {};
-    for (const key of new Set([...Object.keys(base.prefs), ...Object.keys(left.prefs), ...Object.keys(right.prefs)])) {
-      const value = pick(base.prefs[key], left.prefs[key], right.prefs[key]);
-      if (value !== undefined) prefs[key] = value;
-    }
-    const merged = {
-      sessions: records(base.sessions, left.sessions, right.sessions),
-      reports: records(base.reports, left.reports, right.reports),
-      draft: pick(base.draft, left.draft, right.draft), prefs,
-    };
-    validate(merged);
-    return merged;
-  } catch (error) {
-    if (error === conflict || error.code === 'INVALID_JOURNAL') return null;
-    throw error;
-  }
 }
 
 export async function reconcileJournal({

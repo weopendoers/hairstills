@@ -4,9 +4,9 @@ import test from 'node:test';
 import { createCloud } from '../src/cloud.mjs';
 import { createJournalSync } from '../src/sync.mjs';
 import { checkpoint, initialCheckpoint } from '../src/journal-sync-state.mjs';
-import { reconcileJournal } from '../src/journal-sync-engine.mjs';
+import { mergeJournals, reconcileJournal } from '../src/journal-sync-engine.mjs';
 import { create, restore, unlock } from '../src/vault.mjs';
-import { emptyJournal, writer } from '../src/shared.mjs';
+import { archiveRetakes, emptyJournal, removeSession, writer } from '../src/shared.mjs';
 
 function memoryDatabase() {
   const databases = new Map();
@@ -786,3 +786,118 @@ test('a mismatched reservation or failed ID lookup keeps pending evidence and bl
     local.vault.close();
   }
 });
+
+function pairOfSessions() {
+  const base = emptyJournal();
+  const target = session('08', 'Fictional check-in');
+  target.photos.crown = { id: crypto.randomUUID(), blob: jpeg() };
+  base.sessions.push(target, session('09', 'Control check-in'));
+  return base;
+}
+
+test('different fields, readings and retakes on the same check-in merge in either order', () => {
+  const base = pairOfSessions();
+  const left = structuredClone(base);
+  const right = structuredClone(base);
+  const [a] = left.sessions, [b] = right.sessions;
+  a.notes = 'Changed offline';
+  b.events = [{ type: 'cut', note: 'Trim' }];
+  a.observations = [{ metric: '21', view: '', value: 0 }];
+  b.observations = [{ metric: '25', view: '', value: 2 }];
+  a.photos.crown = { id: crypto.randomUUID(), blob: jpeg() };
+  b.photos.front = { id: crypto.randomUUID(), blob: jpeg() };
+  for (const row of [a, b]) archiveRetakes(base.sessions[0], row);
+  const merged = mergeJournals(base, left, right);
+  assert.deepEqual(merged, mergeJournals(base, right, left));
+  const [row, control] = merged.sessions;
+  assert.equal(row.notes, a.notes);
+  assert.deepEqual(row.events, b.events);
+  assert.deepEqual(row.observations, [...a.observations, ...b.observations]);
+  assert.deepEqual(row.photos, { crown: a.photos.crown, front: b.photos.front });
+  assert.deepEqual(row.history.map(entry => entry.photo.id).sort(),
+    Object.values(base.sessions[0].photos).map(photo => photo.id).sort());
+  assert.deepEqual(control, base.sessions[1]);
+});
+
+test('delete twice converges and competing values, deleted evidence or changed context require review', () => {
+  const base = pairOfSessions();
+  const [original, control] = base.sessions;
+  const deleted = structuredClone(base);
+  removeSession(deleted, original.id);
+  const other = structuredClone(deleted);
+  other.sessions[0].notes = 'Keep this note';
+  for (const [left, right] of [[deleted, other], [other, deleted]]) {
+    assert.deepEqual(mergeJournals(base, left, right).sessions, [{ ...control, notes: 'Keep this note' }]);
+  }
+
+  function edited(change) {
+    const copy = structuredClone(base);
+    change(copy.sessions[0], copy);
+    return copy;
+  }
+  function conflict(a, b) {
+    assert.equal(mergeJournals(base, a, b), null);
+    assert.equal(mergeJournals(base, b, a), null);
+  }
+  const note = edited(row => { row.notes = 'Morning'; });
+  const retake = () => edited(row => {
+    row.photos.front = { id: crypto.randomUUID(), blob: jpeg() };
+    archiveRetakes(original, row);
+  });
+  const remove = edited(row => { delete row.photos.front; });
+  const reading = value => edited(row => { row.observations = [{ metric: '07', view: 'front', value }]; });
+  const report = edited((row, journal) => {
+    journal.reports.push({ id: crypto.randomUUID(), created: 1, sessionIds: [row.id],
+      photoIds: [row.photos.front.id], text: 'Fictional report' });
+  });
+  const changedCondition = edited(row => { row.condition = 'wet'; });
+  conflict(deleted, note);
+  conflict(note, edited(row => { row.notes = 'Evening'; }));
+  conflict(reading(0), reading(1));
+  conflict(retake(), retake());
+  conflict(remove, retake());
+  conflict(remove, reading(1));
+  conflict(retake(), reading(0));
+  conflict(retake(), changedCondition);
+  conflict(remove, report);
+  conflict(changedCondition, report);
+  conflict(deleted, edited((row, journal) => { journal.prefs.baseline = row.id; }));
+  assert.deepEqual(mergeJournals(base, report, retake()).reports, report.reports);
+});
+
+for (const chosenFirst of [true, false]) {
+  test('same-field conflict keeps both versions and converges when the chosen edit synced ' +
+      (chosenFirst ? 'first' : 'last'), async () => {
+    const cloud = simulatedDrive();
+    const db = globalThis.indexedDB = memoryDatabase();
+    const a = await device(await create(password, pairOfSessions()), db, cloud, null);
+    await a.sync();
+    const [base] = await cloud.api().listJournals();
+    const db2 = globalThis.indexedDB = memoryDatabase();
+    const b = await device(await restore(await cloud.api().downloadJournal(base), password), db2, cloud, base.id);
+    await a.store.update(next => { next.sessions[0].notes = 'Morning'; });
+    await b.store.update(next => { next.sessions[0].notes = 'Evening'; });
+    const [first, second] = chosenFirst ? [a, b] : [b, a];
+    await first.sync();
+    const result = await second.sync();
+    assert.equal(result.kind, 'conflict');
+    const versions = new Map();
+    for (const { file } of result.choices) {
+      const journal = await b.vault.readBackup(await cloud.api().downloadJournal(file));
+      versions.set(journal.sessions[0].notes, file.id);
+    }
+    assert.deepEqual([...versions.keys()].sort(), ['Evening', 'Morning']);
+    await second.sync({ id: versions.get('Morning'), parents: result.parents, revision: result.revision });
+    for (const local of [first, second]) {
+      assert.equal((await local.sync()).kind, 'synced');
+      assert.equal(local.store.get().sessions[0].notes, 'Morning');
+      local.vault.close();
+    }
+    globalThis.indexedDB = db2;
+    const reopened = await device(await unlock(password), db2, cloud);
+    assert.equal((await reopened.sync()).kind, 'synced');
+    assert.equal(reopened.store.get().sessions[0].notes, 'Morning');
+    assert.equal(cloud.puts.length, 4);
+    reopened.vault.close();
+  });
+}
