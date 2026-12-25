@@ -4,29 +4,26 @@
 
 ## One visit, one session
 
-1. Start a session or import older photos. Confirm the local date for imports. Allow multiple sessions on the same day. Select a template, then reuse the last choice.
+1. Start a session or import older photos. Confirm the local date for imports. Allow multiple sessions on the same day. Choose the angles once, then reuse the last choice.
 2. Take a photo, retry just that angle or skip it. Save each successful shot to a resumable draft. One image is enough. The session can also hold optional notes and self-reports.
 3. Review the set. Keep original frames intact and mark the preferred photo per view. Show exactly what has been saved locally and what has been backed up.
 4. Open the previous matching session or choose another baseline. End here or inspect the selection for optional analysis.
 
-### Capture templates
+### Photo angles
 
-| Template | Views | Count |
-| --- | --- | ---: |
-| Quick | Front, top, crown | 3 |
-| Standard, default | Quick plus back | 4 |
-| Full | Standard plus left and right temple, left and right side, center part | 9 |
-| Custom | Add, rename, reorder and remove any views, including scalp or hair-end close-ups | User choice |
+The user picks the areas they want to follow from one list and the app remembers the choice. Each of the 11 standard angles has a plain description. The list starts with four views: front, top, crown and back. Custom angles can be added, renamed and reordered.
+
+One list replaced the Quick, Standard and Full templates, a separate editor and a list of 26 tracking goals. People think of an area, such as the crown and hairline. Presets named by size and technical goals both had to be translated back into angles.
 
 Front shows the hairline with hair gently held clear. Top looks straight down. Crown looks down from behind at the whorl. Back faces the rear of the head level with the occiput. A center part requires deliberately repeating the same part. A natural top view cannot stand in for it. A temple shows the frontal corner, a side shows the profile. Use the subject's anatomical left and right regardless of selfie mirroring.
 
-The four-view default is a product hypothesis. Test whether users can reproduce the back and crown without help. Offer a one-tap shortcut for just the hairline (front and both temples) or coverage (top, crown and part). Custom angles have stable IDs independent of labels. Editing a template must preserve older sessions.
+The four-view default is a product hypothesis. Test whether users can reproduce the back and crown without help. Custom angles have stable IDs independent of labels. Changing the selected angles must preserve older sessions.
 
 ### Repeatability
 
 Capture uses an instant shutter with an import fallback. Each built-in angle includes a placement diagram, and the current placement diagram stays available under **Guide** as the camera advances. The camera offers framing guides and an adjustable overlay from the previous matching check-in, pinned baseline or photo being replaced. The overlay starts off for each angle and retake. Raise the opacity to show it. A single import stays on its preview. The camera and reviewed batches advance to the next unfilled angle. Review or undo the last shot, or select any angle to retake it. Local checks can suggest better light, a focus check or a check of an unusually narrow frame. Check the target area against the guide. You can save any usable frame.
 
-AI Guided Capture matches selected tracking goals to the standard angles in the observation catalog. It suggests a template on the device without sending photos or making an AI request. A retake keeps the previous saved photo with its original date, condition and linked reports. Replacing or removing a photo clears its manual photo observations when you save. Undo restores both the photo and its observations before saving. Removing a photo or changing the recorded date or condition can remove affected reports. Capture a new check-in for a historical retake so both dates stay visible.
+A retake keeps the previous saved photo with its original date, condition and linked reports. Replacing or removing a photo clears its manual photo observations when you save. Undo restores both the photo and its observations before saving. Removing a photo or changing the recorded date or condition can remove affected reports. Capture a new check-in for a historical retake so both dates stay visible.
 
 Prefer dry hair, similar time since washing, the same light, lens, distance, head tilt, part and styling. Reuse optional context with explicit confirmation of variable conditions. Record dry/damp/wet, wash interval, light, product, part and recent cut. A changed haircut or wet hair can expose more scalp. Flag differences before interpretation. Offer an optional monthly reminder, quick weekly notes and 3, 6 and 12 month comparisons. These are usability defaults, with no medical schedule implied.
 

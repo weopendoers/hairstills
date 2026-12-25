@@ -12,16 +12,20 @@
   display: flex;
   align-items: center;
   min-height: 44px;
-  padding-right: 50px;
+  padding-right: 160px;
 }
 
 .capture-angles > summary {
   position: absolute;
   top: 0;
   right: 0;
-  width: 44px;
+  gap: 7px;
+  padding-inline: 12px;
   color: var(--green);
-  justify-content: center;
+  font-size: .94rem;
+  font-weight: 570;
+  background: var(--white);
+  border: 1px solid var(--line);
   border-radius: 12px;
 }
 .capture-angles > summary::after { display: none; }
@@ -35,8 +39,8 @@
   border: 1px solid var(--line);
   border-radius: 16px;
 }
-.capture-angles .hm-heading { justify-content: space-between; }
 .capture-details {
+  scroll-margin-top: 12px;
   margin-top: 18px;
   border-top: 1px solid var(--line);
 }
@@ -48,10 +52,10 @@
 .capture-details > .stack { gap: 12px; padding: 6px 0 12px; }
 .capture-details .capture-optional { margin-top: -4px; }
 .capture-first-hint { text-align: center; margin-top: 10px; }
-.capture-shot > h2 { font-size: 1.05rem; }
 
-.capture-layout :is(button, input, select, textarea, summary, h2) {
-  scroll-margin-bottom: 9rem;
+.capture-layout :is(button, input, select, textarea, summary),
+.capture-choices .capture-status {
+  scroll-margin-bottom: 14rem;
   overflow-wrap: anywhere;
 }
 
@@ -82,8 +86,6 @@
 
 .capture-template-editor > summary,
 .capture-quality > summary,
-.capture-discard > summary,
-.capture-guided > summary,
 .capture-optional > summary {
   color: var(--green);
   font-weight: 550;
@@ -91,12 +93,10 @@
 }
 
 .capture-quality,
-.capture-guided,
 .capture-optional {
   border-top: 1px solid var(--line);
 }
 
-.capture-guided-fields,
 .capture-optional-fields,
 .capture-event-list {
   display: grid;
@@ -104,34 +104,50 @@
   margin-block: 4px 12px;
 }
 
-.capture-goal-list {
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  max-height: 18rem;
-  margin: 0;
-  overflow: auto;
-  min-inline-size: 0;
-  padding: 4px 9px 8px;
-}
+.capture-discard-confirmation > p { flex: 1 1 100%; }
+/* A second tap on Discard must land on Keep. */
+.capture-discard-confirmation > button:first-of-type { min-width: 10.5rem; }
 
-.capture-goal-list > legend {
-  padding-inline: 5px;
-  font-weight: 550;
-}
-
-.capture-goal-list > label {
+.capture-choices {
   display: grid;
-  grid-template-columns: 1.5rem minmax(0, 1fr);
+  gap: 10px;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.capture-choices > legend {
+  padding: 0;
+  margin-bottom: 4px;
+  font-weight: 650;
+}
+
+.capture-choice-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr));
+  gap: 6px;
+}
+
+@media (min-width: 640px) {
+  .capture-choice-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+.capture-choice {
+  display: grid;
+  grid-template-columns: 1.2rem minmax(0, 1fr);
   align-items: center;
-  gap: 5px;
-  min-height: 44px;
+  gap: 9px;
+  min-height: 56px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
   cursor: pointer;
 }
-
-.capture-goal-list input {
-  width: 1rem;
-  height: 1rem;
-}
+.capture-choice:has(:checked) { background: var(--mint); border-color: var(--green); }
+.capture-choice input { width: 1.2rem; height: 1.2rem; margin: 0; }
+.capture-choice > span > span { display: block; font-weight: 550; overflow-wrap: anywhere; }
+.capture-choice small { display: block; color: var(--muted); line-height: 1.25; }
 
 .capture-optional-fields {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
@@ -163,7 +179,6 @@
   display: grid;
   gap: 10px;
   margin-bottom: 8px;
-  border-bottom: 1px solid var(--line);
 }
 
 .capture-template-list,
@@ -174,6 +189,11 @@
 }
 
 .capture-template-list > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 10px;
   border-top: 1px solid var(--line);
   padding: 6px 0;
 }
@@ -211,7 +231,6 @@
   flex-wrap: wrap;
   align-content: start;
   gap: 6px;
-  max-height: 11rem;
   padding: 6px;
   margin: -6px;
   overflow-y: auto;
@@ -420,8 +439,6 @@
   position: sticky;
   z-index: 3;
   bottom: var(--capture-bottom, 0px);
-  max-height: 45vh;
-  overflow: auto;
   padding: 8px 0;
   background: var(--bg);
 }
@@ -430,6 +447,7 @@
   grid-template-columns: repeat(2,minmax(0,1fr));
   gap: 8px;
 }
+.capture-shot > .capture-actions:has(> .capture-library[hidden]) { grid-template-columns: minmax(0, 1fr); }
 .capture-shot:has(.capture-preview:not([hidden])) > .capture-actions button {
   padding: 6px;
   font-size: .92rem;
@@ -453,10 +471,25 @@
   }
 }
 
+.capture-discard { margin-top: 12px; }
+/* An action that asks first. It should not look like another section. */
+.capture-discard > summary {
+  width: fit-content;
+  padding: 9px 15px;
+  color: #982d1c;
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font-size: .94rem;
+  font-weight: 570;
+}
+.capture-discard > summary::after { display: none; }
+
 .capture-discard-confirmation {
-  display: grid;
-  gap: 6px;
-  justify-items: start;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 8px;
 }
 
 .capture-import {
@@ -592,6 +625,7 @@
   font-weight: 680;
 }
 .capture-angle-slot button:focus-visible { outline-offset: -3px; }
+.capture-angle-slot .capture-angle-filled { padding-inline: 8px; }
 .capture-angle-slot .capture-angle-filled::before {
   order: 1;
   width: 5px;
@@ -606,11 +640,10 @@
 
 @media (max-width: 749px) {
   .capture-preview img {
-    height: clamp(145px, 100dvh - 500px - env(safe-area-inset-bottom), 420px);
+    height: clamp(145px, 100dvh - 545px - env(safe-area-inset-bottom), 420px);
   }
   .capture-shot.panel:has(.capture-preview:not([hidden])) { gap: 8px; }
   .capture-instruction .capture-diagram { max-width: 220px; }
-  .capture-angle-slot .capture-angle-list { max-height: 8.4rem; }
 }
 @media (max-width: 350px) {
   .capture-angle-slot button { font-size: .83rem; }
@@ -836,6 +869,7 @@ html:has(.capture-viewfinder[open]) { overflow: hidden; }
   height: 26px;
 }
 .capture-camera .camera-shutter {
+  grid-column: 2;
   width: 74px;
   height: 74px;
   border-radius: 50%;
