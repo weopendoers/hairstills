@@ -39,7 +39,7 @@ test('a new journal explains and checks the password while it is typed', async (
   await expect(page.getByText(/easy to guess/)).toBeVisible();
   await field(page, 'Password').fill('');
   await field(page, 'Password').pressSequentially('river table lamp');
-  await expect(page.getByText('Good length.')).toBeVisible();
+  await expect(page.getByText('Long enough.')).toBeVisible();
   await press(page, 'Show password');
   await expect(page.getByText('river table lamp')).toBeVisible();
   await expect(field(page, 'Password')).toHaveAttribute('type', 'password');
@@ -155,7 +155,7 @@ test('a lock during a password change explains that the earlier password still w
   await openChange(page, password);
   await press(page, 'Suggest a password');
   await page.clock.runFor(6 * 60_000);
-  await expect(page.locator('#unlock-info')).toContainText('Your password was not changed. Use the one you had before.');
+  await expect(page.locator('#unlock-info')).toContainText('You didn’t finish changing your password. Keep using your current one.');
   await field(page, 'Password').pressSequentially(password);
   await press(page, 'Show password');
   await expect(page.locator('#password-visible')).toHaveText(password);
@@ -164,7 +164,125 @@ test('a lock during a password change explains that the earlier password still w
   await page.getByRole('button', { name: 'Unlock' }).click();
   await expect(page).toHaveTitle('Hair Stills · Overview');
   await lock(page);
-  await expect(page.locator('#unlock-info')).not.toContainText('not changed');
+  await expect(page.locator('#unlock-info')).not.toContainText('finish changing');
+});
+
+// Hold the journal lock before or after the real change, as slow Drive work would.
+const holdChange = (page, after) => page.evaluate(after => {
+  const locks = navigator.locks;
+  const request = locks.request.bind(locks);
+  const released = new Promise(done => { window.releaseChange = done; });
+  locks.request = async (name, options, work) => {
+    if (!String(name).startsWith('hair-stills-journal-')) return request(name, options, work);
+    if (!after) await released;
+    const result = await request(name, options, work);
+    if (after) {
+      window.changeSaved = true;
+      await released;
+    }
+    return result;
+  };
+}, after);
+
+const longer = 'copper lantern drifting';
+
+async function submitChange(page) {
+  await openChange(page, password);
+  await field(page, 'New journal password').fill(longer);
+  await press(page, 'Show password');
+  await expect(page.locator('#new-password-visible')).toHaveText(longer);
+  await field(page, 'Confirm new password').fill(longer);
+  await press(page, 'Save new password');
+  await expect(page.locator('#new-password-visible')).toBeHidden();
+}
+
+const dialogText = page => page.getByRole('dialog').locator('#msg-body');
+
+test('password errors appear beside their field and go when starting again', async ({ page }, info) => {
+  await createJournal(page);
+  await openChange(page, password);
+  await press(page, 'Suggest a password');
+  const value = await page.locator('#new-password-visible').textContent();
+  await press(page, 'I’ve saved it');
+  await field(page, 'Confirm new password').fill(value.replaceAll('-', ' '));
+  await page.keyboard.press('Enter');
+  const error = page.getByText('That isn’t the suggested password.');
+  await expect(error).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: info.outputPath('beside.png') });
+  await press(page, 'Show it again');
+  await expect(error).toBeHidden();
+  await press(page, 'Choose my own');
+  await field(page, 'New journal password').fill(password);
+  await field(page, 'Confirm new password').fill(password);
+  await press(page, 'Save new password');
+  await expect(page.getByText('This is the same as the current password')).toBeInViewport({ ratio: 1 });
+  await field(page, 'Current journal password').fill('not the current one');
+  await field(page, 'New journal password').fill(longer);
+  await field(page, 'Confirm new password').fill(longer);
+  await press(page, 'Save new password');
+  await expect(page.getByText('That isn’t your current password.')).toBeInViewport({ ratio: 1 });
+  await expect(field(page, 'Current journal password')).toBeFocused();
+  await field(page, 'Current journal password').fill(password);
+  await press(page, 'Save new password');
+  await expect(page.getByText(/^Password updated/)).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: info.outputPath('changed.png') });
+  await press(page, 'Open Backups & export');
+  await expect(page.getByRole('heading', { name: 'Backups & export', exact: true })).toBeVisible();
+});
+
+test('leaving a password change halfway says nothing changed', async ({ page }) => {
+  await createJournal(page);
+  await openChange(page, password);
+  await press(page, 'Suggest a password');
+  await press(page, 'Close settings');
+  await expect(dialogText(page)).toContainText('Keep using your current one.');
+  await page.keyboard.press('Escape');
+  await lock(page);
+  await expect(page.locator('#unlock-info')).not.toContainText('finish changing');
+  await unlock(page, 'wrong password');
+  await expect(page.locator('#problem')).toBeVisible();
+  await field(page, 'Password').fill(password);
+  await expect(page.locator('#problem')).toBeHidden();
+});
+
+for (const after of [false, true]) {
+  test(`leaving Settings ${after ? 'after' : 'before'} a change is saved says which password works`, async ({ page }) => {
+    await createJournal(page);
+    await holdChange(page, after);
+    await submitChange(page);
+    if (after) await page.waitForFunction(() => window.changeSaved);
+    await press(page, 'Close settings');
+    await page.evaluate(() => window.releaseChange());
+    await expect(dialogText(page)).toContainText(after ? 'Use your new password from now on.' : 'Keep using your current password.');
+    await page.keyboard.press('Escape');
+    await lock(page);
+    await unlock(page, after ? longer : password);
+    await expect(page).toHaveTitle('Hair Stills · Overview');
+  });
+}
+
+test('locking while a change is being saved says to try the new password first', async ({ page }) => {
+  await createJournal(page);
+  await holdChange(page, true);
+  await submitChange(page);
+  await page.waitForFunction(() => window.changeSaved);
+  await press(page, 'Close settings');
+  await lock(page);
+  await expect(page.locator('#unlock-info')).toContainText('Try it first, then the one before it.');
+  await unlock(page, longer);
+  await expect(page).toHaveTitle('Hair Stills · Overview');
+});
+
+test('a password change in another tab is not reported as unchanged', async ({ page, context }) => {
+  await createJournal(page);
+  const other = await context.newPage();
+  await other.goto('./');
+  await unlock(other, password);
+  await openChange(other, password);
+  await submitChange(page);
+  await expect(page.getByText(/^Password updated/)).toBeVisible();
+  await expect(other.getByText('If you changed the password there, use the new one.')).toBeVisible();
+  await expect(other.getByText(/was not changed/)).toBeHidden();
 });
 
 test('a backup and journal with an earlier 6-character password still open and can move to a longer one', async ({ page }, info) => {

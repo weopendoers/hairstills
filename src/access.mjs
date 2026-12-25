@@ -1,4 +1,5 @@
 import { newPasswordFields } from './new-password-fields.mjs'
+import { placeProblem } from './password-reveal.mjs'
 
 // One setup form for browser-only and Drive journals. The host owns the
 // lifetime and performs the storage operation only after explicit submission.
@@ -17,6 +18,7 @@ export function mountPassword(container, { signal, onReady, action = 'Create jou
   submit.type = 'submit'
   const fields = newPasswordFields(container.ownerDocument ?? document, {
     id: 'password', title: copy ? 'Password for this copy' : 'Password', repeatId: 'repeat', repeatTitle: 'Confirm password', submit,
+    restarted: () => { status.hidden = true },
   })
   const status = element('p', '', 'problem')
   status.setAttribute('role', 'alert')
@@ -38,7 +40,7 @@ export function mountPassword(container, { signal, onReady, action = 'Create jou
   function problem(message, field) {
     status.textContent = message
     status.hidden = false
-    field.focus?.()
+    placeProblem(status, field)
   }
   signal?.addEventListener('abort', cleanup, { once: true })
   form.oninput = () => { status.hidden = true }

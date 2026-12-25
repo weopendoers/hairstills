@@ -20,6 +20,14 @@ function element(tag) {
     replaceChildren(...nodes) { this.children = []; this.append(...nodes) },
     setAttribute(name, value) { this[name] = value },
     focus() { this.focused = true },
+    contains(node) { return walk(this).includes(node) },
+    closest() { return this.parent },
+    after(node) {
+      node.remove()
+      node.parent = this.parent
+      this.parent.children.splice(this.parent.children.indexOf(this) + 1, 0, node)
+    },
+    scrollIntoView() { this.scrolled = true },
   }
 }
 
@@ -48,7 +56,7 @@ test('new passwords need 15 characters and reject only obvious choices', () => {
     ['correct horse '.repeat(20), /256 characters or fewer/], ['river table candle \ud800', /can’t be used/],
     ...[' '.repeat(20), 'a'.repeat(20), 'abcabcabcabcabcabc', '123456789012345', '987654321098765', 'qwertyuiopasdfghjkl',
       'Password12345678', 'P@ssw0rd!!!!!!!!', 'passwordpassword', 'iloveyou1234567', 'HairStills123456', 'letmeinletmeinletmein',
-      'Summer2024Summer2024', '19850612 19850612', 'пароль пароль пароль', '1q2w3e4r5t6y7u8i', 'qazwsxedcrfvtgb', '147258369147258369',
+      'Summer2024Summer2024', 'biscuit biscuit1', 'Mittens20192019!', 'fluffy7 fluffy7 x', '19850612 19850612', 'пароль пароль пароль', '1q2w3e4r5t6y7u8i', 'qazwsxedcrfvtgb', '147258369147258369',
     ].map(weak => [weak, /easy to guess/]),
   ]) assert.match(newPasswordProblem(value), message, value)
   for (const value of ['river table lamp', 'my dog hates the vacuum', 'xkqzvbtmwpdhrgn', '  spaces count too ', 'mañana café azul',
@@ -116,7 +124,7 @@ test('typing over a suggestion returns to a chosen password with live feedback',
   ui.type(ui.first, 'passwordpassword')
   assert.match(guide.textContent, /easy to guess/)
   ui.type(ui.first, 'river table candle')
-  assert.equal(guide.textContent, 'Good length.')
+  assert.equal(guide.textContent, 'Long enough.')
   ui.find('Show password').onclick()
   assert.equal(ui.byId('password-visible').textContent, 'river table candle')
   assert.equal(ui.first.type, 'password')
@@ -146,6 +154,16 @@ test('copying reports success or tells the person how to continue', async t => {
   clipboard.writeText = async () => { throw Error('denied') }
   await ui.find('Copy').onclick()
   assert.match(ui.byId('password-note').textContent, /Couldn’t copy/)
+  // A slow refusal must not copy a newer suggestion under the earlier click.
+  const refusal = Promise.withResolvers()
+  clipboard.writeText = () => refusal.promise
+  globalThis.document = { execCommand: () => assert.fail('The suggestion changed') }
+  t.after(() => delete globalThis.document)
+  const copying = ui.find('Copy').onclick()
+  ui.find('Suggest another').onclick()
+  refusal.reject(Error('denied'))
+  await copying
+  assert.equal(ui.byId('password-note').textContent, '')
 })
 
 test('password setup validates a chosen password and exact confirmation before one save', async () => {
@@ -418,10 +436,10 @@ test('adopting a Drive password needs a connection and a fresh local proof, incl
   assert.match(ui.status.textContent, /changed here.*Retry Drive sync/)
 })
 
-test('leaving during a password change says which password to use', async t => {
-  for (const [stage, expected] of [['closed', []], ['typed', [false]], ['saving', [true]]]) {
-    const notes = []
-    const ui = await editor(t, () => new Promise(() => {}), { interrupted: saving => notes.push(saving) })
+test('leaving an unsaved password change tells the host, which reports a save itself', async t => {
+  for (const [stage, expected] of [['closed', 0], ['typed', 1], ['saving', 0]]) {
+    let notes = 0
+    const ui = await editor(t, () => new Promise(() => {}), { interrupted: () => notes++ })
     if (stage !== 'closed') ui.change.onclick()
     const [current, next, repeat] = ui.fields
     if (stage !== 'closed') next.value = repeat.value = 'Example words saved elsewhere'
@@ -430,7 +448,7 @@ test('leaving during a password change says which password to use', async t => {
       void ui.send()
     }
     ui.controller.abort()
-    assert.deepEqual(notes, expected, stage)
+    assert.equal(notes, expected, stage)
     assert.ok(ui.empty())
   }
 })
@@ -473,6 +491,24 @@ test('renewed Drive access keeps a password in progress, and losing it says noth
   assert.match(ui.status.textContent, /not changed/)
 })
 
+test('a journal changed in another tab never vouches for the earlier password', async t => {
+  const ui = await editor(t, async () => { throw Object.assign(Error('Reopen the journal.'), { code: 'CONFLICT' }) })
+  ui.change.onclick()
+  for (const field of ui.fields) field.value = 'Example words saved elsewhere'
+  await ui.send()
+  assert.match(ui.status.textContent, /same as the current password/)
+  assert.ok(!ui.empty())
+  ui.fields[0].value = 'Example current'
+  await ui.send()
+  assert.match(ui.status.textContent, /Reopen the journal/)
+  ui.state.stale = true
+  ui.refresh()
+  assert.ok(ui.form.hidden && ui.change.hidden && ui.empty())
+  assert.match(ui.status.textContent, /changed the password there, use the new one/)
+  assert.doesNotMatch(ui.status.textContent, /not changed|current one/)
+  assert.match(ui.hint.textContent, /Reopen this journal/)
+})
+
 test('cancel, unexpected errors and leaving during verification clear fields and suppress late results', async t => {
   const waiting = Promise.withResolvers()
   let attempts = 0, signal
@@ -481,7 +517,10 @@ test('cancel, unexpected errors and leaving during verification clear fields and
     signal = options.signal
     return waiting.promise
   })
-  const fill = () => { for (const field of ui.fields) field.value = 'Fictional new value' }
+  const fill = () => {
+    for (const field of ui.fields) field.value = 'Fictional new value'
+    ui.fields[0].value = 'Fictional current'
+  }
   ui.change.onclick()
   fill()
   ui.cancel.onclick()

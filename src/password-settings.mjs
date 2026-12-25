@@ -1,5 +1,6 @@
 import { NEW_PASSWORD_MIN } from './new-password.mjs'
 import { newPasswordFields } from './new-password-fields.mjs'
+import { placeProblem } from './password-reveal.mjs'
 
 const safeErrors = new Set(['PASSWORD_CHANGE', 'AUTH', 'PASSWORD', 'DEVICE', 'DEVICE_CANCELED', 'CONFLICT'])
 
@@ -48,6 +49,7 @@ export function mountPasswordSettings(root, ctx, { signal, refreshDevice, setBus
   submit.type = 'submit'
   const next = newPasswordFields(root.ownerDocument, {
     id: 'new-password', title: 'New journal password', repeatId: 'confirm-new-password', repeatTitle: 'Confirm new password', submit,
+    restarted: () => tell(''),
   })
   const chosen = element('div', '', 'stack')
   chosen.append(...next.nodes)
@@ -56,11 +58,13 @@ export function mountPasswordSettings(root, ctx, { signal, refreshDevice, setBus
   const cancel = button('Cancel', () => {
     const opener = adoptDrive ? latest : change
     reset()
-    status.textContent = ''
+    tell('')
     opener.focus()
   })
   form.append(proof, current.label, chosen, drive.label, notice, submit, cancel)
-  root.append(title, hint, change, latest, reconnect, form, status)
+  const backup = button('Open Backups & export', () => ctx.go('settings', { section: 'backups' }))
+  backup.hidden = true
+  root.append(title, hint, change, latest, reconnect, form, status, backup)
   let enrolled = false, useDevice = false, adoptDrive = false, busy = false, scope, connection
   let recovering = !!ctx.options?.recoverPassword
 
@@ -83,9 +87,9 @@ export function mountPasswordSettings(root, ctx, { signal, refreshDevice, setBus
     const { enabled, paused, stale, result } = ctx.sync.read()
     const account = ctx.drive.connection
     const loading = result?.kind === 'loading'
-    const blocked = paused || stale || (!enabled && result?.kind === 'error') ||
+    const blocked = paused || (!enabled && result?.kind === 'error') ||
       (enabled && (!account || account.expires <= Date.now() || result?.kind === 'reconnect'))
-    const mode = loading ? 'loading' : blocked ? 'blocked' : enabled ? 'drive' : 'local'
+    const mode = stale ? 'stale' : loading ? 'loading' : blocked ? 'blocked' : enabled ? 'drive' : 'local'
     // Renewed access to the same account must not discard a password in progress.
     if (scope === mode && connection?.accountId === account?.accountId) {
       connection = account
@@ -95,9 +99,13 @@ export function mountPasswordSettings(root, ctx, { signal, refreshDevice, setBus
     scope = mode
     connection = account
     reset()
-    if (interrupted) status.textContent = 'Your password was not changed. Keep using the current one.'
-    hint.textContent = loading ? 'Checking sync settings…' :
-      blocked ? 'Reconnect the linked account and turn on journal sync before updating this password.' :
+    // Another tab can change the password itself, so never vouch for the old one.
+    if (interrupted) {
+      tell(stale ? 'This journal changed in another tab. If you changed the password there, use the new one.' :
+        'Your password was not changed. Keep using the current one.')
+    }
+    hint.textContent = stale ? 'Reopen this journal before changing its password.' :
+      loading ? 'Checking sync settings…' : blocked ? 'Reconnect the linked account and turn on journal sync before updating this password.' :
       enabled ? 'Sync all devices before changing your password. Already changed it elsewhere? Use the latest password from your Drive journal.' :
         'This changes the journal in this browser only.'
     if (canChange()) hint.textContent += ` New passwords need at least ${NEW_PASSWORD_MIN} characters. A shorter one you already use keeps working, but changing it protects your backups and Drive copies better.`
@@ -133,19 +141,26 @@ export function mountPasswordSettings(root, ctx, { signal, refreshDevice, setBus
     drive.label.hidden = drive.input.disabled = !adopt
     chosen.hidden = adopt
     next.disable(adopt)
-    status.textContent = ''
+    tell('')
     renderProof()
     if (useDevice) {
       root.scrollIntoView({ block: 'start' })
       next.password.focus()
     } else current.input.focus()
   }
-  function problem(message, field) {
-    status.className = 'problem'
+  function tell(message) {
+    // An error may have moved it into the form, which can be hidden by now.
+    if (form.contains(status)) form.after(status)
+    status.className = 'hs-setting-status'
     status.textContent = message
-    field?.focus()
+    backup.hidden = true
   }
-  form.oninput = () => { status.textContent = '' }
+  function problem(message, input) {
+    tell(message)
+    status.className = 'problem'
+    if (input) placeProblem(status, input)
+  }
+  form.oninput = () => tell('')
   form.onsubmit = async event => {
     event.preventDefault()
     if (busy || root.inert || signal.aborted || form.hidden) return
@@ -157,12 +172,15 @@ export function mountPasswordSettings(root, ctx, { signal, refreshDevice, setBus
     const wrong = adoptDrive ? null : next.check()
     if (wrong) return problem(wrong.message, wrong.input)
     const password = adoptDrive ? drive.input : next.password
+    if (!useDevice && !adoptDrive && password.value === current.input.value) {
+      return problem('This is the same as the current password you entered. Choose a different one.', password)
+    }
     let keep = false
     const finish = ctx.beginTask?.()
     busy = form.inert = submit.disabled = true
     setBusy(true)
-    status.className = 'hs-setting-status'
-    status.textContent = 'Verifying and updating your journal…'
+    next.disable(true)
+    tell('Verifying and updating your journal…')
     try {
       const work = ctx.changePassword({
         currentPassword: useDevice ? '' : current.input.value, useDevice, newPassword: password.value, adoptDrive, signal,
@@ -173,16 +191,17 @@ export function mountPasswordSettings(root, ctx, { signal, refreshDevice, setBus
       const result = await work
       if (signal.aborted) return
       reset()
-      status.textContent = (result.pending ? 'Password changed here. Retry Drive sync before switching devices.' :
+      tell((result.pending ? 'Password changed here. Retry Drive sync before switching devices.' :
         result.synced ? 'Password updated here and in Drive.' : 'Password updated in this browser.') +
-        ' Download a new encrypted backup.' + (result.deviceRemoved ? ' Set up Face ID or your passkey again.' : '')
+        ' Download a new encrypted backup.' + (result.deviceRemoved ? ' Set up Face ID or your passkey again.' : ''))
+      backup.hidden = !ctx.go
       if (result.deviceRemoved) refreshDevice()
       change.focus()
     } catch (error) {
       if (signal.aborted) return
       if (error?.code === 'AUTH' && !adoptDrive && !useDevice) {
         keep = true
-        return problem('That isn’t your current password. Your new password is still filled in.')
+        return
       }
       problem(safeErrors.has(error?.code) ? error.message : 'Couldn’t verify the change. Keep both passwords and check your journal before retrying.')
     } finally {
@@ -191,13 +210,15 @@ export function mountPasswordSettings(root, ctx, { signal, refreshDevice, setBus
       if (!signal.aborted) {
         busy = form.inert = submit.disabled = false
         setBusy(false)
+        if (!form.hidden) next.disable(adoptDrive)
         update()
-        if (keep) current.input.focus()
+        if (keep) problem('That isn’t your current password. Your new password is still filled in.', current.input)
       }
     }
   }
   signal.addEventListener('abort', () => {
-    if (!form.hidden && (busy || next.password.value || drive.input.value)) ctx.passwordInterrupted?.(busy)
+    // The host reports a change that was already being saved.
+    if (!form.hidden && !busy && (next.password.value || drive.input.value)) ctx.passwordInterrupted?.()
     clear()
     form.onsubmit = form.oninput = null
     root.remove()

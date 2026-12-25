@@ -56,7 +56,7 @@ const icons={
 const icon=name=>'<svg aria-hidden="true" class="hm-symbol" viewBox="0 0 24 24"><path d="'+icons[name]+'"/></svg>'
 const dateLabel=date=>new Date(date+'T12:00:00').toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'})
 let profile=previousProfile()
-let account,controller,cleanup,passwordNote='',existing=false,toastTimer,loginBusy=false
+let account,controller,cleanup,passwordNote='',savingPassword=false,existing=false,toastTimer,loginBusy=false
 const checkVisibility=backgroundLock(lock,()=>account&&!account.demo,Date.now,setTimeout,clearTimeout,()=>lockMinutes()*60000)
 const idle=idleLock(()=>{
   lock()
@@ -484,7 +484,13 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
   if(byId('repair-drive'))byId('repair-drive').onclick=()=>repair(true)
   if(byId('repair-local'))byId('repair-local').onclick=()=>repair(false)
   const reveal=byId('auth')&&bindReveal(byId('password'),byId('password-visible'),byId('show-password'))
-  if(reveal)byId('password').addEventListener('input',reveal.render)
+  if(reveal){
+    byId('password').addEventListener('input',()=>{
+      reveal.render()
+      byId('problem').hidden=true
+    })
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)reveal.hide()},{signal:viewSignal})
+  }
   if(byId('auth'))byId('auth').onsubmit=event=>{
     event.preventDefault()
     reveal.hide()
@@ -670,6 +676,7 @@ function enter(vault,journal,connection,resumeSync=false,next=null){
   })
 }
 function accessPanel(root,ctx){
+  const owner=account
   root.innerHTML='<div class="stack"><label>Lock when not in use for<select id="lock-delay">'+
     [1,5,15].map(n=>'<option value="'+n+'">'+n+' minute'+(n===1?'':'s')+'</option>').join('')+
     '</select></label><p class="hint">This counts whether the page is open on screen or in the background. It applies to all journals in this browser. Closing the page locks immediately.</p>'+
@@ -683,14 +690,24 @@ function accessPanel(root,ctx){
   }
   return mountDeviceSettings(root.querySelector('#device-panel'),{...ctx,
     // The page is about to go. The unlock screen explains which password to use.
-    passwordInterrupted(saving){
-      passwordNote=saving?'Your new password was still being saved. Try it first, then the one before it.':
-        'Your password was not changed. Use the one you had before.'
+    passwordInterrupted(){
+      passwordNote='You didn’t finish changing your password. Keep using your current one.'
+      // A lock shows the note. Otherwise the person only left this section.
+      if(account===owner)setTimeout(()=>{if(account===owner)message('Password not changed','<p>'+passwordNote+'</p>')})
     },
     async changePassword(options){
-      const result=await ctx.sync.changePassword(options)
-      changes?.postMessage('changed')
-      return result
+      // Settings may be closed by now. Which password works must still be clear.
+      const report=(title,text)=>{if(options.signal.aborted&&account===owner)message(title,'<p>'+text+'</p>')}
+      savingPassword=true
+      try{
+        const result=await ctx.sync.changePassword(options)
+        changes?.postMessage('changed')
+        report('Password changed','Use your new password from now on. Download a new encrypted backup in Settings.')
+        return result
+      }catch(error){
+        report('Password not changed','You left before the change was saved. Keep using your current password.')
+        throw error
+      }finally{savingPassword=false}
     },
   })
 }
@@ -715,7 +732,7 @@ function finishLogout(forgotten){
 }
 function lock(){
   if(!account)return
-  passwordNote=''
+  passwordNote=savingPassword?'Your new password was still being saved. Try it first, then the one before it.':''
   closeSession()
   gate()
   if(passwordNote)byId('unlock-info').textContent=passwordNote+' '+byId('unlock-info').textContent

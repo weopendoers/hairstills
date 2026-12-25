@@ -5,7 +5,8 @@ const GUIDE = `At least ${NEW_PASSWORD_MIN} characters. A few unrelated words wo
 
 // The two fields and the optional suggestion, shared by every form that sets a
 // password. The host places the nodes, owns submission and calls clear().
-export function newPasswordFields(document, { id, title, repeatId, repeatTitle, submit }) {
+// restarted() runs when a button starts another attempt, so old errors can go.
+export function newPasswordFields(document, { id, title, repeatId, repeatTitle, submit, restarted }) {
   function element(tag, text = '', style = '') {
     const node = document.createElement(tag)
     node.textContent = text
@@ -46,7 +47,7 @@ export function newPasswordFields(document, { id, title, repeatId, repeatTitle, 
   visible.setAttribute('style', revealStyle)
   const suggest = button('Suggest a password', () => {
     next.input.value = suggested = generatePassword()
-    show('new')
+    step('new')
     visible.focus()
   })
   const reveal = button('', () => {
@@ -57,6 +58,7 @@ export function newPasswordFields(document, { id, title, repeatId, repeatTitle, 
     const value = next.input.value
     let copied = true
     try { await navigator.clipboard.writeText(value) } catch {
+      if (next.input.value !== value || stage !== 'new') return
       // Some browsers refuse the clipboard API. Leave the text selected either way.
       document.getSelection?.()?.selectAllChildren(visible)
       copied = document.execCommand?.('copy') === true
@@ -65,16 +67,16 @@ export function newPasswordFields(document, { id, title, repeatId, repeatTitle, 
     note.textContent = copied ? 'Copied. Now paste it somewhere safe.' : 'Couldn’t copy. Select the password above or write it down.'
   })
   const saved = button('I’ve saved it', () => {
-    show('saved')
+    step('saved')
     repeat.input.focus()
   }, 'primary')
   const again = button('Show it again', () => {
-    show('new')
+    step('new')
     visible.focus()
   })
   const own = button('Choose my own', () => {
     next.input.value = ''
-    show('own')
+    step('own')
     next.input.focus()
   }, 'quiet')
   const tools = element('div', '', 'row')
@@ -117,7 +119,7 @@ export function newPasswordFields(document, { id, title, repeatId, repeatTitle, 
     const length = [...value].length
     guide.textContent = fresh ? 'Save it now, including the dashes, in a password manager or on paper you keep safe. You’ll enter it once from there to check.' :
       !typed ? 'Your suggested password is hidden.' : !value ? GUIDE :
-      length < NEW_PASSWORD_MIN ? `${length} of ${NEW_PASSWORD_MIN} characters` : problem || 'Good length.'
+      length < NEW_PASSWORD_MIN ? `${length} of ${NEW_PASSWORD_MIN} characters` : problem || 'Long enough.'
   }
   function show(value) {
     stage = value
@@ -126,9 +128,14 @@ export function newPasswordFields(document, { id, title, repeatId, repeatTitle, 
     note.textContent = value === 'saved' ? 'Enter the password from where you saved it. This checks that you can open your journal later.' : ''
     render()
   }
+  function step(value) {
+    show(value)
+    restarted?.()
+  }
   function compare() {
     const [value, typed] = [next.input.value, repeat.input.value]
-    note.textContent = !typed || typed.length < value.length ? '' : typed === value ? 'Passwords match.' : 'Passwords don’t match yet.'
+    note.textContent = !typed || typed.length < value.length ? '' : typed === value ?
+      (stage === 'own' && newPasswordProblem(value) ? '' : 'Passwords match.') : 'Passwords don’t match yet.'
   }
   next.input.oninput = () => {
     // Editing a suggestion makes it the person's own password. A password
