@@ -22,13 +22,13 @@ JSON uses the format identifier `hair-stills-records-v1` with an `includesText` 
 | observation | A manual entry. Join on `sessionId`. An empty `view` means the whole check-in. Measured length uses centimeters. Other values are zero-based label indices. Category indices have no rank. |
 | event | Join on `sessionId`. The event code describes a cut, color change, routine change or other event. |
 | report | `reportId` identifies the saved review. Follow `sessionIds` and `photoIds` to the selected evidence. Older reports may omit model or finding data. |
-| finding | Join on `reportId`. Follow `photoIds` in order to the exact current or earlier photos. A pair uses a change scale. A null assessment has the label “Could not assess”. Zero remains a valid value. Check comparability, uncertainty and issues before using the result. |
+| finding | Join on `reportId`. Follow `photoIds` in order to the exact current or earlier photos. For paired photos, read the change label together with `direction`, the property compared in the later photo relative to the earlier one. For hairline symmetry, “More” means a larger difference between the two sides. A null assessment has the label “Could not assess”. Zero remains a valid value. Check comparability, uncertainty and issues before using the result. |
 
 For a length change, filter observations to metric `32` and the same view. Join sessions by ID and order by date, then creation instant. Subtract the earlier centimeter value from the later one. Leave missing measurements unknown. See [observation meanings](observations.md).
 
 ## Privacy and deletion
 
-**Privacy center** shows data destinations and the latest Settings receipts for this unlocked session. These receipts stay in memory and omit filenames, accounts and record content. Locking ends access to them. Verification counts describe the checked file. They can differ from your open journal.
+**Privacy center** shows data destinations and the latest Settings receipts for this unlocked session. These receipts stay in memory and omit filenames, accounts and record content. Locking ends access to them. A new verification replaces the previous result, including when the new file fails verification. Counts describe the checked file. They can differ from your open journal.
 
 Delete individual check-ins in Journal. To remove all saved reviews or all entries, review the scope in Privacy center and confirm or cancel. Deleting all entries also clears the draft, earlier photos, events, observations and pinned baseline. Access, custom angles and other preferences remain. A newer journal revision requires another review. Deletions can sync. Earlier Drive versions, exported files, backups and provider-held copies require separate attention. Follow the guidance in **Remove copies when leaving Hair Stills**.
 
@@ -37,5 +37,7 @@ Delete individual check-ins in Journal. To remove all saved reviews or all entri
 The shell imports `mountSettings(root, ctx)` from [settings.mjs](../src/settings.mjs) and links [settings.css](../src/settings.css) after the base styles. Call the returned synchronous cleanup on navigation. The normal [view context](integration.md) supplies journal access and navigation. Pass `vault`, `settled()`, `lock()`, `checkUpdate()`, `updateNow()`, `whatsNew()`, `getUpdates()` and `refreshUpdates()`. Include `settingsBusy(account?.vault)` in the update guard alongside pending saves. The shell retains ownership of update status and the update banner.
 
 Set `ctx.options.section` to `storage`, `backups`, `privacy`, `access`, `ai` or `updates` for direct entry. Personal sections accept optional mount callbacks `openBackupImport(root)`, `openPrivateData(root)`, `openAccess(root)` and `openAISettings(root)`. Each receives its own empty element and can return synchronous cleanup. Settings invokes cleanup when switching sections as well as when leaving. Optional `logOut()` and `switchAccount()` handle their own navigation guards like `lock()`. The sample skips all personal callbacks and storage operations.
+
+After a successful import, call `ctx.go('settings', { section: 'backups' })` to remount the section with the committed counts and a fresh download snapshot. Later changes still invalidate that snapshot.
 
 For integration checks, open each link on a phone and desktop. Verify focus return, resizing, text scaling, narrow controls, update status, unavailable Drive and offline use. Check that switching panels during preparation cancels download delivery. With synthetic data, compare a fresh restore to the verified file and confirm that only the reviewed deletion scope changes.

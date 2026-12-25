@@ -251,3 +251,59 @@ test('sync state separates connection, enabled sync and remote confirmation', as
   cleanup()
   assert.equal(listeners.size, 0)
 })
+
+test('the last verification replaces an earlier success across panels, including a failed check', async t => {
+  const vault = {
+    async readBackup(file) {
+      if (!file.size) throw new Error('private error')
+      return emptyJournal()
+    },
+  }
+  const { root, find, link } = page(t, { section: 'backups', vault })
+  async function choose(parts) {
+    const picker = find(item => item.type === 'file')
+    picker.files = [new File(parts, 'private-name.enc')]
+    await picker.onchange()
+  }
+  await choose(['first'])
+  assert.match(plain(root), /File verified/)
+  await choose([])
+  for (const name of ['Privacy center', 'Backups & export']) {
+    link(name).click()
+    assert.match(plain(root), /Could not verify/)
+    assert.doesNotMatch(plain(root), /File verified|File checked this session|private error|private-name/)
+  }
+  await choose(['retry'])
+  link('Privacy center').click()
+  assert.match(plain(root), /File verified/)
+  assert.doesNotMatch(plain(root), /Could not verify|Verification failed/)
+})
+
+test('returning to Backups after import refreshes the inventory and reviewed download snapshot', async t => {
+  const store = writer(null, emptyJournal(), () => true)
+  const vault = { backup: async () => new Blob(['synthetic backup']) }
+  const { ctx, root, byId, button, cleanup } = page(t, { section: 'backups', vault, ...store })
+  let close = cleanup
+  ctx.go = (route, options) => {
+    assert.equal(route, 'settings')
+    close()
+    close = mountSettings(root, { ...ctx, options })
+  }
+  t.after(() => close())
+  assert.match(plain(root), /0 check-ins/)
+  await ctx.update(next => {
+    next.sessions.push({
+      id: crypto.randomUUID(), date: '2025-03-09', created: 1, condition: 'dry', notes: '',
+      photos: { front: { id: crypto.randomUUID(), blob: new Blob(['photo'], { type: 'image/jpeg' }) } },
+    })
+  })
+  ctx.go('settings', { section: 'backups' })
+  assert.match(plain(root), /1 check-in · 1 photo/)
+  await byId('download').click()
+  await button('Download JSON').click()
+  assert.equal(document.downloads.length, 2)
+  await ctx.update(next => { next.sessions[0].notes = 'Later edit' })
+  await byId('download').click()
+  assert.match(plain(root), /journal changed/i)
+  assert.equal(document.downloads.length, 2)
+})

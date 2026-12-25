@@ -1,5 +1,6 @@
 import { VIEWS, labels, sorted } from './shared.mjs'
 import { METRIC_BY_ID } from './metrics.mjs'
+import { directionFor } from './ai-observations.mjs'
 
 // Keep an allowlist. The vault and the sync system can gain fields without
 // automatically extending the scope of a readable download.
@@ -14,6 +15,8 @@ function* records(journal, includeText) {
       ...angle(view), metric, topic: definition.name, value,
       unit: scale.kind === 'length' ? 'cm' : scale.kind,
       label: value === null ? 'Could not assess' : scale.labels[value] ?? '',
+      // The topic and the compared property can point in opposite directions.
+      ...(paired && definition.source === 'photo' ? { direction: directionFor(metric) } : {}),
     }
   }
   for (const session of sorted(journal)) {
@@ -48,7 +51,7 @@ function* records(journal, includeText) {
 
 const columns = [
   'type', 'sessionId', 'date', 'condition', 'createdMs', 'view', 'angle', 'photoId', 'preview',
-  'metric', 'topic', 'value', 'unit', 'label', 'event', 'reportId', 'model', 'sessionIds', 'photoIds',
+  'metric', 'topic', 'value', 'unit', 'label', 'direction', 'event', 'reportId', 'model', 'sessionIds', 'photoIds',
   'comparability', 'uncertainty', 'issues', 'clarifiedCondition', 'text',
 ]
 

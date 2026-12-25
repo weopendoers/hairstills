@@ -155,3 +155,39 @@ test('deletion rechecks the reviewed version inside the writer, preserves settin
   assert.equal(store.get().prefs.baseline, null)
   assert.deepEqual(store.get().prefs.custom, journal.prefs.custom)
 })
+
+test('paired exports identify what changed even when a topic name suggests the opposite', async () => {
+  const journal = fixture()
+  const report = journal.reports[0]
+  const directions = [
+    ['07', 'setback of the visible frontal edge'],
+    ['09', 'difference between the two sides'],
+    ['15', 'lightness of the visible color'],
+  ]
+  report.photoIds = journal.sessions.map(session => session.photos.front.id)
+  report.findings = directions.map(([metric]) => ({
+    metric, view: 'front', photoIds: report.photoIds, value: 4, uncertainty: 'low',
+    comparability: 'matched', issues: [],
+  }))
+  report.findings.push({
+    metric: '09', view: 'front', photoIds: [report.photoIds[0]], value: 0, uncertainty: 'low',
+    comparability: 'single', issues: [],
+  })
+  validate(journal)
+  const { records } = JSON.parse(await readableFile(journal, 'json').text())
+  const findings = records.filter(row => row.type === 'finding')
+  const [header, ...lines] = (await readableFile(journal, 'csv').text()).trimEnd().split('\r\n')
+  const columns = header.split(',')
+  // These fixture findings have no quoted punctuation or embedded line breaks.
+  const csv = lines.filter(line => line.startsWith('"finding",')).map(line => line.slice(1, -1).split('","'))
+  for (const [index, [metric, direction]] of directions.entries()) {
+    assert.equal(findings[index].metric, metric)
+    assert.equal(findings[index].label, 'More')
+    assert.equal(findings[index].direction, direction)
+    assert.equal(csv[index][columns.indexOf('metric')], metric)
+    assert.equal(csv[index][columns.indexOf('direction')], direction)
+  }
+  assert.equal(findings.at(-1).direction, undefined)
+  assert.equal(csv.at(-1)[columns.indexOf('direction')], '')
+  assert.ok(records.filter(row => row.type === 'observation').every(row => !('direction' in row)))
+})

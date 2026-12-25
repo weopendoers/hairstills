@@ -51,11 +51,12 @@ const receipts = new WeakMap()
 const working = new WeakSet()
 export const settingsBusy = vault => working.has(vault)
 
-function receipt(vault, kind, text) {
+function receipt(vault, kind, text, ok = true) {
   const log = receipts.get(vault) ?? new Map()
-  log.set(kind, new Date().toLocaleString() + ' · ' + text)
+  const message = new Date().toLocaleString() + ' · ' + text
+  log.set(kind, { message, ok })
   receipts.set(vault, log)
-  return log.get(kind)
+  return message
 }
 
 function storageDetails(root, ctx, show, signal) {
@@ -148,9 +149,9 @@ function backupDetails(root, ctx, signal, summaries) {
   const snapshot = ctx.get(), counts = inventory(snapshot)
   const progress = status('backup-status'), verified = status(), readable = status()
   const previous = receipts.get(vault)
-  verified.textContent = previous?.get('verified') ?? ''
-  progress.textContent = previous?.get('backup') ?? ''
-  readable.textContent = previous?.get('readable') ?? ''
+  verified.textContent = previous?.get('verification')?.message ?? ''
+  progress.textContent = previous?.get('backup')?.message ?? ''
+  readable.textContent = previous?.get('readable')?.message ?? ''
   const file = node('input')
   file.type = 'file'
   file.accept = '.enc,application/octet-stream'
@@ -161,9 +162,11 @@ function backupDetails(root, ctx, signal, summaries) {
     file.value = ''
     if (!selected) return
     return run(verified, 'Checking the file and every photo…', async () => {
+      receipts.get(vault)?.delete('verification')
+      summaries()
       const summary = await verifyBackup(vault, selected)
       signal.throwIfAborted()
-      return receipt(vault, 'verified', 'File verified · ' + describe(summary) + '. Nothing was restored.')
+      return receipt(vault, 'verification', 'File verified · ' + describe(summary) + '. Nothing was restored.')
     })
   }
 
@@ -194,9 +197,11 @@ function backupDetails(root, ctx, signal, summaries) {
     } catch (error) {
       if (signal.aborted) return
       if (output === verified) {
-        output.textContent = error?.code === 'DIFFERENT_JOURNAL' ?
-          'Choose a file made from this journal. Nothing was restored.' :
-          'Could not verify this file. Check that the download is complete and uses this journal’s key. Nothing was restored.'
+        const reason = error?.code === 'DIFFERENT_JOURNAL' ?
+          'Choose a file made from this journal.' :
+          'Check that the download is complete and uses this journal’s key.'
+        output.textContent = receipt(vault, 'verification', 'Could not verify this file. ' + reason + ' Nothing was restored.', false)
+        summaries()
       } else {
         output.textContent = ['CONFLICT', 'VIEW_STALE'].includes(error?.code) ?
           'The journal changed. Reopen Settings and review the latest copy before downloading.' :
@@ -251,7 +256,7 @@ function privacyDetails(root, ctx, show, signal, summaries) {
   const recent = group('stack')
   function refreshReceipts() {
     const log = receipts.get(ctx.vault)
-    recent.replaceChildren(...(log ? [...log.values()].map(hint) : [hint('No Settings activity to show.')]))
+    recent.replaceChildren(...(log?.size ? [...log.values()].map(entry => hint(entry.message)) : [hint('No Settings activity to show.')]))
   }
   refreshReceipts()
   const policy = node('a', 'Privacy policy')
@@ -421,9 +426,11 @@ export function mountSettings(root, ctx) {
   function summaries() {
     const updates = ctx.getUpdates()
     const reportCount = sample ? 0 : ctx.get().reports.length
+    const verification = sample ? null : receipts.get(ctx.vault)?.get('verification')
     const labels = {
       storage: sample ? 'Sample in memory' : storageMode(ctx),
-      backups: sample ? 'Fictional photos' : receipts.get(ctx.vault)?.has('verified') ? 'File checked this session' : 'Backup, verify or download',
+      backups: sample ? 'Fictional photos' : !verification ? 'Backup, verify or download' :
+        verification.ok ? 'File checked this session' : 'Verification failed',
       access: sample ? 'Exit to open your journal' : 'Unlocked here',
       privacy: sample ? 'Sample only' : 'Data use & deletion',
       ai: sample ? 'Unavailable in sample' : reportCount + (reportCount === 1 ? ' saved review' : ' saved reviews'),
