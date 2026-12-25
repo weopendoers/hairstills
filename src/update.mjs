@@ -1,6 +1,10 @@
 export const APP_VERSION = '0.1.0'
 
 export const RELEASE_NOTES = [
+  'Save and verify a recovery key when creating a journal. Unlock offline or set up an optional passkey.',
+  'Use a timer, import several angles or save one photo. Compare dates and preview a report before downloading.',
+  'Verify an encrypted backup or add missing check-ins in Settings. Check sync status separately.',
+  'Ask a question in Chat with only the context you select. Review photos and possible charges before sending.',
   'Verify offline files and choose when to switch to a new build in Settings.',
   'Track observations and events alongside your check-ins in Insights.',
   'Keep earlier photos when you retake an angle and revisit the photos behind saved reviews.',
