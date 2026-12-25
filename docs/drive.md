@@ -10,7 +10,7 @@ Watch the sync status in Journal or Drive sync. A saved edit shows as pending un
 
 When devices edit separate check-ins offline, sync can combine their changes and preserve deletions. When edits conflict, both encrypted versions remain in Drive. In **Review competing versions**, download either version before choosing which one to continue with. Choosing applies that version to the local journal and creates a new current version for other devices. Older versions can still contain deleted photos or notes. If a version that sync needs is missing, look for it in Drive Trash. The app pauses and leaves your local journal available.
 
-Use **Encrypted backup** in Settings for an independent, downloadable copy. Each synced version is a full encrypted file, up to 256 MiB. These versions use your Drive storage and can grow with frequent edits and large journals. They use the same format as a downloaded journal backup. Restore older versions in a separate browser profile or device.
+Use **Encrypted backup** in Settings for an independent, downloadable copy. New versions are stored in **Hairmoir Journals** in **My Drive**. Hairmoir checks that the folder is private and you own it before uploading. Earlier versions elsewhere in Drive are still discoverable. Each version is a full encrypted file, up to 256 MiB, and counts toward your Drive storage. Drive sync shows the number and total size of the journal versions it finds. They use the same format as a downloaded journal backup. Restore older versions in a separate browser profile or device.
 
 ## Export readable JPEGs
 

@@ -435,6 +435,8 @@ export function createCloud(token, signal, request = fetch) {
 
 const JOURNAL = 'application/octet-stream';
 const JOURNAL_MARKER = 'journal-snapshot-v1';
+const JOURNAL_FOLDER_MARKER = 'journal-folder-v1';
+const JOURNAL_FOLDER_NAME = 'Hairmoir Journals';
 const JOURNAL_FIELDS = BASE_FIELDS + ',createdTime,size,sha256Checksum';
 export const JOURNAL_LIMIT = 256 * 1024 * 1024;
 const CHUNK = 8 * 1024 * 1024;
@@ -449,6 +451,37 @@ async function reserveFileId(call) {
 }
 
 function journalCloud({ call, find, fileURL, signal }) {
+  const folderQuery = "appProperties has { key='hairmoir' and value='" + JOURNAL_FOLDER_MARKER + "' }";
+  const folderError = () => new CloudError('JOURNAL_FOLDER',
+    'New journal versions need a private Hairmoir Journals folder that you own in My Drive. Check the folder name, location and sharing.');
+  let destination;
+
+  function journalFolder(file, parent = 'root') {
+    if (!privateOwned(file) || !fileId(file.id) || file.mimeType !== FOLDER ||
+        file.name !== JOURNAL_FOLDER_NAME || file.appProperties?.hairmoir !== JOURNAL_FOLDER_MARKER ||
+        !belongsTo(file, parent)) throw folderError();
+    return { id: file.id, parent: file.parents[0] };
+  }
+
+  async function findDestination(verify) {
+    if (destination) return destination;
+    const roots = await find("'root' in parents and " + folderQuery, BASE_FIELDS, folderError);
+    const folders = roots.map(file => journalFolder(file)).sort((a, b) => a.id.localeCompare(b.id));
+    if (folders.length) {
+      [destination] = folders;
+      return destination;
+    }
+    // An existing app folder outside My Drive is not a safe destination.
+    if ((await find(folderQuery, BASE_FIELDS, folderError)).length) throw folderError();
+    await verify();
+    const file = await call(FILES + '?' + new URLSearchParams({ fields: BASE_FIELDS }), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: JOURNAL_FOLDER_NAME, parents: ['root'], mimeType: FOLDER,
+        appProperties: { hairmoir: JOURNAL_FOLDER_MARKER } }),
+    });
+    destination = journalFolder(file);
+    return destination;
+  }
   const markerQuery = "appProperties has { key='hairmoir' and value='" + JOURNAL_MARKER + "' }";
 
   function descriptor(file) {
@@ -549,13 +582,20 @@ function journalCloud({ call, find, fileURL, signal }) {
         new Set(record.parents).size !== record.parents.length) throw journalError();
     const appProperties = { hairmoir: JOURNAL_MARKER, journalId: record.journalId, revision: record.revision, digest: record.sha256 };
     for (const [index, parent] of record.parents.entries()) appProperties['parent' + (index + 1)] = parent;
+    const folder = await findDestination(verify);
     const metadata = { id: record.id, name: 'Hairmoir encrypted journal ' + record.revision + '.hairmoir',
-      mimeType: JOURNAL, appProperties };
+      parents: [folder.id], mimeType: JOURNAL, appProperties };
+    async function verifyDestination() {
+      const file = await call(fileURL(folder.id, { fields: BASE_FIELDS }), {},
+        response => response.status === 404 ? null : response.json(), [404]);
+      if (!file || journalFolder(file, folder.parent).id !== folder.id) throw folderError();
+      await verify();
+    }
     let uploaded;
     try {
-      if (blob.size > 5 * 1024 * 1024) uploaded = await uploadChunks(metadata, blob, verify, progress);
+      if (blob.size > 5 * 1024 * 1024) uploaded = await uploadChunks(metadata, blob, verifyDestination, progress);
       else {
-        await verify();
+        await verifyDestination();
         uploaded = await call(UPLOAD + '?' + new URLSearchParams({ uploadType: 'multipart', fields: JOURNAL_FIELDS }),
           multipart(metadata, blob));
         progress(blob.size, blob.size);
@@ -569,7 +609,7 @@ function journalCloud({ call, find, fileURL, signal }) {
       return found;
     }
     const result = descriptor(uploaded);
-    if (!sameVersion(result, record)) throw journalError();
+    if (!sameVersion(result, record) || !belongsTo(uploaded, folder.id)) throw journalError();
     return result;
   }
 

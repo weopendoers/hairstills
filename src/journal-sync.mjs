@@ -17,7 +17,7 @@ export function createJournalSync({
   const lifetime = new AbortController();
   const active = signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal;
   const listeners = new Set();
-  let state, result = { kind: 'loading' }, job, photoJob, photoStatus = '', queued = false;
+  let state, inventory, result = { kind: 'loading' }, job, photoJob, photoStatus = '', queued = false;
   let timer, expiry, editedAt = 0, failures = 0, later = null, configuring = false;
   const channel = typeof BroadcastChannel === 'function' ?
     new BroadcastChannel('hairmoir-sync-settings-' + vault.journalId) : null;
@@ -73,6 +73,7 @@ export function createJournalSync({
     connectionController.abort();
     connectionController = new AbortController();
     drive.connection = null;
+    inventory = undefined;
     set(state?.enabled ? { kind: 'reconnect' } : { kind: 'off' });
   }
   async function connected(account) {
@@ -84,6 +85,7 @@ export function createJournalSync({
     }
     connectionController.abort();
     connectionController = new AbortController();
+    if (drive.connection?.accountId !== account.accountId) inventory = undefined;
     drive.connection = account;
     startExpiry();
     failures = 0;
@@ -188,6 +190,7 @@ export function createJournalSync({
         const step = await reconcileJournal({
           vault, store, api: connect(account.token, operation), persistence, state, signal: operation,
           progress: text => set({ kind: 'busy', text }), onRemoteChange, resolve: resolution,
+          onInventory: summary => { inventory = summary; emit(); },
         });
         operation.throwIfAborted();
         state = await persistence.read();
@@ -353,7 +356,7 @@ export function createJournalSync({
     changed, close, mountStatus, connected, disconnect, configure, run, subscribe, photoTransfer,
     busy: () => Boolean(job || photoJob),
     stopPhoto: () => photoJob?.abort(),
-    read: () => ({ result, enabled: Boolean(state?.enabled), photoStatus, statusText: statusText(), photoBusy: Boolean(photoJob), syncing: Boolean(job) }),
+    read: () => ({ result, inventory, enabled: Boolean(state?.enabled), photoStatus, statusText: statusText(), photoBusy: Boolean(photoJob), syncing: Boolean(job) }),
     async downloadVersion(file, pending) {
       const account = drive.connection;
       if (!account || account.accountId !== state?.accountId) throw new JournalSyncError('ACCOUNT', 'Reconnect the journal’s Google account.');

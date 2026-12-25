@@ -121,7 +121,7 @@ export function mergeJournals(base, left, right) {
 }
 
 export async function reconcileJournal({
-  vault, store, api, persistence, state: original, signal, progress, onRemoteChange, resolve,
+  vault, store, api, persistence, state: original, signal, progress, onRemoteChange, onInventory = () => {}, resolve,
 }) {
   let state = original;
   const journalId = vault.journalId;
@@ -190,12 +190,19 @@ export async function reconcileJournal({
   }
   await store.settled();
   await verify();
+  async function inspectDrive() {
+    const graph = await journalGraph(api, journalId, state.head);
+    signal.throwIfAborted();
+    const bytes = [...graph.files.values()].reduce((total, file) => total + file.size, 0);
+    onInventory({ count: graph.files.size, bytes });
+    return graph;
+  }
   if (store.get().draft) return { kind: 'draft' };
   progress('Checking for journal changes…');
-  let graph = await journalGraph(api, journalId, state.head);
+  let graph = await inspectDrive();
   if (state.pending) {
     await confirmPending();
-    graph = await journalGraph(api, journalId, state.head);
+    graph = await inspectDrive();
   }
   let revision = vault.revision;
 
@@ -224,7 +231,7 @@ export async function reconcileJournal({
     // heads remain available even if automatic reconciliation stops.
     const parents = [state.head, state.equivalentHead].filter(Boolean);
     await upload(parents, revision);
-    graph = await journalGraph(api, journalId, state.head);
+    graph = await inspectDrive();
     revision = vault.revision;
   }
   if (revision !== state.revision) throw localEdit();

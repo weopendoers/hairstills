@@ -28,8 +28,13 @@ const panel=title=>{
   section.append(el('h2',title))
   return section
 }
-const jpegSize=bytes=>bytes<1024*1024?
-  Math.max(1,Math.round(bytes/1024))+' KiB':(bytes/(1024*1024)).toFixed(1)+' MiB'
+const readableSize=bytes=>{
+  if(!bytes)return '0 bytes'
+  if(bytes<1024)return bytes+' bytes'
+  if(bytes<1024*1024)return Math.round(bytes/1024)+' KiB'
+  if(bytes<1024*1024*1024)return (bytes/(1024*1024)).toFixed(1)+' MiB'
+  return (bytes/(1024*1024*1024)).toFixed(1)+' GiB'
+}
 const newest=(a,b)=>b.date.localeCompare(a.date)||b.created-a.created
 
 export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=connectWindow,connect=createCloud}={}){
@@ -166,7 +171,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=connectWin
         const line=el('div','','hm-heading')
         const name=title(row)
         const detail=el('div')
-        detail.append(el('strong',name),hint(row.edge+' px · '+jpegSize(row.size)+' in Drive · '+(previewIds.has(row.fileId)?'Local preview':'Drive only')))
+        detail.append(el('strong',name),hint(row.edge+' px · '+readableSize(row.size)+' in Drive · '+(previewIds.has(row.fileId)?'Local preview':'Drive only')))
         const localDate=j.sessions.find(s=>s.id===row.sessionId)?.date
         if(localDate && localDate!==row.date)detail.append(hint('Drive shows a different date. This photo will use your journal date of '+localDate+'.'))
         const b=button('Get HD',()=>transfer('Downloading one photo…',async (journalContext,sig,report,account)=>{
@@ -236,7 +241,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=connectWin
         img.loading='lazy'
         img.src=URL.createObjectURL(item.blob)
         urls.push(img.src)
-        tile.append(img,check,el('span',title(item)+' · '+jpegSize(item.blob.size)))
+        tile.append(img,check,el('span',title(item)+' · '+readableSize(item.blob.size)))
         group.append(tile)
       }
       const toggle=button(selected.size===pending.length?'Clear selection':'Select all new',()=>{
@@ -260,7 +265,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=connectWin
           return changed?'Preview saved. Use Get HD to restore the full photo.':'No space saved. Kept the full photo.'
         }))
         shrink.setAttribute('aria-label','Keep preview · '+title(row))
-        line.append(el('span',title(row)+' · '+row.edge+' px · '+jpegSize(row.size)+' in Drive'),shrink)
+        line.append(el('span',title(row)+' · '+row.edge+' px · '+readableSize(row.size)+' in Drive'),shrink)
         tray.append(line)
       }
       content.append(details)
@@ -304,6 +309,8 @@ function mountJournalControls(root,sync,drive,signal,run){
   const status=hint('')
   status.setAttribute('role','status')
   const actions=el('div','','row')
+  const storage=hint('')
+  storage.hidden=true
   const review=el('div','','stack hm-journal-sync-review')
   const choice=el('input')
   choice.type='checkbox'
@@ -317,8 +324,9 @@ function mountJournalControls(root,sync,drive,signal,run){
   const retry=button('Sync now',()=>sync.run(),'primary')
   let lastConflict
   root.append(el('h2','Encrypted journal sync'),
-    hint('Sync saved check-ins, photos, preferences and reports. Finish or discard a draft to resume sync. Google stores encrypted versions and sees their size, upload time and version identifiers. Your journal password unlocks them. Drive keeps earlier versions, which can include photos you later delete.'),
-    status,check,actions,review)
+    hint('Sync saved check-ins, photos, preferences and reports. Finish or discard a draft to resume sync. Your journal password unlocks the files.'),
+    hint('Hairmoir Journals in My Drive holds a full encrypted copy per version, including saved photos. All versions count toward your Drive storage. Earlier copies can include photos you later delete.'),
+    status,storage,check,actions,review)
   actions.append(enable,retry,pause)
 
   async function download(file,pending){
@@ -335,7 +343,12 @@ function mountJournalControls(root,sync,drive,signal,run){
   }
 
   return sync.subscribe(()=>{
-    const {enabled,result,syncing,statusText:summary}=sync.read()
+    const {enabled,result,syncing,inventory,statusText:summary}=sync.read()
+    storage.hidden=!enabled||!inventory||!drive.connection
+    if(!storage.hidden){
+      const text=inventory.count+' encrypted '+(inventory.count===1?'version':'versions')+' · '+readableSize(inventory.bytes)+' stored in Drive'
+      if(storage.textContent!==text)storage.textContent=text
+    }
     const text=drive.connection?'Sync this encrypted journal to '+drive.connection.email+'.':''
     if(consent.textContent!==text){
       consent.textContent=text
@@ -466,7 +479,7 @@ export function mountGoogleStart(root,{
     const repeat=fresh&&input(form,'Repeat password','new-password')
     const submit=el('button',fresh?'Create and sync journal':'Restore and sync journal','primary')
     submit.type='submit'
-    form.append(hint('This turns on encrypted sync for saved check-ins, photos and reports. Drive keeps earlier versions. Keep the journal password to open it on another device.'),submit)
+    form.append(hint('This turns on encrypted sync for saved check-ins, photos and reports. Each version is a full copy in Hairmoir Journals in My Drive, and every copy uses Drive storage. Keep your journal password to open it on another device.'),submit)
     content.replaceChildren(el('strong',account.email),
       el('h2',fresh?'Start an encrypted journal':'Restore your encrypted journal'),form,change)
     form.onsubmit=event=>{

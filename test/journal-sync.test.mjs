@@ -86,15 +86,24 @@ const owner = { token: 'fictional-token', accountId: 'fictional-id', email: 'fic
 
 function simulatedDrive() {
   const files = new Map();
+  const folders = new Map();
   const puts = [];
   const requests = [];
   const uploads = new Map();
   let reserved = 0, unavailable = '', loseNext = false, failAuth = false;
+  let changeOnFolderRead;
+  const folderType = 'application/vnd.google-apps.folder';
+  const rootId = 'fixture-my-drive';
   const metadata = ({bytes,...file}) => file;
   function save(file, bytes) {
     const entry = { ...file, bytes, ownedByMe: true, shared: false, trashed: false,
       createdTime: new Date(1000 * reserved).toISOString(), size: String(bytes.length), sha256Checksum: hash(bytes) };
     assert.equal(file.mimeType, binary);
+    assert.equal(file.parents.length, 1);
+    const folder = folders.get(file.parents[0]);
+    assert.equal(folder.name, 'Hairmoir Journals');
+    assert.equal(folder.shared, false);
+    assert.deepEqual(folder.parents, [rootId]);
     assert.equal(file.appProperties.hairmoir, 'journal-snapshot-v1');
     assert.ok(!files.has(file.id), 'reserved IDs cannot create a duplicate version');
     assert.ok(!bytes.includes('Fictional check-in'), 'only encrypted journal bytes leave the browser');
@@ -112,18 +121,40 @@ function simulatedDrive() {
     if (failAuth) return new Response('', { status: 401 });
     if (id === 'generateIds') return Response.json({ ids: ['reserved-' + ++reserved] });
     if (searchParams.has('q')) {
-      const journalId = searchParams.get('q').match(/key='journalId' and value='([^']+)'/)?.[1];
+      const query = searchParams.get('q');
+      if (query.includes("value='journal-folder-v1'")) {
+        return Response.json({ files: [...folders.values()].filter(folder =>
+          !folder.trashed && (!query.includes("'root' in parents") || folder.parents.includes(rootId))) });
+      }
+      const journalId = query.match(/key='journalId' and value='([^']+)'/)?.[1];
       return Response.json({ files: [...files.values()].filter(file =>
         !file.trashed && file.id !== unavailable && (!journalId || file.appProperties.journalId === journalId),
       ).map(metadata) });
     }
     if (method === 'GET') {
+      if (folders.has(id)) {
+        const folder = folders.get(id);
+        if (changeOnFolderRead) {
+          Object.assign(folder, changeOnFolderRead);
+          changeOnFolderRead = undefined;
+        }
+        return Response.json(folder);
+      }
       if (!files.has(id) || id === unavailable) return new Response('', { status: 404 });
       const file = files.get(id);
       if (searchParams.get('alt') === 'media') {
         return new Response(file.bytes, { headers: { 'Content-Type': binary } });
       }
       return Response.json(metadata(file));
+    }
+    if (pathname === '/drive/v3/files' && method === 'POST') {
+      const folder = JSON.parse(options.body);
+      assert.deepEqual(folder, { mimeType: folderType, name: 'Hairmoir Journals', parents: ['root'],
+        appProperties: { hairmoir: 'journal-folder-v1' } });
+      const id = 'journal-folder-' + (folders.size + 1);
+      const entry = { ...folder, id, parents: [rootId], ownedByMe: true, shared: false, trashed: false };
+      folders.set(id, entry);
+      return Response.json(entry);
     }
     if (searchParams.get('uploadType') === 'resumable' && method === 'POST') {
       const file = JSON.parse(options.body);
@@ -162,7 +193,8 @@ function simulatedDrive() {
     return Response.json(metadata(entry));
   }
   return {
-    files, puts, requests,
+    files, folders, puts, requests,
+    changeOnFolderRead: change => { changeOnFolderRead = change; },
     api: (token = owner.token, pending = signal()) => createCloud(token, pending, request),
     interrupt: () => { loseNext = true; },
     recover: () => { unavailable = ''; },
@@ -269,6 +301,7 @@ test('a lost write reply persists the encrypted checkpoint and a reopen confirms
   const reopened = await device(await unlock(password), database, cloud);
   assert.equal((await reopened.sync()).kind, 'synced');
   assert.deepEqual(cloud.puts.map(row => row.id), [pending.record.id]);
+  assert.equal(cloud.folders.size, 1);
   const state = await reopened.persistence.read();
   assert.equal(state.pending, null);
   assert.equal(state.head, pending.record.id);
@@ -418,6 +451,8 @@ test('pending status appears immediately and a saved edit during upload waits fo
     await engine.run();
     assert.equal(engine.read().result.kind, 'synced');
     assert.equal(cloud.puts.length, 3);
+    assert.equal(engine.read().inventory.count, 3);
+    assert.equal(engine.read().inventory.bytes, [...cloud.files.values()].reduce((sum, file) => sum + Number(file.size), 0));
   } finally {
     engine.close();
     local.vault.close();
@@ -469,5 +504,48 @@ test('equivalent remote heads share the next real edit without a duplicate merge
     assert.equal(cloud.puts.length, 4);
   } finally {
     local.vault.close();
+  }
+});
+
+test('new versions reuse a private journal folder and older root versions remain readable', async () => {
+  const cloud = simulatedDrive();
+  const database = globalThis.indexedDB = memoryDatabase();
+  const local = await device(await create(password, emptyJournal()), database, cloud, null);
+  try {
+    await local.sync();
+    const [first] = await cloud.api().listJournals();
+    const folderId = [...cloud.folders.keys()][0];
+    cloud.files.get(first.id).parents = ['fixture-my-drive'];
+    const backup = await cloud.api().downloadJournal(first);
+    assert.deepEqual(await local.vault.readBackup(backup), emptyJournal());
+    await local.store.update(next => { next.prefs.quality = 'compact'; });
+    assert.equal((await local.sync()).kind, 'synced');
+    assert.equal(cloud.folders.size, 1);
+    const versions = await cloud.api().listJournals(local.vault.journalId);
+    assert.equal(versions.length, 2);
+    assert.deepEqual(cloud.files.get(versions.find(file => file.id !== first.id).id).parents, [folderId]);
+  } finally {
+    local.vault.close();
+  }
+});
+
+test('rejects a shared or moved journal folder before writing encrypted bytes', async () => {
+  for (const change of [{ shared: true }, { parents: ['fixture-other-folder'] }]) {
+    const cloud = simulatedDrive();
+    const database = globalThis.indexedDB = memoryDatabase();
+    const local = await device(await create(password, emptyJournal()), database, cloud, null);
+    try {
+      await local.sync();
+      await local.store.update(next => { next.prefs.quality = 'compact'; });
+      // Change the folder after a safe listing and before the write check.
+      cloud.changeOnFolderRead(change);
+      await assert.rejects(local.sync(), { code: 'JOURNAL_FOLDER' });
+      await assert.rejects(local.sync(), { code: 'JOURNAL_FOLDER' });
+      assert.equal(cloud.puts.length, 1);
+      assert.equal(cloud.folders.size, 1);
+      assert.ok((await local.persistence.read()).pending);
+    } finally {
+      local.vault.close();
+    }
   }
 });
