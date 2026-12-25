@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { mountInsights } from '../src/insights.mjs'
+import { METRICS } from '../src/metrics.mjs'
 import { emptyJournal, today } from '../src/shared.mjs'
 
 class Element extends EventTarget {
@@ -775,4 +776,37 @@ test('confirmed removal clears the exact manual reading and keeps other metrics 
   assert.deepEqual(current().sessions[1].observations, [latest.observations[0]])
   assert.deepEqual(current().draft.observations, [latest.observations[0]])
   assert.equal(current().draft.notes, 'Fictional draft note')
+})
+
+test('an older journal opens saved readings for all 33 topics and changes nothing by looking', t => {
+  const journal = emptyJournal()
+  const views = [...new Set(METRICS.flatMap(metric => metric.views))]
+  journal.sessions = ['2026-01-02', '2026-02-02', '2026-03-02'].map((date, i) => ({
+    id: 's' + i, date, created: i, condition: 'dry',
+    photos: Object.fromEntries(views.map(view => [view, { id: view + i, blob: new Blob() }])),
+    events: i === 1 ? [{ type: 'routine', note: '' }] : [],
+    observations: METRICS.filter(({ kind }) => kind !== 'change').map(metric =>
+      ({ metric: metric.id, view: metric.source === 'photo' ? metric.views[0] : '', value: i })),
+  }))
+  const before = structuredClone(journal)
+  const { root, journal: current } = mountFixture(t, journal)
+  const cards = root.querySelectorAll('.tr-card').map(item => item['aria-label'])
+  assert.equal(cards.length, 5)
+  for (const { name, kind } of METRICS) {
+    if (cards.includes(name)) openCard(root, name)
+    else openMore(root, name)
+    const detail = root.querySelector('.hm-insights-detail')
+    if (kind === 'change') {
+      if (name === 'Visible change around a routine') assert.ok(labeled(detail, 'h3', 'Before and after a routine'))
+      continue
+    }
+    assert.equal(detail.querySelectorAll('.hm-insights-point').length, 3, name)
+    detail.querySelector('.hm-insights-point').dispatchEvent(new Event('click'))
+    click(root.querySelector('dialog'), 'Edit reading')
+    const value = root.querySelector('form').querySelectorAll(kind === 'length' ? 'input' : 'select').at(-1).value
+    assert.equal(String(value), '2', name)
+    click(root.querySelector('dialog'), 'Close')
+    click(detail, 'Close')
+  }
+  assert.deepEqual(current(), before)
 })
