@@ -154,10 +154,11 @@ function workerEnvironment() {
         assert.ok(result, `Missing ${name} lifecycle promise`);
         return result;
       },
-      request(path, { method = 'GET', mode = 'same-origin', headers } = {}) {
+      request(path, { method = 'GET', mode = 'same-origin', headers, clients, ids = { replacesClientId: 'main' } } = {}) {
+        if (clients) windows = clients;
         let result;
         handlers.get('fetch')({
-          replacesClientId: 'main', request: { url: new URL(path, scope).href, method, mode, headers: new Headers(headers) },
+          ...ids, request: { url: new URL(path, scope).href, method, mode, headers: new Headers(headers) },
           respondWith: promise => { result = promise.then(response => response.text()); },
         });
         return result;
@@ -608,6 +609,40 @@ test('only the matching, uncancelled navigation can commit a prepared switch', a
   assert.equal(await message(second, 'rollback', current.id), 'reload');
   await open();
   assert.equal((await message(second, 'status')).current.id, offered.id);
+});
+
+test('a confirmed reload can replace its sole source when replacesClientId is unavailable', async t => {
+  const { second, message, current, offered, nextCode, attempt, env } = await pair(t);
+  env.goOffline();
+  assert.equal(await message(second, 'activate', offered.id), 'activating');
+  await second.lifecycle('activate');
+  await second.request('./?hs-switch=' + attempt, { mode: 'navigate', ids: { resultingClientId: 'new' } });
+  assert.equal(await second.request('./app.mjs'), nextCode);
+  assert.equal((await message(second, 'status')).current.id, offered.id);
+  const retry = crypto.randomUUID();
+  assert.equal(await message(second, 'rollback', current.id, retry), 'reload');
+  await second.request('./?hs-switch=' + retry, { mode: 'navigate', ids: { replacesClientId: '', clientId: '' } });
+  assert.equal(await second.request('./app.mjs'), source['app.mjs']);
+});
+
+test('a missing replacement ID cannot authorize a different tab or replay a switch', async t => {
+  const { second, message, current, offered, scope } = await pair(t);
+  await second.lifecycle('activate');
+  const tab = { id: 'main', type: 'window', url: scope };
+  const other = { ...tab, id: 'other' };
+  for (const [clients, ids, wrongAttempt] of [
+    [[], {}], [[tab, other], {}], [[other], {}], [[other], { resultingClientId: 'other' }],
+    [[tab], { clientId: 'other' }], [[tab], { replacesClientId: 'other' }],
+    [[tab], {}, true],
+  ]) {
+    const attempt = crypto.randomUUID();
+    assert.equal(await message(second, 'activate', offered.id, attempt), 'reload');
+    await second.request('./?hs-switch=' + (wrongAttempt ? crypto.randomUUID() : attempt),
+      { mode: 'navigate', clients, ids });
+    assert.equal((await message(second, 'status')).current.id, current.id);
+    await second.request('./?hs-switch=' + attempt, { mode: 'navigate', clients: [tab], ids: {} });
+    assert.equal((await message(second, 'status')).current.id, current.id);
+  }
 });
 
 test('verify repairs the previous build separately from the selected and offered builds', async t => {

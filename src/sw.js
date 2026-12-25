@@ -219,7 +219,8 @@ async function navigate(event) {
   const plan = prepared;
   prepared = undefined;
   const params = new URL(event.request.url).searchParams;
-  const alone = (await windowsInScope()).every(client =>
+  const windows = await windowsInScope();
+  const alone = windows.every(client =>
     client.id === event.replacesClientId || client.id === event.resultingClientId);
   const recover = alone && params.get('recover') === version;
   let state = await readState();
@@ -231,8 +232,13 @@ async function navigate(event) {
   }
   const { current, previous } = state;
   let target = current;
-  if (alone && plan && plan.expires > Date.now() && plan.from === current.version &&
-      (!event.replacesClientId || plan.source === event.replacesClientId) &&
+  // Some browsers omit replacesClientId while still listing the outgoing window.
+  // Only the exact sender may stand in for that missing ID on a confirmed switch.
+  const sameSource = plan && (event.replacesClientId
+    ? alone && event.replacesClientId === plan.source
+    : (!event.clientId || event.clientId === plan.source) &&
+      windows.length === 1 && windows[0].id === plan.source);
+  if (sameSource && plan.expires > Date.now() && plan.from === current.version &&
       params.get('hs-switch') === plan.attempt) {
     if (plan.id === version) target = offered;
     else if (plan.id === previous?.version) target = previous;
