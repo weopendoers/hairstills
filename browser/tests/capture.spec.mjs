@@ -194,6 +194,8 @@ test('keeps keyboard focus on a photo action when the page is hidden and shown',
   const remove = page.getByRole('button', { name: 'Delete photo' });
   await page.getByRole('button', { name: 'Try camera' }).focus();
   await page.keyboard.press('Tab');
+  await expect(page.getByLabel('Move photo to another angle')).toBeFocused();
+  await page.keyboard.press('Tab');
   await expect(remove).toBeFocused();
   // Playwright pages never become hidden, so report the state a tab switch would.
   await page.evaluate(() => {
@@ -247,4 +249,110 @@ test('dates an older photo beside it and keeps every action clear of the save ba
   await expect(date).toHaveValue('2026-01-15');
   await page.getByRole('button', { name: 'Delete photo' }).click();
   await expect(examples.getByText('Example', { exact: true }).first()).toBeVisible();
+});
+
+test('adds a forgotten angle to the same day and keeps later choices separate', async ({ page }) => {
+  await createJournal(page);
+  const angle = name => page.locator('.capture-angle-list').getByRole('button', { name: new RegExp('^' + name) });
+  const add = async hue => page.locator('input[type=file][accept="image/*"]').setInputFiles(await syntheticPhoto(page, { hue }));
+  const records = page.locator('#records .hm-record');
+  const join = page.getByRole('checkbox', { name: /^Add to this day/ });
+
+  await visit(page, 'Capture');
+  await add(20);
+  await page.getByText('Add length or notes').click();
+  await page.getByLabel(/^Hair length/).fill('12');
+  await page.getByLabel('Notes (optional)').fill('Morning note');
+  await page.getByRole('button', { name: 'Save check-in' }).click();
+  await expect(records).toHaveCount(1);
+
+  await visit(page, 'Capture');
+  await expect(page.getByText('Front is saved for this day. Choose another angle to add.')).toBeVisible();
+  await angle('Top').click();
+  await expect(page.getByRole('checkbox', { name: 'Add to this day’s check-in (Front)' })).toBeChecked();
+  await add(90);
+  await expect(page.getByAltText('Top photo')).toBeVisible();
+  const save = page.getByRole('button', { name: 'Add to today’s check-in' });
+  await expect(save).toBeInViewport({ ratio: 1 });
+  for (const name of ['Delete photo', 'Discard draft']) {
+    const box = await page.locator('main').getByText(name, { exact: true }).boundingBox();
+    const bar = await page.locator('.capture-footer').boundingBox();
+    expect(box.y + box.height).toBeLessThanOrEqual(bar.y + 1);
+  }
+  await page.locator('.capture-details > summary').click();
+  await page.getByLabel(/^Hair length/).fill('13');
+  await page.getByLabel('Notes (optional)').fill('Forgot this one');
+  await expect(save).toBeDisabled();
+  const keep = page.getByLabel(/^This date already has different details/);
+  await keep.selectOption({ label: 'Saved earlier: hair length 12 cm' });
+  await save.click();
+  await expect(records).toHaveCount(1);
+  await expect(records.locator('img')).toHaveCount(2);
+  await expect(records).toContainText('12 cm');
+  await expect(records).toContainText('Morning note');
+  await expect(records).toContainText('Forgot this one');
+
+  // The same angle again stays apart, and so does an explicit choice.
+  await visit(page, 'Capture');
+  await angle('Front').click();
+  await add(150);
+  await expect(page.getByAltText('Front photo')).toBeVisible();
+  await expect(page.getByText('Front is saved for this day. This saves separately.')).toBeVisible();
+  await expect(join).toBeHidden();
+  await page.getByRole('button', { name: 'Save check-in' }).click();
+  await expect(page).toHaveTitle('Hair Stills · Journal');
+  await page.reload();
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.keyboard.press('Enter');
+  await visit(page, 'Journal');
+  await expect(records).toHaveCount(2);
+
+  await visit(page, 'Capture');
+  await angle('Crown').click();
+  await add(210);
+  await expect(join).toBeChecked();
+  await join.uncheck();
+  await page.getByRole('button', { name: 'Save check-in' }).click();
+  await visit(page, 'Overview');
+  await visit(page, 'Journal');
+  await expect(records).toHaveCount(3);
+});
+
+test('changing a saved date to a day with a check-in joins them once', async ({ page }) => {
+  await createJournal(page);
+  const records = page.locator('#records .hm-record');
+  for (const [day, view, note] of [['2026-01-15', 'Front', 'First'], ['2026-01-16', 'Crown', 'Second']]) {
+    await visit(page, 'Capture');
+    await page.locator('.capture-angle-list').getByRole('button', { name: view }).click();
+    await page.locator('input[type=file][accept="image/*"]').setInputFiles(await syntheticPhoto(page));
+    await expect(page.getByAltText(view + ' photo')).toBeVisible();
+    await page.getByLabel('Date', { exact: true }).fill(day);
+    await page.getByText('Add length or notes').click();
+    await page.getByLabel('Notes (optional)').fill(note);
+    await page.getByRole('button', { name: 'Save check-in' }).click();
+    await expect(page).toHaveTitle('Hair Stills · Journal');
+  }
+  await records.filter({ hasText: 'Second' }).locator('summary').first().click();
+  await records.filter({ hasText: 'Second' }).getByRole('button', { name: /^Edit/ }).click();
+  await page.getByLabel('Date', { exact: true }).fill('2026-01-15');
+  await expect(page.getByRole('checkbox', { name: 'Add to this day’s check-in (Front)' })).toBeChecked();
+  await page.getByRole('button', { name: 'Add to Jan 15 check-in' }).click();
+  await expect(records).toHaveCount(1);
+  await expect(records.locator('img')).toHaveCount(2);
+  await expect(records).toContainText('First');
+  await expect(records).toContainText('Second');
+});
+
+test('moves a photo added under the wrong angle', async ({ page }) => {
+  await createJournal(page);
+  await visit(page, 'Capture');
+  await page.locator('input[type=file][accept="image/*"]').setInputFiles(await syntheticPhoto(page));
+  await expect(page.getByAltText('Front photo')).toBeVisible();
+  await page.getByLabel('Move photo to another angle').selectOption('Crown');
+  await expect(page.getByAltText('Crown photo')).toBeVisible();
+  await expect(page.getByText('Moved from Front to Crown.')).toBeVisible();
+  await expect(page.locator('.capture-angle-list').getByRole('button', { name: 'Front', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Save check-in' }).click();
+  await expect(page.locator('#records')).toContainText('Crown');
+  await expect(page.locator('#records')).not.toContainText('Front');
 });

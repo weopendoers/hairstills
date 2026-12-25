@@ -4,7 +4,7 @@
 
 ## One visit, one session
 
-1. Start a session or import older photos. Confirm the local date for imports. Allow multiple sessions on the same day. Choose the angles once, then reuse the last choice.
+1. Start a session or import older photos. Confirm the local date for imports. Allow multiple sessions on the same day, but add a forgotten angle to that day’s session by default. Choose the angles once, then reuse the last choice.
 2. Take a photo, retry just that angle or skip it. Save each successful shot to a resumable draft. One image is enough. The session can also hold optional notes and self-reports.
 3. Review the set. Keep original frames intact and mark the preferred photo per view. Show exactly what has been saved locally and what has been backed up.
 4. Open the previous matching session or choose another baseline. End here or inspect the selection for optional analysis.

@@ -1,6 +1,16 @@
 # Take or import photos
 
-Open **Capture** to start a check-in or resume the current draft. The selected angle is highlighted. Tap an angle to switch directly. The four standard angles show paired long and short hair pictures, each labeled **Example**. Those fictional guides are separate from your photos. One photo is enough. **Date** sits above the photo and covers every photo in the check-in. It starts at today, so change it for older photos. Open **Add length or notes** to record hair condition, hair length in centimeters, notes and events. **Discard draft** sits beside that row once there is something to discard. A future date or a length over 200 cm shows a reminder and can still be saved. A check-in needs a photo. Until you add one, the page says so beside **Save check-in** and keeps your details in the draft. Use separate check-ins for different dates.
+Open **Capture** to start a check-in or resume the current draft. The selected angle is highlighted. Tap an angle to switch directly. The four standard angles show paired long and short hair pictures, each labeled **Example**. Those fictional guides are separate from your photos. One photo is enough. **Date** sits above the photo and covers every photo in the check-in. It starts at today, so change it for older photos. Open **Add length or notes** to record hair condition, hair length in centimeters, notes and events. **Discard draft** sits beside that row once there is something to discard. A future date or a length over 200 cm shows a reminder and can still be saved. A check-in needs a photo. Until you add one, the page says so beside **Save check-in** and keeps your details in the draft.
+
+## One check-in per day by default
+
+If the date already has a check-in without these angles, **Add to this day’s check-in** is selected beside the date and the save button reads **Add to today’s check-in** (or names the date). Clear it to keep a separate check-in, for example before and after washing. If an angle is already saved for that day, the new photo saves separately. Capture never replaces a saved photo this way. Use **Edit** in Journal for that.
+
+Notes are joined, with the earlier notes first, and events are kept from both. If hair condition, length or another reading differs, choose which to keep before saving. Changing the date of a saved check-in follows the same rule and moves its photos, earlier versions and baseline to the other check-in. Reviews of the moved photos are removed after a warning, as with any date change. Days that already have two check-ins stay as they are. Notes that would pass 2,000 characters and photos linked to Drive copies stay separate.
+
+Joined photos get new photo IDs because storage ties each ID to one check-in. The choice to keep a check-in separate is not stored in the draft. Check it again after resuming.
+
+**Move to…** beside **Delete photo** puts a photo added in this draft under another empty angle. It is unavailable for photos that were already saved.
 
 ## Choose what to photograph
 
