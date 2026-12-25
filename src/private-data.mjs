@@ -92,7 +92,7 @@ function historyControls(body, data, { limit, rows, revision }, run, download) {
 const lists = {
   activity: {
     title: 'Activity log', read: data => data.activity(), render: activityControls,
-    description: 'A private diary of what this app did: unlocks, Drive syncs, downloads and requests to OpenAI. It keeps the latest 50 with their time to the minute, and no names, photos or message text. A request can still fail after sending.',
+    description: 'See when this journal was unlocked here, plus Drive syncs, backups, exports and requests to OpenAI. It starts when you turn it on and cannot show anything earlier. It keeps the latest 50 with their time to the minute, and no names, photos or message text. A request can still fail after sending.',
   },
   chats: {
     title: 'Chat history', read: data => data.history(), render: historyControls,
@@ -110,7 +110,7 @@ export function mountPrivateData(root, ctx, kind) {
     return () => view.remove()
   }
   view.append(node('p', description),
-    node('p', 'Off until you turn it on. Encrypted in this browser and left out of Drive sync and journal backups. Clearing browser data removes it.', 'hint'))
+    node('p', 'Optional, and off at first. Encrypted in this browser and left out of Drive sync and journal backups. Clearing browser data removes it.', 'hint'))
   const controller = new AbortController()
   const { signal } = controller
   const urls = new Set()

@@ -266,10 +266,12 @@ function backupDetails(root, ctx, signal, summaries) {
   file.accept = '.enc,application/octet-stream'
   const picker = node('label', 'Backup file', 'hs-setting-picker')
   picker.append(file)
+  let chosen = ''
   file.onchange = () => {
     const selected = file.files[0]
     file.value = ''
     if (!selected) return
+    chosen = selected.name.toLowerCase()
     return run(verified, 'Checking the file and every photo…', async () => {
       receipts.get(vault)?.delete('verification')
       summaries()
@@ -306,10 +308,10 @@ function backupDetails(root, ctx, signal, summaries) {
     } catch (error) {
       if (signal.aborted) return
       if (output === verified) {
-        const reason = error?.code === 'DIFFERENT_JOURNAL' ?
-          'Choose a file made from this journal.' :
+        const reason = !chosen.endsWith('.enc') ? 'It is not a Hair Stills backup. Those end in .enc.' :
+          error?.code === 'DIFFERENT_JOURNAL' ? 'Choose a file made from this journal.' :
           'Check that the download is complete and uses this journal’s password.'
-        output.textContent = receipt(vault, 'verification', 'Could not verify this file. ' + reason + ' Nothing was restored.', false)
+        output.textContent = receipt(vault, 'verification', 'Could not verify this file. ' + reason + ' Your journal and other backups are not affected.', false)
         summaries()
       } else {
         output.textContent = ['CONFLICT', 'VIEW_STALE'].includes(error?.code) ?
@@ -342,7 +344,7 @@ function backupDetails(root, ctx, signal, summaries) {
       void ctx.privateData?.record(backup ? 'backup' : 'export')
       const scope = backup ? 'Encrypted backup' : format.toUpperCase() + (includeText ? ' with text' : ' without notes or review text')
       return receipt(vault, backup ? 'backup' : 'readable', scope + ' · ' + size(data.size) +
-        ' · Download requested. Check your saved file.')
+        ' · Download requested. Look in your downloads for the file that starts with Hair-Stills.')
     })
   }
 
@@ -721,7 +723,8 @@ export function mountSettings(root, ctx) {
     if (ai) rows.get('ai').action.title = ai.model + ' · ' + ai.status
     const labels = {
       storage: sample ? '' : storageMode(ctx, true),
-      backups: !verification ? '' : verification.ok ? 'Verified' : 'Check failed',
+      // A failed check describes one chosen file, not the backups as a whole.
+      backups: verification?.ok ? 'Verified' : '',
       reminders: sample ? '' : intervals.get(reminderDays(ctx)),
       ai: sample ? '' : ai.status,
       usage,

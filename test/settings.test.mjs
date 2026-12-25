@@ -436,14 +436,20 @@ test('the last verification replaces an earlier success across panels, including
     },
   }
   const { root, find, link } = page(t, { section: 'backups', vault })
-  async function choose(parts) {
+  async function choose(parts, name = 'private-name.enc') {
     const picker = find(item => item.type === 'file')
-    picker.files = [new File(parts, 'private-name.enc')]
+    picker.files = [new File(parts, name)]
     await picker.onchange()
   }
+  const label = () => plain(link('Backups & export'))
   await choose(['first'])
   assert.match(plain(root), /File verified/)
+  assert.match(label(), /Verified/)
+  await choose([], 'private-name.jpg')
+  assert.match(plain(root), /not a Hair Stills backup.*other backups are not affected/)
+  assert.doesNotMatch(label(), /Verified|failed/)
   await choose([])
+  assert.match(plain(root), /download is complete/)
   link('Journal access').click()
   link('Backups & export').click()
   assert.match(plain(root), /Could not verify/)
