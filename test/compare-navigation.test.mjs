@@ -369,3 +369,59 @@ test('a decode failure cannot download a partial report and unchecking photos re
   assert.equal(dialog.button('Download report').disabled, false);
   assert.deepEqual(downloads, []);
 });
+
+for (const [name, change] of [
+  ['renamed angle', journal => { journal.prefs.custom[0].label = 'Right detail'; }],
+  ['new same-ID Blob', journal => { journal.sessions[0].photos[custom].blob = photo('jan-custom').blob; }],
+  ['renumbered date', journal => {
+    journal.sessions.push({ ...journal.sessions[0], id: 'earlier', created: -1, photos: { crown: photo('earlier') } });
+  }],
+]) {
+  test('Compare rejects a ' + name + ' before AI, chat and export', t => {
+    const { root, journal, notices, navigation } = fixture(t);
+    change(journal);
+    root.button('Review').click();
+    root.button('Review with AI').click();
+    root.button('Ask in chat').click();
+    root.button('Export').click();
+    assert.equal(root.one('dialog'), undefined);
+    assert.deepEqual(navigation, []);
+    assert.equal(notices.length, 3);
+    assert.ok(notices.every(message => message.includes('Refresh')));
+  });
+}
+
+test('an unselected replacement leaves selected photos and labels available', t => {
+  const { root, journal, navigation } = fixture(t);
+  journal.sessions[0].photos.crown.blob = photo('replacement').blob;
+  root.button('Review').click();
+  root.button('Ask in chat').click();
+  assert.deepEqual(navigation, [['chat', { sessionIds: ids, views: [custom] }]]);
+});
+
+test('a changed same-ID archived Blob blocks export even after a successful preview', async t => {
+  const { root, journal, downloads } = reportFixture(t, {
+    sessionIds: ['jan'], views: [custom], photoIds: ['archived'], photoNumbers: { archived: 3 },
+  });
+  root.button('Export').click();
+  await flush();
+  assert.ok(root.one('article'));
+  journal.sessions[0].history[0].photo.blob = photo('archived').blob;
+  root.button('Download report').click();
+  await flush();
+  assert.deepEqual(downloads, []);
+  assert.equal(root.one('article'), undefined);
+  assert.ok(root.button('Download report').disabled);
+});
+
+test('a rendered label change blocks export even when the selected raw name did not change', async t => {
+  const { root, journal, downloads } = reportFixture(t);
+  root.button('Export').click();
+  await flush();
+  assert.ok(root.one('article'));
+  journal.prefs.custom.unshift({ id: 'custom-22222222-2222-4222-8222-222222222222', label: 'Crown' });
+  root.button('Download report').click();
+  await flush();
+  assert.deepEqual(downloads, []);
+  assert.equal(root.one('article'), undefined);
+});

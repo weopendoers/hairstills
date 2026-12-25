@@ -1,5 +1,5 @@
 import { METRICS, METRIC_BY_ID, validObservationValue } from './metrics.mjs'
-import { angleNames, openSelection, sessionLabels } from './compare-selection.mjs'
+import { openSelection, selectionSource } from './compare-selection.mjs'
 import { today, removeHistoryPhoto } from './shared.mjs'
 import { directionFor, metricApplies } from './ai-observations.mjs'
 import {
@@ -106,7 +106,7 @@ export function mountInsights(root, ctx) {
   const dialogUrls = new Set()
   let dialogTrigger
   let dialogGeneration = 0
-  let data, range, journal, viewNames, sessionNames
+  let data, range, journal, viewNames, sessionNames, rendered
   let months = 12
   let reviewMonth
   let group = groups[0]
@@ -120,8 +120,9 @@ export function mountInsights(root, ctx) {
     data = insightsData(journal)
     const end = ctx.demo && data.sessions.length ? data.sessions.at(-1).date : today()
     range = insightsRange(data, end, months)
-    viewNames = angleNames(journal)
-    sessionNames = sessionLabels(journal)
+    rendered = selectionSource(journal)
+    viewNames = rendered.viewNames
+    sessionNames = rendered.sessionNames
   }
 
   const viewName = id => id ? viewNames[id] ?? id : 'Overall'
@@ -557,10 +558,10 @@ export function mountInsights(root, ctx) {
       if (routine) result.append(node('p', 'Other changes may have happened in the same interval. The photos alone cannot establish a cause.', 'hint'))
       const actions = node('div', undefined, 'row')
       actions.append(button('Compare source photos', () => showEvidence(frames, 'Source photos')),
-        button('Prepare AI review', () => openSelection(ctx, 'ai', [first, second], [selectedView],
+        button('Prepare AI review', () => openSelection(ctx, rendered, 'ai', [first, second], [selectedView],
           { metrics: [topicId], baselineId: first.id })))
       if (ctx.chatAvailable) actions.append(button('Ask in chat', () =>
-        openSelection(ctx, 'chat', [first, second], [selectedView])))
+        openSelection(ctx, rendered, 'chat', [first, second], [selectedView])))
       result.append(actions)
     }
 
@@ -738,7 +739,7 @@ export function mountInsights(root, ctx) {
         if (withAngle.length) {
           const latest = withAngle.at(-1)
           actions.append(button('Review ' + sessionName(latest) + ' with AI', () =>
-            openSelection(ctx, 'ai', [latest], [view], { metrics: [metric.id] })))
+            openSelection(ctx, rendered, 'ai', [latest], [view], { metrics: [metric.id] })))
           if (!journal.draft && latest.date === today()) {
             actions.append(button('Retake ' + viewName(view), () => ctx.go('capture',
               latest.date === today() ? { editId: latest.id, view } : { view }), 'quiet'))
@@ -802,7 +803,7 @@ export function mountInsights(root, ctx) {
     if (days === 1) section.append(node('p', 'One date recorded. A trend needs photos or entries from different dates.', 'hint'))
     const actions = node('div', undefined, 'row')
     actions.append(button(sessions.length > 1 ? 'Compare month' : 'View photos',
-      () => openSelection(ctx, 'compare', sessions, views)),
+      () => openSelection(ctx, rendered, 'compare', sessions, views)),
       button('Add event', () => editEvent(null, '', sessions)))
     section.append(actions)
 
@@ -810,14 +811,14 @@ export function mountInsights(root, ctx) {
     sources.firstChild.dataset.insightsFocus = 'month-sources'
     sources.append(list(sessions.toReversed().map(session => {
       const selected = Object.keys(session.photos)
-      const open = button('', () => openSelection(ctx, 'compare', [session], selected), 'hm-insights-link')
+      const open = button('', () => openSelection(ctx, rendered, 'compare', [session], selected), 'hm-insights-link')
       open.append(node('strong', sessionName(session)), node('small', conditions[session.condition] + ' · ' +
         selected.map(viewName).join(', ')))
       return open
     })))
     sources.append(heading('Check-ins with each angle', 'h3'), list(views.map(id =>
       button(viewName(id) + ' · ' + angles.get(id) + ' of ' + sessions.length,
-        () => openSelection(ctx, 'compare', sessions, [id]), 'hm-insights-link'))))
+        () => openSelection(ctx, rendered, 'compare', sessions, [id]), 'hm-insights-link'))))
     section.append(sources)
 
     if (events.length) {
@@ -830,7 +831,7 @@ export function mountInsights(root, ctx) {
         edit.append(node('strong', EVENT_NAMES[event.type] + ' · ' + sessionName(selected)))
         if (event.note) edit.append(node('small', event.note))
         row.append(edit, button('View photos', () =>
-          openSelection(ctx, 'compare', [selected], Object.keys(selected.photos))))
+          openSelection(ctx, rendered, 'compare', [selected], Object.keys(selected.photos))))
         return row
       })))
       context.append(node('p', 'Events show timing. Photos alone cannot establish a cause.', 'hint'))

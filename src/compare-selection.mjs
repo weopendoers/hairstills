@@ -38,17 +38,49 @@ export function angleNames(journal) {
   return names;
 }
 
-// The destination resolves IDs against the current journal. Don't carry a
-// selection through a background retake, removal, or newly filled gap.
-export function openSelection(ctx, page, sessions, views, aiOptions = {}) {
-  const current = new Map(ctx.get().sessions.map(session => [session.id, session]));
-  for (const session of sessions) {
-    const latest = current.get(session.id);
-    if (!latest || latest.date !== session.date || latest.condition !== session.condition ||
-        views.some(view => latest.photos[view]?.id !== session.photos[view]?.id)) {
-      ctx.notify('These photos changed. Refresh this view and check your selection.');
-      return;
-    }
+// Remember the labels and exact immutable image objects behind the rendered
+// selection, including gaps. Evidence snapshots can have earlier source dates.
+export function selectionSource(journal, originals = journal) {
+  const viewNames = angleNames(journal);
+  const rawNames = labels(journal);
+  const sessionNames = sessionLabels(originals);
+  const rows = new Map(journal.sessions.map(row => [row.id, {
+    date: row.date, condition: row.condition, sourceId: row.sourceSessionId ?? row.id,
+    photos: new Map(Object.entries(row.photos).map(([view, photo]) => [view, {
+      id: photo.id, blob: photo.blob, preview: !!photo.remote?.preview,
+      archived: !!row.archivedIds?.includes(photo.id),
+    }])),
+  }]));
+
+  function matches(current, sessions, views, full = current) {
+    const names = angleNames(current);
+    const raw = labels(current);
+    if (views.some(view => !Object.hasOwn(viewNames, view) ||
+      names[view] !== viewNames[view] || raw[view] !== rawNames[view])) return false;
+    const titles = sessionLabels(full);
+    const latest = new Map(current.sessions.map(row => [row.id, row]));
+    return sessions.every(({ id }) => {
+      const source = rows.get(id);
+      const row = latest.get(id);
+      if (!source || !row || row.date !== source.date || row.condition !== source.condition ||
+          (row.sourceSessionId ?? row.id) !== source.sourceId ||
+          titles.get(source.sourceId) !== sessionNames.get(source.sourceId)) return false;
+      return views.every(view => {
+        const before = source.photos.get(view);
+        const photo = row.photos[view];
+        if (!before || !photo) return !before && !photo;
+        return photo.id === before.id && before.blob instanceof Blob && photo.blob === before.blob &&
+          !!photo.remote?.preview === before.preview && !!row.archivedIds?.includes(photo.id) === before.archived;
+      });
+    });
+  }
+  return { viewNames, sessionNames, matches };
+}
+
+export function openSelection(ctx, source, page, sessions, views, aiOptions = {}) {
+  if (!source.matches(ctx.get(), sessions, views)) {
+    ctx.notify('The photos or labels changed. Refresh this view and check your selection.');
+    return;
   }
   ctx.go(page, {
     sessionIds: sessions.map(({ id }) => id), views,

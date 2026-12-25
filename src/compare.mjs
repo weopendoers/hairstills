@@ -1,7 +1,7 @@
 import { previewComparison } from './compare-export.mjs';
 import { adjustments, alignPhoto } from './compare-adjust.mjs';
 import { startOfRange } from './insights-data.mjs';
-import { angleNames, chronologicalSessions, openSelection, sessionLabels } from './compare-selection.mjs';
+import { chronologicalSessions, openSelection, selectionSource, sessionLabels } from './compare-selection.mjs';
 import { comparison } from './shared.mjs';
 
 const dateFormat = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' });
@@ -118,15 +118,15 @@ export function evidenceJournal(journal, { sessionIds, photoIds } = {}) {
 
 export function mountCompare(root, ctx) {
   const options = ctx.options ?? {};
-  const journal = evidenceJournal(ctx.get(), options);
+  const originals = ctx.get();
+  const journal = evidenceJournal(originals, options);
   const evidence = !!options.photoIds;
   const listeners = new AbortController();
   const { signal } = listeners;
   const urls = new Map();
   const allSessions = chronologicalSessions(journal);
-  const viewLabels = angleNames(journal);
-  const originals = ctx.get();
-  const originalLabels = sessionLabels(originals);
+  const source = selectionSource(journal, originals);
+  const { viewNames: viewLabels, sessionNames: originalLabels } = source;
   const dateLabels = new Map(originalLabels);
   if (evidence) {
     const sourceDates = new Map(originals.sessions.map(session => [session.id, session.date]));
@@ -589,20 +589,11 @@ export function mountCompare(root, ctx) {
     function isCurrent() {
       if (ctx.get() !== opening || savedBaseline !== baselineAtOpen || sessions.length !== selectedIds.size ||
           !sessions.every(session => selectedIds.has(session.id)) || selection().views.join('/') !== views.join('/')) return false;
-      const latest = new Map(evidenceJournal(opening, options).sessions.map(session => [session.id, session]));
-      const currentLabels = sessionLabels(opening);
-      return sessions.every(session => {
-        const row = latest.get(session.id);
-        const sourceId = session.sourceSessionId ?? session.id;
-        return row && row.date === session.date && row.condition === session.condition &&
-          currentLabels.get(sourceId) === originalLabels.get(sourceId) &&
-          views.every(view => {
-            const photo = session.photos[view];
-            return photo?.id === row.photos[view]?.id &&
-              !!photo?.remote?.preview === !!row.photos[view]?.remote?.preview &&
-              !!session.archivedIds?.includes(photo?.id) === !!row.archivedIds?.includes(photo?.id);
-          });
-      });
+      return source.matches(evidenceJournal(opening, options), sessions, views, opening);
+    }
+    if (!isCurrent()) {
+      ctx.notify('The photos or labels changed. Refresh Compare before exporting.');
+      return;
     }
     previewComparison(page, ctx, {
       ...plan, demo: ctx.demo, evidence, dateLabels, photoNumbers: evidence ? options.photoNumbers : undefined,
@@ -611,7 +602,7 @@ export function mountCompare(root, ctx) {
   function prepare(page) {
     const { sessions, views } = selection();
     const { baseline } = comparisonPlan(sessions, views, savedBaseline);
-    openSelection(ctx, page, sessions, views, sessions.length > 1 ? { baselineId: baseline.id } : {});
+    openSelection(ctx, source, page, sessions, views, sessions.length > 1 ? { baselineId: baseline.id } : {});
   }
   if (!evidence) {
     ai.addEventListener('click', () => prepare('ai'), { signal });

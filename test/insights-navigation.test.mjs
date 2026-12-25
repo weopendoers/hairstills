@@ -102,7 +102,7 @@ test('Insights edits a sample measurement and scopes a routine review to the exa
   journal.sessions = dates.map((date, index) => ({
     id: 'date-' + index, date, condition: index === 1 ? 'damp' : 'dry',
     created: Date.parse(date + 'T12:00:00Z'), notes: '',
-    photos: { top: { id: 'top-' + index } },
+    photos: { top: { id: 'top-' + index, blob: new Blob(['fictional'], { type: 'image/jpeg' }) } },
     observations: [{ metric: '32', view: '', value: 10 + index }],
     events: index === 1 ? [{ type: 'routine', note: 'Lighter styling' }] : [],
   }))
@@ -268,4 +268,33 @@ test('a monthly finding keeps original report numbers without expanding its evid
   click(root, 'Read saved review')
   click(root, 'Compare source photos')
   assert.deepEqual(navigation[1][1].photoNumbers, { 'a-top': 1, 'b-top': 2, 'a-crown': 3, 'b-crown': 4 })
+})
+
+test('Insights rejects a renamed custom angle and changed same-ID Blob before handoff', t => {
+  const journal = emptyJournal()
+  const custom = 'custom-11111111-1111-4111-8111-111111111111'
+  journal.prefs.custom = [{ id: custom, label: 'Left detail' }]
+  journal.prefs.favorites = ['33']
+  journal.sessions = ['first', 'event', 'last'].map((id, i) => ({
+    id, date: '2026-05-0' + (i + 1), created: i, condition: 'dry',
+    photos: { [custom]: { id: 'frame-' + id, blob: new Blob(['fictional'], { type: 'image/jpeg' }) } },
+    events: i === 1 ? [{ type: 'routine', note: '' }] : [],
+  }))
+  const { root, messages, navigation } = mountFixture(t, journal, true)
+  click(root, 'Visible change around a routine')
+  choose(root, 'Routine event', '0')
+  choose(root, 'Matching angle', custom)
+  choose(root, 'Earlier check-in', 'first')
+  choose(root, 'Later check-in', 'last')
+  journal.prefs.custom[0].label = 'Right detail'
+  click(root, 'Prepare AI review')
+  click(root, 'Ask in chat')
+  click(root, 'Compare month')
+  journal.prefs.custom[0].label = 'Left detail'
+  journal.sessions[0].photos[custom].blob = new Blob(['fictional'], { type: 'image/jpeg' })
+  click(root, 'Prepare AI review')
+  click(root, 'Ask in chat')
+  assert.deepEqual(navigation, [])
+  assert.equal(messages.length, 5)
+  assert.ok(messages.every(message => message.includes('Refresh')))
 })
