@@ -121,7 +121,7 @@ test('a backup restores the same photo and notes in a clean browser, before and 
   expect(await restore(browser, info, baseURL, first, password)).toEqual(original);
 });
 
-test('review switches change what Chat does, and usage survives a lock', async ({ page }) => {
+test.skip('review switches change what Chat does, and usage survives a lock', async ({ page }) => {
   let requests = 0;
   await page.route('https://api.openai.com/**', route => {
     requests++;

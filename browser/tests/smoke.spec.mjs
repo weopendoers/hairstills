@@ -2,7 +2,7 @@ import { createJournal, expect, importPhotos, navigation, openSample, password, 
 
 test('opens the sample and every main page', async ({ page }) => {
   await openSample(page);
-  for (const name of ['Journal', 'Capture', 'Compare', 'Trends', 'Chat', 'Overview', 'Settings']) {
+  for (const name of ['Journal', 'Capture', 'Compare', 'Trends', 'Overview', 'Settings']) {
     await visit(page, name);
     await expect(page).toHaveTitle('Hair Stills · ' + name);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
@@ -37,4 +37,16 @@ test('accepts a photo set directly on the file field', async ({ page }) => {
   await visit(page, 'Capture');
   await page.locator('input[type=file][accept="image/*"]').setInputFiles(await syntheticPhoto(page));
   await expect(page.getByRole('button', { name: 'Save check-in' })).toBeVisible();
+});
+
+test('Chat stays out of reach while it is rebuilt, and saved chats remain', async ({ page }) => {
+  await openSample(page);
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('button')).toHaveCount(5);
+  await visit(page, 'Compare');
+  await expect(page.getByRole('button', { name: 'Ask in chat' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Exit sample' }).first().click();
+  await createJournal(page);
+  await visit(page, 'Settings');
+  await page.getByRole('button', { name: /Chat history/ }).click();
+  await expect(page.getByText('Chats you saved earlier are still here.')).toBeVisible();
 });

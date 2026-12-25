@@ -390,7 +390,7 @@ function privacyDetails(root, ctx, signal) {
     google,
     block('Files you save', node('p', 'Anyone who has the file.'),
       hint('Exported photos, JSON and CSV open without a password. An encrypted backup needs yours.')),
-    block('OpenAI', node('p', 'Only what you send from Chat or photo analysis.'),
+    block('OpenAI', node('p', ctx.chat === false ? 'Only what you send from photo analysis.' : 'Only what you send from Chat or photo analysis.'),
       hint('Nothing goes there unless you add a key and send. OpenAI may keep requests under its own policies.')),
     block('OpenDoers', node('p', 'We never receive your photos, notes or password.'),
       hint('The hosting service receives normal web requests when you load or update the app.'), signIn),
@@ -582,13 +582,20 @@ const reviewContents = {
   analysis: 'The photos you choose, their dates and what to look for.',
 }
 
+const reviewIds = ctx => Object.keys(reviewGroups).filter(id => ctx.chat !== false || id === 'analysis')
+function reviewSummary(ctx) {
+  const ids = reviewIds(ctx)
+  const skipped = ids.filter(id => reviewChoice(ctx, id).skip).length
+  return !skipped ? 'Ask first' : skipped === ids.length ? 'Off' : 'Custom'
+}
+
 // The choice in a review dialog writes the same record. A change here only
 // stores the preference. Every request still starts with a tap on Send.
 function reviewDetails(root, ctx, signal, summaries) {
   const message = status('review-status')
   const list = group('hs-setting-list')
   function render() {
-    list.replaceChildren(...Object.keys(reviewGroups).map(id => {
+    list.replaceChildren(...reviewIds(ctx).map(id => {
       const choice = reviewChoice(ctx, id)
       const name = choice.label
       const input = node('input', '', 'hs-switch', 'review-' + id)
@@ -729,7 +736,7 @@ export function mountSettings(root, ctx) {
       reminders: sample ? '' : intervals.get(reminderDays(ctx)),
       ai: sample ? '' : ai.status,
       usage,
-      review: sample ? '' : ['Ask first', 'Custom', 'Custom', 'Off'][Object.keys(reviewGroups).filter(id => reviewChoice(ctx, id).skip).length],
+      review: sample ? '' : reviewSummary(ctx),
       updates: updates.ready ? 'Update available' : APP_VERSION,
     }
     for (const [id, { summary }] of rows) summary.textContent = labels[id] ?? ''
@@ -800,6 +807,7 @@ export function mountSettings(root, ctx) {
     } else if (id === 'privacy') {
       privacyDetails(content, ctx, detail)
     } else if (id === 'activity' || id === 'chats') {
+      if (id === 'chats' && ctx.chat === false) content.append(node('p', 'Chat is being rebuilt and returns in a later update. Chats you saved earlier are still here.'))
       cleanup = mountPrivateData(content, ctx, id)
     } else if (id === 'access') {
       cleanup = accessDetails(content, ctx)

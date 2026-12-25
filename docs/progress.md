@@ -16,7 +16,11 @@ The [handoff](../HANDOFF.md) holds the findings, plan and status. Work is on the
 - Part width can be rated on a Top photo. Its optional ratio and AI reviews still need Center part, because older versions reject other angles there. No stored format changed.
 - The sample’s hair length now fits its photos, and its summary matches the gray hair finding.
 
-The combined build passes 822 unit tests and 86 browser tests at both sizes. Physical phones, cameras, Safari, live Google Drive, live OpenAI and a real CI run remain unverified.
+**Combined round.** Two new testers reached all six goals on the combined build without a blocker, and both would keep using it for photos and comparison. Their majors: a routine change could not have its own date, the export dropped zoom and alignment, a second photo on the same day split the comparison, and AI review asked for a paid key too late. The last is fixed. The others are in progress and listed in the handoff.
+
+**0.11.0** releases this wave. Chat is hidden until its rebuild passes, as the handoff requires. Saved chats stay in Settings.
+
+The combined build passes 822 unit tests and 88 browser tests at both sizes. Physical phones, cameras, Safari, live Google Drive, live OpenAI and a real CI run remain unverified.
 
 ## Optional reviews for manual AI requests · 2026-12-25
 

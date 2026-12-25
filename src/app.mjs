@@ -77,7 +77,10 @@ function beginTask(){
   let finished=false
   return ()=>{if(!finished){finished=true;pendingJobs--;updates.refreshBlock()}}
 }
-const navNames={overview:'Overview',journal:'Journal',capture:'Capture',compare:'Compare',insights:'Trends',chat:'Chat'}
+const navNames={overview:'Overview',journal:'Journal',capture:'Capture',compare:'Compare',insights:'Trends'}
+// Chat is being rebuilt. Its page, buttons and send reviews stay out of this
+// release. Chats saved earlier remain in Settings.
+const CHAT=false
 const updates=createAppUpdates({
   workers:navigator.serviceWorker,
   blocked:()=>updateBlock({
@@ -819,7 +822,7 @@ function showPage(page,options){
     beginTask,sessionNotice:text=>{if(account===current)notify(text)},
     privateData:current.privateData,
     openBackupImport:root=>mountBackupImport(root,ctx),
-    closeSettings:()=>{if(back&&!signal.aborted)go(back.page,back.options)},
+    chat:CHAT,closeSettings:()=>{if(back&&!signal.aborted)go(back.page,back.options)},
     checkUpdate:()=>updates.check({manual:true}),updateNow:updates.updateNow,whatsNew,
     getUpdates:()=>updateState,refreshUpdates:()=>{
       updates.refreshBlock()

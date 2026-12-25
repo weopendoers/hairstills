@@ -1,14 +1,13 @@
-export const APP_VERSION = '0.10.0'
+export const APP_VERSION = '0.11.0'
 
 export const RELEASE_NOTES = [
-  'Choose readable photo sync in Drive sync to reuse matching JPEGs. Anyone with file access can see them.',
-  'Choose local and Drive photo sizes in Settings → Storage & sync.',
-  'Verify older backups before moving full copies to Drive Trash. Keep the linked JPEGs for recovery.',
-  'Unlock offline, reconnect Drive or explore sample photos from the welcome screen. Forgot password? and Restore a local backup guide you through recovery.',
-  'Tap photos in Journal to view them. Open the three dots next to a date for check-in options.',
-  'Save a check-in with one photo. Use the date row to add notes and the sliders to change angles or photo quality.',
-  'Choose “Don’t ask again” when sending a chat or photo analysis. Restore each prompt in Settings → AI → Review before sending.',
-  'Find reminders, photo exports, AI usage and updates in Settings.',
+  'Pinch, double-tap and drag to look closely at photos in Compare and your journal. Drag the divider on the photo itself.',
+  'Choose the areas you want to photograph from one short list with plain descriptions.',
+  'Trends focuses on five everyday topics, moves by the period you choose and explains each change in plain words.',
+  'Settings has four clear groups. Decide whether to check each AI request before it is sent, see saved AI usage and add check-in reminders to your calendar.',
+  'An open journal now locks after five minutes without use. Change the time in Settings → Journal access.',
+  'Your journal shows hair length with each check-in and finds photos by words such as “hairline”.',
+  'Chat is being rebuilt and returns in a later update. Chats you saved earlier stay in Settings → Chat history.',
 ]
 
 const CHECK_INTERVAL = 60 * 60 * 1000
