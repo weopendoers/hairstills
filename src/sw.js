@@ -1,83 +1,249 @@
 const version = BUILD_VERSION;
-const assets = BUILD_ASSETS;
+const manifest = BUILD_MANIFEST;
+const offered = { version, manifest };
 const scope = self.registration.scope;
 const prefix = `hair-stills-shell:${encodeURIComponent(scope)}:`;
-const cacheName = prefix + version;
+const settings = `hair-stills-updates:${encodeURIComponent(scope)}`;
 const indexURL = new URL('./index.html', scope).href;
-const integrityByURL = new Map(assets.map(([path, integrity]) => [
-  new URL(path, scope).href,
-  integrity,
-]));
+const stateURL = new URL('./.offline-selection', scope).href;
+const bytes = new TextEncoder();
 
-function shellRequest(url, integrity) {
-  return new Request(url, { integrity, cache: 'no-store', redirect: 'error' });
+async function digest(data) {
+  return new Uint8Array(await crypto.subtle.digest('SHA-256', data));
+}
+
+async function validate(build) {
+  const { manifest: data, version: hash } = build;
+  if (data.compatibility !== manifest.compatibility) throw new Error('Different journal format');
+  const actual = await digest(bytes.encode(JSON.stringify(data)));
+  if (Array.from(actual, n => n.toString(16).padStart(2, '0')).join('') !== hash) {
+    throw new Error('Invalid offline release');
+  }
+  const urls = new Map();
+  for (const [path, integrity] of data.assets) {
+    const url = new URL(path, scope);
+    if (!url.href.startsWith(scope) || url.search || url.hash || !/^sha256-[A-Za-z0-9+/]{43}=$/.test(integrity)) {
+      throw new Error('Invalid offline asset');
+    }
+    urls.set(url.href, integrity);
+  }
+  if (!urls.has(scope) || urls.size !== data.assets.length) throw new Error('Invalid shell');
+  return urls;
+}
+
+async function readState() {
+  const saved = await caches.match(stateURL, { cacheName: settings });
+  if (!saved) return { current: offered };
+  const state = await saved.json();
+  await validate(state.current);
+  return state;
+}
+
+async function saveState(state) {
+  const cache = await caches.open(settings);
+  await cache.put(stateURL, Response.json(state));
+}
+
+async function download(url, integrity) {
+  const response = await fetch(new Request(url, {
+    integrity, cache: 'no-store', redirect: 'error', credentials: 'omit', signal: AbortSignal.timeout(8000),
+  }));
+  if (!await matches(response.clone(), integrity)) throw new Error('Invalid download');
+  return response;
+}
+
+async function matches(response, integrity) {
+  if (!response || response.status !== 200 || response.redirected) return false;
+  try {
+    const hash = await digest(await response.arrayBuffer());
+    return 'sha256-' + btoa(String.fromCharCode(...hash)) === integrity;
+  } catch { return false; }
+}
+
+async function verify(build, repair = false) {
+  const urls = await validate(build);
+  const cache = await caches.open(prefix + build.version);
+  const results = await Promise.allSettled([...urls].map(async ([url, integrity]) => {
+    if (await matches(await cache.match(url), integrity)) return;
+    if (!repair) throw new Error('Incomplete offline copy');
+    await cache.put(url, await download(url, integrity));
+  }));
+  // Finish all writes before removing an unsuccessful installation.
+  const failure = results.find(result => result.status === 'rejected');
+  if (failure) throw failure.reason;
 }
 
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
-    const cache = await caches.open(cacheName);
+    // A different journal format needs a separately reviewed migration.
+    await readState();
+    const name = prefix + version;
+    const existed = (await caches.keys()).includes(name);
     try {
-      // An identical rollback can reuse its complete, previously verified shell.
-      const entries = [...integrityByURL];
-      if ((await Promise.all(entries.map(([url]) => cache.match(url)))).every(Boolean)) return;
-      // A partial or mixed-version deployment must leave the previous worker in place.
-      await cache.addAll(entries.map(([url, integrity]) => shellRequest(url, integrity)));
+      await verify(offered, true);
     } catch (error) {
-      await caches.delete(cacheName);
+      if (!existed) await caches.delete(name);
       throw error;
     }
   })());
 });
 
+let selected;
+async function select(build) {
+  selected = { build, urls: await validate(build) };
+  return selected;
+}
+
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
-    // CacheStorage lists names in creation order. A concurrent install can already
-    // have opened a newer cache while this worker is activating.
+    const state = await readState();
+    // Browser activation after closing all tabs must respect the user's selection.
+    await saveState({ ...state, worker: version });
+    await select(state.current);
+    // A subsequent install can already have opened its cache. Never prune newer names.
     const names = await caches.keys();
-    const current = names.indexOf(cacheName);
-    const previous = current < 0 ? [] : names.slice(0, current).filter(name => name.startsWith(prefix));
-    // Keep one verified predecessor available for a rollback.
-    await Promise.all(previous.slice(0, -1).map(name => caches.delete(name)));
-  })());
-});
-
-self.addEventListener('message', event => {
-  const source = event.source;
-  const reply = event.ports[0];
-  if (event.data?.type !== 'hair-stills-activate' || !reply ||
-      source?.type !== 'window' || !source.url.startsWith(scope)) return;
-
-  event.waitUntil((async () => {
-    try {
-      const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-      const inScope = windows.filter(client => client.url.startsWith(scope));
-      if (inScope.length !== 1 || inScope[0].id !== source.id) {
-        reply.postMessage('other-tabs');
-        return;
-      }
-      await self.skipWaiting();
-    } catch {
-      reply.postMessage('unavailable');
+    const end = names.indexOf(prefix + version);
+    const keep = [state.current.version, state.previous?.version];
+    for (const key of names.slice(0, Math.max(0, end))) {
+      if (key.startsWith(prefix) && !keep.includes(key.slice(prefix.length))) await caches.delete(key);
     }
   })());
 });
 
+async function windowsInScope() {
+  return (await self.clients.matchAll({ type: 'window', includeUncontrolled: true }))
+    .filter(client => client.url.startsWith(scope));
+}
+
+function identity(build) {
+  return build && { id: build.version, version: build.manifest?.appVersion };
+}
+
+async function handleMessage(data, source) {
+  const state = await readState();
+  if (data.type === 'hair-stills-status' || data.type === 'hair-stills-verify') {
+    const repair = data.type === 'hair-stills-verify';
+    const [offlineReady, updateReady] = await Promise.all([
+      usable(state.current, repair),
+      repair && state.current.version !== version ? usable(offered, true) : undefined,
+    ]);
+    return {
+      current: identity(state.current), previous: identity(state.previous), offered: identity(offered),
+      offlineReady, updateReady, recovered: !!state.recovered,
+    };
+  }
+  const rollback = data.type === 'hair-stills-rollback';
+  const target = rollback ? state.previous : offered;
+  // The original client sent activation without an ID on its first upgrade.
+  if (!target || (data.id !== target.version && (data.id !== undefined || state.worker))) return 'unavailable';
+  try { await verify(target); }
+  catch { return 'damaged'; }
+  const windows = await windowsInScope();
+  if (windows.length !== 1 || windows[0].id !== source.id) return 'other-tabs';
+
+  // Commit only on a fresh navigation. The live page keeps its modules until reload.
+  state.plan = { worker: version, id: target.version, expires: Date.now() + 30000 };
+  await saveState(state);
+  if (state.worker !== version) {
+    await self.skipWaiting();
+    return 'activating';
+  }
+  return 'reload';
+}
+
+// Serialize navigation and selection changes within this worker.
+let queue = Promise.resolve();
+function serialized(action) {
+  const result = queue.then(action);
+  queue = result.catch(() => {});
+  return result;
+}
+
+self.addEventListener('message', event => {
+  const { source, data } = event;
+  const reply = event.ports[0];
+  if (!reply || source?.type !== 'window' || !source.url.startsWith(scope) ||
+      !['hair-stills-status', 'hair-stills-verify', 'hair-stills-activate', 'hair-stills-rollback'].includes(data?.type)) return;
+  event.waitUntil(serialized(() => handleMessage(data, source))
+    .then(result => reply.postMessage(result), () => reply.postMessage('unavailable')));
+});
+
+async function usable(build, repair = false) {
+  if (!build) return false;
+  try { await verify(build, repair); return true; }
+  catch { return false; }
+}
+
+async function navigate(event) {
+  const state = await readState();
+  const { current, previous, plan } = state;
+  const alone = (await windowsInScope()).every(client =>
+    client.id === event.replacesClientId || client.id === event.resultingClientId);
+  let target = current;
+  if (alone && plan?.worker === version && plan.expires > Date.now()) {
+    if (plan.id === version) target = offered;
+    else if (plan.id === previous?.version) target = previous;
+  }
+  if (target.version === current.version || !await usable(target)) target = current;
+  let recovered = target === current && state.recovered;
+  // Repair only matching bytes. If that fails, switch the entire shell as a unit.
+  if (target === current && !await usable(current, true)) {
+    if (!alone) throw new Error('Close other windows before recovery');
+    if (await usable(previous)) {
+      target = previous;
+      recovered = true;
+    } else if (new URL(event.request.url).searchParams.get('recover') === version && await usable(offered, true)) {
+      target = offered;
+      recovered = false;
+    } else throw new Error('Offline files unavailable');
+  }
+  if (plan || target !== current) {
+    await saveState({ worker: version, current: target, previous: target === current ? previous : current, recovered });
+    if (previous && target !== current && previous.version !== target.version && previous.version !== version) {
+      await caches.delete(prefix + previous.version).catch(() => {});
+    }
+  }
+  await select(target);
+  const page = await caches.match(scope, { cacheName: prefix + target.version });
+  if (!page) throw new Error('No offline entry page');
+  return page;
+}
+
+function recoveryPage() {
+  return new Response(`<!doctype html><html lang="en"><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Reopen Hair Stills</title><main><h1>Hair Stills needs its app files</h1>
+    <p>Keep your browser data. Clearing it can erase your journal.</p>
+    <p>Finish your work in other Hair Stills windows and close them. Reconnect and try again.</p>
+    <p><a href="./">Try again</a></p>
+    <p>If that fails, <a href="./?recover=${version}">verify and open the downloaded build</a>.</p></main></html>`, {
+    status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store',
+      'Content-Security-Policy': "default-src 'none'; base-uri 'none'; frame-ancestors 'none'" },
+  });
+}
+
+async function asset(request) {
+  const { build, urls } = selected ?? await select((await readState()).current);
+  const integrity = urls.get(request.url);
+  if (!integrity) return fetch(request);
+  const cache = await caches.open(prefix + build.version);
+  const cached = await cache.match(request.url);
+  if (cached && await matches(cached.clone(), integrity)) return cached;
+  const response = await download(request.url, integrity);
+  await cache.put(request.url, response.clone());
+  return response;
+}
+
 self.addEventListener('fetch', event => {
   const request = event.request;
-  if (request.method !== 'GET' || request.headers.has('authorization') || request.headers.has('range')) return;
-
-  let url = request.url;
+  if (request.method !== 'GET' || request.headers.has('authorization') || request.headers.has('range') ||
+      !request.url.startsWith(scope)) return;
+  const url = new URL(request.url);
   if (request.mode === 'navigate') {
-    const page = new URL(url);
-    page.search = '';
-    if (page.href === scope || page.href === indexURL) url = scope;
+    url.search = '';
+    if (url.href === scope || url.href === indexURL) event.respondWith(serialized(() => navigate(event)).catch(recoveryPage));
+    return;
   }
-
-  const integrity = integrityByURL.get(url);
-  if (integrity === undefined) return;
-
-  event.respondWith((async () => {
-    const cached = await caches.match(url, { cacheName });
-    return cached ?? fetch(shellRequest(url, integrity));
-  })());
+  if (url.search || url.hash || (selected && !selected.urls.has(url.href))) return;
+  if (/\.(?:css|m?js|png|svg|webmanifest|html)$/.test(url.pathname)) event.respondWith(asset(request));
 });

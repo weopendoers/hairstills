@@ -1,0 +1,41 @@
+# Hair Stills offline builds and updates
+
+## What survives an update
+
+A verified offline copy lets the manual journal open without a network connection. The first visit and download require a connection. Sign-in, Drive transfers, AI requests and the separate privacy page still need network access. Keep an independent encrypted backup. Clearing site data can erase the journal along with app files.
+
+The browser installs service workers on its own schedule. After the first installation with version choices, closing the last window lets a new worker activate while the selected app files stay in use. A worker from before this mechanism can upgrade once when its windows close. Its cache lacks a manifest for verified rollback.
+
+- **Update now** and **Use previous build** require a single Hair Stills window. Finish active work first. The app checks again before reloading. A controller change by itself never requests a reload.
+- **Later** hides the banner for a day. **Skip this build** hides it until a different build arrives. A manual check brings back the choice. These preferences use only a build ID, skip flag and expiry under a scope-specific local storage key. If storage is unavailable, the choice lasts for the window.
+- **Verify offline files** checks the chosen copy and any offered update. A repair contacts the app host for missing or altered files and accepts only matching bytes. A withdrawn build may be impossible to repair.
+- A local rollback changes app files only. It leaves journal data, encrypted photos, backups, Drive and server deployments alone. Follow the [release procedure](release.md) for a corrective deployment.
+
+## Shell integration
+
+The [update module](../src/update.mjs) preserves the existing constructor and methods. Set up one controller for the page. Settings and the banner should read the same published state.
+
+| Call or state | Shell responsibility |
+| --- | --- |
+| `updateBlock({ ...existingFlags, chatDraft, chatBusy, activeTask })` | Supply current booleans for unsaved chat text or attachments, a live chat request and any other work that must survive a reload. Include offscreen work. The chat page also blocks switching. |
+| `updates.check({ manual: true })`, `updates.verify()` | Check the host for a release or check the offline files. Show `status` in a live region and disable actions during `checking` or `applying`. |
+| `updates.updateNow()`, `updates.later()`, `updates.skip()` | Keep the banner conditional on `visible`. Settings can show an update whenever `ready` is true. Hide the skip action when `skipped` is true. |
+| `updates.rollback()` | Offer the previous build when `previous` exists. Explain that only the app changes. The worker verifies the files again before switching. |
+| `current`, `pending`, `previous` | Optional objects with `version` and `id`. Show a short ID when distinguishing builds with the same version. Use `offlineReady` for verified readiness. |
+
+The service worker records a switch request for up to 30 seconds. The next eligible navigation checks the selected files before changing the stored selection. If another task starts during activation, the app stays open. A failed launch tries to restore matching files, then a complete compatible predecessor if no other window is using the app. When neither works, the recovery page offers retry and a link to verify the downloaded build. Keep site storage intact. Browser eviction or damaged selection metadata can still make recovery unavailable.
+
+## Build and verification
+
+The [builder](../build.mjs) requires identical numeric `0.x.y` values in the package and `APP_VERSION`. Build IDs are SHA-256 digests of the offline manifest, including worker and header identity. The release marker remains a single digest followed by a newline. The checksum file covers the whole static deployment except itself. File hashes detect incomplete or mixed downloads. They cannot authenticate a compromised host or worker.
+
+The compatibility number is independent of the public version and storage identifiers. Increase it before a change that could make earlier clients misread or discard data. An incompatible worker refuses installation over an existing selection. That boundary requires a separately tested migration. Review compatibility in both directions with the integrated journal and backup formats before shipping.
+
+Run with Node 24.13 or later on the Node 24 line.
+
+```sh
+node --test test/independence.test.mjs test/offline.test.mjs test/update.test.mjs test/release-recovery.test.mjs
+npm run verify
+```
+
+Use a disposable profile and fictional data for browser checks. Try first install and an existing installation, a second tab, a new build with the same public version, skip and restart, a late chat draft, offline startup and a return to the previous build. Check both desktop and narrow layouts. Confirm that the same journal and photos reopen before accepting either direction.

@@ -55,18 +55,29 @@ function hash(bytes, encoding = 'hex') {
   return createHash('sha256').update(bytes).digest(encoding);
 }
 
+// Keep the public version independent of journal formats and build identifiers.
+export function validateAppVersion(metadata, source) {
+  const exported = /^export const APP_VERSION\s*=\s*(['"])([^'"]+)\1;?$/m.exec(source)?.[2];
+  if (!/^0\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(exported) || exported !== metadata.version) {
+    throw new Error('Expected matching prelaunch 0.x.y versions in package.json and APP_VERSION.');
+  }
+  return exported;
+}
+
 async function build() {
   const root = dirname(fileURLToPath(import.meta.url));
   const src = join(root, 'src');
   const dist = join(root, 'dist');
   const files = (await sourceFiles(src)).sort();
-  for (const required of ['index.html', 'sw.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
+  for (const required of ['index.html', 'sw.js', 'update.mjs', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
     'hair-stills-header.svg', 'hair-stills-icon.svg']) {
     if (!files.includes(required)) throw new Error(`Missing required PWA asset: src/${required}`);
   }
 
   const output = new Map();
   for (const path of files) output.set(path, await readFile(join(src, path)));
+  const metadata = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
+  const appVersion = validateAppVersion(metadata, output.get('update.mjs').toString());
   const client = process.env.GOOGLE_CLIENT_ID?.trim();
   if (client && output.has('config.mjs')) {
     if (!/^[0-9]+-[a-z0-9-]+\.apps\.googleusercontent\.com$/i.test(client)) {
@@ -84,10 +95,12 @@ async function build() {
     path === 'index.html' ? './' : './' + path.split('/').map(encodeURIComponent).join('/'),
     'sha256-' + hash(bytes, 'base64'),
   ]);
-  const version = hash(JSON.stringify([assets, worker, headers]));
+  // Change compatibility before a storage change that older clients cannot read and write.
+  const manifest = { compatibility: 1, appVersion, assets, sourceHash: hash(JSON.stringify([worker, headers])) };
+  const version = hash(JSON.stringify(manifest));
   output.set('sw.js', worker
     .replace('BUILD_VERSION', () => JSON.stringify(version))
-    .replace('BUILD_ASSETS', () => JSON.stringify(assets, null, 2)));
+    .replace('BUILD_MANIFEST', () => JSON.stringify(manifest, null, 2)));
   output.set('_headers', headers);
   if (output.has('config.mjs')) output.set('release.txt', version + '\n');
   output.set('SHA256SUMS', [...output.keys()].sort()

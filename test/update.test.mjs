@@ -3,14 +3,21 @@ import {readFile} from 'node:fs/promises'
 import test from 'node:test'
 import {APP_VERSION,createAppUpdates,updateBlock} from '../src/update.mjs'
 
+const current={id:'a'.repeat(64),version:APP_VERSION}
+const offered={id:'b'.repeat(64),version:APP_VERSION}
+
 class Worker extends EventTarget {
   constructor(state='installed') {
     super()
     this.state=state
+    this.info={current,offered:state==='activated'?current:offered,offlineReady:true}
     this.requests=[]
   }
   postMessage(message,[port]) {
-    this.requests.push({message,port})
+    if(['hair-stills-status','hair-stills-verify'].includes(message.type)){
+      port.postMessage(this.info)
+      port.close()
+    }else this.requests.push({message,port})
   }
   transition(state) {
     this.state=state
@@ -18,11 +25,11 @@ class Worker extends EventTarget {
   }
 }
 
-function fixture(t,{controlled=true}={}) {
+function fixture(t,{controlled=true,storage}={}) {
   const active=new Worker('activated')
   const waiting=new Worker()
   const registration=Object.assign(new EventTarget(),{
-    active,waiting,checks:0,
+    scope:'https://fixture.invalid/',active,waiting,checks:0,
     async update(){this.checks++},
   })
   const workers=Object.assign(new EventTarget(),{
@@ -34,17 +41,18 @@ function fixture(t,{controlled=true}={}) {
     },
   })
   let block='',time=0,reloads=0,state,receive
-  const update=createAppUpdates({workers,blocked:()=>block,publish(next){
+  const reloaded=Promise.withResolvers()
+  const update=createAppUpdates({workers,storage,blocked:()=>block,publish(next){
     state=next
     receive?.(next)
     receive=null
-  },reload:()=>reloads++,now:()=>time})
+  },reload(){reloads++;reloaded.resolve()},now:()=>time})
   t.after(()=>{
     waiting.transition('redundant')
     for(const {port} of waiting.requests)port.close()
   })
   return {
-    state:()=>state,reloads:()=>reloads,registration,waiting,update,
+    state:()=>state,reloads:()=>reloads,reloaded:reloaded.promise,registration,waiting,update,
     nextReport:()=>new Promise(resolve=>receive=resolve),
     block:text=>block=text,
     advance:milliseconds=>time+=milliseconds,
@@ -82,12 +90,12 @@ test('Later hides this worker and a manual check brings it back',async t=>{
   assert.equal(state().ready,true)
   await update.check({manual:true})
   assert.equal(state().visible,true)
-  assert.equal(registration.checks,0)
+  assert.equal(registration.checks,2)
   assert.equal(waiting.requests.length,0)
 })
 
 test('automatic checks are throttled and manual checks run immediately',async t=>{
-  const {state,registration,advance,update,waiting}=fixture(t)
+  const {state,registration,advance,update,waiting,nextReport}=fixture(t)
   registration.waiting=null
   await update.check()
   assert.equal(registration.checks,1)
@@ -104,7 +112,9 @@ test('automatic checks are throttled and manual checks run immediately',async t=
   registration.dispatchEvent(new Event('updatefound'))
   registration.installing=null
   registration.waiting=waiting
+  const shown=nextReport()
   waiting.transition('installed')
+  await shown
   assert.equal(state().visible,true)
 })
 
@@ -118,7 +128,7 @@ test('blocks an active edit, handles another tab and reloads once on explicit ac
 
   block('')
   update.updateNow()
-  assert.deepEqual(waiting.requests[0].message,{type:'hair-stills-activate'})
+  assert.deepEqual(waiting.requests[0].message,{type:'hair-stills-activate',id:offered.id})
   assert.equal(state().applying,true)
   update.updateNow()
   assert.equal(waiting.requests.length,1)
@@ -146,15 +156,23 @@ test('never automatically reloads on an external activation or a late busy state
   assert.match(local.state().status,/sync to finish/)
   local.block('')
   local.update.updateNow()
+  local.waiting.requests.at(-1).port.postMessage('reload')
+  await local.reloaded
   assert.equal(local.reloads(),1)
 
   const external=fixture(t)
   await external.update.check()
   external.update.later()
+  const changed=external.nextReport()
   external.control(external.waiting)
+  await changed
   assert.equal(external.reloads(),0)
+  assert.equal(external.state().visible,false)
+  await external.update.check({manual:true})
   assert.equal(external.state().visible,true)
   external.update.updateNow()
+  external.waiting.requests.at(-1).port.postMessage('reload')
+  await external.reloaded
   assert.equal(external.reloads(),1)
 })
 
@@ -176,17 +194,82 @@ test('can update an uncontrolled window and backs out if the worker is replaced'
 })
 
 test('offers a reload after passive activation while the page is uncontrolled',async t=>{
-  const {waiting,registration,update,reloads,state}=fixture(t,{controlled:false})
+  const {waiting,registration,update,reloads,reloaded,state,nextReport}=fixture(t,{controlled:false})
   await update.check()
   update.later()
   registration.waiting=null
   registration.active=waiting
+  const displayed=nextReport()
   waiting.transition('activated')
-  assert.equal(state().visible,true)
+  await displayed
+  assert.equal(state().ready,true)
   assert.equal(reloads(),0)
-  update.later()
   assert.equal(state().visible,false)
   await update.check({manual:true})
   update.updateNow()
+  waiting.requests.at(-1).port.postMessage('reload')
+  await reloaded
   assert.equal(reloads(),1)
+})
+
+test('reminders follow a specific build across launches and skip does not suppress the next build',async t=>{
+  let stored
+  const storage={
+    setItem(key,value){stored=value},getItem(){return stored},removeItem(){stored=null},
+  }
+  const first=fixture(t,{storage})
+  await first.update.check()
+  first.update.later()
+  const reopened=fixture(t,{storage})
+  await reopened.update.check()
+  assert.equal(reopened.state().visible,false)
+  reopened.advance(24*60*60*1000)
+  await reopened.update.check()
+  assert.equal(reopened.state().visible,true)
+  reopened.update.skip()
+  const skipped=fixture(t,{storage})
+  await skipped.update.check()
+  assert.equal(skipped.state().skipped,true)
+  assert.equal(skipped.state().visible,false)
+  skipped.waiting.info.offered={...offered,id:'d'.repeat(64)}
+  skipped.advance(60*60*1000)
+  await skipped.update.check()
+  assert.equal(skipped.state().visible,true)
+  assert.equal(skipped.state().skipped,false)
+})
+
+test('an active worker alone does not prove readiness and verification can repair files',async t=>{
+  const {waiting,update,state,registration}=fixture(t)
+  waiting.info.offlineReady=false
+  await update.check()
+  assert.equal(state().offlineReady,false)
+  assert.match(state().status,/repair/)
+  waiting.info.offlineReady=true
+  await update.verify()
+  assert.equal(state().offlineReady,true)
+  assert.equal(registration.checks,1)
+  assert.match(state().status,/verified/)
+})
+
+test('chat, pending tasks and late drafts block rollback as well as activation',async t=>{
+  for(const name of ['chatDraft','chatBusy','activeTask'])assert.ok(updateBlock({page:'settings',[name]:true}))
+  assert.ok(updateBlock({page:'chat'}))
+  const {registration,waiting,update,reloads,block,state,nextReport}=fixture(t)
+  const previous={id:'c'.repeat(64),version:APP_VERSION}
+  waiting.info.previous=previous
+  await update.check()
+  block(updateBlock({chatDraft:true}))
+  update.rollback()
+  assert.equal(registration.active.requests.length,0)
+  block('')
+  update.rollback()
+  const {message,port}=registration.active.requests[0]
+  assert.deepEqual(message,{type:'hair-stills-rollback',id:previous.id})
+  const reported=nextReport()
+  block(updateBlock({chatBusy:true}))
+  port.postMessage('reload')
+  await reported
+  assert.match(state().status,/chat reply/)
+  assert.equal(reloads(),0)
+  port.close()
 })
