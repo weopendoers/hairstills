@@ -55,7 +55,7 @@ test('requires both local HEAD and the GitHub main ref to match the approval', (
   }
 });
 
-test('binds publication to the pre-existing static Pages target and known rollback deployment', () => {
+test('binds publication to the pre-existing static Pages target and records the previous deployment', () => {
   assert.equal(checkTarget(target), previous);
   for (const change of [
     { name: 'different-project' }, { subdomain: 'different.pages.dev' }, { production_branch: 'preview' },
@@ -72,25 +72,38 @@ function fixture(t) {
   const dist = join(root, 'dist');
   mkdirSync(dist);
   const files = {
-    'index.html': 'Fictional homepage', 'privacy.html': 'Fictional privacy page',
-    'signin.html': 'Fictional sign-in page', 'manifest.webmanifest': '{}',
-    'app.mjs': 'export {};', 'sw.js': '// Fictional shell worker', 'release.txt': 'fictional-release\n',
-    '_headers': '/*\n  Cache-Control: no-cache\n',
-    'config.mjs': 'export const GOOGLE_CLIENT_ID = "123-abc.apps.googleusercontent.com";\n',
+    'index.html': ['Fictional homepage', 'text/html; charset=utf-8'],
+    'privacy.html': ['Fictional privacy page', 'text/html'],
+    'signin.html': ['Fictional sign-in page', 'text/html'],
+    'manifest.webmanifest': ['{}', 'application/manifest+json'],
+    'app.mjs': ['import "./update.mjs";', 'text/javascript; charset=utf-8'],
+    'update.mjs': ['export {};', 'application/javascript'],
+    'sw.js': ['// Fictional shell worker', 'application/javascript'],
+    'style.css': ['body { color: green; }', 'text/css'],
+    'icon.png': [Buffer.from([0, 137, 255]), 'image/png'],
+    'parts/angled view.svg': ['<svg/>', 'image/svg+xml'],
+    'release.txt': ['fictional-release\n', 'text/plain'],
+    '_headers': ['/*\n  Cache-Control: no-cache\n'],
+    'config.mjs': ['export const GOOGLE_CLIENT_ID = "123-abc.apps.googleusercontent.com";\n', 'text/javascript'],
   };
   const writeManifest = () => {
-    files.SHA256SUMS = Object.entries(files).filter(([path]) => path !== 'SHA256SUMS')
-      .map(([path, body]) => `${createHash('sha256').update(body).digest('hex')}  ${path}\n`).join('');
-    writeFileSync(join(dist, 'SHA256SUMS'), files.SHA256SUMS);
+    const manifest = Object.entries(files).filter(([path]) => path !== 'SHA256SUMS')
+      .map(([path, [body]]) => `${createHash('sha256').update(body).digest('hex')}  ${path}\n`).join('');
+    files.SHA256SUMS = [manifest, 'application/octet-stream'];
+    writeFileSync(join(dist, 'SHA256SUMS'), manifest);
   };
-  for (const [path, body] of Object.entries(files)) writeFileSync(join(dist, path), body);
+  mkdirSync(join(dist, 'parts'));
+  for (const [path, [body]] of Object.entries(files)) writeFileSync(join(dist, path), body);
   writeManifest();
   return { root, dist, files, writeManifest };
 }
 
 test('checks complete dist hashes and rejects altered files, Workers, Functions and links', t => {
   const { dist, files, writeManifest } = fixture(t);
-  assert.deepEqual(checkDist(dist).read('release.txt'), Buffer.from(files['release.txt']));
+  const { servedHashes, manifestHash } = checkDist(dist);
+  assert.equal(servedHashes.get('SHA256SUMS'), manifestHash);
+  assert.equal(servedHashes.has('_headers'), false);
+  assert.equal(servedHashes.size, Object.keys(files).length - 1);
   writeFileSync(join(dist, 'extra.mjs'), 'unlisted');
   assert.throws(() => checkDist(dist), /absent from SHA256SUMS/);
   rmSync(join(dist, 'extra.mjs'));
@@ -107,9 +120,9 @@ test('checks complete dist hashes and rejects altered files, Workers, Functions 
   rmSync(join(dist, 'linked.mjs'));
   writeFileSync(join(dist, 'app.mjs'), 'altered');
   assert.throws(() => checkDist(dist), /checksums do not match/);
-  writeFileSync(join(dist, 'app.mjs'), files['app.mjs']);
-  files['config.mjs'] = 'export const GOOGLE_CLIENT_ID = "";\n';
-  writeFileSync(join(dist, 'config.mjs'), files['config.mjs']);
+  writeFileSync(join(dist, 'app.mjs'), files['app.mjs'][0]);
+  files['config.mjs'][0] = 'export const GOOGLE_CLIENT_ID = "";\n';
+  writeFileSync(join(dist, 'config.mjs'), files['config.mjs'][0]);
   writeManifest();
   assert.throws(() => checkDist(dist), /public Google client ID/);
 });
@@ -161,10 +174,13 @@ function rehearsal(t, options = {}) {
     const { origin, pathname } = new URL(url);
     assert.equal(origin, 'https://hairmoir-v0.pages.dev');
     calls.push(pathname);
-    const path = { '/': 'index.html', '/signin': 'signin.html', '/privacy': 'privacy.html' }[pathname] ?? pathname.slice(1);
-    const body = pathname === options.differentRoute ? 'Fictional stale response' : files[path];
-    const contentType = options.contentType ?? 'text/javascript; charset=utf-8';
-    return new Response(body, { headers: { 'content-type': contentType } });
+    const path = { '/': 'index.html', '/signin': 'signin.html', '/privacy': 'privacy.html' }[pathname]
+      ?? decodeURIComponent(pathname.slice(1));
+    assert.notEqual(path, '_headers');
+    if (pathname === options.missingRoute) return new Response(null, { status: 404 });
+    const [body, type] = files[path];
+    const content = pathname === options.differentRoute ? 'Fictional stale response' : body;
+    return new Response(content, { headers: { 'content-type': options.contentTypes?.[pathname] ?? type } });
   };
   const run = config => publish({ ...env, ...config }, { send, execute, directory: root,
     pause: async () => calls.push('pause'), log: message => messages.push(message) });
@@ -175,8 +191,8 @@ test('publishes once after checking main and verifies the active revision and li
   const { run, calls, messages } = rehearsal(t, { staleReads: 1 });
   await run();
   assert.deepEqual(calls, ['Pages target', 'local revision', 'remote main', 'upload', 'Pages target',
-    'pause', 'Pages target', '/', '/privacy', '/signin', '/manifest.webmanifest', '/app.mjs', '/sw.js',
-    '/release.txt', '/SHA256SUMS']);
+    'pause', 'Pages target', '/SHA256SUMS', '/', '/privacy', '/signin', '/manifest.webmanifest', '/app.mjs',
+    '/update.mjs', '/sw.js', '/style.css', '/icon.png', '/parts/angled%20view.svg', '/release.txt', '/config.mjs']);
   assert.match(messages[0], new RegExp(`${sha}, manifest sha256:[a-f0-9]{64}`));
 });
 
@@ -212,11 +228,25 @@ test('fails after bounded read retries when production still differs from the re
   for (const [options, message] of [
     [{ afterUpload: target }, /has not reported the approved commit/],
     [{ differentRoute: '/sw.js' }, /content mismatch for \/sw.js/],
-    [{ contentType: 'text/plain' }, /wrong content type/],
+    [{ differentRoute: '/parts/angled%20view.svg' }, /content mismatch for \/parts\/angled%20view.svg/],
+    [{ contentTypes: { '/icon.png': 'text/plain' } }, /wrong content type for \/icon.png/],
   ]) {
     const { run, calls, messages } = rehearsal(t, options);
     await assert.rejects(run(), message);
     assert.equal(calls.filter(call => call === 'pause').length, 5);
+    assert.equal(calls.filter(call => call === 'upload').length, 1);
+    assert.deepEqual(messages, []);
+  }
+});
+
+test('fails the release when an imported shell module is missing or served as HTML', async t => {
+  for (const [options, message] of [
+    [{ missingRoute: '/update.mjs' }, /\/update\.mjs \(HTTP 404\)/],
+    [{ contentTypes: { '/update.mjs': 'text/html' } }, /wrong content type for \/update\.mjs/],
+  ]) {
+    const { run, calls, messages } = rehearsal(t, options);
+    await assert.rejects(run(), message);
+    assert.equal(calls.filter(call => call === '/update.mjs').length, 6);
     assert.equal(calls.filter(call => call === 'upload').length, 1);
     assert.deepEqual(messages, []);
   }

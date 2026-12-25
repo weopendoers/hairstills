@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { lstatSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { extname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const repository = 'weopendoers/hairmoir';
@@ -12,16 +12,19 @@ const project = 'hairmoir-v0';
 const hostname = `${project}.pages.dev`;
 const checksumFile = 'SHA256SUMS';
 
-const liveFiles = new Map([
-  ['/', 'index.html'],
-  ['/privacy', 'privacy.html'],
-  ['/signin', 'signin.html'],
-  ['/manifest.webmanifest', 'manifest.webmanifest'],
-  ['/app.mjs', 'app.mjs'],
-  ['/sw.js', 'sw.js'],
-  ['/release.txt', 'release.txt'],
-  ['/SHA256SUMS', checksumFile],
-]);
+const requiredFiles = ['index.html', 'privacy.html', 'signin.html', 'manifest.webmanifest', 'app.mjs',
+  'sw.js', 'release.txt', checksumFile, '_headers', 'config.mjs'];
+const javascript = ['text/javascript', 'application/javascript'];
+const contentTypes = {
+  '.css': ['text/css'],
+  '.html': ['text/html'],
+  '.js': javascript,
+  '.json': ['application/json'],
+  '.mjs': javascript,
+  '.png': ['image/png'],
+  '.svg': ['image/svg+xml'],
+  '.webmanifest': ['application/manifest+json', 'application/json'],
+};
 
 function check(condition, message) {
   if (!condition) throw new Error(message);
@@ -51,7 +54,7 @@ export function checkTarget(target) {
   'Expected the existing Hairmoir direct-upload Pages project with production branch main.');
   const id = target.canonical_deployment?.id;
   check(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id),
-    'Record the existing Pages production deployment before publishing.');
+    'Expected an identifiable existing Pages production deployment.');
   return id;
 }
 
@@ -67,7 +70,7 @@ function staticFiles(dir, prefix = '') {
       files.push(...staticFiles(dir, `${path}/`));
       continue;
     }
-    const asset = !/^[_.]/.test(entry.name) && /\.(?:css|html|js|json|mjs|png|svg|webmanifest)$/.test(path);
+    const asset = !/^[_.]/.test(entry.name) && Object.hasOwn(contentTypes, extname(path));
     check(entry.isFile() && (asset || ['_headers', checksumFile, 'release.txt'].includes(path)),
       'dist contains a symlink, Cloudflare runtime configuration or unsupported entry.');
     files.push(path);
@@ -79,20 +82,23 @@ export function checkDist(dir) {
   check(lstatSync(dir).isDirectory(), 'Expected a regular dist directory.');
   const files = new Set(staticFiles(dir));
   const read = file => readFileSync(join(dir, file));
-  for (const file of [...liveFiles.values(), '_headers', 'config.mjs']) {
+  for (const file of requiredFiles) {
     check(files.has(file), `Production build is missing ${file}.`);
   }
   const manifest = read(checksumFile);
+  const manifestHash = hash(manifest);
+  const servedHashes = new Map([[checksumFile, manifestHash]]);
   files.delete(checksumFile);
   for (const line of manifest.toString('utf8').trimEnd().split('\n')) {
     const entry = /^([0-9a-f]{64})  (.+)$/.exec(line);
     check(entry && files.delete(entry[2]) && hash(read(entry[2])) === entry[1],
       'Production asset checksums do not match dist.');
+    if (entry[2] !== '_headers') servedHashes.set(entry[2], entry[1]);
   }
   check(files.size === 0, 'dist includes files absent from SHA256SUMS.');
   check(/^export const GOOGLE_CLIENT_ID = "[0-9]+-[a-z0-9-]+\.apps\.googleusercontent\.com";\s*$/i
     .test(read('config.mjs').toString('utf8')), 'Expected the public Google client ID in the production build.');
-  return { read, manifestHash: hash(manifest) };
+  return { servedHashes, manifestHash };
 }
 
 async function requestJson(send, url, headers, label) {
@@ -110,27 +116,39 @@ async function requestJson(send, url, headers, label) {
   }
 }
 
-export async function verifySite(read, send = fetch) {
-  for (const [route, file] of liveFiles) {
-    let response;
-    let bytes;
-    try {
-      response = await send(`https://${hostname}${route}`, {
-        redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(10000),
-      });
-      if (response.ok) bytes = Buffer.from(await response.arrayBuffer());
-    } catch {
-      throw new Error(`Live request failed for ${route}.`);
-    }
-    check(bytes?.equals(read(file)), `Live content mismatch for ${route}.`);
-    if (route === '/app.mjs') {
-      check(/^(?:text|application)\/javascript(?:\s*;|$)/i.test(response.headers.get('content-type')),
-        'Live app module has the wrong content type.');
-    }
+async function verifyLiveFile(file, expectedHash, send) {
+  // Pages serves HTML at canonical paths and reserves _headers for host configuration.
+  const route = `/${file.split('/').map(encodeURIComponent).join('/')}`
+    .replace(/\/index\.html$/, '/').replace(/\.html$/, '');
+  let response;
+  let bytes;
+  try {
+    response = await send(`https://${hostname}${route}`, {
+      redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(10000),
+    });
+    if (response.status === 200) bytes = Buffer.from(await response.arrayBuffer());
+  } catch {
+    throw new Error(`Live request failed for ${route}.`);
+  }
+  check(response.status === 200, `Live request failed for ${route} (HTTP ${response.status}).`);
+  check(hash(bytes) === expectedHash, `Live content mismatch for ${route}.`);
+  const allowedTypes = file === checksumFile ? ['text/plain', 'application/octet-stream']
+    : file === 'release.txt' ? ['text/plain'] : contentTypes[extname(file)];
+  const mime = response.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
+  check(allowedTypes.includes(mime), `Live file has the wrong content type for ${route}.`);
+}
+
+export async function verifySite(servedHashes, send = fetch) {
+  const entries = [...servedHashes];
+  for (let start = 0; start < entries.length; start += 8) {
+    const results = await Promise.allSettled(entries.slice(start, start + 8)
+      .map(([file, expectedHash]) => verifyLiveFile(file, expectedHash, send)));
+    const failure = results.find(result => result.status === 'rejected');
+    if (failure) throw failure.reason;
   }
 }
 
-async function verifyPublished(getTarget, previous, sha, read, send, pause) {
+async function verifyPublished(getTarget, previous, sha, servedHashes, send, pause) {
   for (let attempt = 1; attempt <= 6; attempt++) {
     try {
       const current = await getTarget();
@@ -140,7 +158,7 @@ async function verifyPublished(getTarget, previous, sha, read, send, pause) {
       check(id !== previous && live.environment === 'production'
         && metadata?.branch === 'main' && metadata.commit_hash === sha,
       'Cloudflare production has not reported the approved commit.');
-      await verifySite(read, send);
+      await verifySite(servedHashes, send);
       return;
     } catch (error) {
       if (attempt === 6) throw error;
@@ -157,7 +175,7 @@ export async function publish(env, { send = fetch, execute = execFileSync, pause
     'Check production Pages variables and release credentials.');
 
   const dist = resolve(directory, 'dist');
-  const { read, manifestHash } = checkDist(dist);
+  const { servedHashes, manifestHash } = checkDist(dist);
   const getTarget = async () => {
     const url = `https://api.cloudflare.com/client/v4/accounts/${account}/pages/projects/${project}`;
     const body = await requestJson(send, url, { Authorization: `Bearer ${token}` }, 'Cloudflare Pages');
@@ -194,7 +212,7 @@ export async function publish(env, { send = fetch, execute = execFileSync, pause
     } catch {
       throw new Error('Pages upload failed or timed out. Inspect Cloudflare deployment history before a fresh approval.');
     }
-    await verifyPublished(getTarget, previous, sha, read, send, pause);
+    await verifyPublished(getTarget, previous, sha, servedHashes, send, pause);
     log(`Verified Hairmoir production commit ${sha}, manifest sha256:${manifestHash}.`);
   } finally {
     rmSync(workspace, { recursive: true, force: true });
