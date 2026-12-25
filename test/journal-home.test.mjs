@@ -50,3 +50,23 @@ test('in-app reminder uses local calendar days without a push service or a sampl
   assert.equal(nextCheckIn('2026-02-28',-1),'')
   journalReminder(null,{demo:true})
 })
+
+test('a detached reminder control cannot change the saved interval after lock',async t=>{
+  const {journalReminder}=await import('../src/journal-home.mjs')
+  const writes=[]
+  for(const [key,value] of Object.entries({document:new EventTarget(),localStorage:{getItem:()=>null,setItem:(_,days)=>writes.push(days)}})){
+    const saved=Object.getOwnPropertyDescriptor(globalThis,key)
+    Object.defineProperty(globalThis,key,{value,configurable:true})
+    t.after(()=>{if(saved)Object.defineProperty(globalThis,key,saved);else delete globalThis[key]})
+  }
+  const widgets={}, lifetime=new AbortController()
+  journalReminder({querySelector:key=>widgets[key]={value:'0'}},{signal:lifetime.signal,vault:{storageId:'fixture'},get:()=>({})},'2026-04-01',()=> '2026-04-09')
+  const control=widgets['#reminder-days']
+  control.value='7'
+  control.onchange()
+  assert.match(widgets['#reminder-summary'].textContent,/Ready/)
+  lifetime.abort()
+  control.value='90'
+  control.onchange()
+  assert.deepEqual(writes,['7'])
+})

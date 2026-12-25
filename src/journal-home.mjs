@@ -25,6 +25,7 @@ export function customizeJournal(root, ctx) {
   notes.checked = layout.notes
   apply()
   compact.onchange = notes.onchange = () => {
+    if(ctx.signal?.aborted)return
     apply()
     if (ctx.demo) return
     try {
@@ -79,6 +80,7 @@ export function journalReminder(root,ctx,latest,today){
   }
   render()
   control.onchange=()=>{
+    if(ctx.signal.aborted)return
     render()
     try{
       if(control.value==='0')localStorage.removeItem(key)
