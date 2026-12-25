@@ -44,7 +44,7 @@ export function alignPhoto(target, values, date) {
   details.className = 'compare-alignment';
   const summary = document.createElement('summary');
   const update = () => {
-    summary.textContent = (Object.keys(values).length ? 'Adjusted · ' : 'Align · ') + date;
+    summary.textContent = (Object.keys(values).length ? 'Adjusted · ' : 'Not lined up? Align ') + date;
   };
   function mountControls() {
     const hint = document.createElement('p');

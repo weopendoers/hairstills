@@ -444,6 +444,13 @@ figcaption.compare-pair > .compare-caption:last-child {
   font-variant-numeric: tabular-nums;
 }
 
+/* Same box at every zoom, so the photos do not shift when it changes. */
+.compare-viewer > .zoom-bar {
+  padding: .3rem;
+  border: 1px solid transparent;
+  margin-inline-start: calc(-.3rem - 1px);
+}
+
 /* Keep the way back to the full photo in view while moving down the page. */
 .compare-viewer > .zoom-bar[data-zoomed="true"] {
   position: sticky;
@@ -451,8 +458,7 @@ figcaption.compare-pair > .compare-caption:last-child {
   z-index: 2;
   width: fit-content;
   max-width: 100%;
-  padding: .3rem;
-  border: 1px solid var(--line);
+  border-color: var(--line);
   border-radius: 14px;
   background: var(--paper);
   box-shadow: 0 2px 10px #16382926;
@@ -550,6 +556,17 @@ figcaption.compare-pair > .compare-caption:last-child {
   .compare-page > :not(.compare-heading,.compare-filters) { grid-column:1 / -1; }
   .compare-filters { justify-self:start; }
   .compare-filters button { padding-inline:clamp(10px,1.45vw,20px); }
+}
+/* One photo per row leaves room for its controls beside it. */
+@media(min-width:850px) {
+  .compare-viewer:not([data-mode="pairs"]) {
+    grid-template-columns:minmax(0,38rem) minmax(0,1fr);
+    grid-template-rows:repeat(5,auto) 1fr;
+    gap:0 2rem;
+  }
+  .compare-viewer:not([data-mode="pairs"]) > * { grid-column:2; margin-block-end:1rem; }
+  .compare-viewer:not([data-mode="pairs"]) > .zoom-bar { grid-row:6; align-self:start; }
+  .compare-viewer:not([data-mode="pairs"]) > .compare-results { grid-area:1 / 1 / -1; align-content:start; }
 }
 .compare-angle-title { justify-content:space-between; }
 .compare-angle { gap:.3rem; }

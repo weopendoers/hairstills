@@ -99,7 +99,7 @@ export function photoZoom(surface, { frameOf, drag, swipe, wheel = false, onUse 
     const sideways = Math.abs(dx) > Math.abs(dy);
     if (start.divided && (scale === 1 ? mouse || sideways : start.divider)) return 'drag';
     if (scale > 1) return 'zoom';
-    return swipe && !mouse && sideways ? 'swipe' : 'none';
+    return swipe && sideways ? 'swipe' : 'none';
   }
 
   listen('pointerdown', event => {

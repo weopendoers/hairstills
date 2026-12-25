@@ -219,16 +219,28 @@ test('an enlarged journal photo zooms, pans and swipes without mixing them up', 
   await expect(gallery).toBeHidden();
 });
 
-test('zooming keeps the first pair on screen and the slider lines up with the photo', async ({ page }) => {
+test('zooming keeps the first pair on screen and in place', async ({ page }) => {
   await openPair(page);
   const first = page.locator('.compare-viewport').first();
   const before = await first.boundingBox();
   await page.getByRole('button', { name: 'Zoom in' }).click();
   await expect(first).toBeInViewport({ ratio: .95 });
-  expect(Math.abs((await first.boundingBox()).y - before.y), 'photos stay in place').toBeLessThan(20);
-  await page.getByLabel('View mode').selectOption('split');
-  const stage = await page.locator('.compare-split-stage').first().boundingBox();
-  const slider = await page.getByRole('slider', { name: 'Divider' }).boundingBox();
-  expect(Math.abs(stage.x - slider.x)).toBeLessThan(2);
-  expect(Math.abs(stage.width - slider.width)).toBeLessThan(2);
+  expect(Math.abs((await first.boundingBox()).y - before.y), 'photos stay in place').toBeLessThan(1);
+});
+
+test('the timeline plays from the first date to the last', async ({ page }) => {
+  await openPair(page, 'timeline');
+  const date = page.getByRole('slider', { name: 'Timeline date' });
+  await expect(date).toHaveAttribute('aria-valuetext', 'Jan 8, 2026');
+  await page.getByRole('button', { name: 'Play' }).click();
+  await expect(date).toHaveAttribute('aria-valuetext', 'Jul 8, 2026', { timeout: 4000 });
+  await expect(page.locator('.compare-results img').first()).toHaveAttribute('alt', /Jul 8, 2026/);
+  await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
+});
+
+test('the whole split photo and its alignment fit a desktop screen', async ({ page }, info) => {
+  test.skip(isPhone(info));
+  await openPair(page, 'split');
+  await expect(page.locator('.compare-split-stage').first()).toBeInViewport({ ratio: 1 });
+  await expect(page.locator('.compare-alignment summary').first()).toBeInViewport({ ratio: 1 });
 });

@@ -508,6 +508,7 @@ export function mountCompare(root, ctx) {
     viewAll.indeterminate = views.length > 0 && views.length < choices.length;
     const canPair = sessions.length > 1;
     mode = canPair && views.length ? preferredMode : 'pairs';
+    viewer.dataset.mode = mode;
     const splitPairExists = others.some(({ id }) => id === splitSessionId);
     if (!splitPairExists) splitSessionId = others.at(-1)?.id;
     if (!sessions.some(({ id }) => id === timelineSessionId)) timelineSessionId = sessions[0]?.id;
@@ -531,7 +532,7 @@ export function mountCompare(root, ctx) {
     splitControl.hidden = !hasSplit;
     splitHelp.hidden = mode !== 'split' || !views.length;
     splitHelp.textContent = hasSplit
-      ? 'Drag across the photo. The baseline is on the left.'
+      ? 'Drag the round handle. The baseline is on the left. If the heads are not lined up, use Align below the photo.'
       : 'The split view needs a photo from each check-in at the same angle.';
     zoom.bar.hidden = !photoCount;
     playback.hidden = mode !== 'timeline';
