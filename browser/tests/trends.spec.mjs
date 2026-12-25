@@ -1,4 +1,4 @@
-import { createJournal, expect, importPhotos, openSample, syntheticPhoto, test, visit } from './helpers.mjs';
+import { createJournal, expect, importPhotos, openSample, password, syntheticPhoto, test, visit } from './helpers.mjs';
 
 const card = (page, name) => page.getByRole('region', { name, exact: true });
 const period = page => page.locator('.tr-dates button').nth(1);
@@ -19,11 +19,11 @@ test('the sample answers how length changed without opening anything', async ({ 
   await openSample(page);
   await visit(page, 'Trends');
   const length = card(page, 'Hair length');
-  await expect(length.getByText('13.1 cm', { exact: true })).toBeInViewport();
+  await expect(length.getByText('53.1 cm', { exact: true })).toBeInViewport();
   await expect(length.getByText('+2.9 cm since Jul 8, 2025')).toBeInViewport();
   // The change matches the first and last bars, and every bar is visible at once.
-  await expect(length.getByRole('button', { name: 'Jul 8, 2025 · 10.2 cm' })).toBeInViewport({ ratio: 1 });
-  await expect(length.getByRole('button', { name: 'Jul 8, 2026 · 13.1 cm' })).toBeInViewport({ ratio: 1 });
+  await expect(length.getByRole('button', { name: 'Jul 8, 2025 · 50.2 cm' })).toBeInViewport({ ratio: 1 });
+  await expect(length.getByRole('button', { name: 'Jul 8, 2026 · 53.1 cm' })).toBeInViewport({ ratio: 1 });
   // Values stay on one line.
   const heights = await length.locator('.tr-area strong').evaluateAll(items => items.map(item => item.getBoundingClientRect().height));
   expect(Math.max(...heights)).toBeLessThan(26);
@@ -45,7 +45,7 @@ test('arrows move by the selected period, show new dates and stop at the ends', 
   await expect(next).toBeDisabled();
   await previous.click();
   await expect(period(page)).toHaveText('Jul 7, 2025 – Jan 7, 2026');
-  await expect(card(page, 'Hair length').getByText('12.1 cm', { exact: true })).toBeVisible();
+  await expect(card(page, 'Hair length').getByText('52.1 cm', { exact: true })).toBeVisible();
   await expect(card(page, 'Hair length').getByText('+1.9 cm since Jul 8, 2025')).toBeVisible();
   await expect(previous).toBeDisabled();
   await expect(period(page)).toBeFocused();
@@ -174,4 +174,26 @@ test('ratings with different hair conditions all stay on the chart until they ca
   await page.getByRole('button', { name: 'Save hair condition' }).click();
   await expect(volume.getByText(/^Was “/)).toBeVisible();
   await expect(volume.getByText(/^Lighter bars/)).toHaveCount(0);
+});
+
+test('Part width can be rated on a Top photo, and reopens after a lock', async ({ page }) => {
+  await createJournal(page);
+  await visit(page, 'Capture');
+  await page.locator('.capture-angle, .capture-angles button, [data-view="top"]').filter({ hasText: 'Top' }).first().click();
+  await importPhotos(page, [await syntheticPhoto(page)]);
+  await page.getByRole('button', { name: 'Save check-in' }).click();
+  await expect(page).toHaveTitle('Hair Stills · Journal');
+  await visit(page, 'Trends');
+  await page.getByRole('button', { name: /Add a reading/ }).first().click();
+  const form = page.getByRole('dialog');
+  await form.getByLabel('Topic').selectOption({ label: 'Part width' });
+  await form.getByLabel('Description').selectOption({ index: 2 });
+  await expect(form.getByText(/ruler|same scale/)).toHaveCount(0);
+  await form.getByRole('button', { name: 'Save reading' }).click();
+  await expect(page.locator('main')).toContainText('Narrow scalp line');
+  await page.getByRole('button', { name: 'Lock journal' }).click();
+  await page.locator('#password').fill(password);
+  await page.keyboard.press('Enter');
+  await visit(page, 'Trends');
+  await expect(page.locator('main')).toContainText('Narrow scalp line');
 });

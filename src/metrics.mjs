@@ -96,6 +96,10 @@ export function validObservationValue(metric, value) {
   return Number.isInteger(value) && value >= 0 && value < metric.labels.length
 }
 
+// A photo from above usually shows the parting too, so a person can rate it there.
+// Measurements and reviews keep to metric.views. Older versions reject the rest.
+export const ratingViews = metric => metric.id === '04' ? ['part', 'top'] : metric.views
+
 // Optional manual measurements are stored alongside, never inferred from, a rating.
 // A 5×5 point count samples only the central half of the frame in each dimension.
 export const GRID_FEATURE = Object.freeze({

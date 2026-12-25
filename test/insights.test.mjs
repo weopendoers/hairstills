@@ -196,7 +196,7 @@ test('sample replay resets exact dates, evidence, favorites, gaps, and the measu
   }
   assert.equal(getLength(first).difference, 1.3)
   assert.equal(getLength(first).cuts.length, 1)
-  first.sessions.at(-1).observations.find(item => item.metric === '32').value = 14
+  first.sessions.at(-1).observations.find(item => item.metric === '32').value = 54
   assert.equal(getLength(first).difference, 2.2)
 
   const reset = await sample()

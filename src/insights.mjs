@@ -1,4 +1,4 @@
-import { METRICS, METRIC_BY_ID, validObservationValue, measuredPercent, validMeasure, GRID_FEATURE, DISTANCE_FEATURE } from './metrics.mjs'
+import { METRICS, METRIC_BY_ID, validObservationValue, ratingViews, measuredPercent, validMeasure, GRID_FEATURE, DISTANCE_FEATURE } from './metrics.mjs'
 import { evidenceJournal } from './compare.mjs'
 import { openSelection, selectionSource } from './compare-selection.mjs'
 import { today, removeHistoryPhoto, uid } from './shared.mjs'
@@ -358,7 +358,7 @@ export function mountInsights(root, ctx) {
   }
 
   function canRecord(metric, angle, session) {
-    if (metric.source === 'photo') return metric.views.includes(angle) && !!session.photos[angle]
+    if (metric.source === 'photo') return ratingViews(metric).includes(angle) && !!session.photos[angle]
     return (metric.kind === 'length' || metric.source === 'self') && (angle === '' || metric.views.includes(angle))
   }
 
@@ -378,7 +378,7 @@ export function mountInsights(root, ctx) {
 
   function recordViews(metric) {
     if (metric.source !== 'photo') return ['', ...metric.views]
-    return metric.views.filter(view => data.sessions.some(session => session.photos[view]))
+    return ratingViews(metric).filter(view => data.sessions.some(session => session.photos[view]))
   }
 
   // After saving, show the period that holds the new reading.
@@ -530,7 +530,7 @@ export function mountInsights(root, ctx) {
       if (metric.source !== 'photo' || !session) return
       const id = metric.id
       const grid = GRID_FEATURE[id]
-      const distances = DISTANCE_FEATURE[id]
+      const distances = metric.views.includes(chosenView) && DISTANCE_FEATURE[id]
       const picture = node('div', undefined, 'tr-measure-photo')
       const img = node('img')
       img.alt = viewName(chosenView) + ' · ' + sessionName(session)
@@ -1060,7 +1060,7 @@ export function mountInsights(root, ctx) {
     if (metric.id === '33') return [...new Set(range.sessions.flatMap(session => Object.keys(session.photos)))]
     const custom = Object.keys(viewNames).filter(id => id.startsWith('custom-'))
     const history = matchingTopics(metric).flatMap(id => METRIC_BY_ID[id].views)
-    return [...new Set([...metric.views, ...history, ...custom])]
+    return [...new Set([...ratingViews(metric), ...history, ...custom])]
   }
 
   function detailPanel(metric, charted) {

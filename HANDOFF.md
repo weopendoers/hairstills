@@ -203,14 +203,14 @@ Update this after each step. Put evidence in [docs/progress.md](docs/progress.md
 | Step | Status | Branch and commit | Unit and browser tests | User test | Open items |
 | --- | --- | --- | --- | --- | --- |
 | 0 Foundations | Done | `fix/real-features` `6e2ea0b` | 766 unit, 6 browser (Chrome, 2 sizes) pass | Two baseline reports on 0.10.0, see [progress](docs/progress.md) | Backup files not opened by testers |
-| 1A Compare and gallery | In progress | `fix/compare-touch` | | | |
-| 1B Capture | In progress | `fix/capture-angles` | | | |
-| 1C Trends | In progress | `fix/trends-focus` | | | |
-| 1D Settings and sample | In progress | `fix/settings-groups` | | | |
-| 1E Release checks | In progress | `fix/release-checks` | | | |
-| 1 Lead items and integration | Not started | | | | |
-| 2A Chat | Not started | | | | |
-| 2B Passwords | Not started | | | | |
+| 1A Compare and gallery | Done | `fix/compare-touch` `39889e7`, merged | 774 unit, 35 browser on branch | 9 testers, no blocker, majors fixed | Real touch and Safari trackpad not tested |
+| 1B Capture | Done | `fix/capture-angles` `0b9957a`, merged | 769 unit, 18 browser on branch | 11 testers, no blocker or Capture major left | Custom angles cannot be deleted. Centimeters only |
+| 1C Trends | Done | `fix/trends-focus` `2f55ccd`, merged | 822 unit, 82 browser on branch | 12 testers in 6 rounds. Part width on Top photos fixed by lead | Past lengths need a photo |
+| 1D Settings and sample | Done | `fix/settings-groups` `31164cd`, merged | 801 unit, 28 browser on branch | 7 testers, no blocker left | Last three wording changes in combined round |
+| 1E Release checks | Done | `fix/release-checks` `ac3446e`, merged | 791 unit, 4 browser on branch | Not user-facing. 4 reviewers | No real CI run yet. `main` must require the `browser` job |
+| 1 Lead items and integration | In progress | `fix/real-features` | 822 unit, 86 browser pass | Combined round running | Version and release notes wait for the last wave |
+| 2A Chat | In progress | `fix/chat-conversations` | | |  |
+| 2B Passwords | In progress | `fix/password-strength` | | |  |
 | 2 Integration | Not started | | | | |
 | 3A Code structure | Not started | | | | |
 | 3B Leftovers | Not started | | | | |

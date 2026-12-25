@@ -13,7 +13,7 @@ The suggested views are the minimum useful context to try, subject to adequate q
 | 01 | Apparent density | Top and crown. Use qualitative fullness, avoiding hairs per unit area. |
 | 02 | Scalp visibility | Same dry view and fixed area. Note glare, clumping and contrast. |
 | 03 | Coverage | Top, crown or back. Describe distribution. Avoid counting the same evidence twice with 02. |
-| 04 | Part width | Repeat the same deliberate part. Absolute width requires scale. |
+| 04 | Part width | Repeat the same deliberate part. Rate it on a Center part or Top photo. The optional ratio needs Center part. Absolute width requires scale. |
 | 05 | Localized thinning appearance | Overview plus a repeatable region. Outline visible extent only. |
 | 06 | Volume | Front, side or back with similar hair length and styling. |
 
