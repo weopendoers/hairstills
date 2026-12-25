@@ -6,6 +6,7 @@ import { checkpoint, initialCheckpoint, JournalSyncError } from './journal-sync-
 const pollInterval = 120_000;
 const editDelay = 8000;
 const retryDelays = [15_000, 60_000, 180_000];
+const maxFollowUps = 8;
 const noOp = () => {};
 const availability = () => globalThis.navigator?.onLine !== false;
 const stopMessage = 'Drive transfer stopped. You can reconnect to check its progress.';
@@ -19,7 +20,8 @@ export function createJournalSync({
   const active = signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal;
   const listeners = new Set();
   let state, inventory, result = { kind: 'loading' }, job, photoJob, photoStatus = '', queued = false;
-  let timer, expiry, editedAt = 0, failures = 0, later = null, configuring = false;
+  let timer, expiry, editedAt = 0, configuring = false;
+  let failures = 0, retryAt = 0, followUps = 0;
   const channel = typeof BroadcastChannel === 'function' ?
     new BroadcastChannel('hair-stills-sync-settings-' + storageId) : null;
   let connectionController = new AbortController();
@@ -57,9 +59,17 @@ export function createJournalSync({
     pageSignal?.addEventListener('abort', remove, { once: true });
     return remove;
   }
+  function resetRetries() {
+    failures = retryAt = followUps = 0;
+  }
+  function pausedAfterFailure() {
+    return failures > retryDelays.length || followUps > maxFollowUps;
+  }
   function schedule(delay = 0) {
     clearTimeout(timer);
-    if (!active.aborted) timer = setTimeout(() => { void runNow(); }, delay);
+    if (active.aborted || pausedAfterFailure()) return;
+    // Focus, online events and local saves share the same retry deadline.
+    timer = setTimeout(() => { void runNow(); }, Math.max(delay, retryAt - Date.now()));
   }
   function startExpiry() {
     clearTimeout(expiry);
@@ -89,7 +99,7 @@ export function createJournalSync({
     if (drive.connection?.accountId !== account.accountId) inventory = undefined;
     drive.connection = account;
     startExpiry();
-    failures = 0;
+    resetRetries();
     set(pendingResult());
     if (state?.enabled) schedule();
   }
@@ -122,7 +132,7 @@ export function createJournalSync({
           initialCheckpoint(current.accountId), pending);
       }
       channel?.postMessage('configuration changed');
-      failures = 0;
+      resetRetries();
       set(pendingResult());
     } finally {
       configuring = false;
@@ -130,21 +140,20 @@ export function createJournalSync({
     }
   }
   function changed() {
-    if (!state?.enabled) return;
-    failures = 0;
+    if (!state?.enabled || pausedAfterFailure()) return;
     editedAt = Date.now();
     if (job) queued = true;
     set(pendingResult());
     if (drive.connection && !job && !photoJob) schedule(editDelay);
   }
   function resume() {
-    if (!globalThis.document?.hidden && failures <= retryDelays.length) changedSoon();
+    if (!globalThis.document?.hidden) changedSoon();
   }
   function changedSoon() {
     if (state?.enabled && drive.connection && !photoJob) schedule(Math.max(0, editedAt + editDelay - Date.now()));
   }
   function online() {
-    failures = 0;
+    if (pausedAfterFailure()) return;
     set(pendingResult());
     changedSoon();
   }
@@ -156,7 +165,7 @@ export function createJournalSync({
       if (active.aborted) return;
       state = updated;
       journalController = new AbortController();
-      failures = 0;
+      resetRetries();
       set(pendingResult());
       changedSoon();
     } catch {
@@ -174,7 +183,7 @@ export function createJournalSync({
     }
 
     const account = drive.connection;
-    later = null;
+    retryAt = 0;
     const operation = AbortSignal.any([active, connectionController.signal, journalController.signal]);
     async function work() {
       try {
@@ -195,11 +204,11 @@ export function createJournalSync({
         operation.throwIfAborted();
         state = await persistence.read();
         operation.throwIfAborted();
-        failures = 0;
         if (step.kind === 'again' || (step.kind === 'synced' && hasLocalChanges())) {
           queued = true;
           set(pendingResult());
         } else {
+          resetRetries();
           set(step);
         }
       } catch (error) {
@@ -217,9 +226,11 @@ export function createJournalSync({
         } else {
           const retryable = error?.code === 'REQUEST_FAILED' &&
             (error.status === undefined || error.status === 429 || error.status >= 500);
-          if (retryable) later = retryDelays[failures++] ?? null;
+          queued = false;
+          if (retryable && failures < retryDelays.length) retryAt = Date.now() + retryDelays[failures++];
           else failures = retryDelays.length + 1;
-          set({ kind: 'error', text: driveError(error, 'Journal sync paused. Check the connection and try again.') });
+          const message = driveError(error, 'Could not sync the journal. Check your connection.');
+          set({ kind: 'error', text: retryAt ? message + ' Sync will retry automatically.' : message });
         }
       }
     }
@@ -236,10 +247,14 @@ export function createJournalSync({
         job = null;
         const again = queued;
         queued = false;
-        if (!operation.aborted && state?.enabled && drive.connection && !photoJob && !globalThis.document?.hidden) {
-          if (again) schedule(Math.max(150, editedAt + editDelay - Date.now()));
-          else if (later !== null) schedule(later);
-          else if (result.kind === 'synced') schedule(pollInterval);
+        if (!operation.aborted && state?.enabled && drive.connection) {
+          if (again && ++followUps > maxFollowUps) {
+            set({ kind: 'error', text: 'The journal keeps changing. Your changes are saved here. Choose Sync now to continue.' });
+          } else if (!photoJob && !globalThis.document?.hidden) {
+            if (retryAt) schedule();
+            else if (again) schedule(Math.max(150, editedAt + editDelay - Date.now()));
+            else if (result.kind === 'synced') schedule(pollInterval);
+          }
         }
         emit();
       }
@@ -249,7 +264,7 @@ export function createJournalSync({
   }
 
   function run(resolution) {
-    failures = 0;
+    if (!job) resetRetries();
     return runNow(resolution);
   }
 

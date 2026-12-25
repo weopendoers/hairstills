@@ -1120,3 +1120,57 @@ test('a cross-tab deletion after dispatch prevents a stale synced status and ret
     b.vault.close();
   }
 });
+
+for (const [code, delays] of [
+  ['REQUEST_FAILED', [15_000, 60_000, 180_000]],
+  ['CHECKPOINT_CHANGED', Array(8).fill(150)],
+  ['LOCAL_EDIT', Array(8).fill(150)],
+]) {
+  test(code + ' stops automatic retries, retains local changes and resumes on Sync now', async t => {
+    const cloud = simulatedDrive();
+    const db = globalThis.indexedDB = memoryDatabase();
+    const local = await device(await create(password, emptyJournal()), db, cloud, null);
+    let calls = 0;
+    let fail = true;
+    const connect = () => ({ ...cloud.api(), async listJournals(id) {
+      calls++;
+      if (fail) throw Object.assign(new Error('Fictional interruption'), { code });
+      return cloud.api().listJournals(id);
+    } });
+    const clock = t.mock.timers;
+    clock.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+    const engine = createJournalSync({ vault: local.vault, store: local.store, drive: { connection: owner },
+      persistence: local.persistence, connect, signal: signal() });
+    try {
+      await engine.run();
+      assert.equal(calls, 1);
+      for (const [index, delay] of delays.entries()) {
+        if (code === 'REQUEST_FAILED') {
+          await local.store.update(next => { next.sessions.push(session('01', 'Offline')); });
+          engine.changed();
+        }
+        clock.tick(delay - 1);
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(calls, index + 1);
+        clock.tick(1);
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(calls, index + 2);
+      }
+      assert.equal(engine.read().result.kind, 'error');
+      await local.store.update(next => { next.sessions.push(session('02', 'Still offline')); });
+      engine.changed();
+      clock.tick(240_000);
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(calls, delays.length + 1);
+      assert.equal(cloud.puts.length, 0);
+      fail = false;
+      await engine.run();
+      assert.equal(engine.read().result.kind, 'synced');
+      assert.deepEqual(await savedCounts(cloud, local.vault), [code === 'REQUEST_FAILED' ? 4 : 1]);
+    } finally {
+      engine.close();
+      local.vault.close();
+      clock.reset();
+    }
+  });
+}
