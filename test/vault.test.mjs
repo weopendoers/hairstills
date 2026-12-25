@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { beforeEach, test } from 'node:test'
 import { create, exists, restore, unlock, validate } from '../src/vault.mjs'
 import { archiveRetakes, emptyJournal, removeHistoryPhoto, writer } from '../src/shared.mjs'
+import { accountSlot } from '../src/accounts.mjs'
+import { generateRecoveryKey } from '../src/recovery.mjs'
 import { initialBackup } from './fixtures/hair-stills-backups.mjs'
 
 const PASSWORD = 'Fictional rehearsal only'
@@ -93,16 +95,21 @@ function journalWithObservations() {
 // The tests exercise the real Web Crypto API. This simulator models only the
 // IndexedDB calls used by the vault, including serialized writes and rollback.
 function isolatedStorage() {
-  const stores = new Map()
+  const databases = new Map()
+  const local = new Map()
+  databases.set('hair-stills-vault', local)
   let tail = Promise.resolve()
   const storage = {
-    stores,
+    databases, stores: local,
     interruptNextWrite: null,
-    open() {
+    open(name) {
+      if (!databases.has(name)) databases.set(name, new Map())
+      const stores = databases.get(name)
       const request = {}
       setImmediate(() => {
         let closed = false
         request.result = {
+          name,
           createObjectStore(name) {
             stores.set(name, new Map())
           },
@@ -748,4 +755,38 @@ test('authenticated photo objects cannot be substituted for one another', async 
   await assert.rejects(owner.backup(), { code: 'CORRUPT' })
   owner.close()
   await assert.rejects(unlock(PASSWORD), { code: 'CORRUPT' })
+})
+
+test('account slots isolate journals, checkpoint IDs and photo objects without claiming the default', async () => {
+  const first = { slot: await accountSlot('fictional-id_01') }
+  const second = { slot: await accountSlot('fictional-id_02') }
+  assert.equal(first.slot, await accountSlot('fictional-id_01'))
+  assert.notEqual(first.slot, second.slot)
+  for (const id of [null, '', 'fictional@example.invalid', ' leading', [], 'x'.repeat(129)]) {
+    await assert.rejects(accountSlot(id))
+  }
+  for (const options of [first.slot, { accountId: 'a' }, { slot: undefined }, { slot: '' }, { slot: 'local' }]) {
+    await assert.rejects(exists(options))
+  }
+  const local = await create(PASSWORD, journal())
+  const expected = journalWithObservations()
+  const secret = generateRecoveryKey()
+  const source = await create(secret, expected, first)
+  assert.equal(local.storageId, local.journalId)
+  assert.notEqual(source.journalId, local.journalId)
+  assert.equal(await exists(second), false)
+  await assert.rejects(unlock(secret, second), { code: 'MISSING' })
+  const bytes = await source.backup()
+  const copy = await restore(bytes, secret, second)
+  assert.equal(copy.journalId, source.journalId)
+  assert.notEqual(copy.storageId, source.storageId)
+  assert.equal(copy.revision, source.revision)
+  copy.close()
+  const reopened = await unlock(secret, second)
+  await assertJournal(reopened.journal, expected)
+  await assert.rejects(restore(bytes, secret, second), { code: 'EXISTS' })
+  await reopened.save(emptyJournal())
+  await assertJournal((await unlock(secret, first)).journal, expected)
+  await assertJournal((await unlock(PASSWORD)).journal, local.journal)
+  assert.ok([...storage.databases.keys()].every(name => !name.includes('fictional-id')))
 })

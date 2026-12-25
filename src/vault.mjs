@@ -1,7 +1,7 @@
 import { cloneJournal, VIEWS } from './shared.mjs'
 import { METRIC_BY_ID, validObservationValue } from './metrics.mjs'
+import { vaultDatabase } from './accounts.mjs'
 
-const DATABASE = 'hair-stills-vault'
 const VAULT_STORE = 'vault'
 const PHOTO_STORE = 'photos'
 const HEADER_KEY = 'journal'
@@ -414,13 +414,14 @@ async function hydrate(key, manifest, refs, objects) {
   })
 }
 
-function openDatabase() {
+function openDatabase(options) {
+  const name = vaultDatabase(options)
   return new Promise((resolve, reject) => {
     if (!globalThis.indexedDB) {
       reject(failure('STORAGE', 'This browser does not provide local journal storage.'))
       return
     }
-    const request = indexedDB.open(DATABASE, 1)
+    const request = indexedDB.open(name, 1)
     let blocked = false
     request.onupgradeneeded = () => {
       request.result.createObjectStore(VAULT_STORE)
@@ -531,6 +532,12 @@ function vault(db, key, journal, header, refs) {
 
     get journalId() {
       return header ? Array.from(header.salt, byte => byte.toString(16).padStart(2, '0')).join('') : null
+    },
+
+    // Per-installation checkpoint namespace. Keep old local checkpoints intact.
+    get storageId() {
+      if (!header) return null
+      return db.name === vaultDatabase() ? this.journalId : db.name + ':' + this.journalId
     },
 
     get revision() {
@@ -663,8 +670,8 @@ async function decodeBackup(key, file, header, offset) {
   return { journal, refs, objects }
 }
 
-export async function exists() {
-  const db = await openDatabase()
+export async function exists(options) {
+  const db = await openDatabase(options)
   try {
     const { header } = await readSnapshot(db, false)
     return header !== undefined
@@ -673,11 +680,11 @@ export async function exists() {
   }
 }
 
-export async function create(password, journal) {
+export async function create(password, journal, options) {
   requirePassword(password)
   const initial = structuredClone(journal)
   validate(initial)
-  const db = await openDatabase()
+  const db = await openDatabase(options)
   try {
     const { header } = await readSnapshot(db, false)
     if (header !== undefined) throw failure('EXISTS', 'This browser already has a journal.')
@@ -692,9 +699,9 @@ export async function create(password, journal) {
   }
 }
 
-export async function unlock(password) {
+export async function unlock(password, options) {
   requirePassword(password)
-  const db = await openDatabase()
+  const db = await openDatabase(options)
   try {
     const { header, objects } = await readSnapshot(db)
     if (header === undefined) throw failure('MISSING', 'This browser does not have a journal yet.')
@@ -709,9 +716,9 @@ export async function unlock(password) {
   }
 }
 
-export async function restore(file, password) {
+export async function restore(file, password, options) {
   requirePassword(password)
-  const db = await openDatabase()
+  const db = await openDatabase(options)
   try {
     const { header: current } = await readSnapshot(db, false)
     if (current !== undefined) throw failure('EXISTS', 'This browser already has a journal.')
