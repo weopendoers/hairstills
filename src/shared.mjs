@@ -95,13 +95,13 @@ export function writer(vault,initial,valid){
   let journal=initial, tail=Promise.resolve()
   return {
     get:()=>journal,
-    update(mutator,signal){
+    update(mutator,signal,{syncMarker}={}){
       const job=tail.then(async()=>{
         if(!valid()||signal?.aborted) throw new Error('This view has closed.')
         const next=cloneJournal(journal)
         const result=mutator(next)
         if(result?.then) throw new Error('A journal edit must finish synchronously.')
-        if(vault) await vault.save(next)
+        if(vault) await vault.save(next,{syncMarker})
         if(valid()) journal=next
       })
       tail=job.catch(()=>{})

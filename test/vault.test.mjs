@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { beforeEach, test } from 'node:test'
 import { create, exists, restore, unlock, validate } from '../src/vault.mjs'
-import { archiveRetakes, emptyJournal, removeHistoryPhoto } from '../src/shared.mjs'
+import { archiveRetakes, emptyJournal, removeHistoryPhoto, writer } from '../src/shared.mjs'
 
 const PASSWORD = 'Fictional rehearsal only'
 const SHORT_PASSWORD = 'sample'
@@ -592,22 +592,66 @@ test('two tabs cannot overwrite one another or bring back deleted photos', async
   }
 })
 
-test('an interruption after photo writes rolls back the whole save and permits retry', async () => {
+test('an interruption rolls back photo writes, revision and sync marker and permits retry through the writer', async () => {
   const old = journal()
   const vault = await create(PASSWORD, old)
+  const priorMarker = crypto.randomUUID()
+  assert.equal(vault.syncMarker, null)
+  await vault.save(old, { syncMarker: priorMarker })
+  const priorRevision = vault.revision
+  const store = writer(vault, vault.journal, () => true)
   const update = structuredClone(old)
   update.sessions[1].photos.front = photo()
   update.reports = []
+  const nextMarker = crypto.randomUUID()
+  const apply = () => store.update(state => Object.assign(state, update), undefined, { syncMarker: nextMarker })
   storage.interruptNextWrite = 'put'
-  await assert.rejects(vault.save(update), { name: 'QuotaExceededError' })
+  await assert.rejects(apply(), { name: 'QuotaExceededError' })
+  assert.equal(vault.revision, priorRevision)
+  assert.equal(vault.syncMarker, priorMarker)
+  await assertJournal(store.get(), old)
   const reopened = await unlock(PASSWORD)
+  assert.equal(reopened.revision, priorRevision)
+  assert.equal(reopened.syncMarker, priorMarker)
   await assertJournal(reopened.journal, old)
   reopened.close()
-  await vault.save(update)
+  await apply()
+  assert.notEqual(vault.revision, priorRevision)
+  assert.equal(vault.syncMarker, nextMarker)
+  await store.update(state => { state.sessions[1].notes = 'Fictional local edit' })
+  update.sessions[1].notes = 'Fictional local edit'
+  assert.equal(vault.syncMarker, nextMarker)
+  const finalRevision = vault.revision
   vault.close()
   const retried = await unlock(PASSWORD)
+  assert.equal(retried.revision, finalRevision)
+  assert.equal(retried.syncMarker, nextMarker)
   await assertJournal(retried.journal, update)
   retried.close()
+})
+
+test('sync markers stay in local headers and disappear on backup restore', async () => {
+  const state = journal()
+  const owner = await create(PASSWORD, state)
+  const marker = crypto.randomUUID()
+  await owner.save(state, { syncMarker: marker })
+  const revision = owner.revision
+  for (const invalid of [null, '', 'not a UUID', { marker }]) {
+    await assert.rejects(owner.save(state, { syncMarker: invalid }), { code: 'INVALID_SYNC_MARKER' })
+  }
+  assert.equal(owner.revision, revision)
+  assert.equal(owner.syncMarker, marker)
+  const backup = await owner.backup()
+  assert.equal(Buffer.from(await backup.arrayBuffer()).includes(marker), false)
+  await assertJournal(await owner.readBackup(backup), state)
+  owner.close()
+  assert.equal(owner.syncMarker, null)
+  isolatedStorage()
+  const restored = await restore(backup, PASSWORD)
+  assert.equal(restored.revision, revision)
+  assert.equal(restored.syncMarker, null)
+  await assertJournal(restored.journal, state)
+  restored.close()
 })
 
 test('closing while a save is preparing ciphertext leaves the previous revision intact', async () => {

@@ -371,6 +371,7 @@ function usableHeader(header) {
   return header?.salt instanceof Uint8Array && header.salt.length === SALT_BYTES
     && uuid(header.revision) && header.ciphertext instanceof Blob
     && header.ciphertext.size > OVERHEAD && header.ciphertext.size <= MAX_MANIFEST + OVERHEAD
+    && (!Object.hasOwn(header, 'syncMarker') || uuid(header.syncMarker))
 }
 
 async function readManifest(key, header) {
@@ -536,12 +537,22 @@ function vault(db, key, journal, header, refs) {
       return header?.revision ?? null
     },
 
-    async save(nextJournal) {
+    get syncMarker() {
+      return header?.syncMarker ?? null
+    },
+
+    async save(nextJournal, { syncMarker } = {}) {
       checkOpen()
+      if (syncMarker !== undefined && !uuid(syncMarker)) {
+        throw failure('INVALID_SYNC_MARKER', 'The journal sync marker must be a UUID.')
+      }
       const expected = header.revision
+      const marker = syncMarker ?? header.syncMarker
       const copy = cloneJournal(nextJournal)
       const next = await prepare(key, header.salt, copy, refs)
       checkOpen()
+      // Keep the marker alongside the local revision, outside the encrypted manifest.
+      if (marker !== undefined) next.header.syncMarker = marker
       await commit(db, expected, next, activeWrites)
       if (key) {
         header = next.header
