@@ -146,6 +146,12 @@ self.addEventListener('activate', event => {
   })());
 });
 
+function appWindow(client) {
+  const url = new URL(client.url);
+  url.search = url.hash = '';
+  return url.href === scope || url.href === indexURL;
+}
+
 async function windowsInScope() {
   return (await self.clients.matchAll({ type: 'window', includeUncontrolled: true }))
     .filter(client => client.url.startsWith(scope));
@@ -181,7 +187,13 @@ async function handleMessage(data, source) {
   try { await verify(target); }
   catch { return 'damaged'; }
   const windows = await windowsInScope();
-  if (windows.length !== 1 || windows[0].id !== source.id) return 'other-tabs';
+  // A waiting worker can omit its messaging client from matchAll. Only
+  // the first upgrade predates a saved selection and reload proof. Count
+  // the actual sender once and exclude standalone privacy and text pages.
+  if (!state.worker && data.type === 'hair-stills-activate' && data.id === undefined) {
+    if (!appWindow(source)) return 'unavailable';
+    if (windows.some(client => client.id !== source.id && appWindow(client))) return 'other-tabs';
+  } else if (windows.length !== 1 || windows[0].id !== source.id) return 'other-tabs';
 
   if (state.worker) {
     if (typeof data.attempt !== 'string' || !/^[a-f0-9-]{36}$/.test(data.attempt)) return 'unavailable';

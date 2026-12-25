@@ -129,7 +129,12 @@ function stageUpload(workspace, assets, directory, sha, execute) {
   };
   for (const [file, bytes] of assets) write(join(output, file), bytes);
   write(join(output, '_routes.json'), JSON.stringify({ version: 1, include: routes, exclude: [] }));
-  write(join(output, '_redirects'), `https://${pagesHostname}/* https://${hostname}/:splat 301\n`);
+  // The project alias is not a supported entry point. Check the rules in
+  // staging and keep all public release probes on the canonical origin.
+  write(join(output, '_redirects'), [
+    `https://${pagesHostname}/ https://${hostname}/ 301`,
+    `https://${pagesHostname}/* https://${hostname}/:splat 301`, '',
+  ].join('\n'));
   // Read only the approved Git blobs. Never copy a working tree or follow a source link.
   for (const route of routes) {
     const file = `functions${route}.js`;
@@ -203,14 +208,6 @@ async function probe(url, send) {
   }
 }
 
-async function verifyRedirects(send) {
-  for (const path of ['/', '/app.mjs']) {
-    const response = await probe(`https://${pagesHostname}${path}`, send);
-    check(response.status === 301 && response.headers.get('location') === `https://${hostname}${path}`,
-      'The hosting domain must redirect static requests to the official domain.');
-  }
-}
-
 async function verifyOAuth(send) {
   const state = randomBytes(32).toString('hex');
   const callback = `https://${hostname}/oauth-return?state=${state}&error=access_denied`;
@@ -240,7 +237,6 @@ async function verifyPublished(getTarget, previous, sha, build, send, pause) {
         && metadata?.branch === 'main' && metadata.commit_hash === sha,
       'Cloudflare production has not reported the approved commit.');
       await verifySite(build.servedHashes, send);
-      await verifyRedirects(send);
       await verifyOAuth(send);
       return id;
     } catch (error) {

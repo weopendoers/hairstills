@@ -297,6 +297,24 @@ test('grants explicit activation to a sole window in scope', async t => {
   assert.equal(status.previous, undefined, 'The first upgrade has no verified predecessor');
 });
 
+test('first install counts the real app sender once even when only the privacy page is enumerated',async t=>{
+  const {deployment}=await fixture(t);
+  const files=await deployment();
+  const scope='https://fixture.invalid/';
+  const env=workerEnvironment();
+  env.deploy(scope,files);
+  const tab={type:'window',id:'journal',url:scope+'?from=home'};
+  const privacy={...tab,id:'policy',url:scope+'privacy'};
+  const other={...tab,id:'second',url:scope+'#other'};
+  for (const windows of [[],[privacy],[tab,privacy]]){
+    const next=env.worker(files.worker,scope);
+    await next.lifecycle('install');
+    assert.deepEqual(await next.activateFrom(privacy,windows),['unavailable']);
+    assert.deepEqual(await next.activateFrom(tab,[...windows,other]),['other-tabs']);
+    assert.deepEqual(await next.activateFrom(tab,windows),['activating']);
+  }
+});
+
 test('a stored selection requires an explicit switch with the current offer', async t => {
   const { scope, offered, current, message, second: candidate } = await pair(t);
   const tab = { id: 'main', type: 'window', url: scope };

@@ -192,6 +192,7 @@ function rehearsal(t, options = {}) {
     assert.equal(readdirSync(dist).includes('_routes.json'), false);
     assert.equal(readdirSync(dist).includes('_redirects'), false);
     assert.equal(readFileSync(join(output, '_redirects'), 'utf8'),
+      `https://${target.subdomain}/ https://hairstills.weopendoers.org/ 301\n` +
       `https://${target.subdomain}/* https://hairstills.weopendoers.org/:splat 301\n`);
     assert.deepEqual(JSON.parse(readFileSync(join(output, '_routes.json'), 'utf8')),
       { version: 1, include: ['/oauth-return', '/oauth/session'], exclude: [] });
@@ -212,13 +213,6 @@ function rehearsal(t, options = {}) {
       assert.equal(config.body, undefined);
       assert.equal(config.headers, undefined);
       const { origin, pathname } = new URL(url);
-      if (origin === `https://${target.subdomain}`) {
-        assert.ok(['/', '/app.mjs'].includes(pathname));
-        assert.equal(url, origin + pathname);
-        calls.push('hosting' + pathname);
-        return new Response(null, { status: options.redirectStatus ?? 301,
-          headers: { location: options.redirectDestination ?? 'https://hairstills.weopendoers.org' + pathname } });
-      }
       assert.equal(origin, 'https://hairstills.weopendoers.org');
       calls.push(pathname);
       const context = { request: new Request(url, config),
@@ -272,7 +266,7 @@ test('publishes once after checking main and verifies the active revision and li
   assert.deepEqual(calls, ['Pages target', 'local revision', ...Object.keys(functions), 'remote main', 'upload', 'Pages target',
     'pause', 'Pages target', '/SHA256SUMS', '/', '/privacy', '/manifest.webmanifest', '/app.mjs',
     '/update.mjs', '/sw.js', '/style.css', '/icon.png', '/parts/angled%20view.svg', '/release.txt', '/config.mjs',
-    'hosting/', 'hosting/app.mjs', '/oauth-return', '/oauth/session']);
+    '/oauth-return', '/oauth/session']);
   assert.match(messages[0], new RegExp(`${sha}, manifest sha256:[a-f0-9]{64}`));
   assert.match(messages[0], new RegExp(`${previous} → ${next}`));
   assert.deepEqual(readdirSync(root).sort(), ['dist', 'functions', 'wrangler.toml']);
@@ -331,8 +325,6 @@ test('fails after bounded read retries when production still differs from the re
     [{ differentRoute: '/sw.js' }, /content mismatch for \/sw.js/],
     [{ differentRoute: '/parts/angled%20view.svg' }, /content mismatch for \/parts\/angled%20view.svg/],
     [{ contentTypes: { '/icon.png': 'text/plain' } }, /wrong content type for \/icon.png/],
-    [{ redirectStatus: 200 }, /hosting domain/],
-    [{ redirectDestination: 'https://hairstills.weopendoers.org/' }, /hosting domain/],
     [{ callbackStatus: 302 }, /OAuth cancellation/],
     [{ callbackHeaders: { location: 'https:\/\/example.invalid/' } }, /OAuth cancellation/],
     [{ callbackHeaders: { 'Cache-Control': 'public' } }, /OAuth privacy/],

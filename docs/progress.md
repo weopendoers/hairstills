@@ -12,6 +12,10 @@ After `f963203`, consolidated Google entry and reconnect on the official [same-t
 
 Removed the generated credential flow, sign-in window, provider script, inactive token storage, alternate photo transport, obsolete update command and duplicate chart and settings behavior. Existing encrypted records remain protected by their original passwords. Preserve the mixed-history read guard. Recovery to empty local storage is an explicit choice with no Drive writes.
 
+## Production follow-up
+
+The first 0.2.0 upload passed official file checks. A secondary hostname probe failed before OAuth checks. Keep verification on the official origin and validate redirect rules in the isolated upload. On a pre-selection offline client the update banner reported another window despite one visible tab. Count the explicit initial upgrade sender once, ignore independent documents and keep other journal windows blocking. Keep all later switch and recovery proofs unchanged. Track the live outcome in private release evidence.
+
 ## 0.2.0 local review
 
 Based on `1e2682e`. Compared the [hosted journal](https://hairstills.weopendoers.org/) and the [hosted Menumoir sample](https://menumoir.weopendoers.org/demo#trends) in the in-app browser. The hosted Hair Stills client could still have an older offline shell. Reference behavior came from the running products. No shared code or storage.
