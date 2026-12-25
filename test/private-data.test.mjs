@@ -946,6 +946,6 @@ test('Usage & cost shows saved totals, says when a cost is unknown and clears af
   assert.equal((await second.usage.read()).rows.length, 2)
   answer = true
   withText(root, 'button', 'Clear usage history').click()
-  await t.waitFor(() => assert.equal(shown(/^No requests$/), 2))
+  await t.waitFor(() => assert.equal(shown(/^No requests · \$0$/), 2))
   assert.deepEqual((await second.usage.read()).rows, [])
 })

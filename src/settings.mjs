@@ -185,21 +185,21 @@ function storageDetails(root, ctx, signal) {
   const capacity = status(), persistence = status()
   let storage
   try { storage = globalThis.navigator?.storage } catch { /* Storage APIs can be restricted. */ }
-  const keep = button('Request persistent storage', async () => {
+  const keep = button('Ask the browser to keep it', async () => {
     keep.disabled = true
     persistence.textContent = 'Asking this browser…'
     try {
       const granted = await storage.persist()
       if (!signal.aborted) showPersistence(granted)
     } catch {
-      if (!signal.aborted) persistence.textContent = 'Could not request persistence. Keep an encrypted backup.'
+      if (!signal.aborted) persistence.textContent = 'The browser could not answer. Keep an encrypted backup.'
     } finally { keep.disabled = false }
   })
   keep.hidden = true
   function showPersistence(granted) {
     keep.hidden = granted || !storage?.persist
-    persistence.textContent = granted ? 'Persistent storage granted. Clearing site data still erases this copy.' :
-      'This browser may reclaim space. Keep a backup even if you request persistent storage.'
+    persistence.textContent = granted ? 'The browser agreed to keep your journal when space runs low. Clearing site data still erases it.' :
+      'If this device runs low on space, the browser may remove your journal. You can ask it not to. Keep a backup either way.'
   }
   root.append(
     copies, limitBlock,
@@ -346,6 +346,7 @@ function backupDetails(root, ctx, signal, summaries) {
 
   const added = group('stack')
   root.append(block('Encrypted backup', node('p', describe(counts)),
+    ...(counts.photos ? [] : [node('p', 'There are no photos in your journal yet, so this copy would not contain any.', 'problem')]),
     hint('Save this file somewhere other than this device, such as a computer or cloud folder. With the file and your password you can open your journal again if this device is lost.'),
     hint('Includes earlier photos, drafts, notes and saved reviews at the quality available here. Keep the original password separately.'),
     ...(counts.previews ? [node('p', ctx.sync?.read().readable ? 'This download includes smaller photo copies. For full photos without drafts, choose Download full Drive backup in Drive sync.' : 'Some photos here are smaller copies. To back up the full photos, download them from Drive sync first.', 'problem')] : []),
@@ -354,7 +355,7 @@ function backupDetails(root, ctx, signal, summaries) {
     verified,
     disclosure('Restore on another device', node('p', 'Use a fresh browser profile or device. Choose Restore a local backup and enter the original password. Check your photos and notes before removing the old copy.')), added),
   block('Readable copies', node('p', 'Anyone with these files can read them. Choose a private destination.'),
-    disclosure('Export readable data', hint('JSON and CSV include all saved dates, observations, events, review findings and photo references. They omit images, drafts and settings. They cannot restore your journal.'),
+    disclosure('Export readable data', hint('Choose CSV to open the list in a spreadsheet, or JSON for other software. Both include all saved dates, observations, events, review findings and photo references. They omit images, drafts and settings. They cannot restore your journal.'),
       include, row(json, csv), readable),
     photoExport(ctx, 'Export photos')))
   return extension(added, ctx.openBackupImport)

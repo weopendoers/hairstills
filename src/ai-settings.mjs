@@ -233,12 +233,16 @@ export function mountAISettings(root, ctx) {
   function busy(value) {
     key.disabled = save.disabled = forget.disabled = remember.disabled = value
   }
+  const getKey = element('p', '', 'ai-policy')
+  const keyLink = element('a', 'Create a key on OpenAI’s website')
+  Object.assign(keyLink, { href: 'https://platform.openai.com/api-keys', target: '_blank', rel: 'noopener noreferrer', referrerPolicy: 'no-referrer' })
+  getKey.append(keyLink)
   const reload = button('Check saved key', () => {
     if (valid()) ctx.go('settings', { section: 'ai' })
   })
   function refresh() {
     if (!valid()) return
-    label.hidden = remember.hidden = !!state.key || !!state.keyDamaged
+    label.hidden = getKey.hidden = remember.hidden = !!state.key || !!state.keyDamaged
     warning.hidden = save.hidden = state.device || state.keyDamaged || !data?.aiKey || state.keyUnavailable || state.stale
     reload.hidden = !!state.key || !(state.stale || state.keyUnavailable)
     forget.hidden = !state.key && !state.keyDamaged
@@ -269,7 +273,8 @@ export function mountAISettings(root, ctx) {
   })
   const actions = element('div', '', 'row ai-key-actions')
   actions.append(remember, save, forget)
-  section.append(status, reload, label, warning, actions,
+  section.append(element('p', 'Chat and photo analysis are optional and use your own OpenAI account. A key is like a password that lets Hair Stills use that account. OpenAI bills you for each request. Everything else works without one.'),
+    status, reload, label, getKey, warning, actions,
     element('p', 'Adding a key sends nothing. A compromised page or extension can read it while unlocked. OpenAI may charge for requests.', 'hint'),
     element('h3', 'Chat and photo defaults'), fields, saved)
   return cleanup
@@ -288,7 +293,7 @@ function total(months) {
 
 // A missing cost is unknown, never zero.
 function costText({ requests, priced, cost }) {
-  if (!requests) return 'No requests'
+  if (!requests) return 'No requests · $0'
   const unknown = requests - priced
   return plural(requests, 'request') + ' · ' + (priced ? 'about ' + dollars(cost) : 'cost unknown') +
     (priced && unknown ? ' plus ' + unknown + ' with unknown cost' : '')

@@ -374,12 +374,12 @@ test('phone starts with category list, storage reports low space and persistence
   await new Promise(resolve => setImmediate(resolve))
   assert.match(plain(root), /Space is running low/)
   assert.equal(requests, 0)
-  const keep = button('Request persistent storage')
+  const keep = button('Ask the browser to keep it')
   assert.equal(keep.hidden, false)
   await keep.click()
   assert.equal(keep.hidden, true)
   assert.equal(requests, 1)
-  assert.match(plain(root), /Persistent storage granted/)
+  assert.match(plain(root), /agreed to keep your journal/)
 })
 
 test('sync state separates connection, enabled sync and remote confirmation', async t => {
@@ -464,6 +464,7 @@ test('returning to Backups after import refreshes the inventory and reviewed dow
   }
   t.after(() => close())
   assert.match(plain(root), /0 check-ins/)
+  assert.match(plain(root), /no photos in your journal yet/)
   await ctx.update(next => {
     next.sessions.push({
       id: crypto.randomUUID(), date: '2025-03-09', created: 1, condition: 'dry', notes: '',
@@ -472,6 +473,7 @@ test('returning to Backups after import refreshes the inventory and reviewed dow
   })
   ctx.go('settings', { section: 'backups' })
   assert.match(plain(root), /1 check-in · 1 photo/)
+  assert.doesNotMatch(plain(root), /no photos in your journal yet/)
   await byId('download').click()
   await button('Download JSON').click()
   assert.equal(document.downloads.length, 2)
