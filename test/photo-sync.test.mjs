@@ -81,7 +81,7 @@ test('checksum failure, private file change, stale view and small downloads leav
   const encode=async()=>jpeg('tiny')
   await assert.rejects(keepPreview(ctx,cloud,{...row,sha256:'a'.repeat(64)},signal(),encode,async()=>2560),/changed/)
   await assert.rejects(keepPreview(ctx,cloud,row,signal(),encode,async()=>2560),/shared/)
-  await assert.rejects(getHD(ctx,cloud,row,signal(),async()=>1599),/resolution/)
+  await assert.rejects(getHD(ctx,cloud,{...row,viewId:'top',photoId:uid()},signal(),async()=>1599),/resolution/)
   ctx.assertCurrent=async()=>{throw Error('stale')}
   await assert.rejects(keepPreview(ctx,cloud,row,signal(),encode,async()=>2560),/stale/)
   assert.equal(s.photos.crown,p)
@@ -146,4 +146,58 @@ test('small saved JPEGs round-trip at the exact size and cannot be replaced even
   }
   assert.equal(journal.sessions[0].photos.crown.blob,p.blob)
   await assert.rejects(prepareUploads([p],signal(),async()=>0),/could not be read/)
+})
+
+test('an in-flight download cannot recreate a deleted check-in or replace a removed or newer preview', async () => {
+  for (const change of ['delete session','remove preview','replace preview','delete empty angle session','create session']) {
+    const {ctx,journal,row,p,s}=await fixture()
+    const control={...s,id:uid(),photos:{front:{id:uid(),blob:jpeg('control')}}}
+    journal.sessions.push(control)
+    rememberUploads(journal,[row])
+    installPhoto(journal,row,jpeg('preview'),true)
+    if(change==='delete empty angle session')s.photos={top:{id:uid(),blob:jpeg('top')}}
+    if(change==='create session')journal.sessions=[control]
+    const started=Promise.withResolvers(), reply=Promise.withResolvers()
+    const task=getHD(ctx,{download(){started.resolve();return reply.promise}},row,signal(),async()=>row.edge)
+    await started.promise
+    if(change==='delete session'||change==='delete empty angle session')journal.sessions=[control]
+    if(change==='remove preview')s.photos={top:{id:uid(),blob:jpeg('top')}}
+    if(change==='replace preview')s.photos.crown.id=uid()
+    if(change==='create session')journal.sessions.push({...s,photos:{top:{id:uid(),blob:jpeg('top')}}})
+    const expected=structuredClone(journal)
+    reply.resolve(p.blob)
+    await assert.rejects(task,/changed/,change)
+    assert.deepEqual(journal,expected)
+    validate(journal)
+  }
+})
+
+test('download rechecks the reviewed target before requesting bytes and inside the queued local write',async()=>{
+  const {ctx,journal,row,p,s}=await fixture()
+  rememberUploads(journal,[row])
+  installPhoto(journal,row,jpeg('preview'),true)
+  const reviewed=structuredClone(journal)
+  let reads=0
+  const cloud={async download(){reads++;return p.blob}}
+  journal.sessions=[]
+  await assert.rejects(getHD(ctx,cloud,row,signal(),async()=>row.edge,reviewed),/changed/)
+  assert.equal(reads,0)
+  journal.sessions=[s]
+  ctx.update=async mutate=>{
+    journal.sessions=[]
+    mutate(journal)
+  }
+  await assert.rejects(getHD(ctx,cloud,row,signal(),async()=>row.edge),/changed/)
+  assert.equal(reads,1)
+  assert.deepEqual(journal.sessions,[])
+})
+
+test('unrelated edits survive full photo restoration',async()=>{
+  const {ctx,journal,row,p,s}=await fixture()
+  rememberUploads(journal,[row])
+  installPhoto(journal,row,jpeg('preview'),true)
+  await getHD(ctx,{async download(){s.notes='Fictional correction';return p.blob}},row,signal(),async()=>row.edge)
+  assert.equal(s.notes,'Fictional correction')
+  assert.equal(s.photos.crown.id,row.photoId)
+  assert.equal(s.photos.crown.blob,p.blob)
 })

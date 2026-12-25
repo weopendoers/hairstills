@@ -213,7 +213,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=connectWin
         if(localDate && localDate!==row.date)detail.append(hint('Drive shows a different date. This photo will use your journal date of '+localDate+'.'))
         const action=row.edge>=PREVIEW_MIN_EDGE?'Get HD':'Get JPEG'
         const b=button(action,()=>transfer('Downloading one photo…',async (journalContext,sig,report,account)=>{
-          await getHD(journalContext,cloud(sig,account),row,sig,measure)
+          await getHD(journalContext,cloud(sig,account),row,sig,measure,j)
           return 'Saved the '+row.edge+' px JPEG in your journal.'
         }),row.fileId===choice?'primary':'')
         b.setAttribute('aria-label',action+' · '+name)

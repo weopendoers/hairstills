@@ -108,14 +108,33 @@ export function installPhoto(j,row,blob,preview=false){
   }
 }
 
-export async function getHD(ctx,cloud,row,signal,measure=photoEdge) {
+// Only a reviewed first import may create a check-in. A missing angle and
+// an existing preview are distinct targets, even in the same check-in.
+function downloadTarget(journal,row) {
+  const session=journal.sessions.find(s=>s.id===row.sessionId)
+  if(!session)return null
+  const photo=session.photos[row.viewId]
+  if(session.created!==row.created || (photo && (!photo.remote?.preview || !matches(session,row.viewId,photo,row)))) unchanged()
+  return {date:session.date,previewId:photo?.id}
+}
+
+export async function getHD(ctx,cloud,row,signal,measure=photoEdge,reviewed=ctx.get()) {
+  const target=downloadTarget(reviewed,row)
+  function checkTarget(journal){
+    signal.throwIfAborted()
+    const current=downloadTarget(journal,row)
+    if(current?.date!==target?.date || current?.previewId!==target?.previewId) unchanged()
+  }
   await ctx.assertCurrent()
-  signal.throwIfAborted()
+  checkTarget(ctx.get())
   const blob=await cloud.download(row)
   const edge=await measure(blob)
   if(!Number.isInteger(edge) || edge<=0 || edge!==row.edge)throw new SyncError('The downloaded photo did not pass the resolution check.')
   signal.throwIfAborted()
-  await ctx.update(j=>{signal.throwIfAborted();installPhoto(j,row,blob)})
+  await ctx.update(j=>{
+    checkTarget(j)
+    installPhoto(j,row,blob)
+  })
 }
 
 export async function keepPreview(ctx,cloud,row,signal,encode=makePreview,measure=photoEdge) {

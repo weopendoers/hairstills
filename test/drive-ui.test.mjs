@@ -602,3 +602,32 @@ test('export review through real cloud upload keeps selection, receipts and conf
   assert.match(text(root), /Last export to fictional@example.invalid/);
   assert.equal(server.state.writes.filter(item => item.bytes).length, 2);
 });
+
+test('a stale Get HD button cannot turn a deleted preview into a fresh import', async t => {
+  const { root } = rootAndHead();
+  mockGlobal(t, 'document', { createElement: tag => new Element(tag) });
+  const session = makeSession();
+  const preview = session.photos.crown;
+  preview.remote = { fileId: 'drive-file', sourceId: crypto.randomUUID(), preview: true, sha256: 'a'.repeat(64) };
+  const row = {
+    date: session.date, created: session.created, sessionId: session.id, viewId: 'crown',
+    photoId: preview.remote.sourceId, fileId: preview.remote.fileId, sha256: preview.remote.sha256,
+    edge: 2048, size: 25000,
+  };
+  const store = writer(null, { ...emptyJournal(), sessions: [session] }, () => true);
+  let reads = 0;
+  const cleanup = mountSync(root, {
+    drive: { connection: fictionalAccount() }, get: store.get, update: store.update,
+    signal: new AbortController().signal, async assertCurrent() {},
+  }, {
+    client: 'fictional', measure: async () => row.edge,
+    connect: () => ({ list: async () => [row], download: async () => { reads++; return preview.blob; } }),
+  });
+  t.after(cleanup);
+  await t.waitFor(() => assert.ok(button(root, 'Get HD')));
+  await store.update(next => { next.sessions = []; });
+  await activate(button(root, 'Get HD'));
+  assert.match(text(root), /photo changed/);
+  assert.equal(reads, 0);
+  assert.deepEqual(store.get().sessions, []);
+});
