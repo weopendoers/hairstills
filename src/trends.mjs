@@ -1,5 +1,5 @@
-import { METRIC_BY_ID, measuredPercent, GRID_FEATURE } from './metrics.mjs'
-import { insightsData, reading, latestLengthInterval } from './insights-data.mjs'
+import { METRICS, METRIC_BY_ID, measuredPercent, GRID_FEATURE, DISTANCE_FEATURE } from './metrics.mjs'
+import { insightsData, reading, startOfRange } from './insights-data.mjs'
 import { directionFor } from './ai-observations.mjs'
 
 export const HISTORY_INPUTS = {
@@ -7,7 +7,9 @@ export const HISTORY_INPUTS = {
   '30': ['07', '08', '09'],
   '31': ['16'],
 }
-const conditions = { dry: 'Dry', wet: 'Wet', damp: 'Damp', unknown: 'Unknown condition' }
+export const conditions = { dry: 'Dry hair', wet: 'Wet hair', damp: 'Damp hair', unknown: 'Hair condition not recorded' }
+const dateFormat = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' })
+export const dateText = date => dateFormat.format(Date.parse(date))
 export const number = n => n.toLocaleString('en', { maximumSignificantDigits: 6 })
 const signed = n => (n > 0 ? '+' : '') + number(n)
 export function windowData(data, start, end) {
@@ -20,10 +22,56 @@ export function windowData(data, start, end) {
   }
 }
 
+const daysAfter = (date, amount) => {
+  const result = new Date(Date.parse(date) + amount * 86400000).toISOString().slice(0, 10)
+  return result < '0001-01-01' ? '0001-01-01' : result
+}
+
+// Adjacent periods never overlap. Counting whole steps from one fixed period
+// lets a later step return to exactly the same dates, even at month ends.
+// `anchor` ends that fixed period. Negative steps move forward from it.
+export function periodAt({ months, max, anchor = max, from, to }, steps) {
+  if (months < 0) {
+    const days = (Date.parse(to) - Date.parse(from)) / 86400000 + 1
+    const end = daysAfter(to, -steps * days)
+    return { start: daysAfter(from, -steps * days), end: end > max ? max : end }
+  }
+  let end = anchor
+  let start = startOfRange(end, months)
+  for (let i = 0; i > steps && end < max; i--) {
+    start = daysAfter(end, 1)
+    end = startOfRange(start, -months)
+    if (end > max) end = max
+  }
+  for (let i = 0; i < steps; i++) {
+    end = daysAfter(start, -1)
+    start = startOfRange(end, months)
+  }
+  return { start, end }
+}
+
+// Length is a plain measurement. The other four cover the places where people
+// usually notice change and have ordered levels, so a chart shows a direction.
+export const DEFAULT_TOPICS = Object.freeze(['32', '02', '04', '10', '08'])
+const AUTOMATIC_CARDS = 5
+
+export const hasChart = (data, id) => chartSeries(data, id).some(series => series.usable)
+
+// Counts everything saved for a topic, including AI comparisons without a chart.
+export function readingCount(data, id) {
+  if (METRIC_BY_ID[id].kind === 'change') return chartSeries(data, id).reduce((sum, { points }) => sum + points.length, 0)
+  return [...data.entries, ...data.changes].filter(item => item.metric === id).length
+}
+
 export function chartIds(journal, data) {
   if (journal.prefs.favorites?.length) return journal.prefs.favorites
-  const populated = new Set([...data.entries, ...data.changes].filter(e => e.value !== null).map(e => e.metric))
-  return populated.size ? [...populated].slice(0, 4) : ['32', '02', '10']
+  const started = DEFAULT_TOPICS.filter(id => hasChart(data, id))
+  // Personal readings come before topics that only an AI review filled in.
+  const personal = new Set(data.entries.filter(entry => !entry.report).map(entry => entry.metric))
+  const others = METRICS.filter(({ id, kind }) => kind !== 'change' && !DEFAULT_TOPICS.includes(id) && hasChart(data, id))
+    .map(({ id }) => id).sort((a, b) => Number(personal.has(b)) - Number(personal.has(a)))
+  return [...started, ...others.slice(0, AUTOMATIC_CARDS - started.length),
+    ...DEFAULT_TOPICS.filter(id => !started.includes(id))]
 }
 
 // Manual changes use the difference between two recorded values. Never assign
@@ -65,9 +113,41 @@ function addManualChanges(id, entries, routines, add) {
   }
 }
 
-export const pairedLabel = entry => entry.unit
-  ? METRIC_BY_ID[entry.metric].name + ' · ' + entry.unit
-  : reading(entry, true)
+const steps = (n, noun) => number(Math.abs(n)) + ' ' + noun + (Math.abs(n) === 1 ? '' : 's')
+const moved = (n, noun) => n ? steps(n, noun) + (n > 0 ? ' up' : ' down') : 'No change'
+const capital = text => text[0].toUpperCase() + text.slice(1)
+
+// Name both ends. For scalp visibility a step up is less hair, so a bare
+// direction would mislead under a title such as "Change in coverage".
+function betweenRatings({ unit, metric, before, after }, value) {
+  if (!value) return 'No change'
+  const text = unit === 'pp' ? item => number(measuredPercent(metric, item.measure)) + '%' : item => reading(item)
+  return text(before) + ' → ' + text(after)
+}
+
+// Name a comparison by what changed. A bare "More" would not say more of what.
+export function pairedLabel(entry, value) {
+  if (entry.unit) return METRIC_BY_ID[entry.metric].name + ' · ' + betweenRatings(entry, value)
+  return comparedFeature(entry) + ' · ' + reading(entry, true)
+}
+
+const comparedFeature = entry => !entry.unit && METRIC_BY_ID[entry.metric].source === 'photo'
+  ? capital(directionFor(entry.metric)) : METRIC_BY_ID[entry.metric].name
+
+// Describe a series only by what sets it apart from the others in its menu.
+// A single series needs no more than its method.
+function nameSeries(all) {
+  for (const group of all) {
+    const siblings = all.filter(item => item.view === group.view)
+    const differs = ['topic', 'method', 'model', 'condition', 'around']
+      .filter(key => new Set(siblings.map(item => item.about[key])).size > 1)
+    const label = differs.map(key => group.about[key]).filter(Boolean).join(' · ') || group.about.method
+    const repeated = siblings.slice(0, siblings.indexOf(group)).filter(item => item.label === label).length
+    group.label = label
+    group.source = repeated ? label + ' (' + (repeated + 1) + ')' : label
+  }
+  return all
+}
 
 // Build independent series. Do not give a pair the meaning of a single value,
 // compare two models, or silently relabel a change in scalp visibility as coverage.
@@ -83,10 +163,16 @@ export function chartSeries(data, id) {
       entry.unit ? 'Manual change (' + entry.unit + ')' : kind === 'change' ? 'AI comparison' : source
     const key = JSON.stringify([view, mode, report?.model, condition, topic.id, event?.session.id, event?.index])
     if (!series.has(key)) {
-      const property = entry.unit ? topic.name : paired && topic.source === 'photo' && directionFor(topic.id)
-      const label = [mode, report?.model, conditions[condition], property,
-        event && ('Routine ' + event.session.date + ' · ' + (event.index + 1))].filter(Boolean).join(' · ')
-      series.set(key, { id, key, kind, view, source: label, condition, unit: entry.unit, event, points: [] })
+      const about = {
+        topic: paired ? comparedFeature(entry) : '',
+        method: kind === 'percent' || entry.unit === 'pp' ? GRID_FEATURE[topic.id] ? 'Dot count' : 'Size ratio' :
+          entry.unit ? 'My ratings' : paired ? 'AI comparison' : report ? 'AI estimate' :
+          kind === 'length' ? 'My measurements' : 'My ratings',
+        model: report?.model ?? '',
+        condition: conditions[condition] ?? '',
+        around: event ? 'Around ' + dateText(event.session.date) : '',
+      }
+      series.set(key, { id, key, kind, view, about, condition, unit: entry.unit, event, points: [] })
     }
     series.get(key).points.push({ entry, value })
   }
@@ -110,69 +196,78 @@ export function chartSeries(data, id) {
   }
   // Prefer repeated readings, then the most recent usable evidence. A routine
   // usually has just one pair, so insertion order would favor the oldest event.
-  return [...series.values()].map(group => {
+  return nameSeries([...series.values()].map(group => {
     const valid = group.points.filter(point => point.value !== null)
     return { ...group, usable: valid.length, latestDate: valid.at(-1)?.entry.session.date ?? '' }
   }).sort((a, b) => b.usable - a.usable || Number(a.kind === 'change') - Number(b.kind === 'change') ||
     b.latestDate.localeCompare(a.latestDate) || (b.event?.session.date ?? '').localeCompare(a.event?.session.date ?? '') ||
-    Number(b.kind === 'percent') - Number(a.kind === 'percent'))
+    Number(a.kind === 'percent') - Number(b.kind === 'percent')))
 }
 
-export function chartSummary(series, data) {
-  const { id, view, kind, source, condition } = series
+export function chartSummary(series) {
+  const { id, view, kind, source, condition, event } = series
   const points = series.points.filter(p => p.value !== null)
   const last = points.at(-1)
-  const previous = points.at(-2)
+  const count = date => points.filter(p => p.entry.session.date === date).length
   const summary = {
-    id, name: METRIC_BY_ID[id].name, view, kind, source, latest: '—', change: '—',
+    id, name: METRIC_BY_ID[id].name, view, kind, source, latest: '—', meaning: '', change: '—',
     points: ['ordinal', 'length', 'percent'].includes(kind) && condition !== 'unknown' &&
       new Set(points.map(p => p.entry.session.date)).size === points.length ? points.map(p => p.value) : [],
-    coverage: kind === 'change' ? points.length + ' / ' + series.points.length :
-      points.length + ' / ' + data.sessions.length,
   }
   if (!last) return summary
   const { entry, value } = last
   summary.date = entry.session.date
-  summary.caption = kind === 'percent' ? GRID_FEATURE[id] ? entry.measure.points.length + ' of 25 points · ' + GRID_FEATURE[id]
-    : 'Distance relative to the reference' : kind === 'change' ? pairedLabel(entry) : reading(entry)
   if (kind === 'category') {
-    const count = points.filter(p => p.value === value).length
+    const matching = points.filter(p => p.value === value).length
     summary.latest = reading(entry)
-    summary.change = count + ' of ' + points.length + ' (' + number(Math.round(100 * count / points.length)) + '%)'
-  } else if (kind === 'change') {
-    summary.latest = signed(value) + (entry.unit === 'pp' ? ' pp' : '')
-    summary.change = entry.unit ? value > 0 ? 'Higher' : value < 0 ? 'Lower' : 'Unchanged' : reading(entry, true)
-    const property = entry.unit ? pairedLabel(entry) : METRIC_BY_ID[entry.metric].source === 'photo'
-      ? directionFor(entry.metric) : METRIC_BY_ID[entry.metric].name
-    summary.caption = entry.frames.map(f => f.date).join(' → ') + ' · ' + property
-  } else {
-    summary.latest = number(value) + (kind === 'length' ? ' cm' : kind === 'percent' ? '%' : '/5')
-    const uniqueDates = previous && previous.entry.session.date !== summary.date &&
-      points.at(-3)?.entry.session.date !== previous.entry.session.date
-    if (uniqueDates && condition !== 'unknown') {
-      const difference = value - previous.value
-      summary.change = signed(difference) + (kind === 'length' ? ' cm' : kind === 'percent' ? ' pp' :
-        Math.abs(difference) === 1 ? ' level' : ' levels')
-      summary.previousDate = previous.entry.session.date
-      if (kind === 'length') {
-        const interval = latestLengthInterval(data.entries, data.events, view)
-        const days = (Date.parse(summary.date) - Date.parse(summary.previousDate)) / 86400000
-        summary.caption = interval?.cuts.length ? 'Haircut in this interval · Rate unavailable' :
-          days >= 28 ? signed(Math.round(difference * 30.4375 / days * 100) / 100) + ' cm/month · Net length change' :
-          'At least 28 days between measurements needed for a monthly rate'
-      }
-    }
+    summary.change = matching + ' of ' + points.length + ' readings'
+    return summary
   }
+  if (kind === 'change') {
+    summary.latest = entry.unit ? betweenRatings(entry, value) : reading(entry, true)
+    summary.meaning = comparedFeature(entry)
+    summary.dates = entry.frames.map(frame => frame.date)
+    summary.around = event?.session.date
+    return summary
+  }
+  summary.latest = kind === 'length' ? number(value) + ' cm' : kind === 'percent' ? number(value) + '%' : reading(entry)
+  summary.meaning = kind === 'ordinal' ? value + ' of 5' : kind === 'length' ? '' : GRID_FEATURE[id]
+    ? capital(GRID_FEATURE[id]) + ' at ' + entry.measure.points.length + ' of 25 dots'
+    : DISTANCE_FEATURE[id][0] + ' as a share of ' + DISTANCE_FEATURE[id][1].toLowerCase()
+  const first = points[0]
+  const since = first.entry.session.date
+  if (since === summary.date || condition === 'unknown' || count(since) > 1 || count(summary.date) > 1) return summary
+  const difference = Number((value - first.value).toPrecision(12))
+  summary.since = since
+  summary.change = !difference ? 'No change' : kind === 'length' ? signed(difference) + ' cm' :
+    moved(difference, kind === 'percent' ? 'point' : 'step')
+  if (kind === 'ordinal' && difference) summary.previous = reading(first.entry)
   return summary
+}
+
+// The two lines below are shared by Trends and Overview. They never include
+// internal units, series keys or ISO dates.
+export function readingLabel(summary, viewNames) {
+  const place = summary.view && (viewNames[summary.view] ?? 'Custom angle')
+  const when = summary.dates ? summary.dates.map(dateText).join(' → ') : summary.date && dateText(summary.date)
+  return [summary.meaning, place, when, summary.around && 'routine change on ' + dateText(summary.around)]
+    .filter(Boolean).join(' · ')
+}
+
+export function changeLabel(summary) {
+  if (summary.kind === 'category') return summary.change
+  if (!summary.since) return ''
+  return summary.previous ? 'Was “' + summary.previous + '” on ' + dateText(summary.since)
+    : summary.change + ' since ' + dateText(summary.since)
 }
 
 export function trendSummaries(journal) {
   const data = insightsData(journal)
   return chartIds(journal, data).map(id => {
     const series = chartSeries(data, id)[0]
-    return series ? chartSummary(series, data) : {
+    return series ? chartSummary(series) : {
       id, name: METRIC_BY_ID[id].name, source: '', view: METRIC_BY_ID[id].views[0] ?? '',
-      latest: '—', change: '—', points: [], coverage: '0 / ' + data.sessions.length,
+      latest: '—', meaning: '', change: '—', points: [],
     }
   })
 }
