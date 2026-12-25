@@ -748,14 +748,19 @@ test('a delayed commit cannot resurrect a deleted photo after a retry saw no fil
     await assert.rejects(local.sync(), { code: 'REQUEST_FAILED' });
     const { record } = (await local.persistence.read()).pending;
     await local.store.update(next => { next.sessions = []; });
-    await local.sync();
-    assert.equal((await local.persistence.read()).pending, null);
-    assert.equal(cloud.puts.length, 2);
-    cloud.recover();
     assert.equal((await local.sync()).kind, 'again');
+    assert.equal((await local.persistence.read()).pending, null);
+    assert.equal(cloud.puts.length, 3);
+    await assert.rejects(local.sync(), { code: 'REQUEST_FAILED' });
+    cloud.recover();
+    const api = cloud.api();
+    const lagging = { ...api, async listJournals(id) {
+      return (await api.listJournals(id)).filter(file => file.id !== record.id);
+    } };
+    assert.equal((await local.sync(undefined, { api: lagging })).kind, 'again');
     assert.equal((await local.sync()).kind, 'synced');
     assert.deepEqual(local.store.get().sessions, []);
-    assert.deepEqual(await savedCounts(cloud, local.vault), [0, 1, 0]);
+    assert.deepEqual(await savedCounts(cloud, local.vault), [0, 1, 0, 0]);
     assert.ok((await cloud.api().listJournals()).at(-1).parents.includes(record.id));
   } finally {
     local.vault.close();
@@ -1026,5 +1031,92 @@ test('paused settings are local to the storage ID without changing the remote jo
   } finally {
     engine.close();
     vault.close();
+  }
+});
+
+test('a second device cannot silently pull a late photo when the deleting device closes first', async () => {
+  const cloud = simulatedDrive();
+  const db = globalThis.indexedDB = memoryDatabase();
+  const a = await device(await create(password, emptyJournal()), db, cloud, null);
+  await a.sync();
+  const [base] = await cloud.api().listJournals();
+  const db2 = globalThis.indexedDB = memoryDatabase();
+  const b = await device(await restore(await cloud.api().downloadJournal(base), password), db2, cloud, base.id);
+  await a.store.update(next => { next.sessions.push(session('02', 'Fictional check-in')); });
+  cloud.interrupt();
+  await assert.rejects(a.sync(), { code: 'REQUEST_FAILED' });
+  await a.store.update(next => { next.sessions = []; });
+  const retry = await a.sync();
+  a.vault.close();
+  cloud.recover();
+  const review = await b.sync();
+  assert.deepEqual(b.store.get().sessions, []);
+  assert.notEqual(retry.kind, 'synced');
+  assert.equal(review.kind, 'conflict');
+  const deletion = review.choices.find(choice => choice.count === 0);
+  await b.sync({ id: deletion.file.id, revision: review.revision, parents: review.parents });
+  assert.equal((await b.sync()).kind, 'synced');
+  assert.deepEqual(b.store.get().sessions, []);
+  b.vault.close();
+  globalThis.indexedDB = db;
+  const reopened = await device(await unlock(password), db, cloud);
+  assert.equal((await reopened.sync()).kind, 'synced');
+  assert.deepEqual(reopened.store.get().sessions, []);
+  assert.equal(cloud.puts.length, 4);
+  reopened.vault.close();
+});
+
+test('a second tab deleting during the last settings read blocks stale upload bytes', async () => {
+  const cloud = simulatedDrive();
+  const db = globalThis.indexedDB = memoryDatabase();
+  const a = await device(await create(password, emptyJournal()), db, cloud, null);
+  await a.sync();
+  await a.store.update(next => { next.sessions.push(session('02', 'Fictional check-in')); });
+  const b = await device(await unlock(password), db, cloud);
+  let sending = false;
+  const api = cloud.api();
+  const persistence = { ...a.persistence, async read() {
+    const saved = await a.persistence.read();
+    if (sending) {
+      sending = false;
+      await b.store.update(next => { next.sessions = []; });
+    }
+    return saved;
+  } };
+  try {
+    await assert.rejects(a.sync(undefined, { persistence, api: { ...api, publishJournal(...args) {
+      sending = true;
+      return api.publishJournal(...args);
+    } } }), { code: 'CONFLICT' });
+    assert.deepEqual(await savedCounts(cloud, b.vault), [0]);
+    assert.equal((await b.sync()).kind, 'synced');
+    assert.deepEqual(await savedCounts(cloud, b.vault), [0]);
+  } finally {
+    a.vault.close();
+    b.vault.close();
+  }
+});
+
+test('a cross-tab deletion after dispatch prevents a stale synced status and retains the confirmed parent', async () => {
+  const cloud = simulatedDrive();
+  const db = globalThis.indexedDB = memoryDatabase();
+  const a = await device(await create(password, emptyJournal()), db, cloud, null);
+  await a.sync();
+  await a.store.update(next => { next.sessions.push(session('02', 'Fictional check-in')); });
+  const b = await device(await unlock(password), db, cloud);
+  const api = cloud.api();
+  try {
+    await assert.rejects(a.sync(undefined, { api: { ...api, async publishJournal(...args) {
+      const saved = await api.publishJournal(...args);
+      await b.store.update(next => { next.sessions = []; });
+      return saved;
+    } } }), { code: 'CONFLICT' });
+    const pending = (await b.persistence.read()).pending;
+    assert.equal((await b.sync()).kind, 'synced');
+    assert.equal([...cloud.files.values()].at(-1).appProperties.parent1, pending.record.id);
+    assert.deepEqual(await savedCounts(cloud, b.vault), [0, 1, 0]);
+  } finally {
+    a.vault.close();
+    b.vault.close();
   }
 });
