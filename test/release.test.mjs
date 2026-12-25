@@ -263,7 +263,7 @@ function rehearsal(t, options = {}) {
     if (options.undisclosed) throw new Error('Fictional undisclosed change');
     return ['Fictional review passed.'];
   };
-  const run = config => publish({ ...env, ...config }, { send, execute, review, directory: root,
+  const run = config => publish({ ...env, ...config }, { send, execute, ...(options.realReview ? {} : { review }), directory: root,
     pause: async () => calls.push('pause'), log: message => messages.push(message) });
   return { run, calls, messages, root };
 }
@@ -294,6 +294,8 @@ test('does not upload when the project, checkout or GitHub tip fails verificatio
     [{ target: { ...target, name: 'different-project' } }, /approved direct-upload Pages project/],
     [{ target: { ...target, domains: ['different.example.invalid'] } }, /Attach hairstills\.weopendoers\.org/],
     [{ undisclosed: true }, /undisclosed change/],
+    // The fixture is not a Git checkout, so the real check cannot find the live commit there.
+    [{ realReview: true }, /Git checkout/],
     [{ target: { ...target, canonical_deployment: { id: previous } } }, /live commit/],
     [{ target: { ...target, canonical_deployment: { id: previous, deployment_trigger: { metadata: { commit_hash: 'main' } } } } }, /live commit/],
     [{ head: stale }, /approved SHA/],

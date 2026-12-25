@@ -6,10 +6,10 @@ import { checkReleaseNotes } from './release-notes.mjs';
 import { check, eventBase, readCommit, readWorkingTree, recordPath, requireBase } from './repository.mjs';
 
 function compare(head, base) {
-  const { errors, reviews } = checkDataFlows(head, base);
-  errors.push(...checkReleaseNotes(head, base));
+  const results = [checkDataFlows(head, base), checkReleaseNotes(head, base)];
+  const errors = results.flatMap(result => result.errors);
   check(!errors.length, errors.join('\n'));
-  return reviews.map(review => `Reviewed without a privacy page change. ${review}`);
+  return results.flatMap(result => result.reviews.map(review => `Please review. ${review}`));
 }
 
 // The deploy job calls this with the commit that is live now.

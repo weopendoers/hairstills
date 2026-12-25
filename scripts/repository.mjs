@@ -18,7 +18,8 @@ function git(root, args, options = {}) {
 }
 
 function line(root, ...args) {
-  return git(root, args).toString().trim();
+  try { return git(root, args).toString().trim(); }
+  catch { throw new Error('Run this from a Git checkout with at least one commit.'); }
 }
 
 const file = bytes => ({ id: createHash('sha256').update(bytes).digest('hex'), text: bytes.toString('utf8') });
@@ -82,7 +83,6 @@ export function eventBase(root, env) {
       check(parents.length === 2, 'Expected the merge commit that GitHub tests for a pull request.');
       // The event can name an older main tip. The merge commit always has the one being merged into.
       const base = requireBase(root, parents[0]);
-      requireBase(root, env.PR_BASE_SHA);
       try { git(root, ['merge-base', '--is-ancestor', env.PR_BASE_SHA, base]); }
       catch { throw new Error('The pull request base is not part of the merge commit.'); }
       return base;

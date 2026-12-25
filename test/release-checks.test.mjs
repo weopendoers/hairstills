@@ -27,7 +27,8 @@ test('requires a new version and a new note for shipped changes', t => {
   repo.release(null);
   repo.commit();
   repo.fails(repo.base, /release note/);
-  for (const note of ['Compare two photos of the same angle side by side', 'COMPARE two photos of the same angle, side by side!', '   ', 'Fixes.']) {
+  for (const note of ['Compare two photos of the same angle side by side', 'COMPARE two photos of the same angle, side by side!', 'Compare two photos of the same angle side by sid.', '   ', 'Fixes.', 'Bug fixes and improvements.',
+    'aaaaaaaaaaaaaaaaaaaaaaaa']) {
     const before = repo.read('src/update.mjs');
     repo.replace('src/update.mjs', 'NOTES = [\n', `NOTES = [\n  '${note}',\n`);
     repo.fails(repo.base, /release note/);
@@ -35,6 +36,13 @@ test('requires a new version and a new note for shipped changes', t => {
   }
   repo.replace('src/update.mjs', 'NOTES = [\n', "NOTES = [\n  'Your journal now opens with a clearer title.',\n");
   repo.commit();
+  repo.passes(repo.base, /New release note: Your journal now opens with a clearer title/);
+});
+
+test('accepts a short but specific note', t => {
+  const repo = repository(t);
+  repo.replace('src/page.mjs', 'Journal', 'My journal');
+  repo.release('Faster camera start.');
   repo.passes(repo.base);
 });
 
@@ -45,6 +53,7 @@ test('covers added, deleted and binary files, build settings and Functions', t =
     repo => repo.write('src/icon.png', Buffer.from([0, 137, 255])),
     repo => repo.write('build.mjs', repo.read('build.mjs') + '\n// headers\n'),
     repo => repo.write('functions/session.js', '// changed\n'),
+    repo => repo.write('package.json', '{ "version": "0.1.0", "scripts": { "build": "node build.mjs && node extra.mjs" } }\n'),
   ]) {
     const repo = repository(t);
     change(repo);
@@ -53,11 +62,11 @@ test('covers added, deleted and binary files, build settings and Functions', t =
   }
 });
 
-test('rejects mismatched, lower and unreadable versions or notes', t => {
+test('rejects lower and unreadable versions or notes', t => {
   const repo = repository(t);
   const start = repo.read('src/update.mjs');
+  // The build rejects a package.json that disagrees.
   repo.replace('package.json', '0.1.0', '0.2.0');
-  repo.fails(repo.base, /matching prelaunch/);
   repo.replace('src/update.mjs', '0.1.0', '0.2.0');
   repo.replace('src/update.mjs', 'NOTES = [\n', "NOTES = [\n  'Your journal now opens with a clearer title.',\n");
   repo.fails(repo.base, /privacy\.html.*0\.2\.0/);
@@ -106,7 +115,7 @@ test('CI derives the base from the event and never passes without one', t => {
   ci(push('0'.repeat(40)), /first push/i);
   ci(push(''), /base/i);
   ci({}, /event/i);
-  ci({ GITHUB_EVENT_NAME: 'schedule' }, /event/i);
+  for (const GITHUB_EVENT_NAME of ['schedule', 'merge_group']) ci({ GITHUB_EVENT_NAME }, /event/i);
   repo.release();
   repo.commit();
   ci(push(repo.base), /passed/, true);
@@ -138,7 +147,7 @@ test('a pull request compares its merge commit with the current main tip', t => 
   repo.git('commit', '-q', '--amend', '--no-edit');
   const fixed = repo.run(['ci'], env(repo.base));
   assert.ok(fixed.ok, fixed.output);
-  assert.equal(repo.run(['ci'], env('f'.repeat(40))).ok, false);
+  for (const base of ['f'.repeat(40), '', undefined]) assert.equal(repo.run(['ci'], env(base)).ok, false);
 });
 
 test('the workflow gates production on every check with pinned actions and minimal access', () => {
@@ -150,17 +159,27 @@ test('the workflow gates production on every check with pinned actions and minim
     const end = rest.slice(1).search(/\n  [a-z]+:\n/);
     return end < 0 ? rest : rest.slice(0, end + 1);
   };
+  const commands = name => [...job(name).matchAll(/^ +(?:- )?run: (?!\|)(.*)$/gm)].map(([, command]) => command);
+  assert.match(workflow, /^on:\n  pull_request:\n  push:\n    branches: \[main\]\n  workflow_dispatch:\n/m);
   assert.match(job('deploy'), /\n    needs: \[verify, browser\]\n/);
-  assert.match(job('deploy'), /success\(\) &&/);
-  assert.match(job('deploy'), /inputs\.approved_sha == github\.sha/);
+  assert.equal(/    if: >-\n((?: {6}.*\n)+)/.exec(job('deploy'))[1].replace(/\s+/g, ' ').trim(), [
+    'success()', "github.repository == 'weopendoers/hairstills'", "github.event_name == 'workflow_dispatch'",
+    "github.ref == 'refs/heads/main'", "github.actor == 'jaaack-wang'", "github.actor_id == '74220936'",
+    "github.triggering_actor == 'jaaack-wang'", "github.run_attempt == '1'", 'inputs.approved_sha == github.sha',
+  ].join(' && '));
+  // Exact commands, so none can end in something that ignores a failure.
+  assert.deepEqual(commands('verify'), ['node .github/deploy/release.mjs check-approval', 'node scripts/check-release.mjs ci',
+    'npm ci --prefix .github/deploy --ignore-scripts --no-audit --no-fund', 'npm run verify']);
+  assert.deepEqual(commands('browser'), ['npm ci --prefix browser --ignore-scripts --no-audit --no-fund',
+    'npx --no-install playwright install --with-deps chromium', 'npm test --prefix browser']);
+  assert.equal(commands('deploy').at(-1), 'node .github/deploy/release.mjs publish');
+  assert.match(job('verify'), /\n          PR_BASE_SHA: \$\{\{ github\.event\.pull_request\.base\.sha \}\}\n          PUSH_BEFORE: \$\{\{ github\.event\.before \}\}\n/);
+  assert.match(job('browser'), /\n          HAIR_STILLS_BROWSER_CHANNEL: ''\n/);
   for (const name of ['verify', 'deploy']) assert.match(job(name), /fetch-depth: 0/);
-  assert.match(job('verify'), /node scripts\/check-release\.mjs ci/);
-  assert.match(job('verify'), /release\.mjs check-approval/);
-  assert.match(job('browser'), /HAIR_STILLS_BROWSER_CHANNEL: ''/);
-  assert.match(job('browser'), /playwright install --with-deps chromium/);
-  assert.match(job('browser'), /npm test --prefix browser/);
   assert.doesNotMatch(job('browser') + job('verify'), /secrets\.|vars\.|\n    if:/);
-  assert.doesNotMatch(workflow, /continue-on-error|pull_request_target|: write/);
+  assert.equal(job('verify').match(/ if: .*/g).join(), " if: github.event_name == 'workflow_dispatch'");
+  assert.doesNotMatch(workflow, /continue-on-error|pull_request_target|: write|shell:|defaults:/);
+  assert.match(workflow, /^permissions:\n  contents: read\n\n/m);
   assert.equal(workflow.match(/permissions:/g).length, 1);
   const actions = workflow.match(/uses: .*/g);
   assert.equal(actions.length, 6);
