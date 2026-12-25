@@ -207,10 +207,10 @@ async function handleMessage(data, source) {
   catch { return 'damaged'; }
   const windows = await windowsInScope();
   // A browser can retain a hidden client after all exposed tabs close.
-  // The reviewed 0.2.0 through 0.5.0 upgrades retain the journal and backup formats.
+  // The reviewed 0.2.0 through 0.6.0 upgrades retain the journal and backup formats.
   // Keep any other cross-version switch exclusive until separately reviewed.
   // Remember exactly which ones were already in the background.
-  const reviewed = ['0.2.0', '0.3.0', '0.4.0', '0.5.0'];
+  const reviewed = ['0.2.0', '0.3.0', '0.4.0', '0.5.0', '0.6.0'];
   const from = state.current.manifest.appVersion;
   const to = manifest.appVersion;
   const compatible = !rollback && source.visibilityState === 'visible' && appWindow(source) &&

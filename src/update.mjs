@@ -1,9 +1,9 @@
-export const APP_VERSION = '0.5.0'
+export const APP_VERSION = '0.6.0'
 
 export const RELEASE_NOTES = [
-  'Unlock a saved journal directly. Open Google Drive & other options to connect or switch journals.',
-  'On a new device, choose Google Drive or This browser only under Storage.',
-  'If a photo needs repair, follow the steps to use a matching Drive copy or backup file.',
+  'Find individual check-ins from the same day and browse photos with swipes or arrow keys.',
+  'Return from Chat to the same comparison dates and angles.',
+  'Restore a removed photo and its readings before saving an edit.',
 ]
 
 const CHECK_INTERVAL = 60 * 60 * 1000

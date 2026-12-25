@@ -2,6 +2,10 @@
 
 The owner requested a standalone application with familiar Menumoir workflows. The baseline is 9dc6f32. Keep app versions in the 0.x series until the owner declares the formal launch. Existing data identifiers, including internal format revisions, are compatibility contracts.
 
+## 0.6.0 release candidate
+
+Both rounds below build on 0.5.0. The [update rules](updates.md) cover forward upgrades from 0.2.0 through 0.5.0 with the same journal and backup formats. The offline tests exercise idle, visible and focused windows, changed formats, rollback and an unreviewed future release.
+
 ## Second prelaunch review on 0.5.0
 
 Started at `fa0da19`. The first round was carried into `6b624a8` with the same source, tests and shell `99e6064e302f` as the earlier temporary combination. The second round ended at application revision `a805503`. No sign-in, journal format, backup format or provider changes.
