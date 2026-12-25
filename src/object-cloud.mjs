@@ -14,10 +14,10 @@ function markIncomplete(incomplete, file, error) {
 
 function describe(file, folder) {
   if (!usableFile(file, MANIFEST, folder)) throw invalid();
-  const { journalId, revision, parent1, parent2, length, backup } = file.appProperties;
+  const { journalId, revision, parent1, parent2, supersedes, length, backup } = file.appProperties;
   const parents = [parent1, parent2].filter(id => id !== undefined);
   const record = { objectVersion: 1, id: file.id, journalId, revision, parents, sha256: backup,
-    size: Number(length), created: Date.parse(file.createdTime) };
+    ...(supersedes === undefined ? {} : { supersedes }), size: Number(length), created: Date.parse(file.createdTime) };
   validateRecord(record);
   if (String(record.size) !== length || !Number.isFinite(record.created) ||
       (parent2 !== undefined && parent1 === undefined)) throw invalid();
@@ -112,7 +112,8 @@ export function createObjectCloud(token, signal, { vault, request = fetch } = {}
       }
     }
     const parents = new Set([...records, ...versions.values()].flatMap(record =>
-      record.parents.map(id => record.journalId + '/' + id)));
+      (record.supersedes ? [...record.parents, record.supersedes] : record.parents)
+        .map(id => record.journalId + '/' + id)));
     const objects = await catalog(folder);
     async function checkReferences(file, record) {
       try {
@@ -168,7 +169,7 @@ export function createObjectCloud(token, signal, { vault, request = fetch } = {}
     if (!vault) throw new CloudError('AUTH_REQUIRED', 'Unlock the journal before sending an encrypted version.');
     // Pin the descriptor before handing control back to asynchronous callers.
     const record = structuredClone(input);
-    await verify();
+    if (verify.supportsDispatch !== true) await verify();
     const { objects, manifest } = await splitBackup(vault, record, blob, signal);
     const hash = await sha256(manifest);
     const known = await drive.get(record.id);
@@ -252,6 +253,7 @@ export function createObjectCloud(token, signal, { vault, request = fetch } = {}
     }
     const properties = { journalId: record.journalId, revision: record.revision,
       backup: record.sha256, length: String(record.size) };
+    if (record.supersedes !== undefined) properties.supersedes = record.supersedes;
     record.parents.forEach((id, index) => { properties['parent' + (index + 1)] = id; });
     const file = await drive.put(folder, record.id, MANIFEST, manifest, hash, verify, properties);
     const saved = describe(file, folder);

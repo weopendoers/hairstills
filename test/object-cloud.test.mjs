@@ -114,6 +114,7 @@ function simulatedDrive() {
       return Response.json(metadata(file));
     }
     assert.equal(method, 'POST');
+    drive.startWrite?.();
     const owned = { ownedByMe: true, shared: false, trashed: false };
     if (pathname === '/drive/v3/files') {
       const folder = JSON.parse(options.body);
@@ -605,5 +606,75 @@ test('staging cannot strand a child when a grandparent goes missing', async () =
   drive.after = () => drive.files.delete(saved.id);
   await assert.rejects(api.publishJournal(child.record, child.blob, noop), { code: 'MISSING_VERSION' });
   assert.ok(!drive.files.has(child.record.id));
+  vault.close();
+});
+
+test('guarded writes start immediately and only the version manifest marks a possible commit', async () => {
+  globalThis.indexedDB = storage();
+  const drive = simulatedDrive(), vault = await create(password, sample());
+  const api = drive.api(vault), { record, blob } = await pending(vault, api);
+  const calls = [];
+  let starts = 0, allowCommit = false, inGuard = false;
+  drive.startWrite = () => {
+    assert.ok(inGuard);
+    starts++;
+  };
+  const blocked = new Error('Synthetic stale checkpoint');
+  async function verify(start, sendsBytes) {
+    assert.equal(typeof start, 'function');
+    calls.push(sendsBytes);
+    if (sendsBytes && !allowCommit) throw blocked;
+    const before = starts;
+    inGuard = true;
+    const result = start();
+    inGuard = false;
+    assert.equal(starts, before + 1);
+    return result;
+  }
+  verify.supportsDispatch = true;
+  await assert.rejects(api.publishJournal(record, blob, verify), error => error === blocked);
+  assert.deepEqual(calls, [false, false, false, false, false, true]);
+  assert.equal(starts, 5);
+  assert.equal(drive.of(version).length, 0);
+  allowCommit = true;
+  calls.length = 0;
+  const saved = await api.publishJournal(record, blob, verify);
+  assert.deepEqual(calls, [true]);
+  assert.equal(starts, 6);
+  calls.length = 0;
+  assert.deepEqual(await api.publishJournal(record, blob, verify), saved);
+  assert.deepEqual(calls, []);
+  vault.close();
+});
+
+test('optional supersession survives discovery, absent late writes, retries and restore, with strict identity', async () => {
+  const drive = simulatedDrive();
+  const { vault, api, saved } = await publishSample(drive);
+  await vault.save(emptyJournal());
+  const { record, blob } = await pending(vault, api, [saved.id]);
+  const attempts = drive.uploads.length;
+  for (const supersedes of [null, '', 'bad/id', record.id, saved.id]) {
+    await assert.rejects(api.publishJournal({ ...record, supersedes }, blob, noop), { code: 'JOURNAL_REMOTE' });
+  }
+  assert.equal(drive.uploads.length, attempts);
+  record.supersedes = await api.reserveJournalId();
+  const replacement = await api.publishJournal(record, blob, noop);
+  assert.equal(replacement.supersedes, record.supersedes);
+  const file = drive.files.get(record.id);
+  assert.equal(file.appProperties.supersedes, record.supersedes);
+  assert.equal(JSON.parse(file.bytes).supersedes, record.supersedes);
+  const reader = drive.api();
+  assert.deepEqual((await reader.discoverJournals()).files, [saved, replacement]);
+  assert.deepEqual((await journalGraph(reader, saved.journalId)).heads, [replacement]);
+  assert.deepEqual(await reader.journalFile(record.id), replacement);
+  assert.deepEqual(await buffer(await reader.downloadJournal(replacement)), await buffer(blob));
+  assert.deepEqual(await api.publishJournal(record, blob, noop), replacement);
+  const wrong = { ...record, supersedes: 'other-reserved-id' };
+  await assert.rejects(api.publishJournal(wrong, blob, noop), { code: 'JOURNAL_REMOTE' });
+  await assert.rejects(reader.downloadJournal(wrong), { code: 'JOURNAL_REMOTE' });
+  file.appProperties.supersedes = wrong.supersedes;
+  await assert.rejects(reader.journalFile(record.id), { code: 'JOURNAL_REMOTE' });
+  await assert.rejects(reader.listJournals(record.journalId), { code: 'JOURNAL_REMOTE' });
+  assert.deepEqual((await reader.discoverJournals()).incomplete, new Set([record.journalId]));
   vault.close();
 });

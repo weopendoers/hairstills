@@ -51,6 +51,13 @@ async function readBytes(response, file) {
   return blob;
 }
 
+// The guarded callback starts fetch synchronously inside the vault barrier.
+async function dispatch(verify, start, sendsBytes) {
+  if (verify.supportsDispatch === true) return verify(start, sendsBytes);
+  await verify();
+  return start();
+}
+
 // Only create immutable files. An uncertain POST gets one lookup by reserved
 // ID. The journal controller owns the bounded retry budget for a fresh pass.
 export function objectDrive(token, signal, request) {
@@ -127,11 +134,10 @@ export function objectDrive(token, signal, request) {
   async function folder(verify) {
     const matches = await find(ROOT);
     if (matches.length === 0 && verify) {
-      await verify();
-      const made = await call(FILES + '?' + new URLSearchParams({ fields: FIELDS }), {
+      const made = await dispatch(verify, () => call(FILES + '?' + new URLSearchParams({ fields: FIELDS }), {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: NAME, parents: ['root'], mimeType: FOLDER, appProperties: { 'hair-stills': ROOT } }),
-      });
+      }), false);
       matches.push(made);
     }
     if (matches.length !== 1) throw privateError();
@@ -158,14 +164,18 @@ export function objectDrive(token, signal, request) {
       blob, '\r\n--' + boundary + '--\r\n',
     ]);
     if (folderInfo(await get(folder.id)).parent !== folder.parent) throw privateError();
-    await verify();
-    let failure;
-    try {
-      await call(UPLOAD + '?' + new URLSearchParams({ uploadType: 'multipart', fields: 'id' }), {
+    let failure, started = false;
+    const start = () => {
+      started = true;
+      return call(UPLOAD + '?' + new URLSearchParams({ uploadType: 'multipart', fields: 'id' }), {
         method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + boundary }, body,
       });
+    };
+    try {
+      await dispatch(verify, start, kind === MANIFEST);
+      if (!started) throw invalid();
     } catch (error) {
-      if (signal.aborted || error.reconnect || error.status === 403 || error.status === 429) throw error;
+      if (!started || signal.aborted || error.reconnect || error.status === 403 || error.status === 429) throw error;
       failure = error;
     }
     const file = await get(id);
