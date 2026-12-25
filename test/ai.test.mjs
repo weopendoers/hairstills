@@ -1,5 +1,5 @@
 import { all, mountScreen, tick, withText } from './ai-fixture.mjs'
-import { clearAISession, mountAISettings } from '../src/ai-settings.mjs'
+import { clearAISession, mountAIUsage, mountAISettings } from '../src/ai-settings.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
@@ -755,7 +755,8 @@ test('session settings share defaults, one revocable credential and content-free
   assert.equal(requests, 1)
   assert.ok(withText(analysis.root, 'button', 'Save report'))
   const next = mountScreen(t, mountAISettings, { aiSession, fetchMock })
-  assert.ok(all(next.root, node => node.textContent.includes('400 input tokens')).length)
+  const usage = mountScreen(t, mountAIUsage, { aiSession, fetchMock })
+  assert.ok(all(usage.root, node => node.textContent.includes('400 input tokens')).length)
   assert.deepEqual(Object.keys(aiSession.readAI().usage[0]), ['feature', 'model', 'usage'])
   withText(next.root, 'button', 'Clear key').click()
   assert.equal(aiSession.readAI().key, undefined)

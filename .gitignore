@@ -9,6 +9,10 @@ node_modules/
 *.enc
 *.zip
 *.jpg
+# Only the approved fictional photo sheets ship with the application.
+!/src/guide-long.jpg
+!/src/guide-short.jpg
+!/src/sample-history.jpg
 *.jpeg
 *.heic
 *.mov

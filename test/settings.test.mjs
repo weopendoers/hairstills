@@ -56,6 +56,7 @@ function page(t, { phone = false, section, demo = false, ...overrides } = {}) {
     checkUpdate: () => calls.push('check'), updateNow: () => calls.push('update'),
     lock: () => calls.push('lock'), logOut: () => calls.push('logout'), switchAccount: () => calls.push('switch'),
     go: name => calls.push(name), assertCurrent: async () => {},
+    closeSettings: () => calls.push('close settings'), privacy: () => calls.push('privacy info'),
     openAccess: hook('access'), openAISettings: hook('ai'),
     openBackupImport: hook('import'), openPrivateData: hook('private'), ...overrides,
   }
@@ -83,19 +84,19 @@ test('phone list, deep links, Escape and resize keep focus and clean up each ext
   root.dispatchEvent(key('Escape'))
   assert.equal(nav.hidden, false)
   assert.equal(document.activeElement, link('Privacy center'))
-  link('AI settings').click()
-  assert.equal(title.textContent, 'AI settings')
+  link('Provider & model').click()
+  assert.equal(title.textContent, 'Provider & model')
   assert.equal(document.activeElement, title)
   media.matches = false
   media.dispatchEvent(new Event('change'))
   assert.equal(nav.hidden, false)
   root.dispatchEvent(key('Escape'))
-  assert.equal(document.activeElement, link('AI settings'))
-  link('AI settings').click()
+  assert.deepEqual(calls, ['private', 'close private', 'ai', 'close settings'])
+  link('Provider & model').click()
   link('Backups & export').click()
   lifetime.abort()
   cleanup()
-  assert.deepEqual(calls, ['private', 'close private', 'ai', 'close ai', 'import', 'close import'])
+  assert.deepEqual(calls, ['private', 'close private', 'ai', 'close settings', 'close ai', 'import', 'close import'])
   assert.equal(root.children.length, 0)
 })
 
@@ -105,16 +106,17 @@ test('desktop defaults to storage, mobile returns to categories and update contr
   assert.equal(nav.hidden, false)
   assert.equal(title.textContent, 'Storage & sync')
   link('Journal access').click()
+  assert.equal(document.activeElement, byId('hs-setting-detail'))
   button('Log out').click()
   button('Switch account').click()
-  byId('settings-lock').click()
+  button('Lock journal').click()
   link('Install & updates').click()
   for (const id of ['offline', 'update-settings-status']) assert.ok(byId(id))
   for (const id of ['update-check', 'settings-update-now', 'settings-whats-new']) byId(id).click()
   assert.deepEqual(calls, ['access', 'logout', 'switch', 'lock', 'close access', 'refresh', 'check', 'update', 'news'])
   media.matches = true
   media.dispatchEvent(new Event('change'))
-  button('‹ Back to Settings').click()
+  byId('settings-back').click()
   assert.equal(nav.hidden, false)
   assert.equal(byId('hs-setting-detail').hidden, true)
   assert.equal(document.activeElement, link('Install & updates'))
@@ -128,7 +130,7 @@ test('sample avoids personal services, storage and account actions even on deep 
   assert.equal(byId('download'), undefined)
   assert.equal(byId('settings-lock'), undefined)
   button('Export sample photos').click()
-  for (const name of ['Storage & sync', 'AI settings', 'Privacy center', 'Journal access']) link(name).click()
+  for (const name of ['Storage & sync', 'Provider & model', 'Privacy center', 'Journal access']) link(name).click()
   assert.equal(button('Switch account'), undefined)
   assert.equal(byId('settings-lock').textContent, 'Exit sample')
   assert.equal(byId('settings-lock').hidden, false)
@@ -186,12 +188,12 @@ test('new writes and leaving during a download both prevent stale data from bein
   await ctx.update(journal => { journal.draft = null })
   await button('Download CSV').click()
   assert.match(plain(root), /journal changed/i)
-  link('AI settings').click()
+  link('Provider & model').click()
   link('Backups & export').click()
   const pending = byId('download').click()
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(settingsBusy(vault), true)
-  link('AI settings').click()
+  link('Provider & model').click()
   busyAtRefresh.length = 0
   gate.resolve(new Blob(['fixture']))
   await pending
@@ -236,29 +238,32 @@ test('sync state separates connection, enabled sync and remote confirmation', as
     },
     mountStatus() {},
   }
-  const { link, cleanup } = page(t, { drive, sync })
+  const { link, cleanup, byId } = page(t, { drive, sync })
   const storage = link('Storage & sync')
-  const check = (kind, pattern) => {
+  const check = (kind, pattern, detail) => {
     info = { enabled: true, result: { kind } }
     for (const refresh of listeners) refresh()
     assert.match(plain(storage), pattern)
+    assert.match(byId('storage-mode').textContent, detail)
   }
-  assert.match(plain(storage), /sync off/)
-  check('reconnect', /Reconnect Google Drive/)
+  assert.match(plain(storage), /Local only/)
+  assert.match(byId('storage-mode').textContent, /sync off/)
+  check('reconnect', /Reconnect/, /Reconnect Google Drive/)
   drive.connection = {}
-  check('waiting', /Sync pending/)
-  check('synced', /Synced/)
+  check('waiting', /Pending/, /Sync pending/)
+  check('synced', /Synced/, /Google Drive · Synced/)
   info = { enabled: true, result: { kind: 'synced', draft: true } }
   for (const refresh of listeners) refresh()
   assert.match(plain(storage), /Local draft/)
   info = { enabled: false, paused: true, result: { kind: 'off' } }
   for (const refresh of listeners) refresh()
-  assert.match(plain(storage), /sync paused/)
+  assert.match(plain(storage), /Paused/)
+  assert.match(byId('storage-mode').textContent, /sync paused/)
   info = { enabled: true, stale: true, result: { kind: 'synced' } }
   for (const refresh of listeners) refresh()
   assert.match(plain(storage), /Reopen/)
-  check('offline', /offline/)
-  check('conflict', /Review Drive versions/)
+  check('offline', /Offline/, /offline/)
+  check('conflict', /Review changes/, /Review Drive versions/)
   cleanup()
   assert.equal(listeners.size, 0)
 })
@@ -319,15 +324,49 @@ test('returning to Backups after import refreshes the inventory and reviewed dow
   assert.equal(document.downloads.length, 2)
 })
 
-test('search by task narrows the settings index and clears without switching the open panel', t => {
-  const {byId,link}=page(t,{phone:false,section:'storage'})
-  const search=byId('find-setting')
-  search.value='PASSword'
-  search.dispatchEvent(new Event('input'))
-  assert.equal(link('Journal access').hidden,false)
-  assert.equal(link('Storage & sync').hidden,true)
-  assert.equal(byId('hs-setting-title').textContent,'Storage & sync')
-  search.value=''
-  search.dispatchEvent(new Event('input'))
-  assert.equal(link('Storage & sync').hidden,false)
+test('grouped index remembers scroll and exposes close, privacy, release notes and mandatory review', t => {
+  const { root, nav, link, byId, button, calls, find } = page(t, { phone: true })
+  assert.deepEqual(nav.children.map(group => group.children[0].textContent), ['Journal', 'AI', 'App'])
+  assert.equal(find(el => el.type === 'search'), undefined)
+  nav.scrollTop = 120
+  link('About Hair Stills').click()
+  assert.equal(nav.hidden, true)
+  nav.scrollTop = 0
+  button('Privacy & data').click()
+  button('What’s new').click()
+  assert.equal(find(el => el.textContent === 'Privacy policy').href, './privacy.html')
+  byId('settings-back').click()
+  assert.equal(nav.scrollTop, 120)
+  assert.equal(document.activeElement, link('About Hair Stills'))
+  link('Review before sending').click()
+  assert.match(plain(root), /Always on/)
+  assert.equal(find(el => el.type === 'checkbox'), undefined)
+  byId('settings-close').click()
+  root.dispatchEvent(key('Escape'))
+  root.dispatchEvent(key('Escape'))
+  assert.deepEqual(calls, ['privacy info', 'news', 'close settings', 'close settings'])
+})
+
+test('reminder rows update on success and restore the saved value when a write fails', t => {
+  const choices = new Map()
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+    getItem: key => choices.get(key),
+    setItem: (key, value) => choices.set(key, value),
+    removeItem: () => { throw Error('unavailable') },
+  } })
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'localStorage', previous)
+    else delete globalThis.localStorage
+  })
+  const { link, byId, root } = page(t, { section: 'reminders', vault: { storageId: 'test' } })
+  const field = byId('reminder-days')
+  assert.equal(field.value, '0')
+  field.value = '14'
+  field.onchange()
+  assert.match(plain(link('Check-in reminders')), /Every 2 weeks/)
+  field.value = '0'
+  field.onchange()
+  assert.equal(field.value, '14')
+  assert.match(plain(root), /Could not save this reminder/)
 })

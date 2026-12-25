@@ -52,22 +52,23 @@ test('in-app reminder uses local calendar days without a push service or a sampl
 })
 
 test('a detached reminder control cannot change the saved interval after lock',async t=>{
-  const {journalReminder}=await import('../src/journal-home.mjs')
+  const {journalReminder,setReminderDays,reminderDays}=await import('../src/journal-home.mjs')
   const writes=[]
-  for(const [key,value] of Object.entries({document:new EventTarget(),localStorage:{getItem:()=>null,setItem:(_,days)=>writes.push(days)}})){
+  for(const [key,value] of Object.entries({document:new EventTarget(),localStorage:{getItem:()=>writes.at(-1),setItem:(_,days)=>writes.push(days)}})){
     const saved=Object.getOwnPropertyDescriptor(globalThis,key)
     Object.defineProperty(globalThis,key,{value,configurable:true})
     t.after(()=>{if(saved)Object.defineProperty(globalThis,key,saved);else delete globalThis[key]})
   }
   const widgets={}, lifetime=new AbortController()
-  journalReminder({querySelector:key=>widgets[key]={value:'0'}},{signal:lifetime.signal,vault:{storageId:'fixture'},get:()=>({})},'2026-04-01',()=> '2026-04-09')
-  const control=widgets['#reminder-days']
-  control.value='7'
-  control.onchange()
+  const ctx={signal:lifetime.signal,vault:{storageId:'fixture'},get:()=>({})}
+  assert.equal(setReminderDays(ctx,7),true)
+  assert.equal(reminderDays(ctx),7)
+  assert.equal(setReminderDays(ctx,13),false)
+  assert.equal(setReminderDays({...ctx,demo:true},90),false)
+  journalReminder({querySelector:key=>widgets[key]={}},ctx,'2026-04-01',()=> '2026-04-09')
   assert.match(widgets['#reminder-summary'].textContent,/Ready/)
   lifetime.abort()
-  control.value='90'
-  control.onchange()
+  assert.equal(setReminderDays(ctx,90),false)
   assert.deepEqual(writes,['7'])
 })
 
@@ -102,4 +103,18 @@ test('review navigation returns to the filtered journal through Compare without 
   const overview={page:'overview',snapshot:()=>({sessionId:'april',view:'top'})}
   assert.deepEqual(reviewReturns(overview,'ai'),{overview:overview.snapshot()})
   assert.deepEqual(reviewReturns({page:'compare'},'chat'),{})
+})
+
+test('closing Settings restores browsing selections without replaying AI or Chat context',async()=>{
+  const {settingsReturn}=await import('../src/journal-home.mjs')
+  const selection={sessionIds:['one','two'],views:['top']}
+  const view={page:'compare',revision:3,snapshot:()=>selection}
+  const back=settingsReturn(view)
+  assert.deepEqual(back,{page:'compare',options:{...selection,revision:3}})
+  assert.equal(settingsReturn({page:'settings',back}),back)
+  assert.deepEqual(settingsReturn({page:'capture',options:{editId:'old',returnToAI:selection}}),
+    {page:'capture',options:{editId:'old'}})
+  assert.deepEqual(settingsReturn({page:'chat',options:selection}),{page:'chat'})
+  assert.deepEqual(settingsReturn({page:'journal',snapshot:()=>({filters:{query:'Apr'}})}),
+    {page:'journal',options:{filters:{query:'Apr'}}})
 })

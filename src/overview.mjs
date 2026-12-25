@@ -2,7 +2,7 @@ import {angleNames, checkInPair, esc, newestFirst, today, VIEWS} from './shared.
 import {selectionSource, openSelection} from './compare-selection.mjs'
 import {trendSummaries} from './trends.mjs'
 import {EVENT_NAMES} from './insights-data.mjs'
-import {nextCheckIn} from './journal-home.mjs'
+import {nextCheckIn,reminderDays} from './journal-home.mjs'
 
 export function overviewPair(journal, selectedId, requested) {
   const sessions = newestFirst(journal)
@@ -54,11 +54,8 @@ function sparkline(values) {
 }
 
 function reminder(ctx, latest) {
-  if (ctx.demo || !ctx.vault?.storageId) return ''
-  try {
-    const date = nextCheckIn(latest, Number(localStorage.getItem('hair-stills-reminder-'+ctx.vault.storageId)))
-    return date ? (date <= today() ? 'Check-in due' : 'Next check-in · '+date) : ''
-  } catch { return '' }
+  const date = nextCheckIn(latest, reminderDays(ctx))
+  return date ? (date <= today() ? 'Check-in due' : 'Next check-in · '+date) : ''
 }
 
 export function mountOverview(root, ctx, icon) {
@@ -125,7 +122,7 @@ export function mountOverview(root, ctx, icon) {
   find('#custom').onclick = go('insights',{customize:true})
   find('#all-trends').onclick = go('insights')
   find('#all-dates').onclick = go('journal')
-  find('#schedule').onclick = go('journal',{layout:true})
+  find('#schedule').onclick = go('settings',{section:'reminders'})
   if (ctx.demo) find('#schedule').hidden = true
   const urls = new Map()
   function clear() {

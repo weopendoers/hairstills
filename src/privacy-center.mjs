@@ -29,20 +29,20 @@ export function describe({ sessions, photos, reviews, draft, previews }) {
   ].filter(Boolean).join(' · ')
 }
 
-export function storageMode(ctx) {
+export function storageMode(ctx, compact = false) {
   if (ctx.demo) return 'Sample in memory'
   const info = ctx.sync?.read()
-  if (info?.stale) return 'Reopen this journal before syncing'
-  if (info?.result.kind === 'loading') return 'Checking sync…'
-  if (info?.result.kind === 'error') return 'Check Drive sync'
-  if (info?.paused && !info.enabled) return 'Drive sync paused'
-  if (!info?.enabled) return 'Journal sync off'
-  if (!ctx.drive?.connection || info.result.kind === 'reconnect') return 'Reconnect Google Drive'
-  if (info.result.kind === 'offline') return 'Drive sync offline'
-  if (info.result.kind === 'conflict') return 'Review Drive versions'
-  if (info.result.kind === 'draft' || (info.result.kind === 'synced' && info.result.draft)) return 'Local draft · Check sync details'
-  if (info.result.kind === 'synced') return 'Google Drive · Synced'
-  return 'Google Drive · Sync pending'
+  if (info?.stale) return compact ? 'Reopen' : 'Reopen this journal before syncing'
+  if (info?.result.kind === 'loading') return compact ? 'Checking…' : 'Checking sync…'
+  if (info?.result.kind === 'error') return compact ? 'Check sync' : 'Check Drive sync'
+  if (info?.paused && !info.enabled) return compact ? 'Paused' : 'Drive sync paused'
+  if (!info?.enabled) return compact ? 'Local only' : 'Journal sync off'
+  if (!ctx.drive?.connection || info.result.kind === 'reconnect') return compact ? 'Reconnect' : 'Reconnect Google Drive'
+  if (info.result.kind === 'offline') return compact ? 'Offline' : 'Drive sync offline'
+  if (info.result.kind === 'conflict') return compact ? 'Review changes' : 'Review Drive versions'
+  if (info.result.kind === 'draft' || (info.result.kind === 'synced' && info.result.draft)) return compact ? 'Local draft' : 'Local draft · Check sync details'
+  if (info.result.kind === 'synced') return compact ? 'Synced' : 'Google Drive · Synced'
+  return compact ? 'Pending' : 'Google Drive · Sync pending'
 }
 
 // Verification authenticates every local photo and the manifest with the

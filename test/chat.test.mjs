@@ -35,7 +35,14 @@ const envelope = text => ({
 const reply = (fields = {}) => Response.json(envelope(JSON.stringify({ tips: ['framing'], ...fields })))
 const mount = (t, options) => mountScreen(t, mountChat, { initial: fixture(), ...options })
 const find = (root, tag) => all(root, node => node.tag === tag)[0]
-const action = (root, name) => withText(root, 'button', name)
+const action = (root, name) => withText(root, 'button', name) ??
+  all(root, item => item.tag === 'button' && item['aria-label'] === name)[0]
+function mockDialogs(root) {
+  for (const dialog of all(root, item => item.tag === 'dialog')) {
+    dialog.showModal = () => { dialog.open = true }
+    dialog.close = () => { dialog.open = false }
+  }
+}
 const text = root => all(root, node => !!node.textContent).map(node => node.textContent).join('\n')
 function type(node, value) {
   node.value = value
@@ -128,8 +135,10 @@ test('each reviewed send discloses exactly the selected versions, message and op
     [{ role: 'user', content: [{ type: 'input_text', text: '{"question":"ALONE"}' }] }])
   assert.equal(saves(), 0)
   assert.equal(aiSession.readAI().usage.length, 3)
-  action(root, 'Clear chat').click()
-  action(root, 'Confirm clear chat and draft').click()
+  mockDialogs(root)
+  action(root, 'New chat').click()
+  assert.match(text(root), /QUESTION_ONE/)
+  action(root, 'Start new chat').click()
   assert.doesNotMatch(text(root), /QUESTION|Glare/)
 })
 
@@ -727,4 +736,71 @@ test('Chat points to the exact invalid crop and requires a visible trim before s
   await tick()
   assert.equal(jump.hidden, true)
   assert.equal(action(root, 'Send to OpenAI').disabled, false)
+})
+
+test('composer choices apply to the reviewed request only and New chat clears context after confirmation', async t => {
+  const requests = []
+  const aiSession = {}
+  const { root } = mount(t, { aiSession, fetchMock: async (_, init) => {
+    requests.push(JSON.parse(init.body))
+    return requests.length === 1 ? reply({ p1: 'clear' }) : reply()
+  } })
+  const sheet = name => all(root, item => item.tag === 'dialog' && item['aria-label'] === name)[0]
+  mockDialogs(root)
+  assert.equal(action(root, 'Review before sending').disabled, true)
+  assert.match(find(root, 'img').src, /chat-camera\.png$/)
+  action(root, 'Choose journal photos').click()
+  assert.equal(sheet('Context').open, true)
+  assert.equal(document.activeElement.textContent, 'Journal photos')
+  toggle(root, 'Earlier 1')
+  toggle(root, 'PRIVATE_LABEL')
+  toggle(root, 'Earlier 1', false)
+  action(sheet('Context'), 'Done').click()
+  action(root, 'GPT 6.2 Sol').click()
+  const modelDialog = sheet('Chat model')
+  assert.equal(modelDialog.open, true)
+  const [model, effort] = all(modelDialog, item => item.tag === 'select')
+  model.value = 'gpt-6-luna'
+  model.dispatchEvent(new Event('change'))
+  effort.value = 'low'
+  effort.dispatchEvent(new Event('change'))
+  action(modelDialog, 'Done').click()
+  assert.ok(action(root, 'GPT 6 Luna'))
+  review(root, 'First turn')
+  await tick()
+  assert.equal(requests.length, 0)
+  authorize(root)
+  await tick()
+  assert.equal(requests[0].model, 'gpt-6-luna')
+  assert.equal(requests[0].reasoning.effort, 'low')
+  assert.equal(aiSession.readAI().model, 'gpt-6.2-sol')
+  assert.equal(aiSession.readAI().effort, 'medium')
+  assert.deepEqual(requests[0].input[0].content.filter(part => part.image_url).map(part => part.image_url), [jpeg('ZOOM')])
+
+  mockDialogs(root)
+  action(root, 'Chat history').click()
+  assert.equal(sheet('Chat history').open, true)
+  action(sheet('Chat history'), 'First turn').click()
+  assert.equal(document.activeElement.tag, 'article')
+  action(root, 'Context').click()
+  toggle(root, '1 · First turn')
+  toggle(root, 'Earlier 1')
+  action(sheet('Context'), 'Done').click()
+  type(find(root, 'textarea'), 'DRAFT_MARKER')
+  action(root, 'New chat').click()
+  const restart = sheet('Start a new chat?')
+  assert.equal(restart.open, true)
+  action(restart, 'Cancel').click()
+  assert.equal(find(root, 'textarea').value, 'DRAFT_MARKER')
+  assert.equal(all(root, item => item.checked).length, 2)
+  action(root, 'New chat').click()
+  action(restart, 'Start new chat').click()
+  assert.equal(find(root, 'textarea').value, '')
+  assert.equal(all(root, item => item.checked).length, 0)
+  assert.equal(aiSession.readAI().chat.turns.length, 0)
+  review(root, 'Clean turn')
+  authorize(root)
+  await tick()
+  assert.equal(requests.length, 2)
+  assert.deepEqual(requests[1].input[0].content, [{ type: 'input_text', text: '{"question":"Clean turn"}' }])
 })

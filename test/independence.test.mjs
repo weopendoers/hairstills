@@ -77,7 +77,7 @@ test('the app and builder have no package, linked or sibling project dependencie
   for (const path of ['build.mjs', ...files]) {
     assert.ok((await lstat(new URL(path, root))).isFile());
     assert.doesNotMatch(path, /menumoir|yummary/i);
-    if (!path.endsWith('.png')) checkReferences(path, await read(path), files, imports.get(path));
+    if (!/\.(?:jpg|png)$/.test(path)) checkReferences(path, await read(path), files, imports.get(path));
   }
 });
 

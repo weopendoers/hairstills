@@ -8,7 +8,7 @@ Open a thumbnail to browse one check-in. Use the arrows, swipe sideways or press
 
 Use **Search & filter** for a date, angle, event or visible note. A date such as April 1 matches the first day only. When a day has several visits, paste the full title including the check-in number to select one. Turning off **Show notes** also hides event notes from search.
 
-Use **More** to pin or unpin a baseline. When the pin differs from the previous check-in, **More** also offers **Compare with previous**. The previous visit can be earlier on the same day.
+Open **Check-in options** (…) beside the date to pin or unpin a baseline. When the pin differs from the previous check-in, this menu also offers **Compare with previous**. The previous visit can be earlier on the same day.
 
 ## Compare
 

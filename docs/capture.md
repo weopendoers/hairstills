@@ -1,17 +1,17 @@
 # Take or import photos
 
-Open **Capture** to start a check-in or resume the current draft. The selected angle is highlighted. Long or custom lists also show its name above the thumbnails. Open **Capture settings** to change the template, customize angles, use guided capture or adjust photo quality. Selecting or editing a template saves your preferences without starting a new draft. One photo is enough. Check the date beside **Save check-in** and select it to edit the date, especially for older photos. Use separate check-ins for different dates.
+Open **Capture** to start a check-in or resume the current draft. The selected angle is highlighted. Tap an angle to switch directly. The four standard angles show paired long and short hair examples. Those fictional guides are separate from your photos. Long or custom lists also show the selected name above the angle buttons. Open **Capture settings** next to the title to change the template, customize angles, use guided capture or adjust photo quality. Selecting or editing a template saves your preferences without starting a new draft. One photo is enough. Check the date above **Save check-in**, especially for older photos. Open the date row to change it, add notes, record hair condition, measurements and events, or discard the draft. Use separate check-ins for different dates.
 
 After **Save check-in**, Journal places the confirmation beside the saved date. A backdated entry opens on its own if a newer entry exists. Choose **Clear filters** to see all dates. The confirmation applies to this browser. Check sync separately before changing devices.
 
 ## Camera
 
-1. Select an angle and choose **Use camera**. The viewfinder fills the app window. Hair Stills requests video only and prefers the rear camera on first use. If permission is denied, allow camera access in your browser settings or choose photos from your library.
+1. Select an angle and choose **Take photo**. The viewfinder fills the app window. Hair Stills requests video only and prefers the rear camera on first use. If permission is denied, allow camera access in your browser settings or choose photos from your library.
 2. Use **Flip** to change cameras. The browser remembers the last working direction when storage is available. Front camera video and its reference are mirrored for framing. The saved JPEG keeps the camera’s original orientation. If another camera is unavailable, Hair Stills tries to reopen the previous one. Closing or hiding the viewfinder releases the camera.
 3. Use **Guide** for placement. **Framing** offers an outline, a grid or no lines. **Overlay** appears when a matching reference exists. Opening the camera or switching angles starts with a clear preview, including on retakes. To line up a shot, choose a reference and raise **Overlay opacity** from zero. Return it to zero to hide the reference. Guides and references stay out of the saved JPEG.
 4. Tap the round shutter for an immediate shot. For hands-free capture, set **Timer** to 3, 5 or 10 seconds first. Tap the stop square or press Escape to cancel. Switching angles or cameras, closing the viewfinder and hiding the app also cancel the timer. If the preview pauses, the countdown stops. Wait for live video and tap the shutter again, or choose **Library**. Timer and framing choices last while Capture stays open.
 5. A dot marks each photographed angle. The camera advances after each successful draft write. Tap another angle or **Skip** to keep shooting. Choose **Retake Front** to try the front angle again or **Delete Front** to drop just that photo. To delete another photo, tap its marked angle and check the name on the delete button. **Library** switches to import.
-6. Choose **Done** to review the photos or finish all angles to return automatically. Tap a thumbnail to review or replace it, or choose **Delete photo** to remove it from the draft. Empty angles stay available for another photo. Check the date, then choose **Save check-in** or **Save & review with AI**. AI review still requires a separate confirmation before sending anything.
+6. Choose **Done** to review the photos or finish all angles to return automatically. Tap a checked angle to review or replace its photo, or choose **Delete photo** to remove it from the draft. Empty angles stay available for another photo. Check the date, then choose **Save check-in** or open the date row and choose **Save & review with AI**. AI review still requires a separate confirmation before sending anything.
 
 Use **Undo** to restore a deleted photo before changing another photo or leaving Capture. Deleting the last photo leaves an empty draft. You can take another photo or discard the draft. A saved check-in needs at least one photo.
 
@@ -19,7 +19,7 @@ When editing a saved check-in, review warnings about photos, observations and re
 
 ## Library
 
-Select an empty angle and choose **Choose photos**. A single photo goes directly to the selected angle. While it is being prepared, choose **Cancel import** or press Escape to keep the current photo and any observations. Once the photo enters the draft, use **Undo** to reverse a replacement or **Delete photo** to remove a new photo.
+Select an empty angle and choose **Choose photos**. A single photo opens in the selected angle for review. Save it immediately or tap another angle to add a photo. While it is being prepared, choose **Cancel import** or press Escape to keep the current photo and any observations. Once the photo enters the draft, use **Undo** to reverse a replacement or **Delete photo** to remove a new photo.
 
 When at least two angles are empty you can select up to 16 files together.
 
@@ -41,4 +41,4 @@ If storage is full, keep Capture open and free up space without clearing this si
 
 ## Verification
 
-Run `node --test test/capture*.test.mjs` with Node 24.13 or later on the 24 line. For visual checks, try the sample camera at 390 × 844 and desktop widths. Check the first-screen actions, sticky date and save controls, keyboard focus, long angle names, the running timer, a retake and a one-photo save. In short landscape windows the save row follows the form to leave room for the preview. Test library assignment and camera permissions separately with fictional files in an isolated personal journal.
+Run `node --test test/capture*.test.mjs` with Node 24.13 or later on the 24 line. For visual checks, try the sample camera at 390 × 844 and desktop widths. Check the first-screen actions, the date row, sticky save action, keyboard focus, long angle names, the running timer, a retake and a one-photo save. In short landscape windows the save row follows the form to leave room for the preview. Test library assignment and camera permissions separately with fictional files in an isolated personal journal.

@@ -1,8 +1,8 @@
 import { bindSelection } from './ai-selection.mjs'
 import { button, checkbox, element, panel } from './ai-ui.mjs'
 import { photoCaption, photoReview } from './ai-photos.mjs'
-import { OPENAI_ENDPOINT, postOpenAI, ProviderError, usageSummary } from './ai-provider.mjs'
-import { isCurrent, reviewControls, sessionFor, trackRequest } from './ai-settings.mjs'
+import { MODELS, OPENAI_ENDPOINT, postOpenAI, ProviderError, usageSummary } from './ai-provider.mjs'
+import { isCurrent, modelFields, reviewControls, sessionFor, trackRequest } from './ai-settings.mjs'
 import {
   MAX_IMAGES, MAX_OUTPUT, MAX_PRIOR, MAX_QUESTION, checkPhotos, photoChoices, prepareChat, readChat,
 } from './chat-request.mjs'
@@ -11,6 +11,34 @@ import {
 const consumed = new WeakSet()
 const emptyChat = () => ({ draft: '', turns: [], notice: '' })
 const count = (n, noun) => n + ' ' + noun + (n === 1 ? '' : 's')
+
+const icons = {
+  history: 'M5 4h14q3 0 3 3v10q0 3-3 3H5q-3 0-3-3V7q0-3 3-3ZM9 4v16',
+  plus: 'M12 5v14M5 12h14',
+  context: 'M3 6h18M7 12h10M10 18h4',
+  photo: 'M20 12v6q0 2-2 2H6q-2 0-2-2V6q0-2 2-2h7M4 17l5-5 4 4 3-3 4 4M18 3v6m-3-3h6M10 8a1 1 0 1 1-2 0 1 1 0 1 1 2 0',
+  private: 'M2 12h20M5 12l2.7-8 4.3 1 4.3-1 2.7 8M9.5 17.5q2.5-2 5 0M3 17.5a3.2 3.2 0 1 0 6.4 0 3.2 3.2 0 1 0-6.4 0m11.6 0a3.2 3.2 0 1 0 6.4 0 3.2 3.2 0 1 0-6.4 0',
+  review: 'M12 20V4M5 11l7-7 7 7',
+}
+
+function tool(name, label, action, style = 'quiet chat-icon') {
+  const control = button('', action, style)
+  control.setAttribute('aria-label', label)
+  control.title = label
+  if (name !== 'review') control.setAttribute('aria-haspopup', 'dialog')
+  // Only static paths enter the SVG. Journal and message text always use textContent.
+  control.innerHTML = '<svg class="hm-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="' + icons[name] + '"/></svg>'
+  return control
+}
+
+function sheet(title, done = 'Close') {
+  const dialog = element('dialog', '', 'chat-sheet')
+  dialog.setAttribute('aria-label', title)
+  const head = element('div', '', 'hm-heading')
+  head.append(element('h2', title), button(done, () => dialog.close(), 'quiet'))
+  dialog.append(head)
+  return dialog
+}
 
 function exchange(turn) {
   const item = element('article', '', 'chat-exchange')
@@ -85,34 +113,72 @@ export function mountChat(root, ctx) {
       resetContext()
       blocked = 'The photo selection changed. Choose your context again.'
     }
-    const header = element('header', '', 'ai-heading')
-    header.append(element('h1', chat.turns.length ? 'Chat' : 'What’s on your mind?'), element('p', ctx.demo
-      ? 'Try an offline reply. Nothing leaves this device.'
-      : 'Ask about photos, angles or preparing for a visit. Photo tips cannot diagnose or recommend treatment.'))
-    const conversation = element('div', '', 'stack chat-thread')
-    for (const turn of chat.turns) conversation.append(exchange(turn))
-    conversation.hidden = !chat.turns.length
+    page.className = 'chat-page chat-composing'
+    const conversation = element('div', '', 'chat-thread')
+    conversation.setAttribute('aria-label', 'Conversation')
+    conversation.setAttribute('role', 'region')
+    if (chat.turns.length) {
+      conversation.tabIndex = 0
+      for (const turn of chat.turns) conversation.append(exchange(turn))
+    } else {
+      const welcome = element('div', '', 'chat-welcome')
+      const illustration = element('img')
+      illustration.src = './chat-camera.png'
+      illustration.alt = ''
+      welcome.append(illustration, element('h1', 'What’s on your mind?'))
+      conversation.append(welcome)
+    }
 
-    const composer = element('section', '', 'panel ai-panel')
-    const label = element('label', '', 'ai-field')
+    const header = element('div', '', 'hm-heading chat-head')
+    const history = sheet('Chat history')
+    history.append(element('p', ctx.demo
+      ? 'Sample messages stay here until you start a new chat or exit the sample.'
+      : 'This chat is temporary. Starting a new chat or locking the journal clears it. Find saved text in Settings → Privacy center.', 'hint'))
+    chat.turns.forEach((turn, index) => {
+      const answer = conversation.children[index]
+      answer.tabIndex = -1
+      history.append(button(turn.question, () => {
+        history.close()
+        answer.focus()
+      }, 'quiet chat-jump'))
+    })
+    const restart = sheet('Start a new chat?', 'Cancel')
+    restart.append(element('p', 'This clears your temporary messages, draft and selected context. Saved text stays in this browser.'),
+      button('Start new chat', () => {
+        if (!current() || !page.contains(restart)) return
+        restart.close()
+        chat = session.chat = emptyChat()
+        resetContext()
+        compose('question')
+      }, 'danger'))
+    const fresh = tool('plus', 'New chat', () => {
+      if (!current()) return
+      if (input.value || chat.turns.length || selected.size || incoming || blocked || chat.notice) restart.showModal()
+      else input.focus()
+    }, 'chat-new')
+    fresh.append(element('span', 'New chat'))
+    header.append(tool('history', 'Chat history', () => history.showModal()), fresh)
+
+    const composer = element('section', '', 'chat-compose')
     const input = element('textarea')
     Object.assign(input, { rows: 2, value: chat.draft, maxLength: MAX_QUESTION, autocomplete: 'off', spellcheck: false,
-      placeholder: 'How can I repeat a crown photo?' })
+      placeholder: 'Ask about your photos…' })
     input.setAttribute('aria-label', 'Your question')
-    label.append(input)
-    const choices = element('details', '', 'ai-details')
-    const summary = element('summary')
-    const chosen = element('ul', '', 'ai-list hint')
+    const choices = sheet('Context', 'Done')
+    const summary = button('', () => choices.showModal(), 'quiet chat-summary')
+    const chosen = element('ul', '', 'ai-list hint chat-selection')
     const status = element('p', [blocked, chat.notice].filter(Boolean).join(' '), 'ai-status')
     status.setAttribute('role', 'status')
+    const limitNotice = element('p', '', 'ai-status')
+    limitNotice.setAttribute('role', 'status')
     function rejectKey() {
       if (!/sk-[a-zA-Z0-9_-]{20,}/.test(input.value)) return false
       input.value = chat.draft = ''
       status.textContent = 'A project key was removed. Enter it only in the key field.'
-      update()
+      next.disabled = true
       return true
     }
-    const next = button('Review before sending', () => {
+    const next = tool('review', 'Review before sending', () => {
       if (!page.contains(next) || blocked) return
       if (!current()) return compose()
       if (!input.value.trim()) { input.focus(); return }
@@ -130,50 +196,38 @@ export function mountChat(root, ctx) {
         return
       }
       openReview(chat.draft, chat.turns.filter(turn => previous.has(turn)), photos)
-    }, 'primary')
+    }, 'primary chat-icon chat-review')
     const reset = button('Remove context', () => {
       resetContext()
       compose('question')
-    })
-    const suggestions = element('div', '', 'row chat-suggestions')
-    for (const [title, prompt] of [
-      ['Match angles', 'How can I match my camera angle to my last check-in?'],
-      ['Check lighting', 'How can I make my lighting more consistent?'],
-      ['Photograph the crown', 'How can I repeat a crown photo on my own?'],
-    ]) {
-      suggestions.append(button(title, () => {
-        if (!current() || input.value) return
-        input.value = chat.draft = prompt
-        update()
-        input.focus()
-      }))
-    }
-    function update() {
-      suggestions.hidden = !!(chat.turns.length || input.value || blocked)
-      summary.textContent = selected.size || previous.size
-        ? 'Context · ' + count(selected.size, 'photo') + ' · ' + count(previous.size, 'exchange')
-        : 'Add context · Nothing attached'
+    }, 'quiet')
+    function showSelection() {
+      summary.hidden = !selected.size && !previous.size
+      summary.textContent = count(selected.size, 'photo') + ' · ' + count(previous.size, 'exchange')
       reset.textContent = blocked ? 'Choose new context' : 'Remove context'
-      reset.hidden = !blocked && !selected.size && !previous.size
-      next.disabled = !!blocked || !input.value.trim()
+      reset.hidden = !blocked && summary.hidden
+      if (incoming) {
+        chosen.replaceChildren(...[...selected].map(item => element('li', item.title + ' · ' + item.viewName)),
+          ...incoming.gaps.map(gap => element('li', 'Missing · ' + gap)))
+      }
     }
     input.addEventListener('input', () => {
       if (!current() || !page.contains(input) || rejectKey()) return
       chat.draft = input.value
-      update()
+      next.disabled = !!blocked || !input.value.trim()
     })
-    choices.append(summary)
+    choices.append(element('p', 'Only the photos and earlier text you select will accompany your question.', 'hint'))
     function option(text, item, set, limit) {
       const field = checkbox(text, set.has(item), checked => {
+        limitNotice.textContent = ''
         if (checked && set.size >= limit) {
           field.input.checked = false
-          status.textContent = 'Choose up to ' + limit + (set === selected ? ' photos.' : ' earlier exchanges.')
+          limitNotice.textContent = 'Choose up to ' + limit + (set === selected ? ' photos.' : ' earlier exchanges.')
           return
         }
         if (checked) set.add(item)
         else set.delete(item)
-        if (incoming && set === selected) showSelection()
-        update()
+        showSelection()
       })
       return field.label
     }
@@ -185,7 +239,9 @@ export function mountChat(root, ctx) {
         list.append(option((index + 1) + ' · ' + turn.question, turn, previous, MAX_PRIOR))
       choices.append(list)
     }
-    choices.append(element('h3', 'Journal photos'), element('p', 'Choose up to eight versions. You can adjust each crop before sending.', 'hint'))
+    const photoTitle = element('h3', 'Journal photos')
+    photoTitle.tabIndex = -1
+    choices.append(photoTitle, element('p', 'Choose up to eight versions. You can adjust each crop before sending.', 'hint'))
     const list = element('div', '', 'ai-choices chat-list')
     const photos = photoChoices(ctx.get())
     for (const photo of photos) {
@@ -193,45 +249,53 @@ export function mountChat(root, ctx) {
       list.append(option(item.title + ' · ' + item.viewName, item, selected, MAX_IMAGES))
     }
     if (!photos.length) list.append(element('p', 'No saved check-ins. You can ask without photos.', 'hint'))
-    choices.append(list)
-    const actions = element('div', '', 'row ai-actions')
-    actions.append(next, reset)
-    const clear = button('Clear chat', () => {
-      if (!current() || !page.contains(clear)) return
-      if (clear.textContent === 'Clear chat') {
-        clear.textContent = 'Confirm clear chat and draft'
-        return
+    choices.append(list, limitNotice)
+
+    const controls = element('div', '', 'chat-controls')
+    const context = tool('context', 'Context', () => choices.showModal())
+    const add = tool('photo', 'Choose journal photos', () => {
+      choices.showModal()
+      photoTitle.focus()
+    })
+    context.disabled = add.disabled = !!blocked
+    controls.append(context, add)
+    const dialogs = [history, restart, choices]
+    if (!ctx.demo) {
+      const model = sheet('Chat model', 'Done')
+      const change = button('', () => model.showModal(), 'chat-model')
+      change.setAttribute('aria-haspopup', 'dialog')
+      function labelModel() {
+        change.textContent = MODELS[settings.model][0]
+        change.title = 'Model and reasoning · ' + settings.effort
       }
-      chat = session.chat = emptyChat()
-      resetContext()
-      compose('question')
-    }, 'quiet')
-    clear.addEventListener('blur', () => { clear.textContent = 'Clear chat' })
-    const footer = element('div', '', 'hm-heading')
-    if (!ctx.demo) footer.append(element('p',
-      'Chat is temporary by default. Only selected context goes with your question. Manage saved text in Privacy center.', 'hint'))
-    footer.append(clear)
-    composer.append(label)
-    function showSelection() {
-      chosen.replaceChildren(...[...selected].map(item => element('li', item.title + ' · ' + item.viewName)),
-        ...incoming.gaps.map(gap => element('li', 'Missing · ' + gap)))
+      labelModel()
+      model.append(modelFields(settings, labelModel), element('p', 'Applies until you leave Chat. Your defaults stay unchanged.', 'hint'))
+      const privacy = sheet('Temporary chat')
+      privacy.append(element('p', 'Your messages stay in memory until you start a new chat, lock or reload.'),
+        element('p', 'To keep an exchange, enable Chat history in Settings → Privacy center, then select Save during review. Only text is saved.'),
+        element('p', 'OpenAI may retain requests under its API policies.'))
+      controls.append(change, tool('private', 'Temporary chat', () => privacy.showModal()))
+      dialogs.push(model, privacy)
     }
-    if (incoming) {
-      composer.append(element('h3', 'Selected photos'), chosen)
-      showSelection()
+    controls.append(next)
+    const attachments = element('div', '', 'hm-heading chat-attachments')
+    attachments.append(summary, reset)
+    composer.append(attachments, chosen, input, controls)
+    const footer = element('div', '', 'chat-note')
+    footer.append(element('span', ctx.demo ? 'Offline sample. Nothing is sent.' : 'Chat goes to OpenAI.'))
+    if (!blocked) footer.append(button('Context', () => choices.showModal(), 'quiet'))
+    page.replaceChildren(header, conversation, status, composer, footer, ...dialogs)
+    showSelection()
+    next.disabled = !!blocked || !input.value.trim()
+    if (focus === 'answer') conversation.children[chat.turns.length - 1].focus()
+    else {
+      if (chat.turns.length) conversation.scrollTop = conversation.scrollHeight
+      if (focus === 'question') input.focus()
     }
-    choices.hidden = !!blocked
-    composer.append(suggestions, choices, status, actions)
-    page.replaceChildren(header, conversation, composer, footer)
-    update()
-    if (focus === 'answer') {
-      const answer = conversation.children[chat.turns.length - 1]
-      answer.tabIndex = -1
-      answer.focus()
-    } else if (focus === 'question') input.focus()
   }
 
   function openReview(question, prior, photos) {
+    page.className = 'stack chat-page'
     const stage = review = { controller: new AbortController(), prepared: null, waiting: false }
     const live = () => active && review === stage
     const title = element('h1', ctx.demo ? 'Review sample' : 'Review before sending')
@@ -277,7 +341,7 @@ export function mountChat(root, ctx) {
     actions.append(back, send)
     const preparePhoto = photoReview(stage, live, refresh)
     for (const photo of photos) grid.append(preparePhoto(photo, framing, undefined, true))
-    page.replaceChildren(title, context)
+    page.replaceChildren(title, element('p', 'Photo tips cannot diagnose conditions or recommend treatment.', 'hint'), context)
     if (photos.length) page.append(images)
     if (!ctx.demo) page.append(outgoing)
     page.append(status, stage.photoIssue)

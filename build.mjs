@@ -8,6 +8,7 @@ export const contentTypes = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.mjs': 'text/javascript; charset=utf-8',
+  '.jpg': 'image/jpeg',
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
   '.webmanifest': 'application/manifest+json',
@@ -36,6 +37,8 @@ export const securityHeaders = {
   'X-Frame-Options': 'DENY',
 };
 
+const examplePhotos = ['guide-long.jpg', 'guide-short.jpg', 'sample-history.jpg'];
+
 async function sourceFiles(directory, relative = '') {
   const files = [];
   for (const entry of await readdir(join(directory, relative), { withFileTypes: true })) {
@@ -44,6 +47,8 @@ async function sourceFiles(directory, relative = '') {
     if (entry.isDirectory()) {
       files.push(...await sourceFiles(directory, path + '/'));
     } else if (entry.isFile() && Object.hasOwn(contentTypes, extname(path))) {
+      // Never include arbitrary local photos in the offline shell.
+      if (extname(path) === '.jpg' && !examplePhotos.includes(path)) continue;
       if (/[\\\r\n]/.test(path)) throw new Error('Unsupported character in an asset path.');
       files.push(path);
     }
@@ -70,7 +75,7 @@ async function build() {
   const dist = join(root, 'dist');
   const files = (await sourceFiles(src)).sort();
   for (const required of ['index.html', 'sw.js', 'update.mjs', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
-    'hair-stills-header.svg', 'hair-stills-icon.svg']) {
+    'hair-stills-header.svg', 'hair-stills-icon.svg', 'chat-camera.png', ...examplePhotos]) {
     if (!files.includes(required)) throw new Error(`Missing required PWA asset: src/${required}`);
   }
 

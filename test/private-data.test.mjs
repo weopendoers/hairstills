@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { aiSummary, clearAISession, mountAISettings, prepareAI, reviewControls, trackRequest } from '../src/ai-settings.mjs'
+import { aiSummary, clearAISession, mountAIUsage, mountAISettings, prepareAI, reviewControls, trackRequest } from '../src/ai-settings.mjs'
 import { all, mountScreen, withText } from './ai-fixture.mjs'
 import { createPrivateData, mountPrivateData } from '../src/private-data.mjs'
 
@@ -746,7 +746,8 @@ test('device key is explicit, encrypted, journal scoped and cleared independentl
   click('Save on this device')
   await state.saving
   assert.equal(input.value, '')
-  assert.match(aiSummary(ctx), /Key saved here · GPT 6 Luna/)
+  assert.equal(aiSummary(ctx).status, 'Key saved here')
+  assert.equal(aiSummary(ctx).model, 'GPT 6 Luna')
   assert.equal(JSON.stringify(ctx.aiSession), '{}')
   for (const row of stored().values()) {
     assert.deepEqual(Object.keys(row).sort(), ['blob', 'revision'])
@@ -836,10 +837,11 @@ test('damaged or locked storage never enables a saved key and failed saves keep 
 
 test('AI settings summarize bounded usage and keep pricing available without exposing a key', t => {
   const ctx = { aiSession: {}, demo: false }
-  assert.match(aiSummary(ctx), /No key .*0 requests since unlock/)
+  assert.equal(aiSummary(ctx).status, 'No key')
+  assert.equal(aiSummary(ctx).usage, '0 requests')
   for (let n = 0; n < 21; n++) trackRequest(ctx, 'Chat', 'gpt-6-luna')('Example ' + n)
-  assert.match(aiSummary(ctx), /20\+ requests since unlock/)
-  const { root } = mountScreen(t, mountAISettings, ctx)
+  assert.equal(aiSummary(ctx).usage, '20+ requests')
+  const { root } = mountScreen(t, mountAIUsage, ctx)
   const usage = withText(root, 'summary', 'Usage · 20+ requests since unlock').parentNode
   assert.equal(all(usage, node => node.textContent.includes('Example ')).length, 20)
   const rates = withText(root, 'summary', 'Pricing and data policies').parentNode
@@ -847,5 +849,5 @@ test('AI settings summarize bounded usage and keep pricing available without exp
   assert.ok(!rates.open)
   assert.ok(withText(rates, 'a', 'API pricing'))
   clearAISession(ctx.aiSession)
-  assert.match(aiSummary(ctx), /0 requests since unlock/)
+  assert.equal(aiSummary(ctx).usage, '0 requests')
 })

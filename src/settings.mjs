@@ -1,5 +1,6 @@
 import { GOOGLE_CLIENT_ID } from './config.mjs'
-import { aiSummary } from './ai-settings.mjs'
+import { reminderDays, setReminderDays } from './journal-home.mjs'
+import { aiSummary, mountAIUsage, sessionFor } from './ai-settings.mjs'
 import { APP_VERSION } from './update.mjs'
 import { today } from './shared.mjs'
 import { estimateStorage } from './storage-estimate.mjs'
@@ -336,8 +337,8 @@ function privacyDetails(root, ctx, show, signal, summaries) {
       block('Google Drive', mode, hint('Sync sends encrypted saved data, including photos. Google can see file sizes, identifiers and upload times. Older versions can retain deleted entries. Drafts stay here until saved or discarded.'),
         button('Storage & sync', () => show('storage'))),
       block('Exports', hint('Exported JPEGs, JSON and CSV are readable outside the journal. Anyone with access to the destination can open them.')),
-      block('Optional AI', hint('Review the recipient, selected copies, context and possible charges before sending. Provider retention may apply. Manual use needs no AI account. Clear a saved key separately in AI settings.'),
-        button('Review AI settings', () => show('ai'))), policy),
+      block('Optional AI', hint('Review the recipient, selected copies, context and possible charges before sending. Provider retention may apply. Manual use needs no AI account. Clear a saved key separately in Provider & model.'),
+        button('Provider & model', () => show('ai'))), policy),
     disclosure('Recent Settings activity', hint('Latest download requests, verification and deletion in this unlocked session only.'), recent),
     block('Manage your data', hint('Delete individual check-ins in Journal. Review earlier photo versions in Trends.'), management,
       disclosure('Remove copies when leaving Hair Stills',
@@ -412,7 +413,7 @@ function extension(root, mount) {
 }
 
 function accessDetails(root, ctx) {
-  const actions = row(button('Log out', () => ctx.logOut()))
+  const actions = row(button('Lock journal', () => ctx.lock()), button('Log out', () => ctx.logOut()))
   if (ctx.switchAccount) actions.append(button('Switch account', () => ctx.switchAccount()))
   root.append(hint('Lock your journal before sharing this device.'))
   const panel = group('stack')
@@ -440,80 +441,138 @@ function updateDetails(root, ctx) {
   ctx.refreshUpdates()
 }
 
+const intervals = new Map([
+  [0, 'Off'], [7, 'Weekly'], [14, 'Every 2 weeks'], [30, 'Every 30 days'], [90, 'Every 90 days'],
+])
+
+function reminderDetails(root, ctx, summaries) {
+  const field = node('label', 'Check-in reminder', 'hs-setting-picker')
+  const select = node('select', '', '', 'reminder-days')
+  for (const [days, label] of intervals) {
+    const option = node('option', label)
+    option.value = String(days)
+    select.append(option)
+  }
+  select.value = String(reminderDays(ctx))
+  const result = status()
+  select.onchange = () => {
+    if (ctx.signal.aborted) return
+    const saved = setReminderDays(ctx, Number(select.value))
+    select.value = String(reminderDays(ctx))
+    result.textContent = saved ? 'Saved in this browser.' : 'Could not save this reminder. Check browser storage.'
+    summaries()
+  }
+  field.append(select)
+  root.append(field, hint('Journal shows the next date based on your latest check-in. This browser won’t send notifications or emails.'), result)
+}
+
+function aboutDetails(root, ctx) {
+  const credit = node('a', 'by OpenDoers', 'hm-byline')
+  credit.href = 'https://weopendoers.org/'
+  const policy = node('a', 'Privacy policy')
+  policy.href = './privacy.html'
+  for (const link of [credit, policy]) {
+    link.target = '_blank'
+    link.rel = 'noopener noreferrer'
+  }
+  root.append(row(node('strong', 'Hair Stills ' + APP_VERSION), credit),
+    row(button('What’s new', () => ctx.whatsNew()), button('Privacy & data', () => ctx.privacy())), policy)
+}
+
+const paths = {
+  storage: 'M6 18a5 5 0 0 1-.4-9.7A7 7 0 0 1 19 9a4 4 0 0 1 2 7M9 17l3 3 6-6',
+  access: 'M5 10h14v11H5ZM8 10V7a4 4 0 0 1 8 0v3m-4 5v2',
+  privacy: 'M12 2 4 5v7c0 5 4 8 8 10 4-2 8-5 8-10V5ZM9 12l2 2 4-4',
+  backups: 'M12 3v12m-5-5 5 5 5-5M3 16v3q0 2 2 2h14q2 0 2-2v-3',
+  reminders: 'M4 17h16c-2-2-2-4-2-7a6 6 0 0 0-12 0c0 3 0 5-2 7M10 20q2 3 4 0M12 2v2',
+  ai: 'M10 4c1 7 2 8 9 9-7 1-8 2-9 9-1-7-2-8-9-9 7-1 8-2 9-9ZM19 2v6m-3-3h6',
+  usage: 'M3 3v18h18M8 16v-5m5 5V6m5 10V9',
+  review: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM8 12l3 3 5-6',
+  updates: 'M3 11a9 9 0 0 1 16-5l2 2m0-5v5h-5M21 13a9 9 0 0 1-16 5l-2-2m0 5v-5h5',
+  about: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM12 11v5m0-9v.4',
+  next: 'm9 6 6 6-6 6',
+  back: 'm15 6-6 6 6 6',
+  close: 'M6 6l12 12M6 18 18 6',
+}
+
+function symbol(name) {
+  const icon = node('span', '', 'hs-setting-symbol')
+  icon.setAttribute('aria-hidden', 'true')
+  icon.innerHTML = '<svg class="hm-symbol" viewBox="0 0 24 24"><path d="' + paths[name] + '"/></svg>'
+  return icon
+}
+
 const sections = [
   ['Journal', 'storage', 'Storage & sync'],
-  ['Journal', 'backups', 'Backups & export'],
   ['Journal', 'access', 'Journal access'],
   ['Journal', 'privacy', 'Privacy center'],
-  ['AI', 'ai', 'AI settings'],
+  ['Journal', 'backups', 'Backups & export'],
+  ['Journal', 'reminders', 'Check-in reminders'],
+  ['AI', 'ai', 'Provider & model'],
+  ['AI', 'usage', 'Usage & cost'],
+  ['AI', 'review', 'Review before sending'],
   ['App', 'updates', 'Install & updates'],
+  ['App', 'about', 'About Hair Stills'],
 ]
 
 export function mountSettings(root, ctx) {
-  const phone = matchMedia('(max-width: 800px)')
+  const phone = matchMedia('(max-width: 780px)')
   const lifetime = new AbortController()
   const { signal } = lifetime
-  const index = node('nav', '', 'stack hs-setting-index')
+  const index = node('nav', '', 'hs-setting-index')
   index.setAttribute('aria-label', 'Settings categories')
-  const search = node('input', '', 'hs-setting-search', 'find-setting')
-  search.type = 'search'
-  search.placeholder = 'Search settings'
-  search.setAttribute('aria-label', search.placeholder)
-  const empty = hint('No matching settings. Try another word.')
-  empty.hidden = true
-  index.append(search, empty)
   const rows = new Map()
-  const groups = new Map()
+  const heading = node('h1', 'Settings')
   const title = node('h2', '', '', 'hs-setting-title')
   title.tabIndex = -1
   const content = group('stack')
-  const panel = node('section', '', 'panel stack hs-setting-panel', 'hs-setting-detail')
+  const panel = node('section', '', 'hs-setting-panel', 'hs-setting-detail')
   panel.setAttribute('aria-labelledby', title.id)
-  const back = button('‹ Back to Settings', () => show(''), 'quiet hs-setting-back')
-  panel.append(back, title, content)
-  let selected = '', controller, cleanup, groupName, list
+  panel.tabIndex = -1
+  const back = button('', () => show(''), 'quiet', 'settings-back')
+  back.setAttribute('aria-label', 'Back to Settings')
+  back.append(symbol('back'))
+  const close = button('', () => ctx.closeSettings(), 'quiet', 'settings-close')
+  close.setAttribute('aria-label', 'Close settings')
+  close.append(symbol('close'))
+  panel.append(content)
+  let selected = '', controller, cleanup, groupName, list, scroll = 0
   const sample = ctx.demo || !ctx.vault
 
   for (const [category, id, name] of sections) {
     if (groupName !== category) {
       groupName = category
       list = group('hs-setting-list')
-      const section = group('hs-setting-group', node('h2', category, 'hm-eyebrow'), list)
-      groups.set(category, section)
-      index.append(section)
+      index.append(group('hs-setting-group', node('h2', category), list))
     }
     const action = button('', () => id === selected ? title.focus() : show(id), 'hs-setting-link')
     action.setAttribute('aria-controls', panel.id)
     const summary = node('small')
-    const chevron = node('span', '›', 'hs-setting-chevron')
-    chevron.setAttribute('aria-hidden', 'true')
-    action.append(group('hs-setting-label', node('span', name), summary), chevron)
-    rows.set(id, { action, name, summary, category })
+    action.append(symbol(id), node('span', name), summary, symbol('next'))
+    rows.set(id, { action, name, summary })
     list.append(action)
   }
-  const lock = button(sample ? 'Exit sample' : 'Lock journal', () => ctx.lock(), 'quiet', 'settings-lock')
-  const heading = group('hm-heading', node('h1', 'Settings'))
-  if (!sample) heading.append(lock)
-  root.className = 'stack hs-settings'
-  root.append(heading, group('hs-setting-layout', index, panel))
+  root.className = 'hs-settings'
+  root.append(group('hs-setting-head', heading, back, title, close), index, panel)
 
   function summaries() {
     const updates = ctx.getUpdates()
     const verification = sample ? null : receipts.get(ctx.vault)?.get('verification')
+    const ai = sample ? null : aiSummary(ctx)
+    if (ai) rows.get('ai').action.title = ai.model + ' · ' + ai.status
     const labels = {
-      storage: sample ? 'Sample in memory' : storageMode(ctx),
-      backups: sample ? 'Fictional photos' : !verification ? 'Download, verify or restore' :
-        verification.ok ? 'File checked this session' : 'Verification failed',
-      access: sample ? 'Exit to open your journal' : 'Unlocked here',
-      privacy: sample ? 'Sample only' : 'Data use & deletion',
-      ai: sample ? 'Unavailable in sample' : aiSummary(ctx),
-      updates: updates.ready ? 'Update available' : APP_VERSION + (updates.offlineReady ? ' · Offline ready' : ''),
+      storage: sample ? 'Sample' : storageMode(ctx, true),
+      backups: !verification ? '' : verification.ok ? 'Verified' : 'Check failed',
+      reminders: sample ? '' : intervals.get(reminderDays(ctx)),
+      ai: sample ? 'Sample' : ai.status === 'Check key' ? ai.status : 'OpenAI',
+      usage: sample ? '' : ai.usage,
+      review: 'On',
+      updates: updates.ready ? 'Update available' : APP_VERSION,
     }
-    for (const [id, { summary }] of rows) summary.textContent = labels[id]
+    for (const [id, { summary }] of rows) summary.textContent = labels[id] ?? ''
   }
 
-  ctx.aiSession?.readAI?.()?.events.addEventListener('change', summaries, { signal })
-
+  if (!sample) sessionFor(ctx).events.addEventListener('change', summaries, { signal })
   function disposePanel() {
     controller?.abort()
     cleanup?.()
@@ -521,21 +580,34 @@ export function mountSettings(root, ctx) {
     content.replaceChildren()
   }
 
+  function focusPanel() {
+    // Skip the desktop index in the tab order after choosing a row.
+    const target = phone.matches ? title : panel
+    target.focus({ preventScroll: true })
+  }
+
+  function layout() {
+    const detail = phone.matches && !!selected
+    index.hidden = heading.hidden = detail
+    back.hidden = !detail
+    panel.hidden = title.hidden = !selected
+  }
+
   function show(id, focus = true) {
     if (signal.aborted) return
     const previous = selected
+    if (!index.hidden) scroll = index.scrollTop
     disposePanel()
     selected = id
-    index.hidden = phone.matches && !!id
-    panel.hidden = !id
-    back.hidden = !phone.matches
+    layout()
     for (const [key, { action }] of rows) {
       if (id === key) action.setAttribute('aria-current', 'page')
       else action.removeAttribute('aria-current')
     }
     summaries()
     if (!id) {
-      if (focus) rows.get(previous)?.action.focus()
+      index.scrollTop = scroll
+      if (focus) rows.get(previous)?.action.focus({ preventScroll: true })
       return
     }
     title.textContent = rows.get(id).name
@@ -543,10 +615,17 @@ export function mountSettings(root, ctx) {
     const detail = controller.signal
     if (id === 'updates') {
       updateDetails(content, ctx)
+    } else if (id === 'about') {
+      aboutDetails(content, ctx)
+    } else if (id === 'review') {
+      content.append(node('strong', 'Always on'),
+        node('p', 'Before sending, check your question or analysis, the selected photos, model, provider and possible charges. You can go back and make changes.'),
+        hint('OpenAI may retain submitted data under its API policies.'))
+      if (sample) content.append(hint('Sample replies run on this device. Nothing is sent.'))
     } else if (sample) {
       content.append(node('p', 'This sample uses fictional check-ins in memory. Changes disappear when you exit. Personal storage, Google Drive and AI are unavailable.'))
       if (id === 'backups') content.append(button('Export sample photos', () => ctx.go('drive')))
-      if (id === 'access') content.append(lock)
+      if (id === 'access') content.append(button('Exit sample', () => ctx.lock(), 'quiet', 'settings-lock'))
     } else if (id === 'storage') {
       storageDetails(content, ctx, show, detail)
     } else if (id === 'backups') {
@@ -557,43 +636,19 @@ export function mountSettings(root, ctx) {
       cleanup = extension(content, ctx.openPrivateData)
     } else if (id === 'access') {
       cleanup = accessDetails(content, ctx)
+    } else if (id === 'reminders') {
+      reminderDetails(content, ctx, summaries)
     } else if (id === 'ai') {
       cleanup = ctx.openAISettings(content)
+    } else if (id === 'usage') {
+      mountAIUsage(content, ctx)
     }
-    if (focus) {
-      title.focus({ preventScroll: true })
-      if (phone.matches) back.scrollIntoView?.({ block: 'nearest' })
-      else title.scrollIntoView?.({ block: 'nearest' })
-    }
+    panel.scrollTop = 0
+    if (focus) focusPanel()
   }
 
-  const terms = {
-    access: 'change password reset forgot unlock face id touch id passkey logout sign out switch accounts lock',
-    storage: 'google drive reconnect storage cloud sync photos space',
-    privacy: 'delete activity chat data usage history consent clear',
-    backups: 'download import verify restore photos zip encrypted files',
-    ai: 'provider openai model key api billing cost review',
-    updates: 'offline version update install release rollback',
-  }
-  function filter() {
-    const words = search.value.trim().toLowerCase().split(/\s+/)
-    const found = new Set()
-    for (const [id, { action, name, summary, category }] of rows) {
-      const text = [category, name, summary.textContent, terms[id]].join(' ').toLowerCase()
-      action.hidden = !words.every(word => text.includes(word))
-      if (!action.hidden) found.add(category)
-    }
-    for (const [key, section] of groups) section.hidden = !found.has(key)
-    empty.hidden = !!found.size
-  }
-  search.addEventListener('input', filter, { signal })
   index.addEventListener('keydown', event => {
-    const actions = [...rows.values()].map(entry => entry.action).filter(action => !action.hidden)
-    if (event.target === search && event.key === 'ArrowDown' && actions.length) {
-      event.preventDefault()
-      actions[0].focus()
-      return
-    }
+    const actions = [...rows.values()].map(entry => entry.action)
     const i = actions.indexOf(event.target)
     if (i < 0 || event.altKey || event.ctrlKey || event.metaKey) return
     const last = actions.length - 1
@@ -604,24 +659,26 @@ export function mountSettings(root, ctx) {
     }
   }, { signal })
   root.addEventListener('keydown', event => {
-    if (!selected || event.key !== 'Escape' || event.defaultPrevented) return
+    if (event.key !== 'Escape' || event.defaultPrevented) return
     event.preventDefault()
-    if (phone.matches) show('')
-    else if (rows.get(selected).action.hidden) search.focus()
-    else rows.get(selected).action.focus()
+    if (phone.matches && selected) show('')
+    else ctx.closeSettings()
   }, { signal })
   phone.addEventListener('change', () => {
     if (!phone.matches && !selected) return show('storage', false)
-    if (phone.matches && index.contains(document.activeElement) && selected) title.focus()
-    if (!phone.matches && document.activeElement === back) title.focus()
-    index.hidden = phone.matches && !!selected
-    back.hidden = !phone.matches
+    if (!index.hidden) scroll = index.scrollTop
+    const focusDetail = selected && (phone.matches ? index.contains(document.activeElement) : document.activeElement === back)
+    layout()
+    if (focusDetail) focusPanel()
+    if (!index.hidden) index.scrollTop = scroll
   }, { signal })
   if (!sample) ctx.sync?.subscribe(summaries, signal)
   const section = ctx.options?.section
   show(rows.has(section) ? section : phone.matches ? '' : 'storage', false)
-  if (rows.has(section)) queueMicrotask(() => {
-    if (!signal.aborted && selected === section) title.focus({ preventScroll: true })
+  queueMicrotask(() => {
+    if (signal.aborted) return
+    if (rows.has(section) && selected === section) focusPanel()
+    else close.focus({ preventScroll: true })
   })
 
   function unmount() {

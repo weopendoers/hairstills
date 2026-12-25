@@ -159,14 +159,17 @@ test('earlier photo versions open with original evidence metadata and do not app
 })
 
 test('sample replay resets exact dates, evidence, favorites, gaps, and the measurement interval', async t => {
-  const paint = new Proxy({}, { get: (target, key) => target[key] ?? (() => {}) })
+  const sources = []
+  const paint = {drawImage: (image,x,y) => sources.push([image.src.split('/').pop(),x,y])}
   const previousDocument = globalThis.document
-  const previousPath = globalThis.Path2D
+  const previousImage = globalThis.Image
   t.after(() => {
     globalThis.document = previousDocument
-    globalThis.Path2D = previousPath
+    globalThis.Image = previousImage
   })
-  globalThis.Path2D = class {}
+  globalThis.Image = class {
+    async decode(){ this.naturalWidth = 1200; this.naturalHeight = 900 }
+  }
   globalThis.document = { createElement: () => ({
     getContext: () => paint,
     toBlob: (resolve, type) => resolve(new Blob(['fictional'], { type })),
@@ -174,6 +177,9 @@ test('sample replay resets exact dates, evidence, favorites, gaps, and the measu
 
   const first = await sample()
   validate(first)
+  assert.equal(sources.length,13)
+  assert.ok(sources.every(([path])=>['guide-long.jpg','sample-history.jpg'].includes(path)))
+  assert.ok(sources.some(([path,x,y])=>path==='sample-history.jpg'&&x===802&&y===602))
   assert.deepEqual(first.sessions.map(item => item.date), [
     '2025-07-08', '2025-08-08', '2025-09-08', '2025-10-08', '2025-11-08', '2025-12-08',
     '2026-01-08', '2026-04-09', '2026-07-08'])

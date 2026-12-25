@@ -81,14 +81,14 @@ export async function prepareAI(ctx) {
 
 function requestCount(state) {
   const n = state.usage.length
-  return (n === 20 ? '20+' : n) + (n === 1 ? ' request' : ' requests') + ' since unlock'
+  return (n === 20 ? '20+' : n) + (n === 1 ? ' request' : ' requests')
 }
 
 export function aiSummary(ctx) {
   const state = sessionFor(ctx)
   const status = state.stale || state.keyDamaged || state.keyUnavailable ? 'Check key' :
     state.device ? 'Key saved here' : state.key ? 'Session key' : 'No key'
-  return status + ' · ' + MODELS[state.model][0] + ' · ' + requestCount(state)
+  return { status, model: MODELS[state.model][0], usage: requestCount(state) }
 }
 
 export function isCurrent(ctx, state) {
@@ -126,7 +126,7 @@ function policies() {
   return links
 }
 
-function modelFields(values, onChange) {
+export function modelFields(values, onChange) {
   const node = element('div', '', 'ai-settings')
   const model = selectField('Model', Object.entries(MODELS).map(([id, [name]]) => [id, name]),
     values.model, value => { values.model = value; onChange() })
@@ -163,7 +163,6 @@ export function mountAISettings(root, ctx) {
   ctx.signal?.addEventListener('abort', cleanup, { once: true })
   if (ctx.demo) return cleanup
 
-  const rates = element('p', pricing(state.model), 'ai-cost hint')
   const status = element('p', '', 'ai-status')
   status.setAttribute('role', 'status')
   const data = ctx.privateData
@@ -209,7 +208,7 @@ export function mountAISettings(root, ctx) {
       setKey(value, !!value)
     }).catch(error => {
       if (error.code === 'CHANGED') invalidateKey(state)
-      if (valid()) status.textContent = 'Key change failed. Reopen AI settings and try again.'
+      if (valid()) status.textContent = 'Key change failed. Reopen Provider & model and try again.'
     }).finally(() => {
       delete state.saving
       end?.()
@@ -239,16 +238,9 @@ export function mountAISettings(root, ctx) {
   }
   state.events.addEventListener('change', refresh)
   refresh()
-  const usage = element('details', '', 'ai-details')
-  usage.append(element('summary', 'Usage · ' + requestCount(state)))
-  if (state.usage.length === 20) usage.append(element('p', 'Showing the latest 20 requests.', 'hint'))
-  if (!state.usage.length) usage.append(element('p', 'No requests yet.'))
-  for (const { feature, model, usage: summary } of state.usage)
-    usage.append(element('p', feature + ' · ' + MODELS[model][0] + ' · ' + (summary || 'Usage unknown. Check OpenAI billing.'), 'hint'))
   const saved = element('p', '', 'hint')
   saved.setAttribute('role', 'status')
   const fields = modelFields(state, () => {
-    rates.textContent = pricing(state.model)
     state.events.dispatchEvent(new Event('change'))
     if (!data?.aiDefaults) return
     const { model, effort } = state
@@ -264,12 +256,26 @@ export function mountAISettings(root, ctx) {
   })
   const actions = element('div', '', 'row ai-key-actions')
   actions.append(remember, save, forget)
-  const billing = element('details', '', 'ai-details')
-  billing.append(element('summary', 'Pricing and data policies'), rates, policies())
   section.append(status, reload, label, warning, actions,
     element('p', 'Adding a key sends nothing. A compromised page or extension can read it while unlocked. OpenAI may charge for requests.', 'hint'),
-    element('h3', 'Chat and photo defaults'), fields, saved, usage, billing)
+    element('h3', 'Chat and photo defaults'), fields, saved)
   return cleanup
+}
+
+export function mountAIUsage(root, ctx) {
+  const state = sessionFor(ctx)
+  const usage = element('details', '', 'ai-details')
+  usage.append(element('summary', 'Usage · ' + requestCount(state) + ' since unlock'))
+  if (state.usage.length === 20) usage.append(element('p', 'Showing the latest 20 requests.', 'hint'))
+  if (!state.usage.length) usage.append(element('p', 'No requests yet.'))
+  for (const { feature, model, usage: summary } of state.usage)
+    usage.append(element('p', feature + ' · ' + MODELS[model][0] + ' · ' + (summary || 'Usage unknown. Check OpenAI billing.'), 'hint'))
+  const rates = element('p', pricing(state.model), 'ai-cost hint')
+  const billing = element('details', '', 'ai-details')
+  billing.append(element('summary', 'Pricing and data policies'), rates, policies())
+  root.append(element('p', 'OpenAI · ' + MODELS[state.model][0]),
+    element('p', 'Estimates use reference rates. Check OpenAI billing for actual charges, including any failed or stopped requests.', 'hint'),
+    usage, billing)
 }
 
 export function reviewControls(ctx, values, limit, change, keyChanged) {
@@ -306,7 +312,7 @@ export function reviewControls(ctx, values, limit, change, keyChanged) {
     else {
       keyStatus.textContent = state.keyUnavailable || state.keyDamaged || state.stale ?
         'Could not load a saved key. Enter a key once or check AI settings.' :
-        'This key is used once. Open AI settings to keep a key.'
+        'This key is used once. Open Provider & model to keep a key.'
       node.append(label, keyStatus)
     }
   }

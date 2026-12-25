@@ -2,7 +2,7 @@ import {accountSlot,recoverySlot,vaultDatabase} from './accounts.mjs'
 import {mountPassword} from './access.mjs'
 import {returnGoogle,openSelection as openDriveSelection} from './google.mjs'
 import {createDriveAccess,hasDriveChoice} from './drive-access.mjs'
-import {entryView} from './entry.mjs'
+import {entryView,angleExamples} from './entry.mjs'
 import {repairFromDrive} from './photo-repair.mjs'
 import {deviceAvailable} from './passkey.mjs'
 import {mountDevicePrompt} from './device-prompt.mjs'
@@ -10,7 +10,7 @@ import {mountDeviceSettings} from './access-device.mjs'
 import {knownSlots,signedOut,signOut,lockMinutes,setLockMinutes,chooseProfile,driveTarget,preferDriveTarget,previousProfile,rememberProfile} from './profiles.mjs'
 import {checkpoint} from './journal-sync-state.mjs'
 import * as vaultStore from './vault.mjs'
-import {customizeJournal,syncBadge,journalReminder,reviewReturns,comparisonReturn} from './journal-home.mjs'
+import {customizeJournal,syncBadge,journalReminder,settingsReturn,reviewReturns,comparisonReturn} from './journal-home.mjs'
 import {emptyJournal,writer,removeSession,checkInPair,esc,newestFirst,today,backgroundLock} from './shared.mjs'
 import {create,exists,unlock,restore} from './vault.mjs'
 import {mountCapture} from './capture.mjs'
@@ -29,7 +29,7 @@ import {EVENT_NAMES} from './insights-data.mjs'
 import {selectionSource,openSelection} from './compare-selection.mjs'
 import {mountOverview,filterCheckIns} from './overview.mjs'
 import {mountInsights} from './insights.mjs'
-import {sample,study} from './sample.mjs'
+import {sample} from './sample.mjs'
 import {GOOGLE_CLIENT_ID} from './config.mjs'
 import {APP_VERSION,RELEASE_NOTES,createAppUpdates,updateBlock} from './update.mjs'
 
@@ -40,10 +40,13 @@ const icons={
   journal:'M5 3h13a1 1 0 0 1 1 1v17H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2M7 3v18m4-13h5m-5 4h4',
   capture:'M3 7h4l2-3h6l2 3h4v13H3ZM16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
   compare:'M3 5h7v14H3ZM14 5h7v14h-7Z',
-  chat:'M3 4h18v13H9l-6 4ZM7 9h10M7 13h6',
+  chat:'M10 3c1.6 7 2 7.4 9 9-7 1.6-7.4 2-9 9-1.6-7-2-7.4-9-9 7-1.6 7.4-2 9-9Zm9-1v6m-3-3h6m-3 11v5m-2.5-2.5h5',
   insights:'M3 19V5m0 14h18M6 14l5-5 4 3 6-7',
   cloud:'M5 18a4 4 0 1 1 1-8 6 6 0 0 1 12 1 3.5 3.5 0 0 1 0 7Z',
-  settings:'M3 6h5m4 0h9M3 12h10m4 0h4M3 18h3m4 0h11M8 4h4v4H8Zm5 6h4v4h-4Zm-7 6h4v4H6Z',
+  settings:'M10 2h4l.5 2.4 1.1.5 2.1-1.3 2.7 2.7-1.3 2.1.5 1.1L22 10v4l-2.4.5-.5 1.1 1.3 2.1-2.7 2.7-2.1-1.3-1.1.5L14 22h-4l-.5-2.4-1.1-.5-2.1 1.3-2.7-2.7 1.3-2.1-.5-1.1L2 14v-4l2.4-.5.5-1.1-1.3-2.1 2.7-2.7 2.1 1.3 1.1-.5ZM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0',
+  search:'M17 17l5 5M19 11a8 8 0 1 1-16 0 8 8 0 1 1 16 0',
+  more:'M5 12h.01M12 12h.01M19 12h.01',
+  layout:'M3 6h5m4 0h9M3 12h10m4 0h4M3 18h3m4 0h11M8 4h4v4H8Zm5 6h4v4h-4Zm-7 6h4v4H6Z',
   lock:'M5 10h14v11H5ZM8 10V7a4 4 0 1 1 8 0v3m-4 5v2',
   plus:'M5 12h14M12 5v14'
 }
@@ -64,7 +67,7 @@ function beginTask(){
   let finished=false
   return ()=>{if(!finished){finished=true;pendingJobs--;updates.refreshBlock()}}
 }
-const navNames={overview:'Overview',journal:'Journal',capture:'Capture',compare:'Compare',insights:'Trends'}
+const navNames={overview:'Overview',journal:'Journal',capture:'Capture',compare:'Compare',insights:'Trends',chat:'Chat'}
 const updates=createAppUpdates({
   workers:navigator.serviceWorker,
   blocked:()=>updateBlock({
@@ -139,17 +142,21 @@ function message(title,html,action,fn){
 }
 byId('dismiss').onclick=()=>dialog.close()
 dialog.onclose=()=>{if(!dialog.open){byId('msg-body').replaceChildren();byId('accept').onclick=null}}
-byId('privacy').onclick=()=>message('Your photos and data',
+byId('privacy').onclick=privacy
+function privacy(){message('Your photos and data',
   '<p><strong>On this device</strong><br>Hair Stills stores an encrypted journal in this browser. You can use it without an account. The hosting service receives web requests when you load or update the app.</p>'+
   '<p>Keep your password. Google and OpenDoers cannot reset it. Clearing site data, changing the web address or losing this device can make the journal unavailable. Keep an encrypted backup elsewhere.</p>'+
   '<p><strong>Google Drive</strong><br>Optional journal sync stores encrypted journal versions in your Google Drive. They can include saved photos, notes and reviews. Drafts stay in this browser until saved or discarded. Your journal password unlocks them. Deletions sync to other devices, and older Drive versions can still contain deleted data.</p>'+
   '<p>On a trusted device, you can save encrypted Drive access separately for this journal. Anyone who unlocks it here can sync. Disconnect or log out to forget that access.</p>'+
   '<p><strong>Exports</strong><br>Photo exports make readable JPEG copies in the destination you choose. Deleting a check-in leaves separately exported files and downloaded backups in place.</p>'+
-  '<p><strong>AI and Chat</strong><br>Optional AI sends only the reviewed selection to OpenAI using your own key. Charges and provider retention can apply. Use your key once, until lock or encrypted in this browser. Manage it in AI settings. Chat shares your question and chosen context. Optional saved text and activity stay encrypted in this browser, outside backups and sync. Manage them in Privacy center.</p>'+
-  '<p>For personal observation. For sudden hair loss, painful or inflamed skin, seek professional care.</p>')
+  '<p><strong>AI and Chat</strong><br>Optional AI sends only the reviewed selection to OpenAI using your own key. Charges and provider retention can apply. Use your key once, until lock or encrypted in this browser. Manage it in Settings → Provider &amp; model. Chat shares your question and chosen context. Optional saved text and activity stay encrypted in this browser, outside backups and sync. Manage them in Privacy center.</p>'+
+  '<p>For personal observation. For sudden hair loss, painful or inflamed skin, seek professional care.</p>')}
 function header(page){
   queueMicrotask(updates.refreshBlock)
   if(!page)document.title='Hair Stills · Photo journal'
+  byId('credits').hidden=!!account
+  bar.hidden=page==='settings'
+  if(bar.hidden){bar.replaceChildren();return}
   const demo=account?.demo
   const brand='<div class="hm-lockup"><button class="hm-brand" data-page="overview"><img src="./hair-stills-header.svg" width="157" height="40" alt="Hair Stills"></button><a class="hm-byline" href="https://weopendoers.org/" target="_blank" rel="noopener noreferrer" aria-label="by OpenDoers" title="OpenDoers (opens in a new tab)"></a></div>'
   const nav=Object.entries(navNames).map(([key,label])=>'<button data-page="'+key+'"'+
@@ -157,10 +164,9 @@ function header(page){
   const status=account&&!demo&&GOOGLE_CLIENT_ID?'<button id="global-sync" class="hm-sync-button">'+icon('cloud')+'<span id="global-sync-label" role="status"></span></button>':''
   bar.innerHTML='<div class="bar-inner">'+brand+(account?
     '<nav class="hm-nav" aria-label="Main">'+nav+'</nav><div class="hm-tools">'+status+
-    '<button data-page="chat" aria-label="Chat" title="Chat"'+(page==='chat'?' aria-current="page"':'')+'>'+icon('chat')+'<span>Chat</span></button>'+
+    '<button id="lock" aria-label="'+(demo?'Exit sample':'Lock journal')+'" title="'+(demo?'Exit sample':'Lock journal')+'">'+(demo?'Exit sample':icon('lock'))+'</button>'+
     '<button data-page="settings" aria-label="Settings" title="Settings"'+
-    (['settings','drive','sync'].includes(page)?' aria-current="page"':'')+'>'+icon('settings')+'</button>'+
-    '<button id="lock" aria-label="'+(demo?'Exit sample':'Lock journal')+'">'+(demo?'Exit sample':icon('lock'))+'</button></div>':
+    (['drive','sync'].includes(page)?' aria-current="page"':'')+'>'+icon('settings')+'</button></div>':
     '<span class="hm-tag">'+icon('lock')+' Encrypted journal</span>')+'</div>'+
     (demo?'<div class="hm-banner">Fictional sample · Changes disappear on exit.</div>':'')
   bar.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>{
@@ -219,7 +225,6 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
     }
     storage.onchange()
   }
-  main.querySelectorAll('canvas').forEach(c=>study(c,c.dataset.study,Number(c.dataset.index)))
   if(!connection&&mode==='unlock'&&byId('remember-choice')&&vaultStore.originalId){
     const selected=profile
     vaultStore.originalId(selected).then(id=>{
@@ -343,7 +348,10 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
     }finally{loginBusy=false;btn.disabled=false;btn.textContent=label}
   }
   if(byId('sample'))byId('sample').onclick=()=>attempt(async()=>{
-    const entries=await sample()
+    const entries=await sample().catch(()=>{
+      if(!viewSignal.aborted)notify('Sample photos could not load. Reopen Hair Stills and try again.')
+    })
+    if(!entries)return
     viewSignal.throwIfAborted()
     restoreSelection()
     enter(null,entries)
@@ -631,11 +639,12 @@ function go(page,options={}){
 }
 function showPage(page,options){
   if(!account)return
+  const back=page==='settings'?settingsReturn(activeView):undefined
   const returns=reviewReturns(activeView,page)
   clearView()
   const current=account,signal=controller.signal
   const revision=current.remoteRevision
-  activeView={page,revision,options,returns}
+  activeView={page,revision,options,returns,back}
   const changedHere=()=>revision!==current.remoteRevision
   const outdated=()=>Object.assign(new Error('Refresh this view to load the latest synced check-ins.'),{code:'VIEW_STALE'})
   async function assertCurrent({finishOnNavigation=false}={}){
@@ -693,6 +702,7 @@ function showPage(page,options){
     beginTask,sessionNotice:text=>{if(account===current)notify(text)},
     privateData:current.privateData,openPrivateData:root=>mountPrivateData(root,ctx),
     openBackupImport:root=>mountBackupImport(root,ctx),
+    privacy,closeSettings:()=>{if(back&&!signal.aborted)go(back.page,back.options)},
     checkUpdate:()=>updates.check({manual:true}),updateNow:updates.updateNow,whatsNew,
     getUpdates:()=>updateState,refreshUpdates:()=>{
       updates.refreshBlock()
@@ -733,7 +743,7 @@ function showPage(page,options){
       catch(e){if(account===current&&e.code==='CONFLICT')conflict();throw e}
       finally{finish()}
     }}
-  document.title='Hair Stills · '+(navNames[page]??({chat:'Chat',settings:'Settings',sync:'Drive sync',drive:'Photo exports',ai:'AI review'})[page])
+  document.title='Hair Stills · '+(navNames[page]??({settings:'Settings',sync:'Drive sync',drive:'Photo exports',ai:'AI review'})[page])
   header(page)
   const notice=document.createElement('aside')
   notice.id='journal-change'
@@ -792,36 +802,6 @@ function renderJournalNotice(){
   notice.lastElementChild.hidden=stale||activeView.page==='capture'
 }
 
-function mountStorageStatus(ctx,mode,status,action){
-  if(!GOOGLE_CLIENT_ID){
-    mode.textContent='This browser only'
-    return
-  }
-  action.onclick=()=>ctx.go('sync')
-  ctx.sync.mountStatus(status,ctx.signal)
-  ctx.sync.subscribe(()=>{
-    const {enabled,result,paused,stale}=ctx.sync.read()
-    if(stale){
-      mode.textContent='Reopen before syncing'
-      action.hidden=true
-      return
-    }
-    const connection=ctx.drive.connection
-    if(result.kind==='loading'){
-      mode.textContent='Checking storage…'
-      action.hidden=true
-      return
-    }
-    action.hidden=false
-    if(!enabled){
-      mode.textContent=result.kind==='error'?result.text:paused?'Drive sync paused':'This browser only'
-      action.textContent='Set up Drive sync'
-      return
-    }
-    mode.textContent=connection?'Google Drive · '+connection.email:'Google Drive · Sync paused'
-    action.textContent=connection?'Manage Drive sync':'Reconnect Google Drive'
-  },ctx.signal)
-}
 function mountJournal(root,ctx){
   const j=ctx.get(),sessions=newestFirst(j),source=selectionSource(j)
   const {viewNames:names,sessionNames:titles}=source
@@ -858,39 +838,34 @@ function mountJournal(root,ctx){
     }
   }
   root.className='stack hm-history'
-  root.innerHTML='<div class="hm-heading"><div><h1>'+(sessions.length?'Photo journal':'Your first check-in')+'</h1><p class="hint">'+(sessions.length?
-    sessions.length+' check-in'+(sessions.length===1?'':'s')+(ctx.demo?'':' · Saved in this browser'):'Start with one photo or a full set.')+'</p></div>'+
-    '<button id="new" class="primary">'+icon('plus')+(resume?'Resume draft':sessions.length?'New check-in':'Take or import a photo')+'</button></div>'+
-    (resume?'<div class="hm-overview"><strong>Draft · '+dateLabel(j.draft.date)+'</strong><button id="discard">Discard draft</button></div>':'')+
-    '<div class="journal-toolbar">'+
-    (sessions.length?`<details class="hm-journal-tools journal-search">
-      <summary>Search &amp; filter</summary>
+  const tools=`<details name="journal-tools" class="hm-journal-tools journal-search">
+      <summary aria-label="Search &amp; filter" title="Search &amp; filter">${icon('search')}</summary>
       <div class="stack">
         <input type="search" id="journal-query" aria-label="Search journal">
         <div class="row"><label>From<input type="date" id="from"></label><label>To<input type="date" id="to"></label></div>
       </div>
-    </details>`:'')+
-    (sessions.length?'<details class="hm-journal-tools"><summary>'+(ctx.demo?'Layout':'Layout &amp; reminders')+'</summary><div class="row"><label><input type="checkbox" id="home-compact"> Compact photos</label><label><input type="checkbox" id="home-notes"> Show notes</label><small>'+(ctx.demo?'For this view':'On this browser')+'</small></div>'+
-      (ctx.demo?'':'<label>Check-in reminder<select id="reminder-days"><option value="0">Off</option><option value="7">Weekly</option><option value="14">Every 2 weeks</option><option value="30">Every 30 days</option><option value="90">Every 90 days</option></select></label><p class="hint">Shown here after your last saved check-in. No notifications or emails.</p>')+
-      '</details>':'')+
-    (!ctx.demo?'<details class="hm-journal-tools"><summary>Storage &amp; export</summary><div class="hm-heading"><div><small id="storage-mode"></small><div id="sync-status"></div></div><div class="row">'+(GOOGLE_CLIENT_ID?'<button id="cloud" hidden></button>':'')+(sessions.length?'<button id="copies">Export photos</button>':'')+'<button id="backup">Backups &amp; export</button></div></div></details>':'')+
-    '</div>'+
-    (sessions.length?'<p class="hm-note" id="reminder-summary" hidden></p>'+
-      '<div class="journal-results"><p class="hint" role="status" id="match-count"></p><button class="quiet" id="reset-search" hidden>Clear filters</button></div>':'')+
-    (!sessions.length?'<div class="hm-empty stack"><p>Try these angles or choose your own. Keep the lighting and part consistent.</p><div class="hm-pair">'+
-      Object.keys(names).slice(0,4).map(v=>'<figure><canvas data-study="'+v+'"></canvas><figcaption>'+names[v]+'</figcaption></figure>').join('')+
-      '</div></div>':'')+
-    '<div id="records" class="stack"></div><button id="more" hidden>Show more dates</button>'
-  root.querySelectorAll('canvas').forEach(c=>study(c,c.dataset.study))
-  byId('new').onclick=()=>ctx.go('capture')
+    </details>
+    <details name="journal-tools" class="hm-journal-tools">
+      <summary aria-label="Journal layout" title="Journal layout">${icon('layout')}</summary>
+      <div class="row">
+        <label><input type="checkbox" id="home-compact"> Compact photos</label>
+        <label><input type="checkbox" id="home-notes"> Show notes</label>
+        <small>${ctx.demo?'For this view':'On this browser'}</small>
+      </div>
+    </details>`
+  root.innerHTML=`<div class="journal-toolbar"><h1>${sessions.length?'Journal':'Your first check-in'}</h1>
+      ${sessions.length?tools:''}</div>
+    ${resume?'<div class="hm-overview"><button id="new" class="primary">Resume draft</button><small>'+dateLabel(j.draft.date)+'</small><button class="quiet" id="discard">Discard draft</button></div>':''}
+    ${sessions.length?`<p class="hm-note" id="reminder-summary" hidden></p>
+      <div class="journal-results"><p class="hint" role="status" id="match-count"></p><button class="quiet" id="reset-search" hidden>Clear filters</button></div>`:
+      `<div class="hm-empty stack"><p>Start with one photo. You can add other angles anytime.</p>
+      ${resume?'':'<button id="new" class="primary">'+icon('capture')+'Take or import a photo</button>'}
+      ${angleExamples()}</div>`}
+    <div id="records" class="stack"></div><button id="more" hidden>Show more dates</button>`
+  if(byId('new'))byId('new').onclick=()=>ctx.go('capture')
   if(sessions.length){
     customizeJournal(root,ctx)
     journalReminder(root,ctx,sessions[0].date,today)
-  }
-  if(!ctx.demo){
-    mountStorageStatus(ctx,byId('storage-mode'),byId('sync-status'),byId('cloud'))
-    if(byId('copies'))byId('copies').onclick=()=>ctx.go('drive')
-    byId('backup').onclick=()=>ctx.go('settings',{section:'backups'})
   }
   if(resume)byId('discard').onclick=()=>message('Discard draft?','<p>Unsaved changes and draft photos will be lost. Your saved check-ins will stay.</p>','Discard',()=>change(next=>{next.draft=null},'Draft discarded.'))
   function add(s){
@@ -899,21 +874,29 @@ function mountJournal(root,ctx){
     const pinned=s.id===j.prefs.baseline
     const {prior,reference}=checkInPair(sessions,sessions.indexOf(s),baseline)
     const showPrior=prior&&prior!==reference
-    const compareLabel=reference?'Compare with '+(reference===baseline?'baseline':titles.get(reference.id)):'View photos'
+    const compareLabel=reference&&'Compare with '+(reference===baseline?'baseline':titles.get(reference.id))
     const title=esc(titles.get(s.id))
     const receipt=savedId===s.id?'<span class="hm-tag" role="status">'+(ctx.demo?'Sample saved':'Saved in this browser')+'</span>':''
     const events=(s.events??[]).map(event=>'<p class="hm-event"><strong>'+esc(EVENT_NAMES[event.type])+'</strong>'+
       (event.note?'<span class="hm-text">'+esc(event.note)+'</span>':'')+'</p>').join('')
-    el.innerHTML='<div class="hm-heading"><div class="row"><h2>'+title+'</h2>'+receipt+(pinned?'<span class="hm-tag">Baseline</span>':'')+'</div>'+
-      '<small>'+esc(s.condition==='unknown'?'':s.condition[0].toUpperCase()+s.condition.slice(1)+' hair')+'</small></div><div class="hm-strip"></div>'+
-      events+(s.notes?'<p class="hm-text">'+esc(s.notes)+'</p>':'')+
-      '<div class="hm-bottom"><button class="quiet" data-action="compare">'+icon('compare')+compareLabel+'</button>'+
-      '<details class="hm-record-tools"><summary>More</summary><div class="row">'+
-      (showPrior?'<button data-action="prior">Compare with previous</button>':'')+
-      '<button data-action="ai">AI review</button>'+
-      (!ctx.demo?'<button class="quiet" data-action="edit">Edit</button>':'')+
-      '<button class="quiet" data-action="pin">'+(pinned?'Unpin':'Set baseline')+'</button>'+
-      (!ctx.demo?'<button class="quiet danger" data-action="remove">Delete</button>':'')+'</div></details></div>'
+    const condition=s.condition==='unknown'?'':s.condition[0].toUpperCase()+s.condition.slice(1)+' hair'
+    el.innerHTML=`<div class="record-heading">
+        <div class="row"><h2>${title}</h2>${receipt}${pinned?'<span class="hm-tag">Baseline</span>':''}
+          ${condition?'<small>'+esc(condition)+'</small>':''}</div>
+        <details class="hm-record-tools" name="check-in-actions">
+          <summary aria-label="Check-in options · ${title}" title="Check-in options">${icon('more')}</summary>
+          <div class="row">
+            ${showPrior?'<button data-action="prior">Compare with previous</button>':''}
+            ${ctx.demo?'':'<button data-action="edit">Edit</button>'}
+            <button data-action="ai">AI review</button>
+            <button data-action="pin">${pinned?'Unpin':'Set baseline'}</button>
+            ${ctx.demo?'':'<button class="quiet danger" data-action="remove">Delete</button>'}
+          </div>
+        </details>
+      </div>
+      <div class="hm-strip"></div>
+      ${events}${s.notes?'<p class="hm-text">'+esc(s.notes)+'</p>':''}
+      ${reference?'<button class="quiet" data-action="compare">'+icon('compare')+esc(compareLabel)+'</button>':''}`
     const gallery=[]
     for(const [view,photo] of Object.entries(s.photos)){
       const url=URL.createObjectURL(photo.blob);urls.push(url)
@@ -930,7 +913,7 @@ function mountJournal(root,ctx){
       // Keep All angles following later date changes in Compare.
       if(ctx.get()!==j)return ctx.notify('The journal changed. Refresh this view before comparing.')
       originId=s.id
-      ctx.go('compare',{sessionIds:other?[other.id,s.id]:[s.id]})
+      ctx.go('compare',{sessionIds:[other.id,s.id]})
     }
     const actions={
       compare:()=>compare(reference),

@@ -22,10 +22,10 @@ function captureQuality(value) {
 }
 
 const directions = {
-  front: "Hold the phone at hairline height in front of you. Gently hold your hair back so the whole hairline is visible.",
-  top: "Hold the phone directly above your head. Aim straight down and include both sides.",
-  crown: "Hold the phone above and behind you. Tilt it down until the natural whorl is centered.",
-  back: "Hold the phone behind you at head height. Center the back of your head and include both ears.",
+  front: "Hold the phone at your hairline. Brush your hair back.",
+  top: "Hold the phone directly above your head. Aim straight down.",
+  crown: "Aim down from behind to center the swirl.",
+  back: "Hold the phone behind you at ear height.",
   "left-temple": "Bring the phone just in front of your own left temple. Gently move your hair so the hairline corner is visible.",
   "right-temple": "Bring the phone just in front of your own right temple. Gently move your hair so the hairline corner is visible.",
   "left-side": "Hold the phone level with your own left ear. Aim across at your profile and include the hair above your ear.",
@@ -389,7 +389,7 @@ export function mountCapture(root, ctx) {
   let cameraLibrary
   let overlayTool
   let facing
-  const thumbnails = new Map()
+  let previewUrl
   let referenceLayer
   let referenceControls
   let referenceUrl
@@ -424,7 +424,13 @@ export function mountCapture(root, ctx) {
   const anglePanel = element("details", "", "capture-angles")
   const settingsBody = element("div", "", "stack")
   const shotPanel = element("section", "", "panel capture-shot")
-  const detailsPanel = element("section", "", "panel capture-details")
+  const detailsPanel = element("details", "", "capture-details")
+  const detailsSummary = element("summary")
+  const detailsLabel = element("span")
+  detailsSummary.innerHTML = '<svg class="hm-symbol" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4m8-4v4M8 14h1m3 0h1m3 0h1M8 17h1m3 0h1"/></svg>'
+  detailsSummary.append(detailsLabel)
+  const detailsBody = element("div", "", "stack")
+  detailsPanel.append(detailsSummary, detailsBody)
   const footer = element("div", "", "capture-footer")
   const feedback = element("p", "", "capture-status")
   feedback.setAttribute("role", "status")
@@ -440,15 +446,20 @@ export function mountCapture(root, ctx) {
         !processing && !saving && !finished && !cancelCountdown && !importDialog.open) finishShot(shot)
   }, "quiet")
   retry.hidden = true
-  root.append(title)
   root.append(form)
-  const panels = element("div", "", "capture-panels")
-  panels.append(shotPanel, anglePanel, detailsPanel)
-  form.append(panels, footer)
+  const header = element("div", "", "capture-heading")
+  header.append(title, anglePanel)
+  const firstShotHint = element("p", "One photo is enough.", "hint capture-first-hint")
+  form.append(header, shotPanel, detailsPanel, firstShotHint, footer)
 
   const angleHeading = element("summary")
+  angleHeading.setAttribute("aria-label", "Capture settings")
+  angleHeading.title = "Capture settings"
+  angleHeading.innerHTML = '<svg class="hm-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h3m4 0h11M3 12h10m4 0h4M3 18h5m4 0h9"/><circle cx="8" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="10" cy="18" r="2"/></svg>'
   const settingsValue = element("small")
-  angleHeading.append(element("strong", "Capture settings"), settingsValue)
+  const settingsHeader = element("div", "", "hm-heading")
+  settingsHeader.append(element("strong", "Capture settings"), settingsValue)
+  settingsBody.append(settingsHeader)
   anglePanel.append(angleHeading, settingsBody)
   anglePanel.open = focusedCapture
   const template = selectOptions([
@@ -469,7 +480,6 @@ export function mountCapture(root, ctx) {
   const templateContent = element("div", "", "capture-template-content")
   const angleList = element("ul", "", "capture-angle-list")
   angleList.setAttribute("aria-label", "Angles")
-  const progress = element("p", "", "hint capture-progress")
   templateEditor.append(element("summary", "Customize angles"), templateContent)
   const guided = element("details", "", "capture-guided")
   const guidedFields = element("div", "", "capture-guided-fields")
@@ -500,17 +510,14 @@ export function mountCapture(root, ctx) {
     setViews(views)
     const nextView = views.find(view => !draft.photos[view]) ?? views[0]
     chooseAngle(nextView)
-    guided.open = false
-    shotHeading.focus()
+    guided.open = anglePanel.open = false
+    focusReview()
   })
   guidedFields.append(goalList, suggestions, useSuggestions)
   guided.append(element("summary", "AI Guided Capture"), guidedFields)
   settingsBody.append(templateField, templateEditor, guided, otherAngles)
 
   const shotHeading = element("h2")
-  shotHeading.tabIndex = -1
-  const shotHeader = element("div", "", "capture-shot-header")
-  shotHeader.append(shotHeading, progress)
   function placementDiagram() {
     const image = element("img", "", "capture-diagram")
     image.alt = ""
@@ -521,7 +528,9 @@ export function mountCapture(root, ctx) {
   const directionsText = element("p", "", "hint")
   const diagram = placementDiagram()
   const instruction = element("div", "", "capture-instruction")
-  instruction.append(diagram, directionsText)
+  const examples = element("div", "", "capture-examples")
+  examples.setAttribute("role", "img")
+  instruction.append(examples, diagram, directionsText)
   const liveGuide = element("details", "", "capture-live-guide")
   const liveGuideSummary = element("summary")
   const liveDiagram = placementDiagram()
@@ -566,8 +575,8 @@ export function mountCapture(root, ctx) {
   fileInput.type = "file"
   fileInput.accept = "image/*"
   fileInput.hidden = true
-  const openCamera = button(ctx.demo ? "Try camera" : "Use camera", () => void startCamera(), "primary")
-  const importPhoto = button(ctx.demo ? "Add sample photo" : "Choose photo", () => {
+  const openCamera = button("", () => void startCamera(), "capture-take")
+  const importPhoto = button("", () => {
     if (cancelImport) return cancelImport()
     if (processing || saving) return
     stopCamera()
@@ -576,10 +585,10 @@ export function mountCapture(root, ctx) {
       if (sample) void startPhoto(() => prepareImport(sample.blob))
       return
     }
-    if (!date.reportValidity()) return
+    if (!validateDate()) return
     filePicker = { view: selected }
     fileInput.click()
-  })
+  }, "quiet capture-library")
   function deletionTarget() {
     if (draft.photos[selected]) return selected
     const last = lastPhotoChange?.view
@@ -621,12 +630,6 @@ export function mountCapture(root, ctx) {
     undo.focus()
     void persistCorrection()
   }, "quiet danger")
-  const next = button("Skip angle", () => {
-    cancelCountdown?.()
-    const nextAngle = nextUnfilledAngle()
-    if (nextAngle) chooseAngle(nextAngle, true)
-    else date.focus()
-  }, "quiet")
   function undoChange(change) {
     if (processing || saving || !change) return
     const { view, previous, observations, imported, previousDate } = change
@@ -645,7 +648,7 @@ export function mountCapture(root, ctx) {
     shotStatus.textContent = imported ? "Import undone." :
       previous ? name(view) + " photo restored in draft." : "Photo removed from draft."
     if (cameraCapture) cameraCapture.focus()
-    else shotHeading.focus()
+    else focusReview()
     void persistCorrection()
   }
   const undo = button("Undo", () => undoChange(lastPhotoChange), "quiet")
@@ -695,13 +698,10 @@ export function mountCapture(root, ctx) {
   })
   const recovery = element("div", "", "capture-actions")
   recovery.append(review, retake, remove, undo)
-  const secondary = element("div", "", "capture-actions capture-next")
-  secondary.append(next)
   const shotFeedback = element("div", "", "capture-shot-feedback")
-  const firstShotHint = element("p", "One photo is enough to save a check-in.", "hint")
   actions.append(openCamera, importPhoto)
-  shotPanel.append(shotHeader, angleSlot, preview, observationNotice, actions, firstShotHint,
-    shotFeedback, restoreActions, instruction, secondary)
+  shotPanel.append(shotHeading, angleSlot, instruction, preview, observationNotice,
+    actions, shotFeedback, restoreActions)
   if (!ctx.demo) {
     shotPanel.append(fileInput)
     root.append(importDialog)
@@ -725,8 +725,7 @@ export function mountCapture(root, ctx) {
   notes.value = draft.notes
   const notesField = field("Notes (optional)", notes)
   notesField.classList.add("capture-notes")
-  detailsPanel.append(
-    element("h2", "Check-in details"),
+  detailsBody.append(
     field("Date", date),
     field("Hair condition", condition),
     notesField
@@ -806,7 +805,7 @@ export function mountCapture(root, ctx) {
       if (focusIndex === index) note.focus()
     })
   }
-  detailsPanel.append(optional, eventEditor)
+  detailsBody.append(optional, eventEditor)
   if (draft.observations?.some(item => item.view === "" &&
     (item.metric === LENGTH_METRIC || METRIC_BY_ID[item.metric]?.source === "self"))) optional.open = true
   if (draft.events?.length) eventEditor.open = true
@@ -816,9 +815,7 @@ export function mountCapture(root, ctx) {
   const save = element("button", returnToAI ? "Save and return to AI" :
     original ? "Save changes" : "Save check-in", "primary")
   save.type = "submit"
-  const saveReview = element("button", "Save & review with AI", "capture-review")
-  saveReview.type = "submit"
-  saveReview.hidden = !!returnToAI
+  const saveReview = button("Save & review with AI", () => finalize(() => saveSession(true)))
   saveReview.title = "Save and choose photos for an AI review. Nothing is sent yet."
   const discard = element("details", "", "capture-discard")
   const discardConfirmation = element("div", "", "capture-discard-confirmation")
@@ -827,14 +824,8 @@ export function mountCapture(root, ctx) {
     button(original ? "Discard changes" : "Discard draft", () => finalize(discardDraft), "danger")
   )
   discard.append(element("summary", original ? "Discard changes" : "Discard draft"), discardConfirmation)
-  detailsPanel.append(discard)
-  const saveDate = button("", () => {
-    cancelCountdown?.()
-    date.focus()
-  }, "quiet")
-  const saveActions = element("div", "", "capture-save-actions")
-  saveActions.append(saveDate, save, saveReview)
-  footer.append(impact, feedback, retry, saveActions)
+  detailsBody.append(saveReview, discard)
+  footer.append(impact, feedback, retry, save)
 
   function working() {
     return active && !events.signal.aborted && !ctx.signal?.aborted
@@ -1018,11 +1009,14 @@ export function mountCapture(root, ctx) {
       (observations === 1 ? " manual observation for a changed photo." : " manual observations for changed photos."))
     impact.textContent = warnings.join(" ")
     impact.hidden = !impact.textContent
-    saveDate.textContent = date.value || "Choose date"
-    saveDate.setAttribute("aria-label", "Edit check-in date, " + saveDate.textContent)
-    saveDate.disabled = saving
+    const dateText = !date.validity.valid ? "Choose date" : date.value === today() ? "Today" :
+      new Date(date.value + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+    const hasDetails = draft.notes || draft.condition !== "unknown" || draft.events?.length ||
+      draft.observations?.some(item => item.view === "")
+    detailsLabel.textContent = dateText + (hasDetails || original ? " · Edit details" : " · Add details")
     saveReview.disabled = save.disabled = saving || processing || !count
-    saveActions.hidden = !count
+    saveReview.hidden = !count || !!returnToAI
+    save.hidden = !count
     footer.hidden = !count && !feedback.textContent && !warnings.length
     discard.hidden = !original && draftRevision === 0 && !journal.draft && date.validity.valid && length.validity.valid
   }
@@ -1196,27 +1190,16 @@ export function mountCapture(root, ctx) {
     templateContent.replaceChildren(list, addRow, customRow, problem)
   }
 
-  function releaseThumbnails(all = false) {
-    for (const [view, { id, url }] of thumbnails) {
-      if (!all && draft.photos[view]?.id === id) continue
-      URL.revokeObjectURL(url)
-      thumbnails.delete(view)
-    }
-  }
-
-  function reviewUrl(view) {
-    const photo = draft.photos[view]
-    if (!thumbnails.has(view)) {
-      thumbnails.set(view, { id: photo.id, url: URL.createObjectURL(photo.blob) })
-    }
-    return thumbnails.get(view).url
-  }
-
   function refreshAngles() {
-    releaseThumbnails()
     angleList.replaceChildren()
+    const angles = allAngles()
+    const compact = angles.every(view => TEMPLATES.Standard.includes(view))
+    angleList.dataset.compact = String(compact)
+    // A long or custom list can scroll past the current angle.
+    shotHeading.hidden = compact
+    shotHeading.textContent = name(selected)
     let current
-    for (const view of allAngles()) {
+    for (const view of angles) {
       const item = element("li")
       if (view === selected) current = item
       const control = button(name(view), () => chooseAngle(view, true))
@@ -1227,14 +1210,6 @@ export function mountCapture(root, ctx) {
       if (draft.photos[view]) {
         control.classList.add("capture-angle-filled")
         control.setAttribute("aria-label", name(view) + ", photo added")
-        if (!cameraSource) {
-          const thumb = element("img")
-          thumb.alt = ""
-          thumb.loading = "lazy"
-          thumb.decoding = "async"
-          thumb.src = reviewUrl(view)
-          control.append(thumb)
-        }
       }
       item.append(control)
       angleList.append(item)
@@ -1244,9 +1219,6 @@ export function mountCapture(root, ctx) {
     } else if (current && angleList.scrollHeight > angleList.clientHeight) {
       angleList.scrollTop = current.offsetTop - (angleList.clientHeight - current.offsetHeight) / 2
     }
-    const count = Object.keys(draft.photos).length
-    const total = allAngles().length
-    progress.textContent = count + " of " + total + (total === 1 ? " angle" : " angles")
   }
 
   function sampleFor(view) {
@@ -1294,21 +1266,17 @@ export function mountCapture(root, ctx) {
     recovery.hidden = undo.hidden && review.hidden && remove.hidden
     if (cameraCapture) cameraCapture.disabled = busy || (!cancelCountdown && !previewReady())
     openCamera.hidden = !camera.hidden
-    openCamera.textContent = ctx.demo ? "Try camera" :
-      draft.photos[selected] ? "Retake with camera" : "Use camera"
+    openCamera.textContent = !camera.hidden ? "" : ctx.demo ? "Try camera" :
+      draft.photos[selected] ? "Retake with camera" : "Take photo"
+    // Once any photo is present, saving becomes the primary action.
+    openCamera.className = firstShotHint.hidden ? "capture-take" : "capture-take primary"
     fileInput.multiple = !ctx.demo && !draft.photos[selected] && Boolean(nextUnfilledAngle())
     importPhoto.textContent = cancelImport ? "Cancel import" : ctx.demo ? "Add sample photo" :
       draft.photos[selected] ? "Replace from library" : fileInput.multiple ? "Choose photos" : "Choose photo"
-    next.disabled = busy
-    next.textContent = !nextUnfilledAngle() ? "Check-in details" :
-      draft.photos[selected] ? "Next angle" : "Skip angle"
-    // Keep the active name outside long, scrollable or custom angle lists.
-    const angles = allAngles()
-    shotHeading.textContent = angles.length > 4 || angles.some(view => !Object.hasOwn(VIEWS, view))
-      ? name(selected) : "Photo angles"
     if (cameraAngle) {
       cameraAngle.textContent = (draft.photos[selected] ? "Retake " : "") + name(selected)
-      cameraCount.textContent = Object.keys(draft.photos).length + " / " + allAngles().length
+      const count = Object.keys(draft.photos).length
+      cameraCount.textContent = count ? count + (count === 1 ? " photo" : " photos") : ""
       cameraDone.disabled = busy || !Object.keys(draft.photos).length
       cameraSkip.hidden = !nextUnfilledAngle()
       cameraSkip.disabled = busy
@@ -1323,7 +1291,12 @@ export function mountCapture(root, ctx) {
     const missingSample = ctx.demo && !sampleFor(selected)
     const asset = builtIn ? new URL("./capture-guides/" + selected + ".svg", import.meta.url).href : ""
     instruction.hidden = Boolean(cameraSource || draft.photos[selected])
-    diagram.hidden = !builtIn || !camera.hidden || Boolean(draft.photos[selected])
+    examples.hidden = !TEMPLATES.Standard.includes(selected)
+    if (!examples.hidden) {
+      examples.dataset.angle = selected
+      examples.setAttribute("aria-label", name(selected) + " examples with long and short hair")
+    }
+    diagram.hidden = !builtIn || !examples.hidden || instruction.hidden
     if (!diagram.hidden) diagram.src = asset
     directionsText.textContent = text + (missingSample ? " Choose another angle to use a sample photo." : "")
     if (cameraSource) {
@@ -1335,12 +1308,19 @@ export function mountCapture(root, ctx) {
     }
   }
 
+  function releasePreview() {
+    if (previewUrl) URL.revokeObjectURL(previewUrl)
+    previewUrl = undefined
+  }
+
   function refreshShot() {
+    releasePreview()
     preview.replaceChildren()
     const photo = draft.photos[selected]
     if (photo && camera.hidden) {
       const image = element("img")
-      image.src = reviewUrl(selected)
+      previewUrl = URL.createObjectURL(photo.blob)
+      image.src = previewUrl
       image.alt = name(selected) + " photo"
       preview.append(image)
     }
@@ -1388,7 +1368,8 @@ export function mountCapture(root, ctx) {
   }
 
   function focusReview() {
-    shotHeading.focus({ preventScroll: true })
+    const current = [...angleList.querySelectorAll("button")].find(node => node.dataset.view === selected)
+    current?.focus({ preventScroll: true })
     shotPanel.scrollIntoView?.({ block: "start" })
   }
 
@@ -1604,7 +1585,10 @@ export function mountCapture(root, ctx) {
     switchIcon.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 0 1 16-5l1 2m0-5v5h-5M21 13a9 9 0 0 1-16 5l-1-2m0 5v-5h5"/><circle cx="12" cy="12" r="3"/></svg>'
     cameraLibrary.append(libraryIcon)
     flip.append(switchIcon)
-    cameraSkip = button("Skip", () => next.click(), "camera-skip")
+    cameraSkip = button("Skip", () => {
+      const nextAngle = nextUnfilledAngle()
+      if (nextAngle) chooseAngle(nextAngle, true)
+    }, "camera-skip")
     cameraSkip.setAttribute("aria-label", "Skip angle")
     const rail = element("div", "", "camera-rail")
     angleSlot.replaceChildren()
@@ -1738,13 +1722,13 @@ export function mountCapture(root, ctx) {
   function finishShot(shot) {
     if (selected === shot.view && draft.photos[shot.view]?.id === shot.id) {
       const following = nextUnfilledAngle()
-      if (following && !focusedCapture) {
+      // Keep a single imported photo in view for review. A batch has
+      // already been reviewed, so it can advance like the camera.
+      if ((cameraSource || shot.imported) && following && !focusedCapture) {
         selected = following
         if (cameraSource) {
           if (ctx.demo) setSamplePreview(cameraSource)
           showReference()
-        } else {
-          stopCamera()
         }
       } else {
         stopCamera()
@@ -1755,7 +1739,7 @@ export function mountCapture(root, ctx) {
     }
     const notice = shot.imported ?
       "Added to draft · " + shot.imported.map(name).join(", ") + "." :
-      name(shot.view) + " photo saved to draft." + (shot.hint ? " " + shot.hint : "")
+      (cameraSource ? name(shot.view) + " photo saved to draft. " : "") + (shot.hint ?? "")
     shotStatus.textContent = notice
     clearTimeout(noticeTimer)
     if (cameraSource) noticeTimer = setTimeout(() => {
@@ -1847,9 +1831,15 @@ export function mountCapture(root, ctx) {
     void task.finally(() => { if (finalization === task) finalization = undefined })
   }
 
+  function validateDate() {
+    if (!date.validity.valid) detailsPanel.open = true
+    return date.reportValidity()
+  }
+
   function validateDetails() {
-    if (!date.reportValidity()) return false
+    if (!validateDate()) return false
     if (!length.validity.valid) {
+      detailsPanel.open = true
       optional.open = true
       length.reportValidity()
       return false
@@ -2008,7 +1998,7 @@ export function mountCapture(root, ctx) {
   }, listenerOptions)
   form.addEventListener("submit", event => {
     event.preventDefault()
-    finalize(() => saveSession(event.submitter === saveReview))
+    finalize(() => saveSession())
   }, listenerOptions)
   document.addEventListener("keydown", event => {
     if (event.key === "Escape" && cancelImport) {
@@ -2044,7 +2034,7 @@ export function mountCapture(root, ctx) {
     events.abort()
     cancelImport?.()
     stopCamera()
-    releaseThumbnails(true)
+    releasePreview()
     root.classList.remove("capture")
     root.replaceChildren()
   }

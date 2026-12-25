@@ -397,5 +397,5 @@ self.addEventListener('fetch', event => {
     return;
   }
   if (url.search || url.hash || (selected && !selected.urls.has(url.href))) return;
-  if (/\.(?:css|m?js|png|svg|webmanifest|html)$/.test(url.pathname)) event.respondWith(asset(request));
+  if (/\.(?:css|m?js|jpg|png|svg|webmanifest|html)$/.test(url.pathname)) event.respondWith(asset(request));
 });

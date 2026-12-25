@@ -93,6 +93,7 @@ function fixture(t) {
     'sw.js': ['// Fictional shell worker', 'application/javascript'],
     'style.css': ['body { color: green; }', 'text/css'],
     'icon.png': [Buffer.from([0, 137, 255]), 'image/png'],
+    'guide-long.jpg': [Buffer.from([255, 216, 255]), 'image/jpeg'],
     'parts/angled view.svg': ['<svg/>', 'image/svg+xml'],
     'release.txt': ['fictional-release\n', 'text/plain'],
     '_headers': ['/*\n  Cache-Control: no-cache\n'],
@@ -265,7 +266,7 @@ test('publishes once after checking main and verifies the active revision and li
   await run();
   assert.deepEqual(calls, ['Pages target', 'local revision', ...Object.keys(functions), 'remote main', 'upload', 'Pages target',
     'pause', 'Pages target', '/SHA256SUMS', '/', '/privacy', '/manifest.webmanifest', '/app.mjs',
-    '/update.mjs', '/sw.js', '/style.css', '/icon.png', '/parts/angled%20view.svg', '/release.txt', '/config.mjs',
+    '/update.mjs', '/sw.js', '/style.css', '/icon.png', '/guide-long.jpg', '/parts/angled%20view.svg', '/release.txt', '/config.mjs',
     '/oauth-return', '/oauth/session']);
   assert.match(messages[0], new RegExp(`${sha}, manifest sha256:[a-f0-9]{64}`));
   assert.match(messages[0], new RegExp(`${previous} → ${next}`));

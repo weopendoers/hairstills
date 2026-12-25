@@ -88,14 +88,13 @@ function unlock({connection, configured, resumeSync, repairSource, number}, swit
   ${photoRepair(repairSource, configured)}`
 }
 
-function illustration() {
-  const pair = view => [0,2].map(index => `<figure>
-    <canvas aria-hidden="true" data-study="${view}" data-index="${index}"></canvas>
-    <figcaption><strong>${view === 'front' ? 'Front' : 'Crown'}</strong><span>${index ? 'Jul 8' : 'Jan 8'}</span></figcaption>
-  </figure>`).join('')
+export function angleExamples() {
+  const pair = (view, name) =>
+    `<div class="capture-examples" data-angle="${view}" role="img" aria-label="${name} examples with long and short hair"></div>`
   return `<div class="hm-study">
-    <div class="hm-heading"><strong>Six months apart</strong><small>Illustration</small></div>
-    <div class="hm-pair">${pair('front')}${pair('crown')}</div>
+    <div class="hm-heading"><strong>Photo angles</strong><small>Fictional examples</small></div>
+    <figure>${pair('top','Top')}<figcaption>Top</figcaption></figure>
+    <figure>${pair('back','Back')}<figcaption>Back</figcaption></figure>
   </div>`
 }
 
@@ -126,6 +125,6 @@ export function entryView(mode, options) {
       throw Error('Unknown journal entry screen')
   }
   return mode === 'home' ?
-    `<div class="hm-start hm-welcome"><div class="stack hm-auth">${content}</div>${illustration()}</div>` :
+    `<div class="hm-start hm-welcome"><div class="stack hm-auth">${content}</div>${angleExamples()}</div>` :
     `<div class="hm-start hm-access stack panel">${content}</div>`
 }

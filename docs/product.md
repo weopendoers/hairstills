@@ -24,7 +24,7 @@ The four-view default is a product hypothesis. Test whether users can reproduce 
 
 ### Repeatability
 
-Capture uses an instant shutter with an import fallback. Each built-in angle includes a placement diagram, and the current placement diagram stays available under **Guide** as the camera advances. The camera offers framing guides and an adjustable overlay from the previous matching check-in, pinned baseline or photo being replaced. The overlay starts off for each angle and retake. Raise the opacity to show it. Once a photo is saved to the draft, Capture moves to the next unfilled angle. Review or undo the last shot, or select any angle to retake it. Local checks can suggest better light, a focus check or a check of an unusually narrow frame. Check the target area against the guide. You can save any usable frame.
+Capture uses an instant shutter with an import fallback. Each built-in angle includes a placement diagram, and the current placement diagram stays available under **Guide** as the camera advances. The camera offers framing guides and an adjustable overlay from the previous matching check-in, pinned baseline or photo being replaced. The overlay starts off for each angle and retake. Raise the opacity to show it. A single import stays on its preview. The camera and reviewed batches advance to the next unfilled angle. Review or undo the last shot, or select any angle to retake it. Local checks can suggest better light, a focus check or a check of an unusually narrow frame. Check the target area against the guide. You can save any usable frame.
 
 AI Guided Capture matches selected tracking goals to the standard angles in the observation catalog. It suggests a template on the device without sending photos or making an AI request. A retake keeps the previous saved photo with its original date, condition and linked reports. Replacing or removing a photo clears its manual photo observations when you save. Undo restores both the photo and its observations before saving. Removing a photo or changing the recorded date or condition can remove affected reports. Capture a new check-in for a historical retake so both dates stay visible.
 
@@ -32,7 +32,7 @@ Prefer dry hair, similar time since washing, the same light, lens, distance, hea
 
 ## Navigation and manual comparison
 
-**Overview** pairs the selected angle with a reference and shows tracked readings. **Journal** opens a searchable dated gallery with New check-in and Compare in reach. **Capture** resumes unfinished work. **Compare** holds the selection. **Trends** links quantitative charts to source check-ins, observations and saved reports. **Chat** starts with no selected photos. Keep settings separate. A new user can explore a fictional journal in memory.
+**Overview** pairs the selected angle with a reference and shows tracked readings. **Journal** opens a searchable dated gallery. Tap a photo to enlarge it or use the menu beside its date for other actions. A comparison appears only when a reference is available. **Capture** starts a check-in or resumes unfinished work. **Compare** holds the selection. **Trends** links quantitative charts to source check-ins, observations and saved reports. **Chat** sits alongside the other five destinations and starts with no selected photos when opened directly. The gear opens Settings. A new user can explore a fictional journal in memory.
 
 | User question | Interaction |
 | --- | --- |

@@ -1,9 +1,10 @@
 export const APP_VERSION = '0.7.0'
 
 export const RELEASE_NOTES = [
-  'See more photos at a glance in Journal and compare dates with a smaller toolbar.',
-  'Open Capture settings to change angles or photo quality. Your current choices appear in the summary.',
-  'Find chart tips under How to read this chart and check offline files under Install & updates.',
+  'Tap photos in Journal to view them. Open the three dots next to a date for check-in options.',
+  'Save a check-in with one photo. Use the date row to add notes and the sliders to change angles or photo quality.',
+  'Open Chat from the main navigation. Review selected context before sending.',
+  'Find reminders, photo exports, AI usage and updates in Settings.',
 ]
 
 const CHECK_INTERVAL = 60 * 60 * 1000

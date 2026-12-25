@@ -15,6 +15,10 @@ const source = {
   'style.css': 'body { color: green; }',
   'hair-stills-header.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>',
   'hair-stills-icon.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>',
+  'guide-long.jpg': 'Fictional hair example',
+  'guide-short.jpg': 'Short hair example',
+  'sample-history.jpg': 'Sample history',
+  'chat-camera.png': 'Camera artwork',
   'icon-192.png': 'Synthetic icon fixture',
   'icon-512.png': 'Synthetic icon fixture',
   'parts/angled view.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>',
@@ -32,6 +36,7 @@ async function fixture(t) {
   for (const path of ['package.json', 'build.mjs', 'src/update.mjs', 'src/sw.js', 'src/manifest.webmanifest']) {
     await copyFile(new URL('../' + path, import.meta.url), join(root, path));
   }
+  await writeFile(join(src, 'unlisted.jpg'), 'Do not ship this file.');
   await writeFile(join(root, 'outside.mjs'), 'Fictional content outside src.');
   await symlink('../outside.mjs', join(src, 'linked.mjs'));
 
@@ -47,7 +52,7 @@ async function fixture(t) {
     const { status, stderr } = build();
     assert.equal(status, 0, stderr);
     const paths = (await readdir(dist, { recursive: true })).filter(path =>
-      /\.(?:html|mjs|css|png|svg|webmanifest)$/.test(path));
+      /\.(?:html|mjs|css|jpg|png|svg|webmanifest)$/.test(path));
     const files = new Map();
     for (const path of paths) files.set(path, await readDist(path));
     return { files, worker: await readDist('sw.js'), sums: await readDist('SHA256SUMS') };
@@ -62,8 +67,9 @@ test('builds the same checksummed shell, deploy headers and relative manifest tw
   await writeFile(join(dist, 'stale.mjs'), 'An old build file.');
   assert.deepEqual(await deployment(), first);
   assert.deepEqual((await readdir(dist)).sort(), [
-    'SHA256SUMS', '_headers', 'app.mjs', 'hair-stills-header.svg', 'hair-stills-icon.svg', 'icon-192.png', 'icon-512.png',
-    'index.html', 'manifest.webmanifest', 'parts', 'style.css', 'sw.js', 'update.mjs',
+    'SHA256SUMS', '_headers', 'app.mjs', 'chat-camera.png', 'guide-long.jpg', 'guide-short.jpg',
+    'hair-stills-header.svg', 'hair-stills-icon.svg', 'icon-192.png', 'icon-512.png',
+    'index.html', 'manifest.webmanifest', 'parts', 'sample-history.jpg', 'style.css', 'sw.js', 'update.mjs',
   ]);
 
   const checksum = spawnSync('shasum', ['-a', '256', '-c', 'SHA256SUMS'], { cwd: dist, encoding: 'utf8' });
@@ -212,6 +218,7 @@ test('serves an offline subpath, rejects mixed releases and keeps an open tab on
   assert.equal(await current.request('./?display=standalone', { mode: 'navigate' }), source['index.html']);
   assert.equal(await current.request('./index.html', { mode: 'navigate' }), source['index.html']);
   assert.equal(await current.request('./app.mjs'), source['app.mjs']);
+  assert.equal(await current.request('./guide-long.jpg'), source['guide-long.jpg']);
   assert.equal(await current.request('./hair-stills-header.svg'), source['hair-stills-header.svg']);
   assert.equal(await current.request('./hair-stills-icon.svg'), source['hair-stills-icon.svg']);
   assert.equal(await current.request('./parts/angled%20view.svg'), source['parts/angled view.svg']);

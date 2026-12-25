@@ -23,6 +23,7 @@ const contentTypes = {
   '.js': javascript,
   '.json': ['application/json'],
   '.mjs': javascript,
+  '.jpg': ['image/jpeg'],
   '.png': ['image/png'],
   '.svg': ['image/svg+xml'],
   '.webmanifest': ['application/manifest+json', 'application/json'],

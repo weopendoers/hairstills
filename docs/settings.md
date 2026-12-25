@@ -1,6 +1,8 @@
 # Settings and data controls
 
-Search settings by topic to narrow the section list. On a phone, choose a section and use **Back to Settings** or Escape to return to the list. On wider screens, the list stays beside the details. Use Tab, arrow keys, Home or End in the list and Enter or Space to open a section. Escape returns focus to the selected row on desktop.
+Settings groups the controls under **Journal**, **AI** and **App**. On a phone, choose a section and use **Back to Settings** or Escape to return to the list. On wider screens, the list stays beside the details. Use Tab, arrow keys, Home or End in the list and Enter or Space to open a section. Escape closes Settings on desktop and from the phone list. Use the close button to return directly from any panel.
+
+**Check-in reminders** sets the interval shown in Journal for this browser. Open **About Hair Stills** for the version, release notes and privacy links. **Provider & model**, **Usage & cost** and **Review before sending** explain how to [use AI](ai.md) and check possible charges.
 
 ## Keep a recoverable copy
 
@@ -52,9 +54,9 @@ Delete individual check-ins in Journal. To remove all saved reviews or all entri
 
 ## Shell integration
 
-The shell imports `mountSettings(root, ctx)` from [settings.mjs](../src/settings.mjs) and links [settings.css](../src/settings.css) after the base styles. Call the returned synchronous cleanup on navigation. The normal [view context](integration.md) supplies journal access and navigation. Pass `vault`, `settled()`, `lock()`, `checkUpdate()`, `updateNow()`, `whatsNew()`, `getUpdates()` and `refreshUpdates()`. Include `settingsBusy(account?.vault)` in the update guard alongside pending saves. The shell retains ownership of update status and the update banner.
+The shell imports `mountSettings(root, ctx)` from [settings.mjs](../src/settings.mjs) and links [settings.css](../src/settings.css) after the base styles. Call the returned synchronous cleanup on navigation. The normal [view context](integration.md) supplies journal access and navigation. Pass `closeSettings()`, `privacy()`, `vault`, `settled()`, `lock()`, `checkUpdate()`, `updateNow()`, `whatsNew()`, `getUpdates()` and `refreshUpdates()`. Include `settingsBusy(account?.vault)` in the update guard alongside pending saves. The shell retains ownership of update status and the update banner.
 
-Set `ctx.options.section` to `storage`, `backups`, `privacy`, `access`, `ai` or `updates` for direct entry. Personal sections require `openAccess(root)` and `openAISettings(root)`. The shell can also provide `openBackupImport(root)` and `openPrivateData(root)`. Each receives its own empty element and can return synchronous cleanup. Settings invokes cleanup when switching sections as well as when leaving. The required `logOut()` and optional `switchAccount()` handle their own navigation guards like `lock()`. The sample skips all personal callbacks and storage operations.
+Set `ctx.options.section` to `storage`, `backups`, `privacy`, `access`, `reminders`, `ai`, `usage`, `review`, `updates` or `about` for direct entry. Personal sections require `openAccess(root)` and `openAISettings(root)`. The shell can also provide `openBackupImport(root)` and `openPrivateData(root)`. Each receives its own empty element and can return synchronous cleanup. Settings invokes cleanup when switching sections as well as when leaving. The required `logOut()` and optional `switchAccount()` handle their own navigation guards like `lock()`. The sample skips all personal callbacks and storage operations.
 
 After a successful import, call `ctx.go('settings', { section: 'backups' })` to remount the section with the committed counts and a fresh download snapshot. Later changes still invalidate that snapshot.
 

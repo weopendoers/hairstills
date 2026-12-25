@@ -92,29 +92,47 @@ export function nextCheckIn(latest,days){
   return date.getUTCFullYear()>9999?'':date.toISOString().slice(0,10)
 }
 
-export function journalReminder(root,ctx,latest,today){
-  if(ctx.demo||!ctx.vault?.storageId)return
-  const control=root.querySelector('#reminder-days'),summary=root.querySelector('#reminder-summary')
+export function reminderDays(ctx){
+  if(ctx.demo||!ctx.vault?.storageId)return 0
+  try{
+    const days=Number(localStorage.getItem('hair-stills-reminder-'+ctx.vault.storageId))
+    if(intervals.includes(days))return days
+  }catch{}
+  return 0
+}
+
+export function setReminderDays(ctx,days){
+  if(ctx.demo||ctx.signal.aborted||!ctx.vault?.storageId||!(days===0||intervals.includes(days)))return false
   const key='hair-stills-reminder-'+ctx.vault.storageId
   try{
-    const days=Number(localStorage.getItem(key))
-    if(intervals.includes(days))control.value=String(days)
-  }catch{}
+    if(days===0)localStorage.removeItem(key)
+    else localStorage.setItem(key,String(days))
+    return true
+  }catch{return false}
+}
+
+export function journalReminder(root,ctx,latest,today){
+  if(ctx.demo||!ctx.vault?.storageId)return
+  const summary=root.querySelector('#reminder-summary')
   const render=()=>{
-    const next=nextCheckIn(latest,Number(control.value))
+    const next=nextCheckIn(latest,reminderDays(ctx))
     summary.hidden=!next
     summary.textContent=!next?'':next<=today()?
       (ctx.get().draft?'Your check-in is due. Resume your draft when ready.':'Ready for your next check-in?'):
       'Next check-in · '+new Date(next+'T12:00:00').toLocaleDateString('en-US',{dateStyle:'medium'})
   }
   render()
-  control.onchange=()=>{
-    if(ctx.signal.aborted)return
-    render()
-    try{
-      if(control.value==='0')localStorage.removeItem(key)
-      else localStorage.setItem(key,control.value)
-    }catch{ctx.notify('Reminder changed for this view. Browser storage is unavailable.')}
-  }
   document.addEventListener('visibilitychange',render,{signal:ctx.signal})
+}
+
+// Keep a route and safe selection when Settings replaces the current page.
+// Never replay an AI handoff, a camera launch or a previous provider request.
+export function settingsReturn(view){
+  if(view?.page==='settings')return view.back
+  if(!view?.page)return {page:'overview'}
+  if(view.page==='compare')return {page:'compare',options:comparisonReturn(view)}
+  if(view.page==='overview'||view.page==='journal')return {page:view.page,options:view.snapshot?.()}
+  if(view.page==='capture'&&view.options?.editId)return {page:'capture',options:{editId:view.options.editId}}
+  if(view.page==='ai')return {page:'insights'}
+  return {page:view.page}
 }

@@ -18,7 +18,8 @@
 .overview-photos img,.overview-photos strong { display: grid; place-items: center; background: var(--mint); width: 100%; aspect-ratio: 4 / 3; max-height: 320px; border-radius: 16px; object-fit: contain; }
 .overview-photos img { background: #edf0ea; }
 .overview-photos button:hover img { filter: brightness(.96); }
-.overview-columns section { align-content: start; gap: 6px; }
+.overview-columns section { align-content: start; gap: 6px; padding: 10px clamp(12px,2vw,20px); border: 1px solid var(--line); border-radius: 18px; background: white; }
+.overview-columns { align-items: start; column-gap: 20px; }
 .overview-columns .quiet { padding-inline: 4px; }
 .reading-list button,.recent-list button { width: 100%; min-height: 66px; background: transparent; display: flex; justify-content: space-between; gap: 10px; text-align: left; padding: 12px 3px; border: 0; border-radius: 10px; color: var(--ink); }
 .overview-columns button span { min-width: 0; overflow-wrap: anywhere; }

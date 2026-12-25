@@ -104,7 +104,7 @@ async function fixture(t,{configured,existing=false,linked=false,install,photoFa
     './access.mjs':'export function mountPassword(root){root.textContent="Password";return ()=>{}}',
     './config.mjs':`export const GOOGLE_CLIENT_ID = ${JSON.stringify(configured?'fixture-client':'')}`,
     './vault.mjs':'export const {exists,unlock,restore,hasDeviceUnlock,unlockWithDevice}=globalThis.appFixture; export const create=()=>{}',
-    './sample.mjs':'export const study=()=>{},sample=()=>{}',
+    './sample.mjs':'export const sample=()=>{}',
     './sync.mjs':'export const {createJournalSync,mountSync,mountGoogleStart}=globalThis.appFixture',
   }
   if(returned)modules['./google.mjs']='export const returnGoogle=async()=>globalThis.appFixture.returned,openSelection=async()=>({})'
@@ -196,7 +196,12 @@ test('configured onboarding offers Google first, with local, sample and backup r
   const connection={email:'sample@example.invalid'}
   app.openFromGoogle(connection)
   assert.equal(app.connection(),connection)
-  assert.equal(app.get('storage-mode').textContent,'Google Drive · sample@example.invalid')
+  assert.equal(app.get('global-sync-label').textContent,'Pending')
+  assert.equal(app.get('storage-mode'),undefined)
+  const shell=app.get('bar').markup
+  assert.match(shell,/<nav class="hm-nav"[^]*data-page="chat"[^]*<\/nav>/)
+  assert.equal(shell.match(/data-page="chat"/g).length,1)
+  assert.equal(app.get('credits').hidden,true)
 })
 
 test('unconfigured onboarding explains Drive availability and opens local setup',async t=>{
@@ -212,25 +217,24 @@ test('returning browser-only users unlock locally and can opt in from Journal',a
   const app=await fixture(t,{configured:true,existing:true})
   assert.match(app.main(),/Available offline/)
   await app.unlock()
-  assert.equal(app.get('storage-mode').textContent,'This browser only')
-  assert.equal(app.get('cloud').textContent,'Set up Drive sync')
+  assert.equal(app.get('global-sync-label').textContent,'Local only')
+  assert.equal(app.get('cloud'),undefined)
   assert.deepEqual(app.counts(),{openedGoogle:0,openedSync:0,unlockCount:1,changeCount:0})
-  app.get('cloud').onclick()
+  app.get('global-sync').onclick()
   assert.equal(app.counts().openedSync,1)
   assert.equal(app.counts().changeCount,0)
 })
 
-test('a linked journal opens offline and updates the account label when reconnected',async t=>{
+test('a linked journal opens offline and updates the header status when reconnected',async t=>{
   const app=await fixture(t,{configured:true,existing:true,linked:true})
   await app.unlock()
   assert.equal(app.get('global-sync-label').textContent,'Reconnect')
-  assert.equal(app.get('storage-mode').textContent,'Google Drive · Sync paused')
-  assert.equal(app.get('cloud').textContent,'Reconnect Google Drive')
+  assert.equal(app.get('storage-mode'),undefined)
   assert.equal(app.counts().openedGoogle,0)
   app.connect('sample@example.invalid')
   assert.equal(app.get('global-sync-label').textContent,'Synced')
-  assert.equal(app.get('storage-mode').textContent,'Google Drive · sample@example.invalid')
-  assert.equal(app.get('cloud').textContent,'Manage Drive sync')
+  app.get('global-sync').onclick()
+  assert.equal(app.counts().openedSync,1)
 })
 
 test('an enrolled journal requests device unlock on launch and waits for a tap after Lock',async t=>{
@@ -341,7 +345,7 @@ test('a remote pull refreshes an idle home but keeps active views and pending in
   document.dispatchEvent(new Event('visibilitychange'))
   assert.notEqual(app.get('new'),second)
   assert.equal(app.get('journal-change').hidden,true)
-  app.get('cloud').onclick()
+  app.get('global-sync').onclick()
   app.pull()
   assert.equal(app.counts().openedSync,1)
   assert.equal(app.get('journal-change').hidden,false)
