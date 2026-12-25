@@ -100,7 +100,7 @@ export function mountPasswordSettings(root, ctx, { signal, refreshDevice, setBus
       blocked ? 'Reconnect the linked account and turn on journal sync before updating this password.' :
       enabled ? 'Sync all devices before changing your password. Already changed it elsewhere? Use the latest password from your Drive journal.' :
         'This changes the journal in this browser only.'
-    if (canChange()) hint.textContent += ` A password shorter than ${NEW_PASSWORD_MIN} characters still works, but a longer one protects your backups and Drive copies better.`
+    if (canChange()) hint.textContent += ` New passwords need at least ${NEW_PASSWORD_MIN} characters. A shorter one you already use keeps working, but changing it protects your backups and Drive copies better.`
     if (recovering && enrolled) edit(false, true)
   }
   function renderProof() {
@@ -157,6 +157,7 @@ export function mountPasswordSettings(root, ctx, { signal, refreshDevice, setBus
     const wrong = adoptDrive ? null : next.check()
     if (wrong) return problem(wrong.message, wrong.input)
     const password = adoptDrive ? drive.input : next.password
+    let keep = false
     const finish = ctx.beginTask?.()
     busy = form.inert = submit.disabled = true
     setBusy(true)
@@ -166,7 +167,9 @@ export function mountPasswordSettings(root, ctx, { signal, refreshDevice, setBus
       const work = ctx.changePassword({
         currentPassword: useDevice ? '' : current.input.value, useDevice, newPassword: password.value, adoptDrive, signal,
       })
-      clear()
+      // A wrong current password must not cost the new one, which may be a
+      // suggestion the person has just saved.
+      current.input.value = drive.input.value = ''
       const result = await work
       if (signal.aborted) return
       reset()
@@ -177,18 +180,24 @@ export function mountPasswordSettings(root, ctx, { signal, refreshDevice, setBus
       change.focus()
     } catch (error) {
       if (signal.aborted) return
+      if (error?.code === 'AUTH' && !adoptDrive && !useDevice) {
+        keep = true
+        return problem('That isn’t your current password. Your new password is still filled in.')
+      }
       problem(safeErrors.has(error?.code) ? error.message : 'Couldn’t verify the change. Keep both passwords and check your journal before retrying.')
     } finally {
-      clear()
+      if (!keep) clear()
       finish?.()
       if (!signal.aborted) {
         busy = form.inert = submit.disabled = false
         setBusy(false)
         update()
+        if (keep) current.input.focus()
       }
     }
   }
   signal.addEventListener('abort', () => {
+    if (!form.hidden && (busy || next.password.value || drive.input.value)) ctx.passwordInterrupted?.(busy)
     clear()
     form.onsubmit = form.oninput = null
     root.remove()

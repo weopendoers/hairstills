@@ -84,9 +84,14 @@ test('a suggestion must be entered again after it is hidden, and never enters a 
   await ui.submit()
   assert.equal(calls.length, 0)
   assert.ok(visible.hidden && !visible.textContent && !second.parent.hidden && second.focused)
+  type(second, value.replaceAll('-', ' '))
   await ui.submit()
-  assert.match(ui.status.textContent, /do not match/)
+  assert.match(ui.status.textContent, /each letter and dash/)
+  assert.equal(second.value, value.replaceAll('-', ' '), 'a long entry can be corrected')
+  ui.find('Show what I typed').onclick()
+  assert.ok(ui.find('Hide what I typed'))
   ui.find('Show it again').onclick()
+  assert.ok(!second.value && !ui.find('Hide what I typed'))
   assert.equal(visible.textContent, value)
   ui.find('Suggest another').onclick()
   assert.notEqual(first.value, value)
@@ -283,7 +288,7 @@ test('a device-unlocked user can request a separate password copy and cancel bef
   assert.ok(!a.value && !b.value)
 })
 
-async function editor(t, changePassword, { enabled = false, enrolled = false } = {}) {
+async function editor(t, changePassword, { enabled = false, enrolled = false, interrupted } = {}) {
   const root = element('div')
   const controller = new AbortController()
   const state = { enabled }
@@ -291,7 +296,7 @@ async function editor(t, changePassword, { enabled = false, enrolled = false } =
   let refresh, tasks = 0
   const vault = { enrolled, async hasDeviceUnlock() { return this.enrolled } }
   const ctx = {
-    vault, drive, signal: controller.signal, changePassword,
+    vault, drive, signal: controller.signal, changePassword, passwordInterrupted: interrupted,
     sync: { read: () => state, subscribe(update) { refresh = update } },
     beginTask() { tasks++; return () => tasks-- },
   }
@@ -334,7 +339,7 @@ test('change password checks new values exactly and permits only one active requ
   const pending = ui.send()
   await ui.send()
   assert.equal(ui.tasks(), 1)
-  assert.ok(ui.submit.disabled && ui.device.inert && ui.empty())
+  assert.ok(ui.submit.disabled && ui.device.inert && ui.form.inert && !current.value)
   assert.equal(calls.length, 1)
   assert.equal(calls[0].currentPassword, 'Fictional current')
   assert.equal(calls[0].newPassword, ' Example words Ω ')
@@ -343,7 +348,7 @@ test('change password checks new values exactly and permits only one active requ
   waiting.resolve({ synced: false, pending: false, deviceRemoved: false })
   await pending
   assert.equal(ui.tasks(), 0)
-  assert.ok(ui.form.hidden && !ui.device.inert)
+  assert.ok(ui.form.hidden && !ui.device.inert && ui.empty())
   assert.match(ui.status.textContent, /in this browser.*new encrypted backup/)
 })
 
@@ -411,6 +416,43 @@ test('adopting a Drive password needs a connection and a fresh local proof, incl
   assert.equal(calls[0].newPassword, 'sample')
   assert.equal(calls[0].currentPassword, 'Local example')
   assert.match(ui.status.textContent, /changed here.*Retry Drive sync/)
+})
+
+test('leaving during a password change says which password to use', async t => {
+  for (const [stage, expected] of [['closed', []], ['typed', [false]], ['saving', [true]]]) {
+    const notes = []
+    const ui = await editor(t, () => new Promise(() => {}), { interrupted: saving => notes.push(saving) })
+    if (stage !== 'closed') ui.change.onclick()
+    const [current, next, repeat] = ui.fields
+    if (stage !== 'closed') next.value = repeat.value = 'Example words saved elsewhere'
+    if (stage === 'saving') {
+      current.value = 'Example current'
+      void ui.send()
+    }
+    ui.controller.abort()
+    assert.deepEqual(notes, expected, stage)
+    assert.ok(ui.empty())
+  }
+})
+
+test('a wrong current password names the field and keeps the new password for a retry', async t => {
+  const calls = []
+  const ui = await editor(t, async options => {
+    calls.push(options)
+    if (calls.length === 1) throw Object.assign(Error('Check your password and try again.'), { code: 'AUTH' })
+    return { synced: false }
+  })
+  ui.change.onclick()
+  const [current, next, repeat] = ui.fields
+  current.value = 'Example mistake'
+  next.value = repeat.value = 'Example words saved elsewhere'
+  await ui.send()
+  assert.match(ui.status.textContent, /isn’t your current password/)
+  assert.ok(!current.value && current.focused && !ui.form.inert)
+  current.value = 'Example current'
+  await ui.send()
+  assert.equal(calls[1].newPassword, 'Example words saved elsewhere')
+  assert.ok(ui.empty() && ui.form.hidden)
 })
 
 test('renewed Drive access keeps a password in progress, and losing it says nothing changed', async t => {

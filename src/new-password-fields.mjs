@@ -1,11 +1,10 @@
 import { generatePassword, NEW_PASSWORD_MIN, newPasswordProblem } from './new-password.mjs'
+import { bindReveal, revealStyle } from './password-reveal.mjs'
 
 const GUIDE = `At least ${NEW_PASSWORD_MIN} characters. A few unrelated words work well.`
 
 // The two fields and the optional suggestion, shared by every form that sets a
 // password. The host places the nodes, owns submission and calls clear().
-// The inputs always stay masked. A visible password is plain page text, because
-// browsers may save the contents of a text input with the session.
 export function newPasswordFields(document, { id, title, repeatId, repeatTitle, submit }) {
   function element(tag, text = '', style = '') {
     const node = document.createElement(tag)
@@ -44,8 +43,7 @@ export function newPasswordFields(document, { id, title, repeatId, repeatTitle, 
   visible.tabIndex = -1
   visible.setAttribute('aria-describedby', guide.id)
   visible.setAttribute('translate', 'no')
-  visible.setAttribute('style', 'font:1.1rem/1.6 ui-monospace,Menlo,Consolas,monospace;color:var(--ink);' +
-    'background:var(--mint);border-radius:12px;padding:10px 12px;white-space:pre-wrap;user-select:all;-webkit-user-select:all')
+  visible.setAttribute('style', revealStyle)
   const suggest = button('Suggest a password', () => {
     next.input.value = suggested = generatePassword()
     show('new')
@@ -58,7 +56,11 @@ export function newPasswordFields(document, { id, title, repeatId, repeatTitle, 
   const copy = button('Copy', async () => {
     const value = next.input.value
     let copied = true
-    try { await navigator.clipboard.writeText(value) } catch { copied = false }
+    try { await navigator.clipboard.writeText(value) } catch {
+      // Some browsers refuse the clipboard API. Leave the text selected either way.
+      document.getSelection?.()?.selectAllChildren(visible)
+      copied = document.execCommand?.('copy') === true
+    }
     if (next.input.value !== value || stage !== 'new') return
     note.textContent = copied ? 'Copied. Now paste it somewhere safe.' : 'Couldn’t copy. Select the password above or write it down.'
   })
@@ -77,6 +79,11 @@ export function newPasswordFields(document, { id, title, repeatId, repeatTitle, 
   }, 'quiet')
   const tools = element('div', '', 'row')
   tools.append(copy, saved, again, suggest, reveal, own)
+  // A long suggestion is hard to copy from paper without seeing it.
+  const entered = element('p')
+  entered.setAttribute('style', revealStyle)
+  const inspect = button('')
+  const typing = bindReveal(repeat.input, entered, inspect, 'what I typed')
   const note = element('p', '', 'hint')
   note.id = id + '-note'
   note.setAttribute('role', 'status')
@@ -104,9 +111,11 @@ export function newPasswordFields(document, { id, title, repeatId, repeatTitle, 
     reveal.textContent = revealed ? 'Hide password' : 'Show password'
     // Saving the suggestion comes first. Enter still reaches check().
     repeat.label.hidden = submit.hidden = fresh
+    typing.render()
+    if (stage !== 'saved') inspect.hidden = true
     const problem = typed && value && newPasswordProblem(value)
     const length = [...value].length
-    guide.textContent = fresh ? 'Save it now in a password manager, or write it down and keep it safe. You’ll enter it once from there to check.' :
+    guide.textContent = fresh ? 'Save it now, including the dashes, in a password manager or on paper you keep safe. You’ll enter it once from there to check.' :
       !typed ? 'Your suggested password is hidden.' : !value ? GUIDE :
       length < NEW_PASSWORD_MIN ? `${length} of ${NEW_PASSWORD_MIN} characters` : problem || 'Good length.'
   }
@@ -128,11 +137,14 @@ export function newPasswordFields(document, { id, title, repeatId, repeatTitle, 
     render()
     compare()
   }
-  repeat.input.oninput = compare
+  repeat.input.oninput = () => {
+    render()
+    compare()
+  }
   render()
 
   return {
-    nodes: [next.label, visible, guide, tools, repeat.label, note, reason],
+    nodes: [next.label, visible, guide, tools, repeat.label, entered, note, inspect, reason],
     password: next.input,
     repeat: repeat.input,
     // Returns what to fix and where, or null if the password can be used.
@@ -144,11 +156,17 @@ export function newPasswordFields(document, { id, title, repeatId, repeatTitle, 
       const message = newPasswordProblem(next.input.value)
       if (message) return { message, input: next.input }
       if (next.input.value === repeat.input.value) return null
+      if (stage === 'saved') {
+        return { message: 'That isn’t the suggested password. Check each letter and dash, or show it again.', input: repeat.input }
+      }
       repeat.input.value = note.textContent = ''
       return { message: 'Passwords do not match. Confirm your password again.', input: repeat.input }
     },
     disable(disabled) {
-      for (const node of [next.input, repeat.input, suggest, reveal, copy, saved, again, own]) node.disabled = disabled
+      revealed = false
+      typing.hide()
+      render()
+      for (const node of [next.input, repeat.input, suggest, reveal, copy, saved, again, own, inspect]) node.disabled = disabled
     },
     clear() {
       next.input.value = suggested = ''

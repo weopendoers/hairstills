@@ -1,5 +1,6 @@
 import {accountSlot,recoverySlot,vaultDatabase} from './accounts.mjs'
 import {mountPassword} from './access.mjs'
+import {bindReveal} from './password-reveal.mjs'
 import {returnGoogle,openSelection as openDriveSelection} from './google.mjs'
 import {createDriveAccess,hasDriveChoice,forgetDriveAccess} from './drive-access.mjs'
 import {bindEntryLinks} from './entry-links.mjs'
@@ -55,7 +56,7 @@ const icons={
 const icon=name=>'<svg aria-hidden="true" class="hm-symbol" viewBox="0 0 24 24"><path d="'+icons[name]+'"/></svg>'
 const dateLabel=date=>new Date(date+'T12:00:00').toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'})
 let profile=previousProfile()
-let account,controller,cleanup,existing=false,toastTimer,loginBusy=false
+let account,controller,cleanup,passwordNote='',existing=false,toastTimer,loginBusy=false
 const checkVisibility=backgroundLock(lock,()=>account&&!account.demo,Date.now,setTimeout,clearTimeout,()=>lockMinutes()*60000)
 const idle=idleLock(()=>{
   lock()
@@ -300,13 +301,10 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
         (device?'<p>Use this device to unlock and open Change password. Verify again when you save.</p>':
         '<p>If you set up Face ID or a passkey on this or another device, unlock with it there and choose Change password in Settings.</p>'+
         '<p>If not, only the password opens this journal. Nobody can reset it, including Google and OpenDoers.</p>')+
-        '<p>Keep this browser’s site data so you can try again if you remember it. An older backup opens with the password it was made with.</p>'+
-        '<button id="backup-help">View backup options</button>')
-      byId('backup-help').onclick=()=>{
-        dialog.close()
-        byId('restore-options').open=true
-        byId('add-backup').focus()
-      }
+        '<p><strong>What you can try</strong></p><ul>'+
+        '<li>Try other passwords you use. There is no limit. Capitals, spaces and dashes count.</li>'+
+        '<li>A backup opens with the password you had when you made it. If you remember that one, open Hair Stills in a different browser or on another device and choose Restore a local backup.</li>'+
+        '<li>To start again with a new journal, use a different browser. This one stays here in case you remember, as long as you keep this browser’s data.</li></ul>')
       if(device){
         const action=document.createElement('button')
         action.className='primary'
@@ -485,8 +483,11 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
   })
   if(byId('repair-drive'))byId('repair-drive').onclick=()=>repair(true)
   if(byId('repair-local'))byId('repair-local').onclick=()=>repair(false)
+  const reveal=byId('auth')&&bindReveal(byId('password'),byId('password-visible'),byId('show-password'))
+  if(reveal)byId('password').addEventListener('input',reveal.render)
   if(byId('auth'))byId('auth').onsubmit=event=>{
     event.preventDefault()
+    reveal.hide()
     attempt(byId('submit-auth'),async()=>{
       byId('problem').hidden=true
       const password=byId('password').value
@@ -681,6 +682,11 @@ function accessPanel(root,ctx){
     idle.start()
   }
   return mountDeviceSettings(root.querySelector('#device-panel'),{...ctx,
+    // The page is about to go. The unlock screen explains which password to use.
+    passwordInterrupted(saving){
+      passwordNote=saving?'Your new password was still being saved. Try it first, then the one before it.':
+        'Your password was not changed. Use the one you had before.'
+    },
     async changePassword(options){
       const result=await ctx.sync.changePassword(options)
       changes?.postMessage('changed')
@@ -709,8 +715,10 @@ function finishLogout(forgotten){
 }
 function lock(){
   if(!account)return
+  passwordNote=''
   closeSession()
   gate()
+  if(passwordNote)byId('unlock-info').textContent=passwordNote+' '+byId('unlock-info').textContent
   // With a keyboard, typing can start at once. On a phone it would pop up over the page.
   if(window.matchMedia?.('(pointer: fine)').matches)byId('password')?.focus()
 }

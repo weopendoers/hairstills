@@ -76,8 +76,14 @@ test('a suggested password is saved, confirmed and opens the journal without bei
   await expect(field(page, 'Confirm password')).toBeFocused();
   await page.screenshot({ path: info.outputPath('confirm.png'), fullPage: true });
   await press(page, 'Create journal');
-  await expect(page.getByRole('alert')).toContainText('do not match');
-  await field(page, 'Confirm password').pressSequentially(value);
+  await expect(page.getByRole('alert')).toContainText('each letter and dash');
+  await field(page, 'Confirm password').pressSequentially(value.slice(0, -1) + 'x');
+  await press(page, 'Show what I typed');
+  await page.screenshot({ path: info.outputPath('check.png'), fullPage: true });
+  // Playwright puts the caret at the start when it focuses a field.
+  await field(page, 'Confirm password').press('End');
+  await field(page, 'Confirm password').press('Backspace');
+  await field(page, 'Confirm password').pressSequentially(value.slice(-1));
   await press(page, 'Create journal');
   await expect(page).toHaveTitle('Hair Stills · Overview');
 
@@ -114,7 +120,7 @@ test('a suggested password is saved, confirmed and opens the journal without bei
 
 test('changing a password follows the same steps', async ({ page }, info) => {
   await createJournal(page);
-  await openChange(page, password);
+  await openChange(page, 'not the password');
   await field(page, 'New journal password').fill('sample');
   await field(page, 'Confirm new password').fill('sample');
   await press(page, 'Save new password');
@@ -126,13 +132,39 @@ test('changing a password follows the same steps', async ({ page }, info) => {
   await press(page, 'I’ve saved it');
   await field(page, 'Confirm new password').pressSequentially(value);
   await press(page, 'Save new password');
+  await expect(page.getByText(/isn’t your current password/)).toBeVisible();
+  await expect(field(page, 'Current journal password')).toBeFocused();
+  await field(page, 'Current journal password').pressSequentially(password);
+  await press(page, 'Save new password');
   await expect(page.getByText(/Password updated in this browser/)).toBeVisible();
   await page.getByRole('button', { name: 'Close settings' }).click();
   await lock(page);
   await unlock(page, password);
   await expect(page.locator('#problem')).toBeVisible();
+  await press(page, 'Forgot password?');
+  await expect(page.locator('#message')).toContainText('There is no limit');
+  await page.screenshot({ path: info.outputPath('forgot.png') });
+  await page.keyboard.press('Escape');
   await unlock(page, value);
   await expect(page).toHaveTitle('Hair Stills · Overview');
+});
+
+test('a lock during a password change explains that the earlier password still works', async ({ page }, info) => {
+  await page.clock.install();
+  await createJournal(page);
+  await openChange(page, password);
+  await press(page, 'Suggest a password');
+  await page.clock.runFor(6 * 60_000);
+  await expect(page.locator('#unlock-info')).toContainText('Your password was not changed. Use the one you had before.');
+  await field(page, 'Password').pressSequentially(password);
+  await press(page, 'Show password');
+  await expect(page.locator('#password-visible')).toHaveText(password);
+  await page.screenshot({ path: info.outputPath('locked.png'), fullPage: true });
+  await fits(page);
+  await page.getByRole('button', { name: 'Unlock' }).click();
+  await expect(page).toHaveTitle('Hair Stills · Overview');
+  await lock(page);
+  await expect(page.locator('#unlock-info')).not.toContainText('not changed');
 });
 
 test('a backup and journal with an earlier 6-character password still open and can move to a longer one', async ({ page }, info) => {
