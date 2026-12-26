@@ -551,7 +551,6 @@ test('sync state separates connection, enabled sync and remote confirmation', as
   info = { enabled: true, result: { kind: 'synced', draft: true } }
   for (const refresh of listeners) refresh()
   assert.match(plain(storage), /Local draft/)
-  assert.match(plain(root), /photos are ordinary pictures in your Google Drive/)
   info = { enabled: false, paused: true, result: { kind: 'off' } }
   for (const refresh of listeners) refresh()
   assert.match(plain(storage), /Paused/)
@@ -663,6 +662,7 @@ test('who can see your data follows the actual Drive state', t => {
   info = { enabled: true, readable: true, result: { kind: 'synced' } }
   listener()
   assert.equal(byId('privacy-drive').hidden, true)
+  assert.match(plain(root), /photos are ordinary pictures in your Google Drive/)
   info = { enabled: false, paused: true, result: { kind: 'off' } }
   listener()
   assert.equal(byId('privacy-drive').hidden, false)
