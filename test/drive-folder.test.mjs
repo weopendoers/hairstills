@@ -189,3 +189,25 @@ for (const name of ['OpenDoers', 'HairStills', 'Journals']) {
     third.vault.close();
   });
 }
+
+for (const name of ['OpenDoers', 'HairStills', 'Journals']) {
+  test('restoring the old ' + name + ' by hand after a new copy loses nothing', async t => {
+    const { cloud, first, second } = await pair(t);
+    const old = folder(cloud, name);
+    old.trashed = true;
+    const engine = createJournalSync({ ...first, drive: { connection: owner }, connect: cloud.api });
+    t.after(() => engine.close());
+    await engine.run();
+    await engine.newCopy();
+    engine.close();
+    await add(first, '03', 'after the new copy');
+    await settle(first);
+    old.trashed = false;
+    await settle(second);
+    await settle(first, second);
+    for (const item of [first, second]) assert.deepEqual(notes(item), ['after the new copy', 'one', 'two']);
+    const third = await join(cloud, first.vault.journalId);
+    assert.deepEqual(notes(third), ['after the new copy', 'one', 'two']);
+    third.vault.close();
+  });
+}
