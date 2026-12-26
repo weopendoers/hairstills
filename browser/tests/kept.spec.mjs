@@ -21,6 +21,27 @@ async function checkIn(page, date, { hue = 30, hair, length, area } = {}) {
   await expect(page).toHaveTitle('Hair Stills · Journal');
 }
 
+// One finding could not be assessed, so the report offers a retake and optional questions.
+async function mockReview(page) {
+  await page.route('https://api.openai.com/**', route => {
+    const reply = reviewReply(route.request().postDataJSON());
+    const [content] = reply.output[0].content;
+    const { findings } = JSON.parse(content.text);
+    Object.assign(findings[0], { outcome: 'cannot_assess', comparability: 'unusable', uncertainty: 'high', issues: ['framing'] });
+    content.text = JSON.stringify({ findings });
+    return route.fulfill({ json: reply, headers: { 'Access-Control-Allow-Origin': '*' } });
+  });
+}
+
+async function review(page) {
+  await visit(page, 'Overview');
+  await page.locator('#review').click();
+  await page.getByRole('button', { name: 'Prepare photo preview' }).click();
+  await page.getByLabel(/project key/i).fill('sk-test-0123456789abcdefghijklmnop');
+  await page.getByRole('button', { name: 'Send for analysis' }).click();
+  await expect(page.getByRole('heading', { name: 'AI review report' })).toBeVisible();
+}
+
 async function unlock(page) {
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Unlock' }).click();
@@ -91,9 +112,7 @@ test('an AI review keeps its place, its own model and its unsaved report', async
   await createJournal(page);
   await checkIn(page, '2026-01-08', { hair: 'dry' });
   await checkIn(page, '2026-07-08', { hue: 200, hair: 'dry' });
-  await page.route('https://api.openai.com/**', route => route.fulfill({
-    json: reviewReply(route.request().postDataJSON()), headers: { 'Access-Control-Allow-Origin': '*' },
-  }));
+  await mockReview(page);
   await visit(page, 'Overview');
   await page.locator('#review').click();
   await page.getByRole('button', { name: 'Prepare photo preview' }).click();
@@ -112,23 +131,19 @@ test('an AI review keeps its place, its own model and its unsaved report', async
   await page.getByRole('button', { name: 'Send for analysis' }).click();
   await expect(page.getByRole('heading', { name: 'AI review report' })).toBeVisible();
   const reminder = page.getByText('Save this report first if you want to keep the findings.');
-  const retake = page.getByText('Questions before a retake').first();
-  if (await retake.count()) {
-    await retake.click();
-    await expect(reminder.first()).toBeVisible();
-  }
+  await page.getByText('Questions before a retake').click();
+  await expect(reminder).toBeVisible();
 
   await visit(page, 'Overview');
   await expect(page.getByText(/^Your AI report is not saved yet/)).toBeVisible();
   await page.screenshot({ path: info.outputPath('unsaved.png'), fullPage: true });
-  await navigation(page).getByRole('button', { name: 'Lock journal' }).click();
-  await expect(form(page).getByRole('heading', { name: 'Your AI report is not saved' })).toBeVisible();
-  await page.screenshot({ path: info.outputPath('lock.png') });
-  await form(page).getByRole('button', { name: 'Open report' }).click();
+  await page.getByRole('button', { name: 'Open report' }).click();
   await expect(page.getByRole('heading', { name: 'AI review report' })).toBeVisible();
   await page.getByRole('button', { name: 'Save report' }).click();
   await expect(page.getByText('Saved to Trends.')).toBeVisible();
-  await expect(reminder.filter({ visible: true })).toHaveCount(0);
+  await page.getByText('Questions before a retake').click();
+  await expect(page.getByRole('button', { name: /new check-in|^Retake/ })).toBeVisible();
+  await expect(reminder).toBeHidden();
 
   // The next review starts with the default again, and the saved report no longer asks.
   await visit(page, 'Overview');
@@ -197,19 +212,6 @@ test('photos, buttons and names line up when one side has more to say', async ({
   const photos = await page.locator('.overview-photos img').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect()).map(({ top, height }) => [Math.round(top), Math.round(height)]));
   expect(photos[0]).toEqual(photos[1]);
 
-  await visit(page, 'Compare');
-  await page.locator('#compare-layout, select').filter({ has: page.locator('option[value=split]') }).selectOption('split');
-  const captions = page.locator('figcaption.compare-pair > .compare-caption');
-  await expect(captions).toHaveCount(2);
-  await captions.evaluateAll(nodes => nodes.forEach((node, index) => {
-    if (!index) node.append(Object.assign(document.createElement('span'), { textContent: 'Earlier photo version from this check-in' }));
-    node.append(Object.assign(document.createElement('button'), { textContent: 'Smaller copy · Get full photo' }));
-  }));
-  await captions.first().scrollIntoViewIfNeeded();
-  await page.screenshot({ path: info.outputPath('split.png') });
-  const bottoms = await captions.locator('button').evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().bottom)));
-  expect(bottoms[0]).toBe(bottoms[1]);
-
   await navigation(page).getByRole('button', { name: 'Settings' }).click();
   await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Provider & model' }).click();
   const model = page.getByRole('combobox', { name: /^Model/ });
@@ -224,4 +226,83 @@ test('photos, buttons and names line up when one side has more to say', async ({
       Math.max(...[...node.options].map(option => draw.measureText(option.text).width));
   });
   expect(room).toBeGreaterThanOrEqual(0);
+});
+
+test('the buttons for full photos share a line in the split view', async ({ page }, info) => {
+  await page.goto('./');
+  const files = [await syntheticPhoto(page, { width: 450, height: 600 }), await syntheticPhoto(page, { hue: 120, width: 450, height: 600 })];
+  // A journal whose full photos are in Drive, written by the app's own code.
+  await page.evaluate(async ({ photos, password }) => {
+    const [{ create }, { emptyJournal, uid }] = await Promise.all([import('/vault.mjs'), import('/shared.mjs')]);
+    const journal = emptyJournal();
+    journal.sessions = photos.map((base64, index) => ({
+      id: uid(), created: index + 1, date: `2026-0${index + 1}-05`, notes: '', condition: index ? 'unknown' : 'dry',
+      photos: { front: { id: uid(), blob: new Blob([Uint8Array.from(atob(base64), char => char.charCodeAt(0))], { type: 'image/jpeg' }),
+        remote: { fileId: 'fictional-' + index, sha256: String(index).repeat(64), sourceId: uid(), preview: true } } },
+    }));
+    (await create(password, journal)).close();
+  }, { photos: files.map(file => file.buffer.toString('base64')), password });
+  await page.reload();
+  await unlock(page);
+  await visit(page, 'Compare');
+  await page.getByLabel('View mode').selectOption('split');
+  const buttons = page.locator('figcaption.compare-pair').getByRole('button', { name: /Get full photo/ });
+  await expect(buttons).toHaveCount(2);
+  await buttons.first().scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('split.png') });
+  const [left, right] = await buttons.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect()).map(({ top, bottom }) => [Math.round(top), Math.round(bottom)]));
+  expect(left).toEqual(right);
+});
+
+test('a paid report returns after the automatic lock, until it is saved or discarded', async ({ page }, info) => {
+  await page.clock.install();
+  await createJournal(page);
+  await checkIn(page, '2026-01-08', { hair: 'dry' });
+  await checkIn(page, '2026-07-08', { hue: 200, hair: 'dry' });
+  await mockReview(page);
+  await review(page);
+  await expect(page.getByText('Not saved yet. Kept encrypted on this device until you save or discard it.')).toBeVisible();
+  const finding = await page.locator('.ai-summary').innerText();
+  await page.screenshot({ path: info.outputPath('report.png') });
+  await page.clock.runFor(121_000);
+  await expect(page.getByRole('heading', { name: 'Unlock your journal' })).toBeVisible();
+  await unlock(page);
+  await expect(page.getByText(/^Your AI report is not saved yet/)).toBeVisible();
+  await page.screenshot({ path: info.outputPath('offered.png') });
+  await page.getByRole('button', { name: 'Open report' }).click();
+  await expect(page.locator('.ai-summary')).toHaveText(finding);
+  await expect(page.locator('.ai-frame img')).toHaveCount(2);
+  expect(await page.locator('.ai-frame img').evaluateAll(async nodes => {
+    await Promise.all(nodes.map(node => node.decode()));
+    return nodes.every(node => node.naturalWidth > 0);
+  })).toBe(true);
+  await page.screenshot({ path: info.outputPath('returned.png') });
+  await page.getByRole('button', { name: 'Save report' }).click();
+  await expect(page.getByText('Saved to Trends.')).toBeVisible();
+  await navigation(page).getByRole('button', { name: 'Lock journal' }).click();
+  await unlock(page);
+  await expect(page).toHaveTitle('Hair Stills · Overview');
+  await visit(page, 'Trends');
+  await expect(page.getByText('Saved AI reviews (1)')).toBeVisible();
+
+  // A second one is discarded, after a question.
+  await review(page);
+  await visit(page, 'Overview');
+  // With a fake clock a refresh counts as a new visit.
+  await page.reload();
+  await unlock(page);
+  await expect(page.getByText(/^Your AI report is not saved yet/)).toBeVisible();
+  await page.getByRole('button', { name: 'Open report' }).click();
+  let answer = false;
+  page.on('dialog', dialog => answer ? dialog.accept() : dialog.dismiss());
+  await page.getByRole('button', { name: 'Discard report' }).click();
+  await expect(page.getByRole('heading', { name: 'AI review report' })).toBeVisible();
+  answer = true;
+  await page.getByRole('button', { name: 'Discard report' }).click();
+  await expect(page.getByRole('heading', { name: 'AI review', exact: true })).toBeVisible();
+  await navigation(page).getByRole('button', { name: 'Lock journal' }).click();
+  await unlock(page);
+  await expect(page.locator('#review')).toBeVisible();
+  await page.waitForTimeout(300);
+  await expect(page.locator('#unsaved-report')).toBeHidden();
 });

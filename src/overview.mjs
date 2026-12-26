@@ -1,3 +1,4 @@
+import { loadReports } from './ai-kept.mjs'
 import { copyLabel, copyNote } from './photo-copies.mjs'
 import {AREAS, angleNames, checkInPair, esc, newestFirst, today, VIEWS} from './shared.mjs'
 import {selectionSource, openSelection} from './compare-selection.mjs'
@@ -94,7 +95,7 @@ export function mountOverview(root, ctx, icon) {
       </div><p class="hint">${index===0?'Latest check-in':'Earlier check-in'} · ${Object.keys(current.photos).length} ${Object.keys(current.photos).length===1?'photo':'photos'}</p></div>
       <button class="primary ${journal.draft?'':'overview-new'}" id="new">${icon('plus')}${journal.draft?'Resume draft':'New check-in'}</button>
     </header>
-    <section class="hm-overview" id="unsaved-report" hidden><span>Your AI report is not saved yet. Locking or reloading removes it.</span><button class="primary">Open report</button></section>
+    <section class="hm-overview" id="unsaved-report" hidden><span>Your AI report is not saved yet. Open it to save or discard it.</span><button class="primary">Open report</button></section>
     <section class="overview-hero">
       <div class="stack overview-info">
         <h2>${title}</h2>
@@ -116,9 +117,11 @@ export function mountOverview(root, ctx, icon) {
         <button class="quiet" id="all-trends">View Trends ›</button>
       </section>
     </div>`
-  const report = ctx.aiSession?.readAI?.()?.unsaved.at(-1)
-  find('#unsaved-report').hidden = !report
-  find('#unsaved-report button').onclick = () => ctx.go('ai', { report })
+  const latest = () => ctx.aiSession?.readAI?.()?.unsaved.at(-1)
+  const offer = () => { if (!ctx.signal?.aborted) find('#unsaved-report').hidden = !latest() }
+  offer()
+  find('#unsaved-report button').onclick = () => ctx.go('ai', { report: latest() })
+  void loadReports(ctx).then(offer)
   const select = find('.day-switch select')
   function step(i) {
     // Keep the angle while stepping through dates, unless that date lacks it.

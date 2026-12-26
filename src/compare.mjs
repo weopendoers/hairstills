@@ -1,9 +1,10 @@
 import { copyLabel, hasFullInDrive } from './photo-copies.mjs';
+import { samePhotos, samePhotoTexts } from './same-photo.mjs';
 import { previewComparison } from './compare-export.mjs';
 import { alignmentsFor, alignPhoto, showAlignment } from './compare-adjust.mjs';
 import { photoZoom } from './compare-zoom.mjs';
 import { startOfRange } from './insights-data.mjs';
-import { chronologicalSessions, conditions, openSelection, selectionSource, sessionLabels } from './compare-selection.mjs';
+import { chronologicalSessions, conditions, currentEvidence, openSelection, selectionSource, sessionLabels } from './compare-selection.mjs';
 import { comparison, VIEWS } from './shared.mjs';
 
 const dateFormat = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' });
@@ -145,6 +146,7 @@ export function mountCompare(root, ctx) {
     options = last.options;
   }
   const originals = ctx.get();
+  options = currentEvidence(originals, options);
   const journal = evidenceJournal(originals, options);
   const evidence = !!options.photoIds;
   const alignmentFor = alignmentsFor(ctx.vault?.journalId);
@@ -321,6 +323,9 @@ export function mountCompare(root, ctx) {
   const splitHelp = el('p', 'hint compare-split-help');
   splitHelp.id = 'compare-split-help';
   const wetness = el('p', 'compare-wetness', 'Hair conditions differ. Damp or wet hair can clump together and make more scalp visible.');
+  const sameNote = el('p', 'compare-wetness');
+  let noted;
+  sameNote.hidden = true;
   const zoom = photoZoom(photos, {
     frameOf(target) {
       const frame = target.closest('.compare-split-stage') ?? target.closest('.compare-viewport');
@@ -331,7 +336,7 @@ export function mountCompare(root, ctx) {
     initial: options.zoom,
     signal,
   });
-  viewer.append(againstControl, playback, splitControl, splitHelp, wetness, zoom.bar, photos);
+  viewer.append(againstControl, playback, splitControl, splitHelp, wetness, sameNote, zoom.bar, photos);
   viewer.addEventListener('keydown', event => {
     // Sliders, menus and disclosure buttons keep their own keys.
     if (!['INPUT', 'SELECT', 'SUMMARY'].includes(event.target.tagName)) zoom.key(event);
@@ -625,14 +630,24 @@ export function mountCompare(root, ctx) {
     zoom.bar.hidden = !photoCount;
     playback.hidden = mode !== 'timeline';
     // Only two of the selected dates are on screen in the split view.
-    wetness.hidden = !(hasSplit ? comparisonPlan(
-      sessions.filter(session => session === baseline || session.id === splitSessionId), views, baseline.id,
-    ).mixedWetness : mixedWetness);
+    const onScreen = hasSplit ? sessions.filter(session => session === baseline || session.id === splitSessionId) : sessions;
+    wetness.hidden = !(hasSplit ? comparisonPlan(onScreen, views, baseline.id).mixedWetness : mixedWetness);
+    void noteSamePhotos(onScreen, views);
     if (reviewButton) reviewButton.disabled = !photoCount;
     exportButton.disabled = ai.disabled = chat.disabled = photoCount === 0 || savingBaseline;
     const total = photoCount === 1 ? '1 photo' : photoCount + ' photos';
     scope.textContent = `${total} across all selected dates and angles, including any off screen.`;
     renderPhotos(sessions, angles, baseline);
+  }
+
+  async function noteSamePhotos(sessions, views) {
+    const ticket = noted = Symbol();
+    const texts = samePhotoTexts(await samePhotos(sessions.flatMap(session => views.map(view => ({
+      photo: session.photos[view], view, name: angleLabel(view), title: dateLabels.get(session.id),
+    })))));
+    if (signal.aborted || ticket !== noted) return;
+    sameNote.hidden = !texts.length;
+    sameNote.textContent = texts.join(' ') + ' Choose another date to see a change.';
   }
 
   function renderPhotos(sessions, angles, baseline) {
@@ -747,14 +762,14 @@ export function mountCompare(root, ctx) {
     const { sessions, views } = selection();
     const plan = comparisonPlan(sessions, views, savedBaseline);
     if (!plan.photoCount || savingBaseline) return;
-    const opening = ctx.get();
     const baselineAtOpen = savedBaseline;
     function isCurrent() {
-      if (ctx.get() !== opening || savedBaseline !== baselineAtOpen ||
-          (!evidence && opening.prefs.baseline !== baselineAtOpen) ||
+      const current = ctx.get();
+      if (savedBaseline !== baselineAtOpen ||
+          (!evidence && current.prefs.baseline !== baselineAtOpen) ||
           sessions.length !== selectedIds.size || !sessions.every(session => selectedIds.has(session.id)) ||
           selection().views.join('/') !== views.join('/')) return false;
-      return source.matches(evidenceJournal(opening, options), sessions, views, opening);
+      return source.matches(evidenceJournal(current, currentEvidence(current, options)), sessions, views, current);
     }
     if (!isCurrent()) {
       ctx.notify('The photos or labels changed. Refresh Compare before exporting.');

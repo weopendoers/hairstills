@@ -4,6 +4,9 @@ import { bindSelection, reviewNames } from './ai-selection.mjs'
 import { EFFORTS, MODELS, OPENAI_ENDPOINT, hasKeys, invalidReply, structuredOutput, postOpenAI, ProviderError, ReplyError, usageSummary } from './ai-provider.mjs'
 import { MAX_JPEG_CHARS, PHOTO_URL, photoCaption, photoReview, sessionTitles } from './ai-photos.mjs'
 import { button, checkbox, element, panel, selectField } from './ai-ui.mjs'
+import { reviewWarnings } from './ai-better.mjs'
+import { listText, samePhotos, samePhotoTexts } from './same-photo.mjs'
+import { dropReport, keepReport, loadReports } from './ai-kept.mjs'
 import { isCurrent, reviewControls, sessionFor, trackRequest } from './ai-settings.mjs'
 export { OPENAI_ENDPOINT } from './ai-provider.mjs'
 export { redactionGeometry } from './ai-photos.mjs'
@@ -412,6 +415,7 @@ export function mountAI(root, ctx) {
   delete options.resume
   const framing = resume?.framing ?? new Map()
   const recordedHere = new Set()
+  const folds = new Map()
   const session = sessionFor(ctx)
   let { model, effort } = session
   let stage
@@ -428,7 +432,16 @@ export function mountAI(root, ctx) {
     if (focus) h1.focus()
   }
 
+  function localUrl(blob, signal) {
+    if (!blob) return ''
+    const url = URL.createObjectURL(blob)
+    signal.addEventListener('abort', () => URL.revokeObjectURL(url), { once: true })
+    return url
+  }
+
+  let shown
   function clearStage() {
+    shown?.abort()
     stage?.controller.abort()
     stage?.attempt?.abort()
     stage?.copies.clear()
@@ -539,25 +552,60 @@ export function mountAI(root, ctx) {
     return details
   }
 
-  function retakeGuide(plan, check, metrics, issues, warnBeforeLeaving = false) {
-    const pair = check.evidence.map(ref => plan.photos.find(photo => photo.ref === ref))
-    const target = (issues.includes('condition') && pair.find(photo => photo.condition !== 'dry')) || pair.at(-1)
-    const peer = pair.find(photo => photo !== target)
-    const current = target.date === today()
+  // One list of questions and one button for each photo to take, however many
+  // findings need it.
+  function retakeGuide(plan, entries, warnBeforeLeaving = false) {
     const details = element('details', '', 'ai-details')
     const guidance = element('ul', '', 'ai-list')
-    for (const issue of issues) guidance.append(element('li', checksBeforeRetake[issue]))
-    const retake = button(current ? 'Retake ' + check.viewName : 'Capture ' + check.viewName + ' in a new check-in',
-      () => ctx.go('capture', retakeOptions(plan, {
-        ...target, view: check.view, metrics, peerId: peer?.sessionId,
-      })))
+    for (const issue of new Set(entries.flatMap(entry => entry.issues))) guidance.append(element('li', checksBeforeRetake[issue]))
+    const targets = new Map()
+    for (const { check, metrics, issues } of entries) {
+      const pair = check.evidence.map(ref => plan.photos.find(photo => photo.ref === ref))
+      const target = (issues.includes('condition') && pair.find(photo => photo.condition !== 'dry')) || pair.at(-1)
+      const current = target.date === today()
+      const key = JSON.stringify([check.view, current && target.sessionId])
+      if (!targets.has(key)) targets.set(key, { target, current, view: check.view, viewName: check.viewName,
+        peer: pair.find(photo => photo !== target), metrics: new Set() })
+      for (const id of metrics) targets.get(key).metrics.add(id)
+    }
+    const actions = element('div', '', 'row')
+    const buttons = [...targets.values()].map(({ target, current, view, viewName, peer, metrics }) =>
+      button(current ? 'Retake ' + viewName : 'Capture ' + viewName + ' in a new check-in',
+        () => ctx.go('capture', retakeOptions(plan, { ...target, view, metrics: [...metrics], peerId: peer?.sessionId }))))
+    actions.append(...buttons)
+    const notes = [...targets.values()].filter(({ current }) => current)
+      .map(({ target, viewName }) => 'This retakes ' + target.title + ' · ' + viewName + '.')
+    if (notes.length < targets.size) notes.push('Earlier photos stay in your journal. A new photo has its own date.')
     // Only while the findings could still be lost.
     const reminder = element('p', 'Save this report first if you want to keep the findings.', 'hint')
     reminder.hidden = !warnBeforeLeaving
-    details.append(element('summary', 'Questions before a retake'), guidance,
-      element('p', (current ? 'This retakes ' + target.title + ' · ' + check.viewName + '.'
-        : 'The photo from ' + target.title + ' stays in your journal. A new photo has its own date.'), 'hint'), reminder, retake)
-    return { details, retake, reminder }
+    details.append(element('summary', 'Questions before a retake'), guidance, element('p', notes.join(' '), 'hint'), reminder, actions)
+    return { details, buttons, reminder }
+  }
+
+  // A part of the setup that says what is chosen, so it can stay closed.
+  function fold(title, open) {
+    const node = element('details', '', 'panel ai-panel ai-fold')
+    node.open = folds.get(title) ?? open
+    node.addEventListener('toggle', () => folds.set(title, node.open))
+    const chosen = element('span', '', 'hint')
+    const summary = element('summary')
+    summary.append(element('h2', title), chosen)
+    node.append(summary)
+    return { node, chosen, summary }
+  }
+
+  // Apply the better choice that a warning offers.
+  function choose({ views, out, use }) {
+    for (const view of views ?? []) selectedViews.delete(view)
+    if (out) selectedSessions.delete(out)
+    if (use) selectedSessions.add(use)
+    if (out && baselineId === out) baselineId = use
+    const top = globalThis.scrollY
+    selectAnalysis(false)
+    globalThis.scrollTo?.({ top, behavior: 'instant' })
+    page.querySelector?.('.ai-fold > summary')?.focus({ preventScroll: true })
+    ctx.notify?.('Selection changed.')
   }
 
   function selectAnalysis(focus = true) {
@@ -582,11 +630,10 @@ export function mountAI(root, ctx) {
 
     for (const result of session.unsaved) {
       const kept = panel('You have a report that is not saved', result.plan.photos.length +
-        (result.plan.photos.length === 1 ? ' photo' : ' photos') + ' · Locking the journal removes it.')
+        (result.plan.photos.length === 1 ? ' photo' : ' photos') + ' · ' + keptText(result))
       const actions = element('div', '', 'row')
       actions.append(button('Open report', () => showResult(result), 'primary'), button('Discard report', () => {
-        dropUnsaved(result)
-        kept.remove()
+        if (discardReport(result)) kept.remove()
       }))
       kept.append(actions)
       page.append(kept)
@@ -599,11 +646,15 @@ export function mountAI(root, ctx) {
       page.append(needs)
     }
 
-    const datesPanel = panel('Check-ins', 'One for a baseline, two or more to compare.')
+    // Photos chosen on another page need no second choice here.
+    const prepared = !!options.sessionIds
+    const datesFold = fold('Check-ins', !prepared)
+    datesFold.node.append(element('p', 'One for a baseline, two or more to compare.', 'hint'))
     const dateChoices = element('div', '', 'ai-choices ai-sessions')
-    const anglesPanel = panel('Angles', 'Compare matching angles across dates.')
-    const angleChoices = element('div', '', 'ai-choices')
-    const metricPanel = panel('Observations', 'Pick topics or select all that match your angles.')
+    const anglesFold = fold('Angles', !prepared)
+    const angleChoices = element('div', '', 'ai-choices ai-angles')
+    const metricFold = fold('Observations', false)
+    const warnings = element('div')
     const metricChoices = element('div', '', 'ai-groups')
     const scope = element('p', '', 'hint')
     scope.setAttribute('role', 'status')
@@ -635,7 +686,8 @@ export function mountAI(root, ctx) {
     const titles = sessionTitles(saved.sessions)
     const baselineSlot = element('div', '', 'ai-settings')
     const metricInputs = new Map()
-    const names = new Map()
+    const groupRows = []
+    const unavailable = element('details', '', 'ai-details')
     let coverageDetails, displayedPlan
     const selection = () => ({
       sessionIds: [...selectedSessions], views: [...selectedViews], metrics: [...selectedMetrics], baselineId,
@@ -657,19 +709,65 @@ export function mountAI(root, ctx) {
         : ''
       const blocked = !!plan?.checks.length && plan.checks.every(check => comparisonBlocker(plan, check))
       send.hidden = !plan?.checks.length || blocked
+      send.className = 'primary'
       next.className = direct || blocked ? '' : 'primary'
       if (blocked) status.textContent = 'These photos cannot be compared yet, so nothing can be sent. Check the hair conditions above, or choose other dates.'
       conditions.replaceChildren(...conditionNotes(plan))
+      void refreshWarnings(plan)
       const coverageOpen = coverageDetails?.open ?? false
       coverageDetails = coveragePanel(plan)
       coverageDetails.open = coverageOpen
       coverage.replaceChildren(coverageDetails)
       gaps.replaceChildren(...(plan?.gaps.length ? [gapPanel(plan)] : []))
-      for (const [id, input] of metricInputs) {
-        const compatible = [...selectedViews].some(view => metricApplies(METRIC_BY_ID[id], view))
-        input.disabled = !compatible && !input.checked
-        names.get(id).textContent = METRIC_BY_ID[id].name + (compatible ? '' : ' · Different angle needed')
+      const picked = [...selectedSessions].filter(id => titles.has(id))
+      datesFold.chosen.textContent = picked.length > 2 ? picked.length + ' check-ins'
+        : sessions.filter(({ id }) => selectedSessions.has(id)).toReversed().map(({ id }) => titles.get(id)).join(' and ') || 'None chosen'
+      const angles = [...selectedViews].map(view => viewNames[view])
+      anglesFold.chosen.textContent = angles.length > 3 ? angles.length + ' angles' : angles.join(', ') || 'None chosen'
+      refreshTopics()
+    }
+
+    // Topics these angles cannot show share one line instead of a disabled box each.
+    function refreshTopics() {
+      const usable = metric => [...selectedViews].some(view => metricApplies(metric, view))
+      const other = []
+      let chosen = 0, all = 0
+      for (const { details, caption, metrics } of groupRows) {
+        const matching = metrics.filter(usable)
+        const count = matching.filter(({ id }) => selectedMetrics.has(id)).length
+        for (const metric of metrics) metricInputs.get(metric.id).label.hidden = !usable(metric)
+        details.hidden = !matching.length
+        caption.textContent = metrics[0].group + ' · ' + count + ' of ' + matching.length
+        other.push(...metrics.filter(metric => !usable(metric)))
+        chosen += count
+        all += matching.length
       }
+      metricFold.chosen.textContent = all ? chosen + ' of ' + all : 'Choose an angle first'
+      unavailable.hidden = !other.length
+      const list = element('ul', '', 'ai-list')
+      for (const metric of other) list.append(element('li', metric.name + ' · ' + metric.views.map(view => VIEWS[view]).join(', ')))
+      unavailable.replaceChildren(element('summary', other.length + (other.length === 1 ? ' topic needs' : ' topics need') + ' another angle'), list)
+    }
+
+    let warningTicket
+    async function refreshWarnings(plan) {
+      const ticket = warningTicket = Symbol()
+      warnings.replaceChildren()
+      // A direct send waits for this, so nobody pays before reading it.
+      send.disabled = plan?.mode === 'comparison'
+      const { texts, offer } = await reviewWarnings(saved, plan, viewNames, titles).catch(() => ({ texts: [] }))
+      if (!active || ticket !== warningTicket) return
+      send.disabled = false
+      if (!texts.length && !offer) return
+      next.className = send.className = ''
+      const note = texts.length ? panel('Before you review') : conditions.firstElementChild
+      for (const text of texts) note.append(element('p', text))
+      if (offer) {
+        const label = offer.views ? 'Leave out ' + listText(offer.views.map(view => viewNames[view]))
+          : offer.use ? 'Use ' + titles.get(offer.use) + ' instead of ' + titles.get(offer.out) : 'Leave out ' + titles.get(offer.out)
+        note.append(button(label, () => choose(offer), 'primary'))
+      }
+      if (texts.length) warnings.replaceChildren(note)
     }
 
     function refreshAngles() {
@@ -714,26 +812,26 @@ export function mountAI(root, ctx) {
     }
     for (const group of new Set(PHOTO_METRICS.map(metric => metric.group))) {
       const details = element('details', '', 'ai-details')
+      const caption = element('summary')
       const choices = element('div', '', 'ai-choices')
       const metrics = PHOTO_METRICS.filter(metric => metric.group === group)
-      details.open = metrics.some(metric => selectedMetrics.has(metric.id))
       for (const { id, name } of metrics) {
         const choice = checkbox(name, selectedMetrics.has(id), checked => {
           if (checked) selectedMetrics.add(id)
           else selectedMetrics.delete(id)
           refreshSummary()
         })
-        metricInputs.set(id, choice.input)
-        names.set(id, choice.caption)
+        metricInputs.set(id, choice)
         choices.append(choice.label)
       }
-      details.append(element('summary', group), choices)
+      details.append(caption, choices)
+      groupRows.push({ details, caption, metrics })
       metricChoices.append(details)
     }
 
-    datesPanel.append(dateChoices, baselineSlot)
-    anglesPanel.append(angleChoices)
-    metricPanel.append(button('Select all matching observations', () => {
+    datesFold.node.append(dateChoices, baselineSlot)
+    anglesFold.node.append(angleChoices)
+    metricFold.node.append(button('Select all matching observations', () => {
       const matching = PHOTO_METRICS.filter(metric => [...selectedViews].some(view => metricApplies(metric, view)))
       const metrics = [...new Set([...selectedMetrics, ...matching.map(metric => metric.id)])]
       try {
@@ -744,14 +842,14 @@ export function mountAI(root, ctx) {
       }
       for (const id of metrics) {
         selectedMetrics.add(id)
-        metricInputs.get(id).checked = true
+        metricInputs.get(id).input.checked = true
       }
       refreshSummary()
-    }), metricChoices)
+    }), metricChoices, unavailable)
     refreshAngles()
     const actions = element('div', '', 'row ai-actions')
     actions.append(next)
-    page.append(datesPanel, conditions, anglesPanel, metricPanel, scope)
+    page.append(warnings, conditions, datesFold.node, anglesFold.node, metricFold.node, scope)
     if (direct) {
       actions.append(send)
       page.append(element('p', 'OpenAI · ' + MODELS[model][0] + ' · Charges may apply. Preview to crop or cover photos before sending. New photos use the full frame.', 'hint'))
@@ -781,7 +879,12 @@ export function mountAI(root, ctx) {
       ? 'Your reviewed crops and covers carry over for these photos. Check the JPEGs again before sending.'
       : 'These JPEG copies reflect your edits. Your saved photos stay intact.')
     const grid = element('div', '', 'ai-grid')
-    photosPanel.append(grid)
+    const repeated = element('p', '', 'ai-repeated')
+    photosPanel.append(repeated, grid)
+    // Said again at the paid step, for a review opened without the first page.
+    void samePhotos(plan.photos.map(({ blob, view, viewName, title }) => ({ photo: { id: '', blob }, view, name: viewName, title }))).then(groups => {
+      if (current() && groups.length) repeated.textContent = samePhotoTexts(groups).join(' ') + ' A review finds no change there.'
+    })
     const anchor = plan.dates.find(date => date.id === plan.baselineId)
     const contextPanel = panel('Selected context', plan.mode === 'baseline'
       ? 'A baseline describes visible appearance in one check-in.'
@@ -823,12 +926,14 @@ export function mountAI(root, ctx) {
       limitations.append(element('summary', 'Hair conditions differ for ' + differentPairs.size +
         (differentPairs.size === 1 ? ' pair' : ' pairs')),
       element('p', 'These pairs will be marked inconclusive. Go back to correct a hair condition that is wrong, or choose other dates.', 'hint'))
+      const entries = []
       for (const [pair, checks] of differentPairs) {
-        const [check] = checks
-        const guide = retakeGuide(plan, check, checks.map(item => item.metric), ['condition'])
-        limitations.append(element('p', check.viewName + ' · ' + pair), guide.details)
-        conditionGuides.push(guide.retake)
+        limitations.append(element('p', checks[0].viewName + ' · ' + pair))
+        entries.push({ check: checks[0], metrics: checks.map(item => item.metric), issues: ['condition'] })
       }
+      const guide = retakeGuide(plan, entries)
+      limitations.append(guide.details)
+      conditionGuides.push(...guide.buttons)
       contextPanel.append(limitations)
     }
     const omissions = [...plan.missing.map(item => 'Missing photo · ' + item), ...plan.skipped]
@@ -873,8 +978,11 @@ export function mountAI(root, ctx) {
         plan, copies: new Map(review.copies), findings, usage, demo, previous, local: onlyLimits && !demo,
         framing: structuredClone(editSettings), model, effort, answerDrafts: new Map(),
       }
-      // This answer cost money. Keep it until it is saved, discarded or the journal locks.
-      if (!demo && !onlyLimits) session.unsaved.push(result)
+      // This answer cost money. Keep it until it is saved or discarded.
+      if (!demo && !onlyLimits) {
+        result.report = makeReport(plan, findings, model, effort, usage)
+        void keepReport(ctx, session, result)
+      }
       showResult(result)
     }
     const sendText = ctx.demo ? previous ? 'View sample follow-up' : 'View sample report'
@@ -1047,7 +1155,7 @@ export function mountAI(root, ctx) {
     })
   }
 
-  function clarificationForm(result, check, finding, navigation, topic) {
+  function clarificationForm(result, check, finding, navigation, close) {
     const { plan, answerDrafts } = result
     const questions = clarificationQuestions(plan, check, finding.issues)
     if (!questions.length || check.differentConditions) return null
@@ -1055,7 +1163,7 @@ export function mountAI(root, ctx) {
       [photo ? question + '-' + photo : question, answer])
     const selected = answerDrafts.get(check.ref) ?? new Map(initial)
     answerDrafts.set(check.ref, selected)
-    const details = element('details', '', 'ai-details ai-clarifications')
+    const form = element('div')
     const fields = element('div', '', 'ai-clarification-fields')
     const status = element('p', '', 'hint')
     status.setAttribute('role', 'status')
@@ -1087,8 +1195,7 @@ export function mountAI(root, ctx) {
       selected.clear()
       for (const input of inputs) input.value = ''
       refresh()
-      details.open = false
-      details.firstElementChild?.focus()
+      close()
     }, 'quiet')
     const actions = element('div', '', 'row ai-actions')
     actions.append(review, skip)
@@ -1097,8 +1204,7 @@ export function mountAI(root, ctx) {
       navigation.push(send)
       actions.append(element('p', 'OpenAI · ' + MODELS[result.model][0] + ' · Sends the prepared photos and selected answers. Charges may apply.', 'hint'))
     }
-    details.append(element('summary', 'Answer optional questions' + (topic ? ' · ' + topic : '')),
-      element('p', 'Answer what you know. Your previous findings stay available.'), fields, status, actions)
+    form.append(fields, status, actions)
     navigation.push(review, skip, ...inputs)
     function refresh() {
       const followUp = followUpPlan(plan, check, finding.issues, selected)
@@ -1109,17 +1215,52 @@ export function mountAI(root, ctx) {
           : ''
     }
     refresh()
-    return { details, refresh }
+    return { form, refresh, name: check.viewName + ' · ' + METRIC_BY_ID[check.metric].name +
+      (plan.mode === 'comparison' ? ' · ' + evidenceDates(plan, finding) : '') }
   }
 
-  function dropUnsaved(result) {
-    const index = session.unsaved.indexOf(result)
-    if (index >= 0) session.unsaved.splice(index, 1)
+  // A follow-up asks about one finding, so one form is open at a time.
+  function clarificationPanel(result, navigation) {
+    const details = element('details', '', 'ai-details ai-clarifications')
+    const close = () => {
+      details.open = false
+      details.firstElementChild?.focus()
+    }
+    const forms = result.plan.checks.map((check, index) =>
+      clarificationForm(result, check, result.findings[index], navigation, close)).filter(Boolean)
+    if (!forms.length) return null
+    const slot = element('div')
+    const show = index => {
+      result.openQuestion = index
+      slot.replaceChildren(forms[index].form)
+    }
+    details.append(element('summary', 'Answer optional questions'),
+      element('p', 'Answer what you know. Your previous findings stay available.'))
+    if (forms.length > 1) {
+      const field = selectField('Finding', forms.map(({ name }, index) => [String(index), name]),
+        String(result.openQuestion ?? 0), value => show(Number(value)))
+      navigation.push(field.select)
+      details.append(field.label)
+    }
+    show(result.openQuestion ?? 0)
+    details.append(slot)
+    return { details, refresh: () => forms.forEach(form => form.refresh()) }
+  }
+
+  const keptText = result => result.kept === false
+    ? 'This browser could not keep it. Locking or reloading removes it.'
+    : 'Kept encrypted on this device until you save or discard it.'
+
+  function discardReport(result) {
+    if (!confirm('Discard this report? Getting it again would cost another request.')) return false
+    dropReport(ctx, session, result)
+    return true
   }
 
   function showResult(result) {
     clearStage()
     step = { session, result }
+    const reportView = shown = new AbortController()
     const { plan, copies, findings, usage, demo, previous, local } = result
     const title = demo ? previous ? 'Sample follow-up' : 'Sample report'
       : local ? 'Comparison limits' : previous ? 'Follow-up report' : 'AI review report'
@@ -1138,7 +1279,8 @@ export function mountAI(root, ctx) {
       figures.set(photo.ref, figure)
       const frame = element('div', '', 'ai-frame')
       const image = element('img')
-      image.src = copies.get(photo.ref)
+      // After a lock only the journal's own photo is left. It is shown here, never sent.
+      image.src = copies.get(photo.ref) ?? localUrl(photo.blob, reportView.signal)
       image.alt = photo.viewName + ' · ' + photo.title
       const position = gallery.push({ url: image.src, name: image.alt }) - 1
       const enlarge = button('', () => showGallery(page, ctx, title, gallery, position), 'ai-enlarge')
@@ -1155,12 +1297,12 @@ export function mountAI(root, ctx) {
       }
       grid.append(figure)
     }
+    if (!copies.size) evidence.append(element('p', 'Your journal photos in full. OpenAI received only the copies you prepared.', 'hint'))
     evidence.append(grid)
     const results = panel(local ? 'What could not be compared' : 'Findings')
     if (!local) results.append(element('p', summarize(plan, findings), 'ai-summary'))
     const navigation = []
-    const clarifications = []
-    const reminders = []
+    const entries = []
     for (const { sentence, topics, details, rows } of groupFindings(plan.checks, findings)) {
       const [{ check, finding }] = rows
       const item = element('article', '', 'ai-finding')
@@ -1173,21 +1315,17 @@ export function mountAI(root, ctx) {
       }
       item.append(sources)
       const issues = [...new Set(rows.flatMap(row => row.finding.issues))]
-      if (issues.length) {
-        const guide = retakeGuide(plan, check, rows.map(row => row.check.metric), issues, !demo && !local && !result.saved)
-        navigation.push(guide.retake)
-        reminders.push(guide.reminder)
-        item.append(guide.details)
-        // A follow-up asks about one topic, so each keeps its own questions.
-        for (const row of rows) {
-          const form = clarificationForm(result, row.check, row.finding, navigation,
-            rows.length > 1 && METRIC_BY_ID[row.check.metric].name)
-          if (!form) continue
-          clarifications.push(form)
-          item.append(form.details)
-        }
-      }
+      if (issues.length) entries.push({ check, metrics: rows.map(row => row.check.metric), issues })
       results.append(item)
+    }
+    let reminder, questions
+    if (entries.length) {
+      const guide = retakeGuide(plan, entries, !demo && !local && !result.saved)
+      reminder = guide.reminder
+      navigation.push(...guide.buttons)
+      results.append(guide.details)
+      questions = clarificationPanel(result, navigation)
+      if (questions) results.append(questions.details)
     }
     const status = element('p', '', 'ai-status')
     status.setAttribute('role', 'status')
@@ -1218,7 +1356,8 @@ export function mountAI(root, ctx) {
           })
           if (!active || !isCurrent(ctx, session)) return
           result.saved = true
-          dropUnsaved(result)
+          dropReport(ctx, session, result)
+          discard.hidden = true
           const updatedCoverage = coveragePanel(plan, findings)
           updatedCoverage.open = coverage.open
           coverage.remove()
@@ -1228,7 +1367,7 @@ export function mountAI(root, ctx) {
           go.hidden = false
           go.focus()
           save.hidden = true
-          for (const reminder of reminders) reminder.hidden = true
+          if (reminder) reminder.hidden = true
         } catch (error) {
           if (!active) return
           status.textContent = error.code === 'CONFLICT'
@@ -1239,13 +1378,19 @@ export function mountAI(root, ctx) {
           if (active) {
             back.disabled = false
             for (const control of navigation) control.disabled = false
-            for (const form of clarifications) form.refresh()
+            questions?.refresh()
           }
         }
       }, 'primary')
       save.hidden = !!result.saved
-      if (!result.saved) status.textContent = 'Not saved yet. Until you save it, this report stays under AI review and is removed when the journal locks.'
-      actions.append(save, go)
+      const discard = button('Discard report', () => {
+        if (discardReport(result)) selectAnalysis()
+      })
+      discard.hidden = !!result.saved
+      const tell = () => { if (!result.saved && !save.disabled) status.textContent = 'Not saved yet. ' + keptText(result) }
+      tell()
+      session.events.addEventListener('reports', tell, { signal: reportView.signal })
+      actions.append(save, discard, go)
     }
     actions.append(back)
     if (previous) {
@@ -1281,6 +1426,11 @@ export function mountAI(root, ctx) {
   else {
     ctx.signal?.addEventListener('abort', cleanup, { once: true })
     reopen()
+    // Reports from before a lock join the first page, unless a review has begun.
+    const waiting = session.unsaved.length
+    void loadReports(ctx).then(() => {
+      if (active && !step && session.unsaved.length > waiting) selectAnalysis(false)
+    })
   }
   return cleanup
 }

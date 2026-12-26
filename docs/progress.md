@@ -2,17 +2,33 @@
 
 The owner requested a standalone application with familiar Menumoir workflows. The baseline is 9dc6f32. Keep app versions in the 0.x series until the owner declares the formal launch. Existing data identifiers, including internal format revisions, are compatibility contracts.
 
+## Photo swaps no longer interrupt a page · 2026-12-26
+
+After an upload this device swaps a photo for its smaller version under a new ID. Compare, Trends and AI review now [find the photo by its source](../src/compare-selection.mjs), as Chat already did, so an open page keeps working and asks for nothing. A change from another device still asks for a refresh. A [browser test](../browser/tests/drive-bench.spec.mjs) covers all four pages and a second device on the simulated Drive.
+
+## Clearer choices before a paid review · 2026-12-26
+
+AI review now warns before weak comparisons and offers a better choice, Compare names dates with the same photo, and the review setup is shorter. With two check-ins and one angle at 390 px the setup page went from 2,605 to 910 px. Data formats, request content, consent and cost texts are unchanged. Two crops of one picture are not recognized as the same photo. [Browser tests](../browser/tests/review-setup.spec.mjs) cover both sizes with fictional photos and a mock provider.
+
+## Refresh with the offline copy · 2026-12-26
+
+A lock test failed now and then because the page stayed at “Opening Hair Stills…”. The app was at fault, not the lock. The [service worker](../src/sw.js) checked a clone of each cached file and sent the original. In Chrome 159 about one refresh in five then lost its scripts, also on the start page. The worker now reads the bytes once, checks them and sends those bytes. The journal stayed locked throughout, and another refresh opened it. A device gets this fix after it accepts the update, because the old worker serves the page until then.
+
+## Unsaved reports stay after a lock · 2026-12-26
+
+An unsaved paid report returns after a lock or refresh until it is saved or discarded. The private record `unsaved-reports` holds it without photos. The browser asks before a refresh only when a report could not be stored, and phones can skip that question.
+
 ## Ordinary photos in Drive · 2026-12-26
 
 The owner decided that photos go to Drive as [ordinary pictures](drive.md#photos-in-drive), once each, while the journal file and the photos on the device stay encrypted. New journals start that way. Journals with encrypted photos ask once. Other devices follow the choice. The cleanup that rewrote each old version as a compact index is gone, because sync no longer needs the old versions. A plain move to Drive Trash replaces it. Compact indexes written earlier still open. New are checkpoint fields for the answers. No file format changed.
 
-Blind round 6 added a page for [bad moments](settings.md#if-something-goes-wrong), the last backup time while syncing and plainer words. It also confirmed a false request to refresh. After each save the device swaps the uploaded photo for a smaller one, and pages took that for news from another device. Overview, Journal, Settings and Drive sync now take the swap in. Compare, Trends, Chat and AI review still ask.
+Blind round 6 added a page for [bad moments](settings.md#if-something-goes-wrong), the last backup time while syncing and plainer words. It also confirmed a false request to refresh. After each save the device swaps the uploaded photo for a smaller one, and pages took that for news from another device. Overview, Journal, Settings and Drive sync now take the swap in. Compare, Trends, Chat and AI review still asked in 0.17.0.
 
 ## Typed and paid work stays · 2026-12-26
 
 Released with 0.17.0, prepared from `40ccce1` after the sixth blind round. Forms in Trends no longer lose or move a typed reading, a model chosen in a review stays in that review, Settings returns to the prepared photos, an unsaved report asks before a lock, and saved chats keep an unfinished question. The new private record `chat-draft` follows the existing choice to save chats. Journal, backup and sync formats are unchanged.
 
-The automatic lock still removes an unsaved report, because keeping it would need a stored copy nobody asked for. [Browser tests](../browser/tests/kept.spec.mjs) cover each path with the mock provider in Chrome. Phones can skip the browser's question before a refresh.
+The automatic lock removed an unsaved report in 0.17.0. [Browser tests](../browser/tests/kept.spec.mjs) cover each path with the mock provider in Chrome.
 
 ## Drive sync that survives real life · 2026-12-26
 

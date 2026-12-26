@@ -2,6 +2,7 @@ import {accountSlot,recoverySlot,vaultDatabase} from './accounts.mjs'
 import {mountPassword} from './access.mjs'
 import {bindReveal} from './password-reveal.mjs'
 import {returnGoogle,readConnection,wrongAccount,openSelection as openDriveSelection} from './google.mjs'
+import {losesReport} from './ai-kept.mjs'
 import {claimReload,createReload,takeReload} from './reload.mjs'
 import {createDriveAccess,hasDriveChoice,forgetDriveAccess} from './drive-access.mjs'
 import {bindEntryLinks} from './entry-links.mjs'
@@ -139,7 +140,7 @@ const updates=createAppUpdates({
     draft:!!account?.store.get().draft,
     saving:pendingJobs>0||settingsBusy(account?.vault),
     chatDraft:(chat=>!!(chat?.draft||chat?.temporary!==false&&chat?.turns?.length))(account?.aiSession.readAI?.().chat),
-    unsavedReport:!!account?.aiSession.readAI?.().unsaved.length,
+    unsavedReport:losesReport(account?.aiSession),
     activeTask:activeView?.page==='settings'&&Array.from(main.querySelectorAll('input')).some(input=>
       (input.type==='file'&&input.files?.length)||(input.type==='password'&&input.value)),
     signingIn:loginBusy||activeView?.prompt?.busy||['google','create'].includes(activeView?.gate),
@@ -887,8 +888,8 @@ window.addEventListener('pageshow',event=>{
   if(event.persisted)claimReload()
   void refreshOpening()
 })
-// Refreshing or closing would drop a paid answer. Nothing else asks here.
-window.addEventListener('beforeunload',event=>{if(account?.aiSession.readAI?.().unsaved.length)event.preventDefault()})
+// Refreshing or closing would drop a paid answer that could not be stored. Nothing else asks here.
+window.addEventListener('beforeunload',event=>{if(losesReport(account?.aiSession))event.preventDefault()})
 window.addEventListener('pagehide',()=>{
   steps.pause()
   if(account){
@@ -908,10 +909,10 @@ function conflict(){
   refreshBadge()
   renderJournalNotice()
 }
-// A paid answer lives only in memory until it is saved, so a lock asks first.
+// A paid answer is kept on this device. Ask first only when that failed.
 function askReport(action){
-  const report=account?.aiSession.readAI?.().unsaved.at(-1)
-  if(!report)return action()
+  const report=account?.aiSession.readAI?.()?.unsaved.find(item=>!item.kept)
+  if(!losesReport(account?.aiSession))return action()
   message('Your AI report is not saved','<p>Locking removes it, and getting it again would cost another request.</p>','Lock without saving',action)
   const open=document.createElement('button')
   open.className='primary'
@@ -946,8 +947,7 @@ function showPage(page,options,{entry,...how}={}){
   const current=account,signal=controller.signal
   const revision=current.remoteRevision,news=current.newsRevision
   activeView={page,revision,news:current.newsRevision,options,returns,empty:!current.store.get().sessions.length}
-  // Overview and Journal name check-ins, not photo files, so a swap changes nothing for them.
-  const changedHere=()=>['overview','journal'].includes(page)?news!==current.newsRevision:revision!==current.remoteRevision
+  const changedHere=()=>followsSwaps.includes(page)?news!==current.newsRevision:revision!==current.remoteRevision
   // Whatever is refused needs a way out on the page.
   const askRefresh=()=>{if(!signal.aborted&&changedHere()){activeView.asks=true;renderJournalNotice()}}
   const outdated=()=>(askRefresh(),Object.assign(new Error('Refresh this view to load the latest synced check-ins.'),{code:'VIEW_STALE'}))
@@ -980,7 +980,7 @@ function showPage(page,options,{entry,...how}={}){
     changes?.addEventListener('message',recheck,{signal})
     window.addEventListener('focus',recheck,{signal})
   }
-  const ctx={demo:current.demo,signal,options,revision,changedHere,askRefresh,get:current.store.get,
+  const ctx={demo:current.demo,signal,options,revision:followsSwaps.includes(page)?news:revision,changedHere,askRefresh,get:current.store.get,
     counts:current.demo?null:counts,
     assertCurrent,drive:current.drive,sync:current.sync,access:current.access,
     vault:current.vault,settled:current.store.settled,aiSession:current.aiSession,resumeSlot:profile.slot,
@@ -1093,6 +1093,9 @@ function showPage(page,options,{entry,...how}={}){
 }
 // A completed pull should not leave an idle journal showing the previous
 // check-in under a Synced badge. Preserve open controls and reading position.
+// These pages find a photo again after this device swapped it for its smaller
+// version. Only a change from another device asks for a refresh.
+const followsSwaps=['overview','journal','compare','insights','ai']
 function refreshIdleJournal(){
   if(!account||!['overview','journal'].includes(activeView?.page)||activeView.revision===account.remoteRevision||
       stale||document.hidden||beforeLeave||pendingJobs||dialog.open||main.querySelectorAll('dialog[open]').length||updateState.applying||
@@ -1108,8 +1111,7 @@ function refreshIdleJournal(){
 function renderJournalNotice(){
   const notice=byId('journal-change')
   if(!notice||!account||!activeView?.page)return
-  // These pages show the same after a swap. The others hold on to a selection.
-  const quiet=['overview','journal','settings'].includes(activeView.page)&&activeView.news===account.newsRevision&&!activeView.asks
+  const quiet=[...followsSwaps,'settings'].includes(activeView.page)&&activeView.news===account.newsRevision&&!activeView.asks
   const changed=activeView.revision!==account.remoteRevision&&!activeView.follow&&!quiet
   // An empty page has nothing to lose. Show the first check-ins as they arrive.
   if(changed&&!stale&&activeView.empty&&['overview','journal'].includes(activeView.page)&&account.store.get().sessions.length){
