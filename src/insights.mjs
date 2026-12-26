@@ -1,5 +1,5 @@
 import { copyLabel } from './photo-copies.mjs'
-import { TOPICS, isTopic, reviewScales, scaleName, topicName, topicOf } from './topics.mjs'
+import { TOPICS, isTopic, resultName, reviewScales, scaleName, topicName, topicOf } from './topics.mjs'
 import { METRICS, METRIC_BY_ID, metricApplies, validObservationValue, ratingViews, measuredPercent, validMeasure, GRID_FEATURE, DISTANCE_FEATURE } from './metrics.mjs'
 import { EVENT_FIRST_DAY, EVENT_NOTE_LIMIT, fitsNote, nearestCheckIn, savedEvent } from './event-date.mjs'
 import { evidenceJournal } from './compare.mjs'
@@ -54,6 +54,7 @@ function list(items) {
   return el
 }
 
+const entryName = ({ metric, report }) => report ? resultName(metric) : topicName(metric)
 const sourceNames = { Manual: 'My rating', 'Self-reported': 'My rating', Measured: 'My measurement' }
 function readingSource(entry) {
   return [sourceNames[entry.source] ?? entry.source, entry.report?.model].filter(Boolean).join(' · ')
@@ -295,7 +296,8 @@ export function mountInsights(root, ctx) {
     content.append(node('p', pointCaption(entry) + ' · ' + viewName(entry.view)),
       node('strong', saved ? describeOutcome(saved, saved) : reading(entry, paired)),
       node('p', sourceNames[entry.source] ?? entry.source, 'hint'))
-    if (scaleName(metric.id)) content.append(node('p', 'Scale · ' + scaleName(metric.id), 'hint'))
+    const name = entryName(entry)
+    if (scaleName(metric.id, name)) content.append(node('p', 'Scale · ' + scaleName(metric.id, name), 'hint'))
     if (entry.measure) {
       const { points, span, reference } = entry.measure
       content.append(node('p', measuredPercent(metric.id, entry.measure) + '% · ' + (points
@@ -316,7 +318,7 @@ export function mountInsights(root, ctx) {
     if (entry.report) actions.append(button('Read saved review', () => showReport(entry.report)))
     else actions.append(button('Edit reading', () => editObservation(metric, entry.view, { fixedSession: entry.session })))
     content.append(actions)
-    popup(topicName(metric.id), content, entry.frames.length > 0)
+    popup(name, content, entry.frames.length > 0)
     content.querySelector('.hm-insights-photos')?.append(...entry.frames.map(frame => photoFigure(frame, entry.report)))
   }
 
@@ -350,14 +352,15 @@ export function mountInsights(root, ctx) {
     if (frames.some(frame => frame.archived)) {
       content.append(node('p', 'This review uses earlier photo versions. Their original dates and conditions are shown with the source photos.'))
     }
-    const review = savedReview(report)
+    const review = savedReview(report, viewName)
     if (review) {
       content.append(node('p', review.summary))
       if (review.lengths.length) content.append(ownLength(review.lengths))
-      for (const { sentence, topics, details: notes, rows: [{ check }] } of review.groups) {
+      for (const { sentence, topics, scales, details: notes, rows: [{ check }] } of review.groups) {
         const dates = check.photoIds.map(id => data.photos.get(id)).filter(Boolean).map(frameName).join(' → ')
         const finding = node('article')
         finding.append(node('h3', findingTitle(viewName(check.view), topics)), node('p', sentence),
+          ...(scales ? [node('p', 'Scale · ' + scales, 'hint')] : []),
           ...notes.map(note => node('p', [dates, note].filter(Boolean).join(' · '), 'hint')))
         content.append(finding)
       }
@@ -1364,7 +1367,7 @@ export function mountInsights(root, ctx) {
       observations.firstChild.dataset.insightsFocus = 'month-observations'
       observations.append(list([...entries, ...changes].sort((a, b) => b.session.date.localeCompare(a.session.date)).map(item => {
         const link = button('', () => showEntry(item), 'hm-insights-link')
-        link.append(node('strong', topicName(item.metric) + ' · ' + reading(item, item.frames.length === 2)),
+        link.append(node('strong', entryName(item) + ' · ' + reading(item, item.frames.length === 2)),
           node('small', pointCaption(item) + ' · ' + viewName(item.view) + ' · ' + readingSource(item)))
         return link
       })))

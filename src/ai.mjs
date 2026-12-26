@@ -16,7 +16,7 @@ import { clarificationQuestions, comparisonBlocker, followUpPlan, requestAnswers
 import { PHOTO_TOKENS, costLimit, textTokens } from './chat-request.mjs'
 import { showGallery } from './journal-gallery.mjs'
 import { METRIC_BY_ID } from './metrics.mjs'
-import { REVIEW_METRICS, TOPICS, reviewApplies, reviewScale, reviewScales, topicName } from './topics.mjs'
+import { REVIEW_METRICS, TOPICS, reviewApplies, resultName, reviewScale, reviewScales, scaleName } from './topics.mjs'
 import { ABSTAIN, ISSUES, findingTitle, OWN_LENGTH, groupFindings, lengthLines, ownLength, summarize } from './ai-findings.mjs'
 import { CHANGE_CODES, lengthChanges, outcomeCodes, requestObservation, topicCoverage, topicViews } from './ai-observations.mjs'
 
@@ -310,8 +310,8 @@ export function makeReport(plan, findings, model, effort, usage, lengths = []) {
     lines.push('Clarification · ' + subject + (photo ? ' ' + photo.toUpperCase() : '') + ' · ' + answer)
   }
   const groups = groupFindings(plan.checks, findings)
-  const rows = groups.map(({ sentence, topics, details, rows: [{ check, finding }] }) =>
-    ['', findingTitle(check.viewName, topics), sentence,
+  const rows = groups.map(({ sentence, topics, scales, details, rows: [{ check, finding }] }) =>
+    ['', findingTitle(check.viewName, topics), sentence, ...(scales ? ['Scale · ' + scales] : []),
       ...details.map(detail => evidenceDates(plan, finding) + ' · ' + detail)].join('\n'))
   const footer = ['', 'Supporting photos', ...plan.photos.map(photoCaption)]
   if (plan.missing.length || plan.skipped.length) footer.push('Selection gaps · ' +
@@ -481,6 +481,8 @@ export function mountAI(root, ctx) {
       list.append(row)
     }
     details.append(list)
+    const scales = findings && new Set(groupFindings(plan.checks, findings).map(row => row.scales).filter(Boolean))
+    if (scales?.size) details.append(element('p', 'Exact scales in this report: ' + [...scales].join(', ') + '.', 'hint'))
     return details
   }
 
@@ -885,7 +887,7 @@ export function mountAI(root, ctx) {
     const scope = element('ul', '', 'ai-list')
     for (const view of new Set(plan.checks.map(check => check.view))) {
       const checks = plan.checks.filter(check => check.view === view)
-      const metrics = [...new Set(checks.map(check => topicName(check.metric)))]
+      const metrics = [...new Set(checks.map(check => resultName(check.metric)))]
       const pairs = [...new Set(checks.map(check => check.evidence.map(ref => ref.toUpperCase()).join(' → ')))]
       scope.append(element('li', findingTitle(checks[0].viewName, metrics.join(', ')) + ' · ' + pairs.join(', ')))
     }
@@ -1207,7 +1209,7 @@ export function mountAI(root, ctx) {
           : ''
     }
     refresh()
-    return { form, refresh, name: findingTitle(check.viewName, topicName(check.metric)) +
+    return { form, refresh, name: findingTitle(check.viewName, resultName(check.metric)) +
       (plan.mode === 'comparison' ? ' · ' + evidenceDates(plan, finding) : '') }
   }
 

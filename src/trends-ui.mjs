@@ -338,9 +338,10 @@ export function trendCard({ id, range, choices, opened, actions }) {
   const group = available.find(item => item.key === selected.key) ?? available[0]
   const summary = chartSummary(group)
   const card = node('section', undefined, 'panel tr-card')
-  card.setAttribute('aria-label', topicName(metric.id))
+  const { name } = summary
+  card.setAttribute('aria-label', name === topicName(id) ? name : name + ' · ' + topicName(id))
   const header = node('div', undefined, 'tr-card-head')
-  const title = node('h2', topicName(metric.id))
+  const title = node('h2', name)
   title.tabIndex = -1
   title.dataset.insightsFocus = 'chart-' + id
   header.append(title)

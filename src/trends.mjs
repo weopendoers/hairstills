@@ -1,7 +1,7 @@
 import { METRICS, METRIC_BY_ID, measuredPercent, GRID_FEATURE, DISTANCE_FEATURE } from './metrics.mjs'
 import { insightsData, reading, startOfRange } from './insights-data.mjs'
 import { directionFor } from './ai-observations.mjs'
-import { topicName } from './topics.mjs'
+import { resultName, topicName } from './topics.mjs'
 
 export const HISTORY_INPUTS = {
   '29': ['01', '02', '03', '04', '05', '06', '10'],
@@ -205,13 +205,17 @@ export function chartSeries(data, id) {
     Number(a.kind === 'percent') - Number(b.kind === 'percent')))
 }
 
+// A chart holds one scale. One that only an AI review filled in goes by its topic.
+const seriesName = ({ id, points }) =>
+  points.length && points.every(({ entry }) => entry.report) ? resultName(id) : topicName(id)
+
 export function chartSummary(series) {
   const { id, view, kind, source, condition, event } = series
   const points = series.points.filter(p => p.value !== null)
   const last = points.at(-1)
   const count = date => points.filter(p => p.entry.session.date === date).length
   const summary = {
-    id, name: topicName(id), view, kind, source, latest: '—', meaning: '', change: '—',
+    id, name: seriesName(series), view, kind, source, latest: '—', meaning: '', change: '—',
     points: ['ordinal', 'length', 'percent'].includes(kind) && condition !== 'unknown' &&
       new Set(points.map(p => p.entry.session.date)).size === points.length ? points.map(p => p.value) : [],
   }

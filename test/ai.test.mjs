@@ -1276,3 +1276,26 @@ test('a length change needs one clear reading for the same area on both dates', 
   journal.sessions.push({ ...jul, id: 'JUL_LATE', observations: [{ metric: '32', view: '', value: 15 }] })
   assert.deepEqual(lengthChanges(journal, [jan, jul, { id: 'JUL_LATE' }]), [])
 })
+
+test('new results use topic names, name the angle when angles disagree, and keep the exact scale', () => {
+  const journal = journalFixture()
+  const crown = planAnalysis(journal, { ...selection, sessionIds: ['JAN', 'JUL'] })
+  const views = [['07', 'front', 'Front'], ['08', 'left-temple', 'Left temple'], ['03', 'back', 'Back']]
+  const plan = { ...crown, checks: views.map(([metric, view, viewName], i) => ({ ...crown.checks[0], ref: 'c' + i, metric, view, viewName })) }
+  const findings = plan.checks.map((check, i) => ({ check: check.ref, evidence: check.evidence, issues: [],
+    outcome: i ? 'similar' : 'less', comparability: 'matched', uncertainty: 'low' }))
+  const report = makeReport(plan, findings, model, 'low', '')
+  assert.ok(report.text.includes('Front · Hairline\n'))
+  assert.ok(report.text.includes('Scale · Frontal hairline'))
+  assert.ok(report.text.includes('Back · Thinning\n'))
+  assert.deepEqual(report.findings.map(({ metric }) => metric), ['07', '08', '03'], 'stored scales stay as they are')
+  assert.equal(summarize(plan, findings),
+    'Possible difference: Hairline (Front). No clear difference: Hairline (Left temple), Thinning.')
+  const names = Object.fromEntries(views.map(([, view, name]) => [view, name]))
+  assert.equal(savedReview(report, view => names[view]).summary, summarize(plan, findings))
+
+  // An older report with two scales of one topic for one angle keeps them apart.
+  const older = ['02', '05'].map(metric => ({ ...plan.checks[0], metric, view: 'crown', viewName: 'Crown' }))
+  assert.deepEqual(groupFindings(older, findings.slice(1)).flatMap(({ topics }) => topics.split(', ')),
+    ['Scalp visibility', 'Localized thinning appearance'])
+})
