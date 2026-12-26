@@ -1,7 +1,7 @@
-import {accountSlot,recoverySlot,vaultDatabase} from './accounts.mjs'
+import {accountSlot,journalSlot,recoverySlot,vaultDatabase} from './accounts.mjs'
 import {mountPassword} from './access.mjs'
 import {bindReveal} from './password-reveal.mjs'
-import {returnGoogle,readConnection,wrongAccount,openSelection as openDriveSelection} from './google.mjs'
+import {returnGoogle,revokeGoogle,readConnection,wrongAccount,openSelection as openDriveSelection} from './google.mjs'
 import {losesReport} from './ai-kept.mjs'
 import {claimReload,createReload,takeReload} from './reload.mjs'
 import {createDriveAccess,hasDriveChoice,forgetDriveAccess} from './drive-access.mjs'
@@ -12,7 +12,7 @@ import {deviceAvailable} from './passkey.mjs'
 import {mountDevicePrompt} from './device-prompt.mjs'
 import {mountDeviceSettings} from './access-device.mjs'
 import {changedText,UNFINISHED} from './password-settings.mjs'
-import {knownSlots,signedOut,signOut,MAX_LOCK_MINUTES,lockMinutes,lockChoice,setLockChoice,lockDelay,onLockChoice,chooseProfile,driveTarget,preferDriveTarget,previousProfile,rememberProfile,journalName,syncedText,savedJournals} from './profiles.mjs'
+import {knownSlots,signedOut,signOut,MAX_LOCK_MINUTES,lockMinutes,lockChoice,setLockChoice,lockDelay,onLockChoice,chooseProfile,driveTarget,preferDriveTarget,previousProfile,rememberProfile,journalName,syncedText,savedJournals,linkedJournals} from './profiles.mjs'
 import {checkpoint} from './journal-sync-state.mjs'
 import * as vaultStore from './vault.mjs'
 import {customizeJournal,syncBadge,journalReminder,pageReturn,reviewReturns,comparisonReturn} from './journal-home.mjs'
@@ -32,6 +32,12 @@ import {mountDrive} from './drive.mjs'
 import {createJournalSync,mountGoogleStart,mountSync} from './sync.mjs'
 import {showGallery} from './journal-gallery.mjs'
 import {copyLabel} from './photo-copies.mjs'
+import {pictureChoice} from './delete-pictures.mjs'
+import {deletedText,mountLeftover,trashLink} from './delete-journal.mjs'
+import {eraseInDrive} from './drive-erase.mjs'
+import {eraseLocal,finishErase} from './erase-local.mjs'
+import {dropLeftover,keepLeftover,leftovers} from './drive-leftover.mjs'
+import {createCloud} from './cloud.mjs'
 import {setPhotoLoader,showPhoto} from './photo-loader.mjs'
 import {mountPhotoNotice,mountSyncNotice} from './sync-notice.mjs'
 import {EVENT_NAMES,recordedReadings} from './insights-data.mjs'
@@ -119,6 +125,12 @@ const steps=createBack({
 },window)
 history.scrollRestoration='manual'
 const changes=typeof BroadcastChannel==='function'?new BroadcastChannel('hair-stills-change'):null
+// The journal on screen was deleted in another tab.
+changes?.addEventListener('message',({data})=>{
+  if(!data?.erased||account?.demo||!existing||data.erased!==vaultDatabase(slotOf(profile)))return
+  closeSession()
+  void leaveErased().then(()=>message('Journal deleted','<p>This journal was deleted in another tab.</p>'))
+})
 let refreshBadge=()=>{}
 let priorGoogleSelection
 // The journal someone left for another one here, so a wrong tap costs one tap.
@@ -128,6 +140,7 @@ const passwordNotes=new Map()
 // Keep the optional return ticket out of the Drive client and discard it
 // after its first successful journal unlock, including picker detours.
 const tickets=new WeakMap()
+const skipLeftover=new Set()
 let stale=false,beforeLeave,activeView,pendingJobs=0,updateState={}
 function beginTask(){
   pendingJobs++
@@ -226,9 +239,9 @@ function privacy(){message('Your photos and data',
   '<p><strong>On this device</strong><br>Hair Stills stores an encrypted journal in this browser. You can use it without an account. The hosting service receives web requests when you load or update the app.</p>'+
   '<p><strong>Usage counts</strong><br>Basic counts can start on for new journals in parts of the US. Return visits require your permission. Review or stop both in Settings → Who can see your data. OpenDoers counts exclude photos and journal details.</p>'+
   '<p>Keep your password. Google and OpenDoers cannot reset it. Clearing site data, changing the web address or losing this device can make the journal unavailable. Keep an encrypted backup elsewhere.</p>'+
-  '<p><strong>Google Drive</strong><br>If you use Google Drive, your photos are saved there as ordinary pictures. Google and anyone with access to your Drive can see them. Your notes and measurements are encrypted, and your journal password unlocks them. A journal from an earlier version can keep its photos encrypted there too. Drafts stay in this browser until saved or discarded. Deleting a check-in leaves its pictures in Drive, and older Drive versions can still contain deleted data.</p>'+
+  '<p><strong>Google Drive</strong><br>If you use Google Drive, your photos are saved there as ordinary pictures. Google and anyone with access to your Drive can see them. Your notes and measurements are encrypted, and your journal password unlocks them. A journal from an earlier version can keep its photos encrypted there too. Drafts stay in this browser until saved or discarded. When you delete a check-in, you choose whether its pictures go to Drive Trash. Older encrypted versions in Drive can still contain it.</p>'+
   '<p>On a trusted device, you can save encrypted Drive access separately for this journal. Anyone who unlocks it here can sync. Disconnect or log out to forget that access.</p>'+
-  '<p><strong>Exports</strong><br>Photo exports make readable JPEG copies in the destination you choose. Deleting a check-in leaves separately exported files and downloaded backups in place.</p>'+
+  '<p><strong>Exports</strong><br>Photo exports make readable JPEG copies in the destination you choose. Deleting leaves exported files and downloaded backups in place.</p>'+
   '<p><strong>AI and Chat</strong><br>Optional AI sends your selection to OpenAI using your own key. You can skip future reviews by request type and restore them in Settings → Review before sending. Charges and provider retention can apply. Use your key once, until lock or encrypted in this browser. Manage it in Settings → AI key &amp; model. Chat shares your question and chosen context. Optional saved text and activity stay encrypted in this browser, outside backups and sync. Manage saved chats in Chat → History, and the rest in Settings under Activity log and Usage &amp; cost.</p>'+
   '<p>For personal observation. For sudden hair loss, painful or inflamed skin, seek professional care.</p><a href="./privacy.html" target="_blank" rel="noopener noreferrer">Privacy policy</a>')}
 function header(page){
@@ -297,6 +310,8 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
   main.innerHTML=entryView(mode,{
     ...more,name:journalName(profile,null,connection),loggedOut:signedOut(profile),configured:!!GOOGLE_CLIENT_ID,connection,repairSource,existing,addBackup,returnTo,
   })
+  if(!connection&&['home','unlock'].includes(mode)&&leftovers().length)noteLeftover()
+  if(!connection&&['home','unlock'].includes(mode))noteAccount()
   // Notes about this journal share one line and never replace each other.
   const addNote=text=>{
     const info=byId('unlock-info')
@@ -549,6 +564,141 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
   main.focus({preventScroll:true})
 }
 
+const slotOf=({slot})=>slot?{slot}:{}
+async function leaveErased(){
+  forgetAlignments()
+  passwordNotes.delete(profile.slot)
+  priorGoogleSelection=leftJournal=null
+  profile={}
+  existing=await exists(profile).catch(()=>false)
+  gate()
+}
+const accountAccess='https://myaccount.google.com/connections'
+const accessLeft='hair-stills-access-left'
+function clearAccessLeft(){try{localStorage.removeItem(accessLeft)}catch{}}
+// mode: here, drive (here and in Google Drive), later (here now, Drive later)
+// or account (every journal of the Google account, and the access itself).
+// plan names the other journals the person was told about. leave goes on although
+// Google refused some files. Returns what Google refused, and then nothing was
+// deleted here.
+async function eraseJournal(current,mode,report,{plan={drive:[],local:[]},leave=false,alone=false}={}){
+  const finish=beginTask()
+  try{
+    const {saved,erased,erasing,returning,accountId}=current.sync.read()
+    // The only copy must not go while Drive is half empty.
+    if(mode==='here'&&erasing)throw Error('Deleting is not finished.')
+    await current.store.settled()
+    const {journalId,revision}=current.vault
+    const done=mode==='drive'?await current.sync.eraseDrive(report):
+      mode==='account'?await current.sync.eraseDrive(report,[...new Set([...plan.drive,...plan.local].map(({id})=>id))]):null
+    const connection=current.drive.connection
+    if(mode==='account'&&!connection)throw Object.assign(Error('Google Drive access ended.'),{code:'CONNECT'})
+    if((done?.refusedPhotos||done?.refusedVersions)&&!leave)return done
+    await current.store.settled()
+    await current.vault.assertCurrent()
+    if(account!==current)return
+    // Only what the person saw and confirmed goes.
+    if(current.vault.revision!==revision)throw Object.assign(Error('The journal changed.'),{code:'EDITED'})
+    if(done&&!current.sync.read().erasing)throw Object.assign(Error('The journal is kept.'),{code:'STOPPED'})
+    const options=slotOf(profile)
+    const target={storageId:current.vault.storageId??journalId,revision,options,selector:accountId&&await journalSlot(accountId,journalId)}
+    const passkey=await vaultStore.hasDeviceUnlock?.(options).catch(()=>false)
+    if(mode==='later'&&!keepLeftover({journalId,at:Date.now(),...await current.sync.driveFiles()}))
+      throw Error('Could not remember what is left.')
+    if(account!==current)return
+    report('Deleting on this device…')
+    // Remember the access until Google confirms its end, even after a crash.
+    if(mode==='account')localStorage.setItem(accessLeft,await accountSlot(connection.accountId))
+    closeSession()
+    let complete
+    try{complete=await eraseLocal(target)}
+    catch{
+      if(mode==='later')dropLeftover(journalId)
+      if(mode==='account')clearAccessLeft()
+      gate()
+      return message('Journal not deleted here','<p>The journal changed in another tab, or browser storage did not answer. Open it and try again.'+(done?' Google Drive is already done.':'')+'</p>')
+    }
+    changes?.postMessage({erased:vaultDatabase(options)})
+    if(mode==='account'){
+      counts.clear()
+      let kept=0
+      for(const item of plan.local){
+        try{
+          complete=await eraseLocal(item)&&complete
+          changes?.postMessage({erased:vaultDatabase(item.options)})
+        }catch{kept++}
+      }
+      for(const item of leftovers())if(item.accountId===connection.accountId)dropLeftover(item.journalId)
+      // Drive is done, so nothing needs this access any more.
+      if(await revokeGoogle(GOOGLE_CLIENT_ID,connection.token,AbortSignal.timeout(30000)))clearAccessLeft()
+      await leaveErased()
+      noteAccount({kept,complete,passkey,refused:done.refusedPhotos+done.refusedVersions,damaged:done.damaged,staying:plan.staying})
+      return
+    }
+    await leaveErased()
+    // Without Google and without another journal here, nothing is left.
+    const last=alone&&!existing&&!knownSlots().length
+    if(last)counts.clear()
+    message(last?'Account and all data deleted':'Journal deleted',deletedText(mode,done,{linked:saved&&!erased&&!erasing&&!returning,partly:erasing,passkey}).map(text=>'<p>'+esc(text)+'</p>').join('')+
+      (complete?'':'<p>Some settings could not be removed yet. Hair Stills tries again the next time you open it.</p>')+
+      (mode==='drive'?'<p><a href="'+trashLink+'" target="_blank" rel="noopener noreferrer">Open Google Drive Trash</a></p>':''))
+  }finally{finish()}
+}
+// Shown on the start screen, after deletion and until the access is gone.
+function noteAccount(done){
+  let left=false
+  try{left=!!localStorage.getItem(accessLeft)}catch{}
+  if(!done&&!left)return
+  const lines=[]
+  if(done)lines.push('Your account and all data are deleted. Google keeps the files in <a href="'+trashLink+'" target="_blank" rel="noopener noreferrer">Drive Trash</a> for up to 30 days.')
+  if(done?.refused)lines.push('Google did not let Hair Stills move '+(done.refused===1?'1 file':done.refused+' files')+' to Trash. Delete the rest yourself in Google Drive, in the folder OpenDoers / Hair Stills.')
+  if(done?.damaged)lines.push((done.damaged===1?'1 damaged file':done.damaged+' damaged files')+' in the folder OpenDoers / Hair Stills could not be matched to a journal and stayed. You can delete it yourself in Google Drive.')
+  if(done?.staying)lines.push('Journals that are only in this browser stayed here.')
+  if(done?.kept)lines.push((done.kept===1?'1 other journal':done.kept+' other journals')+' in this browser changed meanwhile and stayed here. Open it to delete it.')
+  if(done&&!done.complete)lines.push('Some settings could not be removed yet. Hair Stills tries again the next time you open it.')
+  if(left)lines.push('<strong>Hair Stills may still have access to its files in your Google Drive.</strong> Google did not confirm that it ended. Remove Hair Stills in your <a href="'+accountAccess+'" target="_blank" rel="noopener noreferrer">Google Account connections</a>.')
+  if(done?.passkey)lines.push('Your passkey for Hair Stills can still be in your password manager. You can delete it there.')
+  const note=document.createElement('aside')
+  note.id='account-deleted'
+  note.className='hm-journal-change stack'
+  note.setAttribute('role','status')
+  note.innerHTML=lines.map(text=>'<p>'+text+'</p>').join('')+(left?'<div class="row"><button class="quiet">I removed it</button></div>':'')
+  if(left)note.querySelector('button').onclick=()=>{
+    clearAccessLeft()
+    note.remove()
+  }
+  byId(note.id)?.remove()
+  main.prepend(note)
+}
+function noteLeftover(){
+  const note=document.createElement('aside')
+  note.className='hm-journal-change stack'
+  note.innerHTML='<p>A journal you deleted here can still be in your Google Drive. Continue with Google Drive to finish deleting it.</p><div class="row"><button class="quiet">Leave it there</button></div>'
+  note.querySelector('button').onclick=()=>{
+    for(const {journalId} of leftovers())dropLeftover(journalId)
+    note.remove()
+  }
+  main.append(note)
+}
+function finishLeftover(connection,item){
+  clearView()
+  activeView={gate:'google'}
+  header()
+  const signal=controller.signal
+  const root=document.createElement('section')
+  root.className='panel stack'
+  main.append(root)
+  const goOn=settled=>{
+    if(signal.aborted)return
+    if(settled)dropLeftover(item.journalId)
+    else skipLeftover.add(item.journalId)
+    googleStart(connection)
+  }
+  steps.gate(()=>goOn(false))
+  const api=createCloud(connection.token,signal)
+  void mountLeftover(root,{api,item,email:connection.email,signal,done:goOn,
+    erase:report=>eraseInDrive({api,journalId:item.journalId,keys:item.photos,report,guard:async()=>signal.throwIfAborted()})})
+}
 // What this browser already holds decides which ways are worth showing.
 async function openMore(connection=null,{resumeSync=false,repairSource=connection}={}){
   if(loginBusy)return
@@ -623,6 +773,11 @@ function googleStart(returned,{copyTarget=null,browseOnly=false,returnSync=false
       // An isolated restore never claims the account or browser-only journal.
       // The vault also rejects competing restores at commit time.
       if(copyOnly||browseOnly)return false
+      const left=leftovers().find(item=>item.accountId===connection.accountId&&!skipLeftover.has(item.journalId))
+      if(left){
+        finishLeftover(connection,left)
+        return true
+      }
       const selection=await chooseProfile(connection,{exists,originalId:vaultStore.originalId,checkpoint})
       pending.throwIfAborted()
       target=selection.options
@@ -653,7 +808,7 @@ function googleStart(returned,{copyTarget=null,browseOnly=false,returnSync=false
   main.focus({preventScroll:true})
 }
 
-function enter(vault,journal,connection,resumeSync=false,next=null,page='overview',trail=[]){
+function enter(vault,journal,connection,resumeSync=false,next=null,page='overview',trail=[],reloaded=false){
   steps.enter(trail)
   priorGoogleSelection=null
   // Every way into a journal passes here: unlock, create, restore, merge and sample.
@@ -686,7 +841,7 @@ function enter(vault,journal,connection,resumeSync=false,next=null,page='overvie
     }
     current.sync=createJournalSync({
       persistence:checkpoint(vault.storageId??vault.journalId),
-      vault,store:current.store,drive:current.drive,signal:lifetime.signal,
+      vault,store:current.store,drive:current.drive,signal:lifetime.signal,newSignIn:!reloaded,
       notify:text=>{if(account===current)notify(text)},
       // own: this device only swapped a photo for its smaller version.
       onRemoteChange:own=>{
@@ -988,6 +1143,15 @@ function showPage(page,options,{entry,...how}={}){
     openAccess:(root,changed)=>accessPanel(root,ctx,changed),openAISettings:root=>mountAISettings(root,ctx),
     beginTask,sessionNotice:text=>{if(account===current)notify(text)},
     privateData:current.privateData,
+    eraseJournal:(mode,report,options)=>eraseJournal(current,mode,report,options),
+    // What else belongs to this Google account, in Drive and in this browser.
+    accountPlan:async()=>{
+      const {accountId}=current.drive.connection
+      const [{journals:drive,damaged},local,all]=await Promise.all([current.sync.otherJournals(),
+        linkedJournals(profile,accountId,{exists,originalId:vaultStore.originalId,originalRevision:vaultStore.originalRevision,checkpoint}),
+        savedJournals(profile,null,{exists,originalId:vaultStore.originalId,checkpoint})])
+      return {drive,local,damaged,staying:all.length-local.length}
+    },
     openBackupImport:root=>mountBackupImport(root,ctx),
     closeSettings:()=>{
       if(signal.aborted)return
@@ -1055,6 +1219,7 @@ function showPage(page,options,{entry,...how}={}){
   notice.append(description,refresh)
   main.append(notice)
   if(!ctx.demo)mountSyncNotice(main,{sync:current.sync,get:()=>current.store.get(),signal,review:page==='sync'?null:()=>go('sync'),
+    erase:page==='settings'?null:()=>go('settings',{section:'delete'}),
     reconnecting:()=>!!current.access?.reconnecting()})
   if(!ctx.demo)mountPhotoNotice(main,{photos:current.sync.photos,sync:current.sync,signal,connect:page==='sync'?null:()=>go('sync'),
     reconnecting:()=>!!current.access?.reconnecting()})
@@ -1299,7 +1464,14 @@ function mountJournal(root,ctx){
       ai:()=>{originId=s.id;openSelection(ctx,ctx.changedHere()?source:selectionSource(ctx.get()),'ai',[s],Object.keys(s.photos))},
       edit:()=>resume&&s.id!==j.draft.id?notify('Finish or discard your current draft before editing another date.'):ctx.go('capture',{editId:s.id}),
       pin:()=>change(next=>{next.prefs.baseline=pinned?null:s.id},pinned?'No longer your starting photo.':'Set as your starting photo. Compare measures change from it.',s.id),
-      remove:()=>message('Delete this check-in?','<p>This removes the photos, earlier versions, notes and linked reviews for <strong>'+title+'</strong>.'+(j.draft?.id===s.id?' This also deletes your unfinished edits to this check-in.':'')+' If journal sync is enabled, the deletion syncs to your other devices.</p>'+eventsAfterDelete()+'<p>Older Drive versions, exported photos and downloaded backups can still contain this check-in. This cannot be undone in the journal.</p>','Delete',()=>change(next=>removeSession(next,s.id),'Check-in deleted.'))
+      remove:()=>{
+        const pictures=pictureChoice(ctx,next=>removeSession(next,s.id))
+        message('Delete this check-in?','<p>This removes the photos, earlier versions, notes and linked reviews for <strong>'+title+'</strong>.'+(j.draft?.id===s.id?' This also deletes your unfinished edits to this check-in.':'')+''+(pictures?' Your other devices delete it too.':'')+'</p>'+eventsAfterDelete()+'<p>'+(pictures?'Older encrypted versions in Drive, exported':'Exported')+' files and downloaded backups can still contain this check-in. This cannot be undone.</p>','Delete',async()=>{
+          try{await pictures?.save()}catch{return ctx.notify('Could not save your choice. Try again.')}
+          await change(next=>removeSession(next,s.id),'Check-in deleted.'+(pictures?.text()??''))
+        })
+        if(pictures)byId('msg-body').firstElementChild.after(pictures.root)
+      }
     }
     el.querySelectorAll('[data-action]').forEach(b=>b.onclick=actions[b.dataset.action])
     byId('records').append(el)
@@ -1405,13 +1577,14 @@ async function reopen(claim){
   // No view exists yet for the first page to replace.
   controller??=new AbortController()
   enter(vault,vault.journal,connection,false,null,Object.hasOwn(navNames,claim.page)?claim.page:'overview',
-    claim.trail?.filter(name=>Object.hasOwn(navNames,name)))
+    claim.trail?.filter(name=>Object.hasOwn(navNames,name)),true)
   return true
 }
 const claim=claimReload()
 let clockIsOff=false
 async function loadProfile(){
   if(claim&&await reopen(claim))return
+  await finishErase()
   const [result,saved]=await Promise.all([returnGoogle(GOOGLE_CLIENT_ID),exists(profile)])
   existing=saved
   if(!existing&&profile.slot){
@@ -1422,6 +1595,8 @@ async function loadProfile(){
   // already reset the gate. Never resume that superseded Google attempt.
   if(activeView)return
   clockIsOff=!!result.clock
+  // Someone who signs in again wants the access.
+  if(result.connection)void accountSlot(result.connection.accountId).then(slot=>{if(localStorage.getItem(accessLeft)===slot)clearAccessLeft()}).catch(()=>{})
   if(result.connection&&result.ticket!==undefined)tickets.set(result.connection,result.ticket)
   if(result.connection&&result.resume){
     const target=result.resume==='browser'?{}:{slot:result.resume}

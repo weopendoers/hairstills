@@ -1,10 +1,11 @@
 import { moveOldCopies } from './backup-cleanup.mjs';
-import { downloadVersion as expandedVersion, pictures } from './linked-photos.mjs';
-import { photoIdentity, setDeletedInDrive } from './photo-copies.mjs';
+import { downloadVersion as expandedVersion, fetchPicture, pictures, unavailable } from './linked-photos.mjs';
+import { isMissing, photoIdentity, setDeletedInDrive } from './photo-copies.mjs';
+import { accountJournals, eraseAccount, eraseInDrive, photoKeys } from './drive-erase.mjs';
 import { createCloud, CloudError } from './cloud.mjs';
 import { SyncError } from './photo-sync.mjs';
 import { changeJournalPassword } from './password-change.mjs';
-import { reconcileJournal, savePictures } from './journal-sync-engine.mjs';
+import { reconcileJournal, rememberedPhotos, savePictures } from './journal-sync-engine.mjs';
 import { createPhotoLoader } from './photo-loader.mjs';
 import { addNotice, checkpoint, initialCheckpoint, JournalSyncError, withSyncSettings } from './journal-sync-state.mjs';
 
@@ -27,8 +28,8 @@ const availability = () => globalThis.navigator?.onLine !== false;
 const stopMessage = 'Drive transfer stopped. You can reconnect to check its progress.';
 
 export function createJournalSync({
-  vault, store, drive, signal, notify = noOp, onRemoteChange = noOp, onPictures = noOp,
-  persistence = checkpoint(vault.storageId ?? vault.journalId), connect = createCloud,
+  vault, store, drive, signal, notify = noOp, onRemoteChange = noOp, onPictures = noOp, newSignIn = false,
+  persistence = checkpoint(vault.storageId ?? vault.journalId), connect = createCloud, measure, encode,
 }) {
   const storageId = vault.storageId ?? vault.journalId;
   const lifetime = new AbortController();
@@ -52,7 +53,9 @@ export function createJournalSync({
 
   function pendingResult() {
     if (pauseError) return { kind: 'error', text: 'Stopped here. Pause could not be saved. Retry before leaving this browser.' };
+    if (state?.erasing) return { kind: 'erasing' };
     if (!state?.enabled) return { kind: 'off' };
+    if (state.erased) return { kind: 'erased', at: state.erased.at, unseen: state.erased.unseen };
     if (!availability()) return { kind: 'offline' };
     if (!drive.connection || drive.connection.accountId !== state.accountId) return unanswered ? { kind: 'unanswered', text: unanswered } : { kind: 'reconnect' };
     if (store.get().draft && !vault.committedBackup) return { kind: 'draft' };
@@ -130,6 +133,16 @@ export function createJournalSync({
     inventory = undefined;
     set(pendingResult());
   }
+  // After a new sign-in Google may no longer show what the app saved before.
+  // Remember that until a sync has looked, also across reloads and renewals.
+  async function doubt() {
+    if (!state?.head || state.unchecked) return;
+    try { await remember(({ head, unchecked }) => head && !unchecked ? { unchecked: true } : null); }
+    catch (error) {
+      if (error?.code !== 'CHECKPOINT_CHANGED') throw error;
+      return doubt(state = await persistence.read());
+    }
+  }
   async function connected(account, guard) {
     active.throwIfAborted();
     await ready;
@@ -143,6 +156,7 @@ export function createJournalSync({
     if (state?.enabled && state.accountId !== account.accountId) {
       throw new JournalSyncError('ACCOUNT', 'Choose the Google account you originally used for journal sync.');
     }
+    if (!guard) await doubt();
     connectionController.abort();
     connectionController = new AbortController();
     if (drive.connection?.accountId !== account.accountId) inventory = undefined;
@@ -154,6 +168,8 @@ export function createJournalSync({
     if (state?.enabled) schedule();
   }
 
+  const returned = () => ({ erased: null, unchecked: false, apart: false, returning: false, noted: null, trash: [],
+    restore: [...pictures(store.get())].map(({ photo }) => photoIdentity(photo)) });
   async function configure(enabled, consent = active, readable = false) {
     active.throwIfAborted();
     consent.throwIfAborted();
@@ -184,7 +200,10 @@ export function createJournalSync({
         if (state && state.accountId !== current.accountId) {
           throw new JournalSyncError('ACCOUNT', 'Reconnect the Google account this journal used before.');
         }
-        folder = await connect(current.token, pending).checkFolder({ known: state?.publisherId, journalId: vault.journalId });
+        const api = connect(current.token, pending);
+        folder = await api.checkFolder({ known: state?.publisherId, journalId: vault.journalId });
+        // Someone deleted this journal in Drive and kept it here. Now they want it there again.
+        if (state?.erased || state?.returning) await api.forgetErased(vault.journalId);
         checkChoice();
       }
       await withSyncSettings(storageId, pending, async () => {
@@ -195,6 +214,7 @@ export function createJournalSync({
         }
         if (previous || enabled) {
           const next = previous ? { ...previous, enabled, taken: null } : initialCheckpoint(current.accountId);
+          if (enabled && (previous?.erased || previous?.returning)) Object.assign(next, returned());
           if (enabled) {
             next.publisherId = folder.id;
             const news = previous?.head && (folder.restored ? 'restored' : folder.replaced && 'folder');
@@ -277,6 +297,7 @@ export function createJournalSync({
       try {
         state = await persistence.read();
         operation.throwIfAborted();
+        if (state?.erasing) return set({ kind: 'erasing' });
         if (!state?.enabled) return set({ kind: 'off' });
         if (!account || account.expires <= Date.now() || state.accountId !== account.accountId) {
           return set({ kind: 'reconnect' });
@@ -284,8 +305,13 @@ export function createJournalSync({
         if (!availability()) return set({ kind: 'offline' });
         if (photoJob && !resolution) return set({ kind: 'waiting' });
         set({ kind: 'busy', text: 'Checking for journal changes…' });
+        if (state.returning) {
+          await connect(account.token, operation).forgetErased(vault.journalId);
+          state = await persistence.write(state, { ...state, ...returned() }, operation);
+        }
         const step = await reconcileJournal({
-          vault, store, reservePhoto: reserveFor(account, operation), api: connect(account.token, operation), persistence, state, signal: operation,
+
+          vault, store, measure, encode, reservePhoto: reserveFor(account, operation), api: connect(account.token, operation), persistence, state, signal: operation,
           progress: text => set({ kind: 'busy', text }), onRemoteChange, resolve: upToDate(resolution), asked: upToDate(question), checkRemote: true,
           onInventory: summary => { inventory = summary; emit(); },
         });
@@ -349,7 +375,7 @@ export function createJournalSync({
           } else if (!photoJob && !globalThis.document?.hidden) {
             if (retryAt) schedule();
             else if (again) schedule(Math.max(150, editedAt + editDelay - Date.now()));
-            else if (['synced', 'conflict'].includes(result.kind)) {
+            else if (['synced', 'conflict', 'erased'].includes(result.kind)) {
               const waits = !store.get().sessions.length && state.notices?.some(item => item.kind === 'empty');
               schedule(waits ? waitingInterval : pollInterval);
             }
@@ -416,6 +442,9 @@ export function createJournalSync({
   // One question for a journal that still syncs encrypted photos.
   async function useOrdinaryPhotos() {
     if (!drive.connection || configuring) return;
+    // Look first whether Drive still shows this journal.
+    if (state?.unchecked) await run();
+    if (state?.unchecked || state?.erased) return;
     await configure(true, active, true);
     return run();
   }
@@ -512,6 +541,140 @@ export function createJournalSync({
     };
   }
 
+  // A deleted check-in takes its pictures in Drive with it. keep leaves these there.
+  async function keepPictures(ids, keep) {
+    for (let tries = 3; ; tries--) {
+      try {
+        return await remember(({ spared = [] }) => {
+          const next = keep ? [...new Set([...spared, ...ids])] : spared.filter(id => !ids.includes(id));
+          return next.length === spared.length ? null : { spared: next };
+        });
+      } catch (error) {
+        // Sync saved its own progress at the same moment.
+        if (error?.code !== 'CHECKPOINT_CHANGED' || !tries) throw error;
+      }
+    }
+  }
+
+  // Runs alone, without any sync beside it, in every tab.
+  async function exclusively(action) {
+    await ready;
+    if (configuring || changingPassword || photoJob || stale) throw new JournalSyncError('BUSY', 'Wait for the current transfer to finish. Then try again.');
+    configuring = true;
+    clearTimeout(timer);
+    emit();
+    try {
+      journalController.abort();
+      journalController = new AbortController();
+      while (job) await job;
+      const operation = AbortSignal.any([active, connectionController.signal]);
+      const work = async () => {
+        await store.settled();
+        await vault.assertCurrent();
+        state = await persistence.read();
+        return action(operation);
+      };
+      const locks = globalThis.navigator?.locks;
+      return await (locks ? locks.request('hair-stills-journal-' + vault.journalId, { signal: operation }, work) : work());
+    } finally {
+      configuring = false;
+      if (!active.aborted) {
+        set(pendingResult());
+        changedSoon();
+      }
+    }
+  }
+  function signedIn() {
+    const account = drive.connection;
+    if (!account || account.expires <= Date.now()) throw new JournalSyncError('CONNECT', 'Connect Google Drive first.');
+    if (state && state.accountId !== account.accountId) throw new JournalSyncError('ACCOUNT', 'Connect the Google account this journal uses.');
+    return account;
+  }
+  const allPhotos = async () => [...new Set([...photoKeys(store.get()), ...await rememberedPhotos(vault, state),
+    ...(state?.trash ?? []).map(({ key }) => key)])];
+
+  // Moves this journal in Drive to Trash. The note for other devices comes
+  // first, and it says so here before anything starts, so it can go on later.
+  // confirmed: the other journals in this account that go as well.
+  async function eraseDrive(report = noOp, confirmed = null) {
+    await ready;
+    const account = signedIn();
+    try {
+      return await exclusively(async operation => {
+        const saved = state ?? { ...initialCheckpoint(account.accountId), enabled: false };
+        state = await persistence.write(state, { ...saved, erasing: { at: Date.now(), ...(confirmed && { account: true }) } }, operation);
+        channel?.postMessage('configuration changed');
+        const api = connect(account.token, operation);
+        const erase = confirmed ? eraseAccount : eraseInDrive;
+        return erase({ api, journalId: vault.journalId, keys: await allPhotos(), report, confirmed,
+          guard: async () => {
+            operation.throwIfAborted();
+            // Another tab can choose to keep the journal at any moment.
+            if (!(await persistence.read())?.erasing) throw new JournalSyncError('STOPPED', 'You chose to keep this journal.');
+          },
+          openIndex: async record => vault.indexRows(await api.downloadJournal(record)) });
+      });
+    } catch (error) {
+      if (error?.reconnect && drive.connection === account) disconnect();
+      if (drive.connection !== account && !active.aborted) throw new JournalSyncError('CONNECT', 'Google Drive access ended. Connect it again to go on.');
+      throw error;
+    }
+  }
+  // The person keeps the journal after all. The next sync takes the note back
+  // before anything reads it, and puts the photos and the journal in place.
+  async function stopErasing() {
+    await remember(({ erasing }) => erasing ? { erasing: null, erased: null, returning: true } : null);
+    channel?.postMessage('configuration changed');
+    set(pendingResult());
+    changedSoon();
+  }
+
+  // Deleted in Drive, kept in this browser. Its full photos are still in Trash,
+  // but not for long, so they come here first. Returns how many did not.
+  async function keepHere(report = noOp, without = false) {
+    await ready;
+    const wanted = () => [...pictures(store.get()), ...store.get().draft ? pictures({ sessions: [store.get().draft] }) : []]
+      .map(({ photo }) => photo).filter(photo => photo.remote?.preview && !isMissing(photo));
+    const list = without ? [] : [...new Map(wanted().map(photo => [photoIdentity(photo), photo])).values()];
+    const account = list.length ? signedIn() : null;
+    try {
+      return await exclusively(async operation => {
+        if (!state?.erased) throw new JournalSyncError('BUSY', 'Sync changed. Try again.');
+        let left = 0, count = 0;
+        if (list.length) {
+          const api = connect(account.token, operation);
+          // An upload that never finished must not hold back the photos.
+          state = await persistence.write(state, { ...state, pending: null, mergeParents: null, superseded: [], took: null }, operation);
+          for (const photo of list) {
+            report('Getting your full photos · ' + ++count + ' of ' + list.length);
+            let found;
+            try { found = await fetchPicture(api, await api.photoRow({ ...photo.remote, fromTrash: true }), { keep: true, measure }); }
+            catch (error) {
+              if (!unavailable(error)) throw error;
+              left++;
+              continue;
+            }
+            await savePictures({ vault, store, persistence, changes: new Map([[photoIdentity(photo), found]]), signal: operation });
+          }
+          onPictures();
+        }
+        const latest = await persistence.read();
+        state = await persistence.write(latest, { ...latest, enabled: false, apart: true, notices: [], gone: [] }, operation);
+        channel?.postMessage('configuration changed');
+        return { left };
+      });
+    } catch (error) {
+      if (error?.reconnect && drive.connection === account) disconnect();
+      throw error;
+    }
+  }
+
+  async function otherJournals() {
+    const account = signedIn();
+    const api = connect(account.token, AbortSignal.any([active, connectionController.signal]));
+    return accountJournals(api, vault.journalId);
+  }
+
   const keepOldCopies = () => remember(() => ({ keepsOld: true }));
   // Also reachable from the notice, so it says by itself how it went.
   async function moveOld(pending = active) {
@@ -554,6 +717,7 @@ export function createJournalSync({
 
   function photoTransfer(label, transfer) {
     if (active.aborted || photoJob || configuring) return;
+    if (state?.erased || state?.erasing) return notify('This journal was deleted from Google Drive. Turn on Drive sync to save it there again.');
     const account = drive.connection;
     if (!account || account.expires <= Date.now()) return disconnect();
     const stop = new AbortController();
@@ -617,9 +781,10 @@ export function createJournalSync({
   globalThis.addEventListener?.('pageshow', resume, { signal: active });
   globalThis.document?.addEventListener?.('visibilitychange', resume, { signal: active });
 
-  const ready = persistence.read().then(saved => {
+  const ready = persistence.read().then(async saved => {
     if (active.aborted) return;
     state = saved;
+    if (newSignIn && drive.connection) await doubt();
     startExpiry();
     set(pendingResult());
     photos.refresh();
@@ -653,11 +818,11 @@ export function createJournalSync({
       stale = true;
       disconnect();
     },
-    photos, changePassword, moveOld, keepOldCopies, useOrdinaryPhotos, keepEncryptedPhotos, leaveDeleted, restoreDeleted, changed, close, mountStatus, connected, disconnect, configure, run, subscribe, photoTransfer, dismissNotices,
+    photos, otherJournals, eraseDrive, stopErasing, keepHere, keepPictures, driveFiles: async () => ({ accountId: state?.accountId, photos: await allPhotos() }), changePassword, moveOld, keepOldCopies, useOrdinaryPhotos, keepEncryptedPhotos, leaveDeleted, restoreDeleted, changed, close, mountStatus, connected, disconnect, configure, run, subscribe, photoTransfer, dismissNotices,
     busy: () => Boolean(job || photoJob || configuring || changingPassword),
     stopPhoto: () => photoJob?.abort(),
     read: () => ({ stale, empty: !store.get().sessions.length, unsaved: hasLocalChanges(), stuck, result, question: state?.enabled ? question : null, inventory, putting, notices: state?.notices?.filter(item => !item.waiting) ?? [], readable:Boolean(state?.readable), configuring, moving,
-      gone: state?.enabled && state.gone || [], keepsOld: Boolean(state?.keepsOld),
+      gone: state?.enabled && !state.erased && state.gone || [], saved: Boolean(state?.head), returning: Boolean(state?.returning), unsynced: Boolean(state && vault.revision !== state.revision), erased: state?.erased ?? null, erasing: Boolean(state?.erasing), erasingAccount: Boolean(state?.erasing?.account), apart: Boolean(state?.apart && state.erased), keepsOld: Boolean(state?.keepsOld),
       asksPhotos: Boolean(state?.enabled && state.head && !state.readable && !state.keepsEncrypted && drive.connection), enabled: Boolean(state?.enabled), accountId: state?.accountId, paused: pauseError || Boolean(state && !state.enabled), photoStatus, statusText: statusText(), photoBusy: Boolean(photoJob), syncing: Boolean(job) }),
     async downloadVersion(file, pending) {
       const account = drive.connection;
@@ -696,6 +861,8 @@ export function journalStatus(result, empty) {
     case 'draft': return 'Draft saved on this device. Sync resumes after you save or discard it.';
     case 'conflict': return (result.checkIns.length === 1 ? 'One check-in was' : result.checkIns.length + ' check-ins were') +
       ' changed on two devices. Choose what to keep. Everything else is synced.';
+    case 'erased': return result.unseen ? 'Google Drive no longer shows this journal. This copy is still on this device.' : 'This journal was deleted from Google Drive. This copy is still on this device.';
+    case 'erasing': return 'Deleting this journal is not finished.';
     case 'synced':
       if (empty) return 'Connected to Google Drive. No check-ins yet.';
       if (result.draft) return 'Saved changes synced. Your draft stays on this device.';

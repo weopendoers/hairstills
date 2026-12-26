@@ -1229,6 +1229,30 @@ export async function originalRevision(options) {
   return (await originalHeader(options))?.revision ?? null
 }
 
+// Removes the journal with its key, photos and device unlock. Another tab that
+// saved something since then stops it, so nothing unseen is lost.
+export async function eraseVault(options, revision) {
+  const db = await openDatabase(options)
+  try {
+    const transaction = db.transaction([VAULT_STORE, PHOTO_STORE], 'readwrite', { durability: 'strict' })
+    const store = transaction.objectStore(VAULT_STORE), read = store.get('journal')
+    let changed = false
+    read.onsuccess = () => {
+      changed = read.result !== undefined && read.result.revision !== revision
+      if (changed) return transaction.abort()
+      store.clear()
+      transaction.objectStore(PHOTO_STORE).clear()
+    }
+    await transactionDone(transaction).catch(error => {
+      throw changed ? failure('CONFLICT', 'The journal changed in another tab. Reopen it before deleting it.') : error
+    })
+  } finally {
+    db.close()
+  }
+  // It is empty by now. An open tab can hold on to the empty shell.
+  try { indexedDB.deleteDatabase(vaultDatabase(options)) } catch {}
+}
+
 export async function exists(options) {
   const db = await openDatabase(options)
   try {

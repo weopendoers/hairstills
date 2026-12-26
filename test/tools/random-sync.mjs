@@ -69,7 +69,8 @@ function random(seed) {
 async function work() {
   const load = (tree, path) => import(pathToFileURL(join(tree, path)));
   const fixture = await load(options.code, 'test/fixtures/journal-drive.mjs');
-  const { removeSession } = await load(options.code, 'src/shared.mjs');
+  const { removeSession, removeHistoryPhoto } = await load(options.code, 'src/shared.mjs');
+  const erase = await load(options.code, 'src/drive-erase.mjs');
   const { pictures } = await load(options.code, 'src/linked-photos.mjs');
   let old;
   if (!['same', 'none'].includes(options.third)) {
@@ -81,11 +82,11 @@ async function work() {
   crypto.randomUUID = () => 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => Math.floor(draw() * 16).toString(16));
   for (let seed = from; seed < from + count; seed++) {
     draw = random(seed + 1e9);
-    console.log(JSON.stringify({ seed, problems: await run(seed, { fixture, removeSession, pictures, old }) }));
+    console.log(JSON.stringify({ seed, problems: await run(seed, { fixture, removeSession, removeHistoryPhoto, pictures, old, erase }) }));
   }
 }
 
-async function run(seed, { fixture, removeSession, pictures, old }) {
+async function run(seed, { fixture, removeSession, removeHistoryPhoto, pictures, old, erase }) {
   const { jpeg, linkedFixture, memoryDatabase, owner, password, session } = fixture;
   const next = random(seed), pick = list => list[Math.floor(next() * list.length)];
   const cleanup = [], errors = new Set(), log = line => options.log && console.log(line);
@@ -158,6 +159,9 @@ async function run(seed, { fixture, removeSession, pictures, old }) {
         item.photos.front = retake;
       });
       log(`${name(device)} takes ${row.date} again`);
+    } else if (chance < 0.59 && row?.history?.length) {
+      await device.store.update(journal => { removeHistoryPhoto(journal, row.id, row.history[0].photo.id); });
+      log(`${name(device)} deletes an earlier photo of ${row.date}`);
     } else log(`${name(device)} syncs: ${await sync(device)}`);
   }
 
@@ -192,6 +196,27 @@ async function run(seed, { fixture, removeSession, pictures, old }) {
   if (expected.some(word => !holds(rows(devices[0]), word))) problems.push('a note is lost');
   if (rows(devices[0]).some(item => { const lines = item.notes.split('\n'); return new Set(lines).size < lines.length; })) problems.push('a note line is repeated');
   if (devices.some(device => [...pictures(device.store.get())].some(item => !item.photo.blob?.size))) problems.push('a photo is missing');
+  // Deleted pictures are in Trash, and no picture that is still in use is.
+  const jpegs = [...lab.photos.files.values()].filter(file => file.mimeType === 'image/jpeg');
+  // A device that kept a deleted picture asks before it saves it again. It can
+  // name the smaller version of the picture.
+  const asked = new Set();
+  for (const device of devices) for (const id of (await device.persistence.read()).gone ?? []) asked.add(erase.fileKey({ photoId: id }).split(' ')[0]);
+  const used = erase.photoKeys(devices[0].store.get()), key = file => erase.fileKey(file.appProperties);
+  const live = new Set(jpegs.filter(file => !file.trashed).map(key));
+  if ([...used].some(item => !live.has(item) && !asked.has(item.split(' ')[0]))) problems.push('a picture in use is not in Drive');
+  if ([...live].some(item => !used.has(item))) problems.push('a deleted picture is still in Drive');
+  // One device deletes the whole journal. The others must not bring it back.
+  if (!old && !problems.length) {
+    const { vault } = devices[0];
+    await erase.eraseInDrive({ api: lab.api, journalId: vault.journalId, keys: used, guard: async () => {},
+      openIndex: async record => vault.indexRows(await lab.api.downloadJournal(record)) });
+    await devices[1].store.update(journal => { journal.sessions.push(session('28', 'after the deletion')); });
+    const kinds = [];
+    for (const device of devices.slice(1)) kinds.push(await sync(device));
+    if (kinds.some(kind => kind !== 'erased')) problems.push('a device ignores the deleted journal');
+    if ([...lab.cloud.files.values(), ...jpegs].some(file => !file.trashed) || lab.cloud.puts.length !== uploads) problems.push('a deleted journal is still in Drive');
+  }
   for (const device of devices) log(name(device) + ' ' + rows(device).map(item => item.date.slice(-2) + ':' + item.notes.replace(/\n/g, '/')).join(' | '));
   for (const action of cleanup) await action();
   return problems;

@@ -143,6 +143,35 @@ export async function savedJournals(current,connection,{exists,originalId,checkp
     return {options,name,detail:link?syncedText(link,shared):options.slot?'Saved here. Sync is off.':'No account'}
   })
 }
+// The other journals in this browser that sync with one Google account. A copy
+// that someone chose to keep in this browser only is not one of them.
+export async function linkedJournals(current,accountId,{exists,originalId,originalRevision,checkpoint}){
+  const found=[]
+  for(const options of [{},...knownSlots().map(slot=>({slot}))]){
+    if(options.slot===current.slot||!await exists(options).catch(()=>false))continue
+    const id=await originalId(options).catch(()=>null)
+    if(!id)continue
+    const storageId=options.slot?vaultDatabase(options)+':'+id:id
+    const link=await checkpoint(storageId).read()
+    if(link?.accountId!==accountId||link.apart)continue
+    const revision=await originalRevision(options)
+    found.push({id,storageId,options,revision,selector:await journalSlot(accountId,id),
+      unsaved:!link.head||Boolean(link.pending)||link.revision!==revision})
+  }
+  return found
+}
+// After its journal was deleted, nothing here points to this storage any more.
+export function forgetProfile(options,selector){
+  const {slot}=options
+  signedOutHere.delete(signedOutKey(options))
+  localStorage.removeItem(signedOutKey(options))
+  if((localStorage.getItem(last)??undefined)===slot)localStorage.removeItem(last)
+  for(const key of Object.keys(localStorage))if(key.startsWith(preference(''))&&[slot,selector].includes(localStorage.getItem(key)))localStorage.removeItem(key)
+  if(!slot)return
+  const rest=knownSlots().filter(known=>known!==slot)
+  if(rest.length)localStorage.setItem(registered,JSON.stringify(rest))
+  else localStorage.removeItem(registered)
+}
 const signedOutKey = options => 'hair-stills-signed-out-'+vaultDatabase(options)
 const signedOutHere = new Set()
 export function signedOut(options){

@@ -77,6 +77,21 @@ function open(name) {
   })
 }
 
+// Chats, the AI key, usage and activity of one deleted journal.
+export async function erasePrivateData(id) {
+  const name = 'hair-stills-private-v1-' + id
+  const db = await open(name)
+  try {
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(storeName, 'readwrite', { durability: 'strict' })
+      tx.objectStore(storeName).clear()
+      tx.oncomplete = resolve
+      tx.onabort = () => reject(unavailable())
+    })
+  } finally { db.close() }
+  try { indexedDB.deleteDatabase(name) } catch {}
+}
+
 // The session holds no decrypted history between calls. Each list has an
 // independent revision for transactions and a consent generation for late work.
 export function createPrivateData(vault, signal) {

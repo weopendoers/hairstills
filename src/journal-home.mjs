@@ -68,18 +68,18 @@ export function customizeJournal(root, ctx) {
 export function syncBadge({ enabled, result, empty, unsaved, statusText, photoBusy, photoStatus, syncing, paused, stale }) {
   if (stale) return ['Reopen', 'Changes in another tab require reopening this journal']
   if (photoBusy) return ['Transferring', photoStatus || 'Photo transfer in progress']
-  if (paused && !enabled && result.kind !== 'error') return ['Sync paused', 'Drive copies are unchanged']
+  if (paused && !enabled && !['error', 'erasing'].includes(result.kind)) return ['Sync paused', 'Drive copies are unchanged']
   if (result.draft && result.kind === 'synced') return ['Local draft', 'Saved check-ins synced. Draft stays here.']
   if (empty && result.kind === 'synced' && !syncing) return ['No check-ins yet', 'Connected to Google Drive']
   const labels = {
     loading: 'Checking', error: unsaved ? 'Not backed up' : 'Sync stopped', conflict: 'Review changes', offline: 'Offline',
     reconnect: 'Reconnect', unanswered: 'No answer', draft: 'Local draft', busy: 'Syncing', waiting: 'Pending',
-    synced: 'Synced', off: 'Local only',
+    synced: 'Synced', off: 'Local only', erased: result.unseen ? 'Not in Drive' : 'Deleted in Drive', erasing: 'Deleting stopped',
   }
-  if (!enabled && !['error','loading'].includes(result.kind)) return [labels.off, 'Set up encrypted Drive sync']
+  if (!enabled && !['error','loading','erasing'].includes(result.kind)) return [labels.off, 'Set up encrypted Drive sync']
   if (result.kind === 'synced' && syncing) return ['Checking', 'Checking for Drive changes']
   const label = labels[result.kind] || 'Check sync'
-  return [label, ['error', 'reconnect', 'offline', 'unanswered'].includes(result.kind) && statusText || result.text || label]
+  return [label, ['error', 'reconnect', 'offline', 'unanswered', 'erased', 'erasing'].includes(result.kind) && statusText || result.text || label]
 }
 
 // Work in calendar days so a daylight saving change never moves the reminder.

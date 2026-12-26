@@ -11,6 +11,8 @@ import { today } from './shared.mjs'
 import { lockChoice } from './profiles.mjs'
 import { estimateStorage } from './storage-estimate.mjs'
 import { readableFile } from './portability.mjs'
+import { mountDeleteJournal } from './delete-journal.mjs'
+import { pictureChoice } from './delete-pictures.mjs'
 import { deleteReviewed, describe, inventory, storageMode, verifyBackup } from './privacy-center.mjs'
 
 function node(tag, text = '', className = '', id = '') {
@@ -481,7 +483,8 @@ function helpDetails(root, ctx, signal) {
       parts.push(block('The folder or files in Google Drive were deleted',
         node('p', 'Open Hair Stills on a device that still shows your photos, and keep its data.'),
         node('p', 'If the folder is in Drive Trash, Hair Stills puts it back by itself. Google empties the Trash after 30 days.'),
-        node('p', 'If it was deleted for good, Hair Stills makes a new folder and saves your journal from this device again.'),
+        node('p', 'This does not happen if you deleted the journal in Hair Stills, under Delete data. It stays deleted.'),
+        node('p', 'If it was deleted for good, Hair Stills makes a new folder and saves your journal from this device again. If you signed in to Google again since then, it asks you first.'),
         ...readable ? [node('p', 'Photos that were never on this device cannot come back from here. Open your other devices too, so each one can save what it has.'),
           node('p', 'Photos come back in the size this device keeps, which is usually smaller. Full photos that were deleted for good are gone, unless another device or a backup has them.'),
           node('p', 'If you deleted only some photos, Hair Stills asks before it saves them there again.')] : []))
@@ -595,14 +598,14 @@ function privacyDetails(root, ctx, signal) {
   root.append(policy)
 }
 
-function deleteDetails(root, ctx, signal, summaries, stepBack) {
+function deleteDetails(root, ctx, signal, summaries, stepBack, backup) {
   const management = group('stack'), drive = usesDrive(ctx)
-  root.append(node('p', 'To remove one check-in, use the menu beside its date in Journal.'), management,
-    node('p', 'Saved chats, the activity log and AI usage are kept separately. Delete them in Chat under History, and here in Activity log and Usage & cost.', 'hint'),
-    disclosure('Remove every copy when leaving Hair Stills',
-      node('p', 'Keep and verify a backup first if you need one. ' + (drive ? 'Delete all entries here and wait until sync shows it is done. Otherwise another device saves the journal to Drive again. Pause sync on each device. ' : '') + 'Lock the journal and clear site data for this address in every browser profile.'),
-      node('p', (drive ? 'Remove Drive files and empty their Trash separately. Revoke access in your Google Account connections. ' : '') +
-        'Check exported files, downloaded backups and any shared copies. Deleting here cannot recall data already sent to a provider.')))
+  const parts = group('stack'), whole = group('stack')
+  parts.append(node('p', 'To remove one check-in, use the menu beside its date in Journal.'), management,
+    node('p', 'Saved chats, the activity log and AI usage are kept separately. Delete them in Chat under History, and here in Activity log and Usage & cost.', 'hint'))
+  root.append(parts, block('The whole journal', whole,
+    node('p', 'Deleting cannot recall data already sent to OpenAI.', 'hint')))
+  mountDeleteJournal(whole, ctx, signal, { backup, stepBack, only: value => { parts.hidden = value } })
   const result = status()
   result.textContent = receipts.get(ctx.vault)?.get('deletion')?.message ?? ''
   function choices() {
@@ -618,6 +621,7 @@ function deleteDetails(root, ctx, signal, summaries, stepBack) {
     management.replaceChildren(node('p', describe(counts)), options, confirmation, result)
     function review(scope, trigger) {
       const all = scope === 'entries'
+      const pictures = all ? pictureChoice(ctx, next => { next.sessions = []; next.draft = null }) : null
       const cancel = button('Cancel', () => {
         stepBack()
         confirmation.hidden = true
@@ -629,10 +633,11 @@ function deleteDetails(root, ctx, signal, summaries, stepBack) {
         accept.disabled = cancel.disabled = true
         result.textContent = 'Deleting…'
         try {
+          await pictures?.save()
           await deleteReviewed({ ...ctx, signal }, snapshot, scope)
           if (all) ctx.counts?.clear()
           const text = receipt(ctx.vault, 'deletion', (all ? 'Entries' : 'Saved reviews') +
-            ' deleted here.' + (drive ? ' Check sync status for other devices.' : '') +
+            ' deleted here.' + (pictures?.text() ?? '') + (drive ? ' Check sync status for other devices.' : '') +
             (all && ctx.counts?.clearFailed?.() ? ' Sharing paused here. Check browser storage and turn off Basic usage counts again.' : ''))
           if (signal.aborted) return
           result.textContent = text
@@ -651,6 +656,7 @@ function deleteDetails(root, ctx, signal, summaries, stepBack) {
       confirmation.replaceChildren(node('strong', all ? 'Delete every entry in this journal?' : 'Delete every saved review?'),
         node('p', all ? 'This removes check-ins, all photo versions, notes, events, readings, reviews and any draft. Usage counts turn off for this browser. Your other settings, custom angles and journal access remain.' :
           'Your photos, check-ins, readings and draft will stay.'),
+        ...pictures ? [pictures.root] : [],
         node('p', 'You cannot undo this. ' + (drive ? 'Your other devices delete them too. A small note in your Google Drive makes sure they do not come back. Older Drive versions remain. ' : '') +
           'Backups, exported files and anything sent to OpenAI remain.'),
         row(cancel, accept))
@@ -1017,7 +1023,7 @@ export function mountSettings(root, ctx) {
     } else if (id === 'help') {
       helpDetails(content, ctx, detail)
     } else if (id === 'delete') {
-      deleteDetails(content, ctx, detail, summaries, stepBack)
+      deleteDetails(content, ctx, detail, summaries, stepBack, () => show('backups'))
     } else if (id === 'privacy') {
       privacyDetails(content, ctx, detail)
     } else if (id === 'activity') {

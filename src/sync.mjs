@@ -745,7 +745,7 @@ function mergeControls(root,ctx,cloud,refreshChoice){
       hint('Drive · '+count(driveCount,'check-in')+' · '+versionDate(file)),
       hint('From here · '+count(addedSessions,'new check-in')+' and '+count(addedReports,'review')+'.'+
         (duplicates?' Skipping '+count(duplicates,'identical record')+'.':'')),
-      hint(plan.linked?ordinaryPhotos+' Deleting a check-in here leaves its pictures in Drive.':'Saved photos, notes, reviews, custom angles and favorites will sync in an encrypted copy ('+readableSize(bytes)+'). This can bring back items deleted from Drive. Earlier versions stay available.'),
+      hint(plan.linked?ordinaryPhotos:'Saved photos, notes, reviews, custom angles and favorites will sync in an encrypted copy ('+readableSize(bytes)+'). This can bring back items deleted from Drive. Earlier versions stay available.'),
       hint('The combined journal uses the starting photo and capture settings from Drive.'),
       hint('Use the Drive journal password next time. The original here keeps its password, drafts, chats and device settings. It stays separate with sync off.'),
       confirm,button('Cancel',start))
@@ -854,13 +854,13 @@ function mountJournalControls(root,ctx,run,cloud){
   }
 
   return sync.subscribe(()=>{
-    const {enabled,result,question,syncing,inventory,statusText:summary,readable:linked,configuring,photoBusy,moving,accountId}=sync.read()
+    const {enabled,result,question,syncing,inventory,statusText:summary,readable:linked,configuring,photoBusy,moving,accountId,erased}=sync.read()
     const edge=localEdge(ctx.vault?.storageId??ctx.vault?.journalId)
     const absent=ctx.vault?[...pictures(ctx.get())].filter(({photo})=>isAbsent(photo)).length:0
     local.textContent=(edge?'This device keeps encrypted copies of your photos, up to '+edge+' px. The full photos are in Google Drive.':'This device keeps full photos, encrypted.')+
       (absent?' '+(absent===1?'1 photo is':absent+' photos are')+' not on this device yet. '+(absent===1?'It loads':'They load')+' when you open the date.':'')+' Change this in Settings → Drive sync & storage.'
     const ordinary=linked||!accountId
-    mode.textContent=ordinary?ordinaryPhotos+' Deleting a check-in here leaves its pictures in Drive.':'Every version is a complete encrypted copy with all photos. All versions count toward your Drive storage. Earlier copies can include photos you later delete.'
+    mode.textContent=ordinary?ordinaryPhotos+' When you delete a check-in, you choose whether its pictures go to Drive Trash.':'Every version is a complete encrypted copy with all photos. All versions count toward your Drive storage. Earlier copies can include photos you later delete.'
     photos.hidden=!enabled||!!linked||!drive.connection
     change.disabled=!!(configuring||photoBusy||syncing)
     managed.hidden=!linked||!enabled||!drive.connection
@@ -877,7 +877,7 @@ function mountJournalControls(root,ctx,run,cloud){
       const text='Your encrypted journal file uses '+readableSize(inventory.bytes)+' in Drive, with '+(inventory.count===1?'1 saved version':inventory.count+' saved versions')+'.'+(linked&&!inventory.old?.count?' Your photos are saved separately.':'')
       if(storage.textContent!==text)storage.textContent=text
     }
-    const text=drive.connection?'Sync this journal to '+drive.connection.email+'. '+(ordinary?ordinaryPhotos:'Your photos stay encrypted there.'):''
+    const text=drive.connection?(erased?(erased.unseen?'Google Drive no longer shows this journal.':'This journal was deleted from Google Drive.')+' Turning on sync saves it there again, and your other devices can use it again. ':'')+'Sync this journal to '+drive.connection.email+'. '+(ordinary?ordinaryPhotos:'Your photos stay encrypted there.'):''
     if(consent.textContent!==text){
       consent.textContent=text
       choice.checked=false

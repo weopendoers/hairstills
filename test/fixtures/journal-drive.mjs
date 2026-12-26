@@ -16,6 +16,8 @@ export function memoryDatabase() {
     photoRows() {
       return [...databases.values()].flatMap(stores=>[...(stores.get('photos')?.values() ?? [])]);
     },
+    names: () => [...databases.keys()],
+    deleteDatabase(name) { databases.delete(name); return {}; },
     open(name) {
       const request = {};
       queueMicrotask(() => {
@@ -40,9 +42,23 @@ export function memoryDatabase() {
                   });
                   return result;
                 }
+                function openCursor() {
+                  const result = {};
+                  let keys, index = 0;
+                  const next = () => tasks.push(() => {
+                    const store = copy.get(key), id = (keys ??= [...store.keys()])[index++];
+                    result.result = id === undefined ? null : { value: store.get(id), delete: () => store.delete(id), continue: next };
+                    result.onsuccess?.();
+                  });
+                  next();
+                  return result;
+                }
                 return {
+                  openCursor,
                   get: id => enqueue(store => store.get(id)),
                   getAll: () => enqueue(store => [...store.values()]),
+                  getAllKeys: () => enqueue(store => [...store.keys()]),
+                  clear: () => enqueue(store => store.clear()),
                   count: () => enqueue(store => store.size),
                   delete: id => enqueue(store => store.delete(id)),
                   put: (value, id) => enqueue(store => store.set(id, structuredClone(value))),
@@ -103,7 +119,7 @@ export function simulatedDrive({ beforeMultipart, afterMultipart } = {}) {
     appProperties: { 'hair-stills': 'publisher-folder-v1' },
     ownedByMe: true, shared: false, trashed: false };
   folders.set(publisher.id, publisher);
-  const notes = [];
+  const notes = [], refuseTrash = new Set();
   const renames = [];
   let refuseRestore = false, renameFails = '';
   // A trashed folder also marks everything inside it as trashed.
@@ -151,7 +167,9 @@ export function simulatedDrive({ beforeMultipart, afterMultipart } = {}) {
       const query = searchParams.get('q');
       const wanted = query.startsWith('trashed = true');
       if (query.includes('journal-deleted-v1')) {
-        return Response.json({ files: notes.filter(file => query.includes(file.appProperties.journalId) && !wanted) });
+        return Response.json({ files: notes.filter(file => file.appProperties['hair-stills'] === 'journal-deleted-v1' &&
+          (query.includes(file.appProperties.journalId) || (query.includes("key='whole'") && file.appProperties.whole)) &&
+          (!query.startsWith('trashed') || Boolean(file.trashed) === wanted)) });
       }
       if (query.includes(folderType) || query.includes('-folder-v')) {
         if (changeOnFolderRead && query.includes(' or ') && query.includes("name = 'OpenDoers'")) {
@@ -210,8 +228,15 @@ export function simulatedDrive({ beforeMultipart, afterMultipart } = {}) {
       folders.get(id).trashed = false;
       return Response.json({ id, trashed: false });
     }
+    if (method === 'PATCH' && notes.some(note => note.id === id)) {
+      const note = notes.find(note => note.id === id), { trashed, appProperties = {} } = JSON.parse(options.body);
+      note.trashed = trashed;
+      merge(note, appProperties);
+      return Response.json(note);
+    }
     if (method === 'PATCH') {
       const file = files.get(id);
+      if (refuseTrash.has(id)) return new Response('', { status: 403 });
       if (JSON.parse(options.body).trashed === false) {
         if (refuseRestore) return new Response('', { status: 403 });
         file.trashed = false;
@@ -264,7 +289,7 @@ export function simulatedDrive({ beforeMultipart, afterMultipart } = {}) {
     const mediaEnd = buffer.indexOf('\r\n--' + boundary, mediaStart);
     if (file.appProperties['hair-stills'] === 'journal-deleted-v1') {
       assert.deepEqual([file.mimeType, file.parents], ['text/plain', ['root']]);
-      const entry = { ...file, id: 'note-' + notes.length, ownedByMe: true, shared: false, trashed: false };
+      const entry = { id: 'note-' + notes.length, ...file, createdTime: new Date().toISOString(), ownedByMe: true, shared: false, trashed: false };
       notes.push(entry);
       return Response.json(entry);
     }
@@ -280,7 +305,7 @@ export function simulatedDrive({ beforeMultipart, afterMultipart } = {}) {
     return Response.json(metadata(entry));
   }
   return {
-    files, folders, puts, requests, notes,
+    files, folders, puts, requests, notes, refuseTrash,
     renames, failRename: value => { renameFails = value; },
     refuseRestore: value => { refuseRestore = value; },
     // Deleting a folder for good also deletes everything inside it.
@@ -318,7 +343,9 @@ export async function linkedFixture(t, { more = 0 } = {}) {
   const cloud = simulatedDrive();
   const photos = mockDrive();
   const jpegAPI = createCloud(owner.token,signal(),photos.request);
-  const api = {...cloud.api(), list:jpegAPI.list, download:jpegAPI.download, verifyFile:jpegAPI.verifyFile, photoExists:jpegAPI.photoExists, photoRow:jpegAPI.photoRow,
+  const api = {...cloud.api(), list:jpegAPI.list, download:jpegAPI.download, verifyFile:jpegAPI.verifyFile, photoExists:jpegAPI.photoExists, photoRow:jpegAPI.photoRow, photoFiles:jpegAPI.photoFiles, putBack: async id => { await photos.verify(); return jpegAPI.putBack(id); },
+    trashFile: (file, guard) => file.photoId ? jpegAPI.trashFile(file, async () => { await guard(); await photos.verify(); }) :
+      cloud.api().trashFile(file, guard),
     upload: (items,guard,...rest) => jpegAPI.upload(items, Object.assign(guard, {
       dispatch: ((send) => start => send(async () => {await photos.verify(); return start();}))(guard.dispatch)
     }), ...rest)};

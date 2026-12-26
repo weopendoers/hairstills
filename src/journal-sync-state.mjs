@@ -49,6 +49,10 @@ export function checkpoint(id, database = globalThis.indexedDB) {
 
   return {
     read: () => transact('readonly', value => value),
+    clear: mine => transact('readwrite', (current, store) => {
+      const keys = store.getAllKeys();
+      keys.onsuccess = () => { for (const key of keys.result) if (mine(key)) store.delete(key); };
+    }),
     write: (previous, value, signal, validate) => transact('readwrite', (current, store) => {
       signal?.throwIfAborted();
       validate?.();
@@ -60,6 +64,11 @@ export function checkpoint(id, database = globalThis.indexedDB) {
       return next;
     }),
   };
+}
+
+// Everything saved here about one journal, with its reserved photo files.
+export async function eraseCheckpoints(id, database = globalThis.indexedDB) {
+  await checkpoint(id, database).clear(key => key === id || String(key).startsWith('photo:' + id + ':'));
 }
 
 // What sync repaired by itself and the person has not read yet. Entries hold

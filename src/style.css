@@ -150,6 +150,8 @@ button.danger,.problem{color:#982d1c}
 .hm-record h2{font-size:1.17rem}
 .hm-record [data-action=compare]{justify-self:start;text-align:left;padding-inline:0}
 .hm-record+.hm-record{padding-top:12px;border-top:1px solid var(--line)}
+.hs-delete-pictures{display:flex;gap:10px;align-items:flex-start;font-weight:600;cursor:pointer}
+.hs-delete-pictures input{flex:none;width:1.15rem;height:1.15rem;margin:3px 0}
 label.hm-remember{display:flex;gap:10px;align-items:flex-start;cursor:pointer;font-weight:580;line-height:1.4}
 .hm-remember input{flex:none;width:19px;height:19px;margin:1px 0}
 .hm-remember small{display:block;margin-top:3px;font-weight:400;font-size:.85rem}

@@ -178,7 +178,7 @@ export class Google {
   constructor({ drives, base, tokenSeconds = 3600 }) {
     Object.assign(this, { base, drives: new Map(drives.map(drive => [drive.email, drive])), faults: newFaults(), tokenSeconds,
       // Assumption: Google shows no checkbox when an app asks for a single permission.
-      granular: false, refuseRestore: false, codes: new Map(), access: new Map(), refresh: new Map(), uploads: new Map(), log: [] });
+      granular: false, refuseRestore: false, refuseTrash: null, codes: new Map(), access: new Map(), refresh: new Map(), uploads: new Map(), log: [] });
   }
 
   authorize(email, request, { allowed = true } = {}) {
@@ -192,6 +192,13 @@ export class Google {
     this.drives.get(email).granted = false;
     for (const table of [this.access, this.refresh]) for (const [key, value] of table) if (value.email === email) table.delete(key);
   }
+  // What the app itself can ask for. Google ends every token of the account.
+  endAccess(token) {
+    const { email } = this.access.get(token) ?? {};
+    if (!email || this.refuseRevoke) return Response.json({ error: 'invalid_token' }, { status: 400 });
+    this.revoke(email);
+    return new Response(null);
+  }
   expire() { this.access.clear(); }
 
   save() { return { drives: [...this.drives.values()].map(drive => drive.save()), refresh: [...this.refresh] }; }
@@ -203,6 +210,7 @@ export class Google {
     this.faults = newFaults();
     this.granular = false;
     this.refuseRestore = false;
+    this.refuseTrash = null;
   }
 
   token(form) {
@@ -281,6 +289,10 @@ export class Google {
     if (headers['if-match'] && headers['if-match'] !== '"' + file.version + '"') throw failure(412, 'conditionNotMet');
     const { trashed, appProperties, name, ...rest } = JSON.parse(body);
     if (Object.keys(rest).length) throw failure(400, 'badRequest', 'Unsupported change');
+    // A test can refuse a file, or lose the connection in the middle.
+    const refused = trashed && this.refuseTrash?.(file);
+    if (refused === 'drop') throw Object.assign(new Error('Connection lost'), { drop: true });
+    if (refused) throw failure(403, 'insufficientFilePermissions');
     if (trashed) drive.trash(fileId);
     if (trashed === false) {
       // Assumption: an app can restore its own files. The switch shows a refusal.
