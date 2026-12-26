@@ -113,15 +113,14 @@ function samePhoto(a, b) {
   return a.sha256 === b.sha256 && a.size === b.size && PHOTO_KEYS.every(key => a[key] === b[key]);
 }
 
-function photoPath({ sessionId, viewId, date, photoId }) {
-  // Keep session and photo names compatible with the portable ZIP export.
-  const fragment = id => id.replaceAll('-', '').toLowerCase().slice(-16);
-  const angle = (viewId.startsWith('custom-') ? 'custom-' + fragment(viewId.slice(7)) : viewId) +
-    (isSmallerId(photoId) ? '-smaller' : '');
-  return {
-    folders: [...PHOTO_PATH, date, 'session-' + fragment(sessionId)],
-    name: angle + '-' + fragment(photoId) + '.jpg',
-  };
+// Names are only for people. The app finds photos by the details it saved with
+// each file, so older files keep their names and renamed files still work.
+function photoName({ viewId, photoId }, taken) {
+  const name = (VIEWS[viewId] ?? 'Custom angle') + (isSmallerId(photoId) ? ' (smaller)' : '');
+  let number = 1;
+  const numbered = () => name + (number > 1 ? ' ' + number : '') + '.jpg';
+  while (taken.has(numbered().toLowerCase())) number++;
+  return numbered();
 }
 
 export async function sha256(blob) {
@@ -652,35 +651,21 @@ export function createCloud(token, signal, request = fetch, pickParent = chooseP
 
     const selected = [];
     const ids = new Set();
-    const paths = new Set();
-    const checkIns = new Map();
     for (const item of items) {
       if (!validPhoto(item) || !(item.blob instanceof Blob) || item.blob.type !== JPEG || !validSize(item.blob.size)) {
         throw new CloudError('INVALID_PHOTO', 'Choose saved photos up to 4 MiB with a readable image size.');
       }
-      const { folders, name } = photoPath(item);
-      const folder = folders.join('/');
-      const path = folder + '/' + name;
       const key = item.photoId.toLowerCase();
-      if (ids.has(key) || paths.has(path) || (checkIns.has(folder) && checkIns.get(folder) !== item.sessionId)) {
-        throw conflict();
-      }
+      if (ids.has(key)) throw conflict();
       ids.add(key);
-      paths.add(path);
-      checkIns.set(folder, item.sessionId);
       const properties = Object.fromEntries(PHOTO_KEYS.map(key => [key, String(item[key])]));
-      selected.push({ properties, folders, name, key, blob: item.blob });
+      selected.push({ properties, key, blob: item.blob });
     }
     if (!selected.length) return [];
 
     uploading = true;
     try {
       const existing = await catalog();
-      for (const item of existing.values()) {
-        if (!item) continue;
-        const targetSession = checkIns.get(photoPath(item).folders.join('/'));
-        if (targetSession && targetSession !== item.sessionId) throw conflict();
-      }
       const saved = [];
       const dispatch = async (start, item) => {
         if (verify.dispatch) return verify.dispatch(start);
@@ -689,7 +674,9 @@ export function createCloud(token, signal, request = fetch, pickParent = chooseP
       };
       const privateFolder = directoryResolver({ interactive, publisherId, write: start => dispatch(start) });
 
-      for (const { key, blob, folders, name, properties } of selected) {
+      // The list in Drive can lag behind the uploads of this run.
+      const named = new Map(selected.map(({ properties }) => [properties.date, new Set()]));
+      for (const { key, blob, properties } of selected) {
         signal.throwIfAborted();
         const expected = { ...properties, created: Number(properties.created), edge: Number(properties.edge),
           sha256: await sha256(blob), size: blob.size };
@@ -701,71 +688,59 @@ export function createCloud(token, signal, request = fetch, pickParent = chooseP
           if (!samePhoto(prior, expected)) throw conflict();
           completed = prior;
         } else {
-          const { id: parent, verify: verifyPath } = await privateFolder(folders);
-          const matches = await find(`name = '${name}' and '${parent}' in parents`, PHOTO_FIELDS);
-          if (matches.length > 1) throw conflict();
-          const file = matches[0];
+          const { id: parent, verify: verifyPath } = await privateFolder([...PHOTO_PATH, properties.date]);
+          const files = await find(`'${parent}' in parents`, PHOTO_FIELDS);
+          const file = files.find(({ appProperties: props }) =>
+            props?.['hair-stills'] === PHOTO_MARKER && props.photoId?.toLowerCase() === key);
 
-          if (file?.appProperties?.['hair-stills'] === PHOTO_MARKER) {
+          if (file) {
             completed = verifiedPhoto(file);
           } else {
             const appProperties = { 'hair-stills': PHOTO_MARKER, ...properties };
-            let result;
-            if (file) {
-              if (!privateOwned(file)) throw privateRequired();
-              if (!fileId(file.id) || file.mimeType !== JPEG || file.sha256Checksum !== expected.sha256 ||
-                  integerProperty(file.size) !== expected.size || file.appProperties?.['hair-stills'] != null) throw conflict();
-              // Register a matching manual export without sending its bytes again.
+            const taken = named.get(properties.date);
+            for (const item of files) taken.add(String(item.name).toLowerCase());
+            const name = photoName(properties, taken);
+            taken.add(name.toLowerCase());
+            let freshId, id;
+            const reserve = async used => {
+              id = reservePhoto ? await reservePhoto(key, async () => {
+                freshId = await reserveFileId(call);
+                return freshId;
+              }, used) : undefined;
+              if (id !== undefined && !fileId(id)) throw invalidResponse();
+            };
+            async function lookup() {
+              if (!id) return null;
+              const known = await photoFile(id);
+              if (known && known.id !== id) throw invalidResponse();
+              return known;
+            }
+            async function send() {
+              const metadata = { name, parents: [parent], mimeType: JPEG, appProperties };
+              if (id) metadata.id = id;
               await verifyPath();
-              result = await dispatch(() => call(fileURL(file.id, { fields: PHOTO_FIELDS }), {
-                method: 'PATCH',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ appProperties }),
-              }), expected);
-              if (result?.id !== file.id) throw invalidResponse();
-            } else {
-              let freshId, id;
-              const reserve = async used => {
-                id = reservePhoto ? await reservePhoto(key, async () => {
-                  freshId = await reserveFileId(call);
-                  return freshId;
-                }, used) : undefined;
-                if (id !== undefined && !fileId(id)) throw invalidResponse();
-              };
-              async function lookup() {
-                if (!id) return null;
-                const known = await photoFile(id);
-                if (known && known.id !== id) throw invalidResponse();
+              try {
+                return await dispatch(() => call(UPLOAD + '?' + new URLSearchParams({ uploadType: 'multipart', fields: PHOTO_FIELDS }),
+                  multipart(metadata, blob)), expected);
+              } catch (error) {
+                if (!id || error.reconnect || signal.aborted || error.status === 403 || error.status === 429) throw error;
+                const known = await lookup();
+                // Drive can refuse the ID of a file that was deleted for good.
+                if (!known && error.status >= 400 && error.status < 500 && id !== freshId) return null;
+                if (!known) throw error;
                 return known;
               }
-              async function send() {
-                const metadata = { name, parents: [parent], mimeType: JPEG, appProperties };
-                if (id) metadata.id = id;
-                await verifyPath();
-                try {
-                  return await dispatch(() => call(UPLOAD + '?' + new URLSearchParams({ uploadType: 'multipart', fields: PHOTO_FIELDS }),
-                    multipart(metadata, blob)), expected);
-                } catch (error) {
-                  if (!id || error.reconnect || signal.aborted || error.status === 403 || error.status === 429) throw error;
-                  const known = await lookup();
-                  // Drive can refuse the ID of a file that was deleted for good.
-                  if (!known && error.status >= 400 && error.status < 500 && id !== freshId) return null;
-                  if (!known) throw error;
-                  return known;
-                }
-              }
-              await reserve();
-              // Only a reused reservation can have a previous upload to reconcile.
-              result = id === freshId ? null : await lookup();
-              if (result?.trashed === true) result = null;
-              else result ??= await send();
-              if (!result) {
-                await reserve(id);
-                result = await send();
-              }
+            }
+            await reserve();
+            // Only a reused reservation can have a previous upload to reconcile.
+            let result = id === freshId ? null : await lookup();
+            if (result?.trashed === true) result = null;
+            else result ??= await send();
+            if (!result) {
+              await reserve(id);
+              result = await send();
             }
             completed = verifiedPhoto(result);
-            if (!belongsTo(result, parent) || result.name !== name) throw conflict();
           }
           if (!samePhoto(completed, expected)) throw conflict();
         }

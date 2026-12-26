@@ -3,7 +3,6 @@ import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { mockDrive } from './fixtures/photo-drive.mjs';
 import { createCloud } from '../src/cloud.mjs';
-import { planPhotoExport } from '../src/drive.mjs';
 
 const folderType = 'application/vnd.google-apps.folder';
 const jpeg = 'image/jpeg';
@@ -101,7 +100,7 @@ test('refuses malformed private metadata and incomplete pages', async () => {
   await assert.rejects(incomplete.list(), { code: 'INVALID_DRIVE_RESPONSE' });
 });
 
-test('uploads selected JPEGs using the export hierarchy, caches folder lookups, and sends only the sync fields', async () => {
+test('uploads selected JPEGs under readable names, caches folder lookups, and sends only the sync fields', async () => {
   const drive = mockDrive();
   const cloud = client(drive);
   const first = photo({ notes: 'Fictional note', customLabel: 'Fictional label', token: 'Fictional key' });
@@ -109,16 +108,13 @@ test('uploads selected JPEGs using the export hierarchy, caches folder lookups, 
   const progress = [];
   const items = await cloud.upload([first, second], drive.verify, (...args) => progress.push(args));
 
-  const session = { id: first.sessionId, date: first.date,
-    photos: { [first.viewId]: { id: first.photoId, blob: first.blob }, [second.viewId]: { id: second.photoId, blob: second.blob } } };
-  const plans = planPhotoExport([session], new Set([first.date]));
   const writes = drive.state.writes;
   const folderWrites = writes.filter(write => write.body.mimeType === folderType);
   const imageWrites = writes.filter(write => write.body.mimeType === jpeg);
-  assert.deepEqual(folderWrites.map(write => write.body.name), ['HairStills', 'Photos', ...plans[0].parts.slice(-3, -1)]);
-  assert.deepEqual(folderWrites.map(write => write.body.parents[0]), ['publisher', 'fixture-1', 'fixture-2', 'fixture-3']);
-  assert.deepEqual(imageWrites.map(write => write.body.name), plans.map(plan => plan.parts.at(-1)));
-  assert.deepEqual(imageWrites.map(write => write.body.parents), [['fixture-4'], ['fixture-4']]);
+  assert.deepEqual(folderWrites.map(write => write.body.name), ['HairStills', 'Photos', '2026-10-14']);
+  assert.deepEqual(folderWrites.map(write => write.body.parents[0]), ['publisher', 'fixture-1', 'fixture-2']);
+  assert.deepEqual(imageWrites.map(write => write.body.name), ['Crown.jpg', 'Custom angle.jpg']);
+  assert.deepEqual(imageWrites.map(write => write.body.parents), [['fixture-3'], ['fixture-3']]);
   assert.deepEqual(imageWrites.map(write => write.bytes), ['fictional JPEG bytes', 'other fictional JPEG']);
   assert.deepEqual(Object.keys(imageWrites[0].body).sort(), ['appProperties', 'mimeType', 'name', 'parents']);
   assert.deepEqual(imageWrites[0].body.appProperties, {
@@ -126,17 +122,16 @@ test('uploads selected JPEGs using the export hierarchy, caches folder lookups, 
     date: first.date, created: String(first.created), edge: String(first.edge),
   });
   assert.equal(drive.state.calls.filter(({ url }) => url.searchParams.get('q')?.startsWith("trashed = false and (name = 'OpenDoers'")).length, 1);
-  assert.deepEqual(items, [descriptor(first, 'fixture-5'), descriptor(second, 'fixture-6', 'other fictional JPEG')]);
+  assert.deepEqual(items, [descriptor(first, 'fixture-4'), descriptor(second, 'fixture-5', 'other fictional JPEG')]);
   assert.deepEqual(progress, [[1, 2], [2, 2]]);
   assert.deepEqual(await cloud.list(), items);
 
   const noWrites = () => assert.fail('An identical existing version needs no verification for a write');
   assert.deepEqual(await cloud.upload([first, second], noWrites), items);
-  assert.equal(writes.length, 6);
+  assert.equal(writes.length, 5);
   await assert.rejects(cloud.upload([photo({ blob: image('different content') })], noWrites), { code: 'CONFLICT' });
   await assert.rejects(cloud.upload([photo({ date: '2026-10-15' })], noWrites), { code: 'CONFLICT' });
-  await assert.rejects(cloud.upload([photo({ sessionId: id(1, '4001'), photoId: id(9) })], noWrites), { code: 'CONFLICT' });
-  assert.equal(writes.length, 6);
+  assert.equal(writes.length, 5);
 });
 
 test('rejects impossible selections and invalid edges before making Drive requests', async () => {
@@ -157,30 +152,41 @@ test('rejects impossible selections and invalid edges before making Drive reques
     await assert.rejects(cloud.upload([input], drive.verify), { code: 'INVALID_PHOTO' });
   }
   await assert.rejects(cloud.upload([photo(), photo()], drive.verify), { code: 'CONFLICT' });
-  await assert.rejects(cloud.upload([photo(), photo({ sessionId: id(1, '4001'), photoId: id(9) })], drive.verify),
-    { code: 'CONFLICT' });
   assert.deepEqual(drive.state.calls, []);
 });
 
-test('registers an identical private manual export without resending its bytes', async () => {
-  const drive = mockDrive();
-  const cloud = client(drive);
-  const [first] = await cloud.upload([photo()], drive.verify);
-  const entry = drive.files.get(first.fileId);
-  entry.appProperties = undefined;
-  assert.deepEqual(await cloud.list(), []);
-  const before = drive.state.writes.length;
-  const [restored] = await cloud.upload([photo()], drive.verify);
-  assert.deepEqual(restored, first);
-  assert.equal(drive.state.writes.length, before + 1);
-  assert.equal(drive.state.writes.at(-1).method, 'PATCH');
-  assert.equal(drive.state.writes.at(-1).bytes, undefined);
+const names = drive => [...drive.files.values()].filter(entry => entry.mimeType === jpeg).map(entry => entry.name);
 
-  entry.appProperties = undefined;
-  await assert.rejects(cloud.upload([photo({ blob: image('another picture') })], drive.verify), { code: 'CONFLICT' });
-  entry.shared = true;
-  await assert.rejects(cloud.upload([photo()], drive.verify), { code: 'PRIVATE_REQUIRED' });
-  assert.equal(drive.state.writes.length, before + 1);
+test('numbers a second photo of the same angle and day, also beside files with other names', async () => {
+  const drive = mockDrive();
+  const { smallerId } = await import('../src/photo-copies.mjs');
+  const second = { sessionId: id(11), created: 1791986400000 };
+  await client(drive).upload([photo(), photo({ photoId: id(3), viewId: 'left-temple' }),
+    photo({ ...second, photoId: id(12) }), photo({ photoId: smallerId(id(13)) })], drive.verify);
+  assert.deepEqual(names(drive), ['Crown.jpg', 'Left temple.jpg', 'Crown 2.jpg', 'Crown (smaller).jpg']);
+  // The person renames one and removes the details of another.
+  const [first, temple] = [...drive.files.values()].filter(entry => entry.mimeType === jpeg);
+  first.name = 'My favourite.jpg';
+  temple.appProperties = undefined;
+  await client(drive).upload([photo({ photoId: id(14) }), photo({ photoId: id(3), viewId: 'left-temple' })], drive.verify);
+  assert.deepEqual(names(drive), ['My favourite.jpg', 'Left temple.jpg', 'Crown 2.jpg', 'Crown (smaller).jpg', 'Crown.jpg', 'Left temple 2.jpg']);
+  assert.equal((await client(drive).list()).length, 5);
+  const before = drive.state.writes.length;
+  await client(drive).upload([photo()], drive.verify);
+  assert.equal(drive.state.writes.length, before);
+});
+
+test('an upload that an earlier app version started keeps its name and place', async () => {
+  const drive = mockDrive();
+  const earlier = file(photo(), 'reserved', undefined, { name: 'crown-8000000000000002.jpg', parents: ['session-folder'] });
+  drive.files.set('reserved', earlier);
+  drive.state.hidden.add('reserved');
+  const [saved] = await client(drive).upload([photo()], drive.verify, undefined, undefined, async () => {
+    drive.state.hidden.clear();
+    return 'reserved';
+  });
+  assert.equal(saved.fileId, 'reserved');
+  assert.deepEqual(names(drive), ['crown-8000000000000002.jpg']);
 });
 
 test('refuses shared sync IDs and folders before sending any new photo', async () => {
@@ -204,7 +210,7 @@ test('checks cached destinations for sharing or moves before the next photo writ
     const drive = mockDrive();
     const cloud = client(drive);
     await assert.rejects(cloud.upload(items, drive.verify, () => {
-      const parent = [...drive.files.values()].find(entry => entry.name?.startsWith('session-'));
+      const parent = [...drive.files.values()].find(entry => entry.name === '2026-10-14');
       Object.assign(parent, change);
     }), { code });
     assert.equal(drive.state.writes.filter(write => write.body.mimeType === jpeg).length, 1);
@@ -217,8 +223,8 @@ test('keeps confirmed writes, reconciles an unknown upload outcome and exposes e
   drive.state.loseUploadReply = true;
   await assert.rejects(cloud.upload([photo()], drive.verify), { code: 'REQUEST_FAILED' });
   const [confirmed] = await cloud.upload([photo()], drive.verify);
-  assert.equal(drive.state.writes.length, 5);
-  assert.deepEqual(confirmed, descriptor(photo(), 'fixture-5'));
+  assert.equal(drive.state.writes.length, 4);
+  assert.deepEqual(confirmed, descriptor(photo(), 'fixture-4'));
   drive.state.failAuth = true;
   await assert.rejects(cloud.list(), { code: 'AUTH_REQUIRED', reconnect: true });
 });
@@ -314,11 +320,11 @@ test('a first small JPEG uses at most 15 requests with a reservation and keeps i
   assert.equal(await (await cloud.download(saved)).text(), await small.blob.text());
 });
 
-test('a moved or shared session folder during ID reservation blocks the first JPEG write', async () => {
+test('a moved or shared date folder during ID reservation blocks the first JPEG write', async () => {
   const drive = mockDrive();
   const cloud = client(drive);
   await assert.rejects(cloud.upload([photo()], drive.verify, undefined, undefined, async (_, generate) => {
-    const folder = [...drive.files.values()].find(f => f.name.startsWith('session-'));
+    const folder = [...drive.files.values()].find(f => f.name === '2026-10-14');
     folder.shared = true;
     return generate();
   }), { code: 'PRIVATE_REQUIRED' });
@@ -385,7 +391,7 @@ test('reuses a private visible publisher directory and keeps prior JPEG exports 
   assert.deepEqual(prior, descriptor(photo(), 'legacy'));
   assert.deepEqual(drive.files.get('legacy'), untouched);
   assert.deepEqual(drive.state.writes.map(write => write.body.name),
-    ['HairStills', 'Photos', '2026-10-14', 'session-8000000000000001', 'front-8000000000000007.jpg']);
+    ['HairStills', 'Photos', '2026-10-14', 'Front.jpg']);
   assert.deepEqual(drive.state.writes[0].body.parents, ['existing']);
   assert.deepEqual(await client(drive).list(), [prior, saved]);
   const ambiguous = mockDrive({ initial: [publisher, { ...publisher, id: 'duplicate' }] });
@@ -426,7 +432,7 @@ test('two writers share a single new path and recover from a lost directory repl
   await Promise.all([writer(photo()), writer(other)]);
   const folders = drive.state.writes.filter(write => write.body.mimeType === folderType);
   assert.deepEqual(folders.map(write => write.body.name),
-    ['HairStills', 'Photos', '2026-10-14', 'session-8000000000000001']);
+    ['HairStills', 'Photos', '2026-10-14']);
   assert.equal((await client(drive).list()).length, 2);
 });
 

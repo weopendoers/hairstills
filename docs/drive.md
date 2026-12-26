@@ -51,7 +51,7 @@ The normal way: each photo is stored once, as an ordinary JPEG in **Photos**. Pe
 
 **Export photos** lets you choose dates and preview the images before export. **Copy to a folder** uses the directory picker where supported. Choose a locally synced folder to use Drive for desktop. **Prepare ZIP** works offline for up to 128 MB of JPEGs. Extract the ZIP to browse by date.
 
-Use **Choose photos for Google Drive** to review the selected dates in Drive sync. New exports go to `My Drive/OpenDoers/HairStills/Photos/`. Check which Google account is connected and confirm **Upload**. Selected new photos upload at the saved resolution, including small JPEGs. Check the total size beside the upload button. Google receives JPEG bytes, dates, times, angle codes, sizes and photo identifiers. These files can be opened as ordinary JPEGs and have no journal encryption.
+Use **Choose photos for Google Drive** to review the selected dates in Drive sync. New exports go to `My Drive/OpenDoers/HairStills/Photos/`. Check which Google account is connected and confirm **Upload**. Selected new photos upload at the saved resolution, including small JPEGs. Check the total size beside the upload button. Google receives JPEG bytes, dates, times, angles, sizes and photo identifiers. These files can be opened as ordinary JPEGs and have no journal encryption.
 
 After exporting, choose **Open photo folder in Drive** under **Separate photo files in Google Drive**. Hair Stills verifies each folder and its owner before linking to **Photos**. Before the first export to this path, the link can still open the previous **Hair Stills** directory. Older exports remain available in the photo list, including when the link opens the new directory. If the link is missing, check the account, folder location and sharing, then choose **Refresh photo list**. If Drive asks for access, switch to the Google account shown in Hair Stills. Keep the folder private and skip the access request.
 
@@ -62,11 +62,13 @@ Transfers continue as you move around the unlocked journal. The last export rece
 - **Get photo** downloads a smaller photo at its saved dimensions. **Get full photo** downloads a saved JPEG with a long edge of at least 1,600 px. If it creates a new check-in, the check-in starts with an unknown hair condition and blank notes.
 - **Keep smaller versions here** is available only for matching Drive photos at least 1,600 px on the long edge. Smaller photos stay at their saved resolution. Review the change for that photo, then confirm it. The app checks that the full copy is private, owned by the connected account and matches the saved file. If the preview saves space, it replaces the full photo in the journal. Linked devices receive the preview when they sync, including devices linked later. New backups and exports use the saved preview. Keep the full JPEG in Drive and use **Get full photo** before making a full-resolution backup.
 
-With full encrypted snapshots, manual readable exports remain separate from sync. Removing or editing a check-in leaves its exported copies behind. Manage those copies directly in Drive. Keep export folders private. The app uses stable session and photo identifiers. A new Drive export looks like this
+With full encrypted snapshots, manual readable exports remain separate from sync. Removing or editing a check-in leaves its exported copies behind. Manage those copies directly in Drive. Keep export folders private. A new photo in Drive looks like this
 
 ```text
-My Drive/OpenDoers/HairStills/Photos/2026-10-14/session-8000000000000001/crown-8000000000000002.jpg
+My Drive/OpenDoers/HairStills/Photos/2026-10-14/Crown.jpg
 ```
+
+A second photo of the same angle and day becomes `Crown 2.jpg`, whether it comes from another check-in or a retake. A smaller version becomes `Crown (smaller).jpg`. Your own angles become `Custom angle.jpg`, because their names stay private. The numbers only show the order of the uploads. Hair Stills finds each photo by the details saved with its file, never by the name, so you can rename files. Photos saved by version 0.20.1 or earlier keep their place and name, such as `session-8000000000000001/crown-8000000000000002.jpg`.
 
 ZIP downloads and direct local folder copies keep the portable `Hair Stills/YYYY/YYYY-MM/YYYY-MM-DD/session-…/` layout. Date corrections leave exported folder names intact. A Drive photo added to an existing check-in uses that check-in's current date. Files uploaded manually may be outside the app's file-specific permission.
 

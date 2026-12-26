@@ -438,7 +438,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
     }
     if(pending.length&&!sync?.read().readable){
       const upload=panel('New photos on this device')
-      upload.append(hint('Google receives the selected photos at their saved size, including small photos, plus dates, times, angle codes, sizes and identifiers. Photos go to My Drive/OpenDoers/HairStills/Photos. '+folderHint))
+      upload.append(hint('Google receives the selected photos at their saved size, including small photos, plus dates, times, angles, sizes and identifiers. Photos go to My Drive/OpenDoers/HairStills/Photos. '+folderHint))
       const folder=sharedFolderChoice()
       const group=el('div','','hm-sync-grid')
       const {selected}=view

@@ -177,6 +177,8 @@ export async function linkPhotos(journal, api, { signal, upload, measure = photo
   }
   if (repairs?.some(({ kind }) => kind !== 'keep')) return links
   if (missing.length) {
+    // The first check-in of a day gets the plain file names.
+    missing.sort((a, b) => a.created - b.created)
     for (const row of await upload(missing)) links.set(row.photoId, row)
     for (const item of missing) {
       const row = links.get(item.photoId)
