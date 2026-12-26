@@ -1,8 +1,7 @@
 import { VIEWS } from './shared.mjs'
 
 // The same pair for every built-in angle: a woman on the left, a man on the right.
-// The build leaves out a line until both of its files are in src/angle-photos, and
-// Capture shows the drawing meanwhile. Full names let it add each content digest.
+// Full names let the build add each content digest. It stops if a file is missing.
 const PHOTOS = {
   'front': ['./angle-photos/front-woman.jpg', './angle-photos/front-man.jpg'],
   'top': ['./angle-photos/top-woman.jpg', './angle-photos/top-man.jpg'],
@@ -22,7 +21,15 @@ export const hasExamples = view => Object.hasOwn(PHOTOS, view)
 
 // These fictional pictures must never pass for the person's own photos.
 export function examplePair(view) {
-  const photo = path => '<div class="capture-example"><img alt="" src="' + new URL(path, import.meta.url).href + '"><span>Example</span></div>'
+  const photo = path => '<div class="capture-example"><img alt="" decoding="async" src="' + new URL(path, import.meta.url).href + '"><span>Example</span></div>'
   return '<div class="capture-examples" data-angle="' + view + '" role="img" aria-label="' + VIEWS[view] +
     ', example photos of a woman and a man">' + PHOTOS[view].map(photo).join('') + '</div>'
+}
+
+export function showExamples(node, view) {
+  node.hidden = !hasExamples(view)
+  // Capture refreshes often. Building the same pair again would make it flicker.
+  if (node.dataset.angle === view) return
+  node.dataset.angle = view
+  node.innerHTML = node.hidden ? '' : examplePair(view)
 }

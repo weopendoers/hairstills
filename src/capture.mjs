@@ -1,30 +1,15 @@
-import { STANDARD_VIEWS, VIEWS, labels, today, uid } from "./shared.mjs"
-import { examplePair, hasExamples } from "./angle-photos.mjs"
+import { STANDARD_VIEWS, labels, today, uid } from "./shared.mjs"
+import { showExamples } from "./angle-photos.mjs"
 import { createAnglePicker } from "./capture-angles.mjs"
 import { createCamera } from "./capture-camera.mjs"
 import { createCorrections } from "./capture-corrections.mjs"
 import { createDraftWriter } from "./capture-draft.mjs"
 import { createCaptureForm } from "./capture-form.mjs"
-import { directions, placementDiagram } from "./capture-guidance.mjs"
+import { directions } from "./capture-guidance.mjs"
 import { createLibrary } from "./capture-import.mjs"
 import { copySession, photoObservations } from "./capture-journal.mjs"
 import { MAX_VIEWS, createCaptureState } from "./capture-state.mjs"
 import { button, element } from "./ui.mjs"
-
-// Drawings for angles whose example photos are still missing.
-const guides = {
-  "front": "./capture-guides/front.svg",
-  "top": "./capture-guides/top.svg",
-  "back": "./capture-guides/back.svg",
-  "crown": "./capture-guides/crown.svg",
-  "part": "./capture-guides/part.svg",
-  "left-side": "./capture-guides/left-side.svg",
-  "right-side": "./capture-guides/right-side.svg",
-  "left-temple": "./capture-guides/left-temple.svg",
-  "right-temple": "./capture-guides/right-temple.svg",
-  "scalp": "./capture-guides/scalp.svg",
-  "ends": "./capture-guides/ends.svg",
-}
 
 function mountUnavailableEdit(root, ctx, lockedByDraft) {
   const panel = element("section", "", "panel stack capture")
@@ -72,10 +57,9 @@ export function mountCapture(root, ctx) {
   angleSlot.append(angleList)
 
   const directionsText = element("p", "", "hint")
-  const diagram = placementDiagram()
   const instruction = element("div", "", "capture-instruction")
   const examples = element("div")
-  instruction.append(examples, diagram, directionsText)
+  instruction.append(examples, directionsText)
   const preview = element("div", "", "capture-preview")
   const observationNotice = element("p",
     "Replacing or removing this photo clears its readings when you save.", "hint")
@@ -108,7 +92,7 @@ export function mountCapture(root, ctx) {
     focusLibrary: () => importPhoto.focus(),
     focusOpener: () => openCamera.focus(),
     showReview() { preview.hidden = !draft.photos[state.selected] },
-    hideReview() { preview.hidden = diagram.hidden = true }
+    hideReview() { preview.hidden = true }
   })
   const corrections = createCorrections(state, { camera, recovery, shotStatus }, {
     chooseAngle, focusReview, refresh,
@@ -205,18 +189,12 @@ export function mountCapture(root, ctx) {
 
   function refreshInstructions() {
     const { selected } = state
-    const builtIn = Object.hasOwn(VIEWS, selected)
     const text = directions[selected] ?? "Try to repeat the same framing and light at your next check-in."
     const missingSample = ctx.demo && !state.sampleFor(selected)
-    const asset = builtIn ? new URL(guides[selected], import.meta.url).href : ""
     instruction.hidden = camera.live || Boolean(draft.photos[selected])
-    const pair = hasExamples(selected) ? examplePair(selected) : ""
-    examples.hidden = !pair
-    examples.innerHTML = pair
-    diagram.hidden = !builtIn || Boolean(pair) || instruction.hidden
-    if (!diagram.hidden) diagram.src = asset
+    showExamples(examples, selected)
     directionsText.textContent = text + (missingSample ? " Choose another angle to use a sample photo." : "")
-    if (camera.live) camera.showGuide(pair, asset, text)
+    if (camera.live) camera.showGuide(text)
   }
 
   function releasePreview() {

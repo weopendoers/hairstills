@@ -1014,23 +1014,3 @@ test('a late task and skip survive a normal reopen, then an explicit retry switc
   createAppUpdates({ page });
   assert.equal(page.location.href, scope);
 });
-
-test('an angle shows its example photos once both files are there', async t => {
-  const { src, root, build, dist } = await fixture(t);
-  await writeFile(join(src, 'angle-photos.mjs'), await readFile(new URL('../src/angle-photos.mjs', import.meta.url)));
-  await mkdir(join(src, 'angle-photos'));
-  const add = (name, text = name) => writeFile(join(src, 'angle-photos', name), text);
-  await add('front-woman.jpg');
-  assert.match(build().stderr, /Add both example photos\. Only src\/angle-photos\/front-woman\.jpg is there/);
-  await add('front-man.jpg');
-  assert.equal(build().status, 0);
-  const listed = async () => (await readFile(join(dist, 'angle-photos.mjs'), 'utf8')).match(/^  '[a-z-]+': \['.*/gm);
-  assert.equal((await listed()).length, 1);
-  assert.match((await listed())[0], /'front': \['\.\/angle-photos\/front-woman\.[0-9a-f]{12}\.jpg', '\.\/angle-photos\/front-man\.[0-9a-f]{12}\.jpg'\]/);
-  await add('part-woman.jpg');
-  await add('part-man.jpg');
-  assert.equal(build().status, 0);
-  assert.equal((await listed()).length, 2);
-  await add('nape-man.jpg');
-  assert.match(build().stderr, /No angle in src\/angle-photos\.mjs uses src\/angle-photos\/nape-man\.jpg/);
-});

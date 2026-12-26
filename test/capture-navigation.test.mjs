@@ -589,14 +589,13 @@ test("angle examples are separate from the draft, and custom angles never borrow
   const app = fixture(context, journal)
   assert.equal(app.root.querySelector("ul").dataset.compact, "false")
   const instruction = app.root.querySelectorAll("div").find(node => node.className === "capture-instruction")
-  const [examples, placement] = instruction.children
+  const [examples] = instruction.children
   // Every built-in angle uses the same pair, with the same label and size.
   const shape = html => html.replaceAll(/src="[^"]+"|data-angle="[^"]+"|aria-label="[^"]+"/g, "")
   let first
   for (const [view, name] of [["front", "Front"], ["top", "Top"], ["crown", "Crown"], ["back", "Back"], ["left-temple", "Left temple"]]) {
     app.button(name).click()
     assert.equal(examples.hidden, false)
-    assert.equal(placement.hidden, true)
     assert.ok(examples.innerHTML.includes('aria-label="' + name + ', example photos of a woman and a man"'))
     assert.match(examples.innerHTML, new RegExp(view + "-woman\\.jpg.*" + view + "-man\\.jpg"))
     assert.equal(examples.innerHTML.split("<span>Example</span>").length, 3)
@@ -606,7 +605,6 @@ test("angle examples are separate from the draft, and custom angles never borrow
   app.button("Other angle").click()
   assert.equal(app.document.focused, app.button("Other angle"))
   assert.equal(examples.hidden, true)
-  assert.equal(placement.hidden, true)
   assert.equal(app.journal().draft, null)
   assert.equal(app.updates.length, 0)
 })

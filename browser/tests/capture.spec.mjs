@@ -433,23 +433,75 @@ test('a new check-in starts on the angle this person uses', async ({ page }) => 
   await expect(page.getByRole('button', { name: 'Back', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('the examples keep one shape for every angle, on the page and in the camera', async ({ page }, info) => {
-  await openSample(page);
+test('all eleven angles show the same kind of example, on the page and in the camera', async ({ page }, info) => {
+  const angles = { front: 'Front', top: 'Top', crown: 'Crown', back: 'Back', 'left-side': 'Left side', 'right-side': 'Right side',
+    'left-temple': 'Left temple', 'right-temple': 'Right temple', part: 'Center part', scalp: 'Scalp close-up', ends: 'Hair ends' };
+  await page.goto('./');
+  await page.evaluate(async ({ password, views }) => {
+    const [{ create }, { emptyJournal }] = await Promise.all([import('/vault.mjs'), import('/shared.mjs')]);
+    const journal = emptyJournal();
+    journal.prefs.views = views;
+    (await create(password, journal)).close();
+  }, { password, views: Object.keys(angles) });
+  await page.reload();
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
   await visit(page, 'Capture');
   const pair = page.locator('.capture-instruction .capture-examples');
-  let first;
-  for (const name of ['Front', 'Top', 'Crown', 'Back']) {
-    await page.getByRole('button', { name, exact: true }).click();
+  const check = async (view, name, first) => {
+    await page.locator('.capture-angle-list').getByRole('button', { name, exact: true }).click();
     await expect(pair).toHaveAttribute('aria-label', name + ', example photos of a woman and a man');
-    const sizes = await pair.locator('.capture-example').evaluateAll(all => all.map(node => [node.offsetWidth, node.offsetHeight, getComputedStyle(node).borderRadius]));
-    first ??= sizes[0];
-    expect(sizes).toEqual([first, first]);
-    expect(first[0] / first[1]).toBeCloseTo(4 / 3, 1);
+    await expect(pair.getByText('Example', { exact: true })).toHaveCount(2);
+    const shown = await pair.locator('.capture-example').evaluateAll(all => Promise.all(all.map(async node => {
+      const image = node.querySelector('img');
+      await image.decode();
+      return [image.src.split('/').at(-1).split('.')[0], node.offsetWidth, node.offsetHeight, getComputedStyle(node).borderRadius];
+    })));
+    expect(shown.map(([file]) => file)).toEqual([view + '-woman', view + '-man']);
+    const [size, other] = shown.map(([, ...rest]) => rest);
+    expect(other).toEqual(size);
+    expect(size[0] / size[1]).toBeCloseTo(4 / 3, 1);
+    if (first) expect(size).toEqual(first);
+    return size;
+  };
+  const widths = info.project.name === 'phone' ? [[390, 844], [320, 640]] : [[1280, 800]];
+  for (const [width, height] of widths) {
+    await page.setViewportSize({ width, height });
+    let first;
+    for (const [view, name] of Object.entries(angles)) {
+      first = await check(view, name, first);
+      await pair.screenshot({ path: info.outputPath(width + '-' + view + '.png') });
+    }
+    await page.screenshot({ path: info.outputPath(width + '-page.png') });
   }
+  // A refresh of the page keeps the same picture elements, so nothing flickers.
+  await pair.locator('img').first().evaluate(image => { image.dataset.kept = 'yes'; });
+  await page.getByLabel('Date', { exact: true }).fill('2026-01-15');
+  await page.getByLabel('Date', { exact: true }).press('Enter');
+  await expect(pair.locator('img').first()).toHaveAttribute('data-kept', 'yes');
+});
+
+test('the camera guide shows the same example photos', async ({ page }, info) => {
+  await openSample(page);
+  await visit(page, 'Capture');
   await page.getByRole('button', { name: 'Try camera' }).click();
   await page.getByText('Guide', { exact: true }).click();
-  await expect(page.locator('.camera-examples').getByText('Example', { exact: true })).toHaveCount(2);
+  const guide = page.getByRole('img', { name: 'Front, example photos of a woman and a man' });
+  await expect(guide.getByText('Example', { exact: true })).toHaveCount(2);
   await page.screenshot({ path: info.outputPath('camera.png') });
+});
+
+test('Capture and the camera work while the example photos are still loading', async ({ page }) => {
+  let held = 0;
+  // Never answered, like a photo on a dead connection.
+  await page.route('**/angle-photos/**', () => { held += 1; });
+  await openSample(page);
+  await visit(page, 'Capture');
+  await expect.poll(() => held).toBeGreaterThan(0);
+  await page.getByRole('button', { name: 'Try camera' }).click();
+  await page.getByRole('button', { name: 'Take photo', exact: true }).click();
+  await expect(page.getByRole('button', { name: /^Front, photo added/ })).toHaveCount(1);
+  expect(await page.locator('.capture-example img').evaluateAll(all => all.some(image => image.naturalWidth))).toBe(false);
 });
 
 test('Move to… shows its whole name', async ({ page }) => {

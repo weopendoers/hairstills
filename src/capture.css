@@ -336,13 +336,6 @@
   font-weight: 600;
 }
 
-.capture-diagram {
-  justify-self: center;
-  display: block;
-  width: min(100%, 286px);
-  height: auto;
-}
-
 .capture-preview,
 .capture-frame {
   background: #edf0ea;
@@ -710,7 +703,6 @@
     height: clamp(145px, 100dvh - 640px - env(safe-area-inset-bottom), 420px);
   }
   .capture-shot.panel:has(.capture-preview:not([hidden])) { gap: 8px; }
-  .capture-instruction .capture-diagram { max-width: 220px; }
 }
 @media (max-width: 350px) {
   .capture-angle-slot button { font-size: .83rem; }
@@ -871,7 +863,6 @@ html:has(.capture-viewfinder[open]) { overflow: hidden; }
 }
 .camera-help { display: flex; gap: 12px; align-items: center; }
 .camera-help p { color: white; }
-.camera-help > img { width: 35%; height: auto; border-radius: 7px; }
 .camera-examples { flex: 0 0 58%; }
 .camera-examples .capture-examples { gap: 6px; }
 .camera-examples .capture-example { border-radius: 9px; }

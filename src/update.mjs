@@ -1,7 +1,7 @@
 export const APP_VERSION = '0.20.1'
 
 export const RELEASE_NOTES = [
-  'Your ratings now appear under their check-in in Journal, and search finds them by topic. Long charts open on your newest reading and say how many earlier dates there are. A Front photo can be rated for Hairline and a Back photo for Thinning, and an AI review follows the same rule and says what it looks at before you pay. Capture and Compare stand out in the menu.',
+  'Your ratings now appear under their check-in in Journal, and search finds them by topic. Long charts open on your newest reading and say how many earlier dates there are. A Front photo can be rated for Hairline and a Back photo for Thinning, and an AI review follows the same rule and says what it looks at before you pay. Capture and Compare stand out in the menu, and every built-in angle shows an example photo of a woman and of a man.',
   'Trends could show “Thinning · Possibly less” when a review had found less hair coverage, which is the opposite. Every change now says what there is more or less of, such as “Possibly less visible coverage”, and so does the first line of an AI report. Your saved reviews and readings were correct and stay as they are.',
   'If you use three devices and change the same check-in on more than one, Hair Stills now asks you what to keep. Before, sync could stay busy without asking. “Keep both” no longer repeats lines in a note, and it also works when both devices took new photos.',
   'Simpler words everywhere, such as “Starting photo” and “Was your hair dry or wet?”. AI results use the same topic names as Trends. Chat leaves more room to read on a phone, and AI review pages are shorter. Prices and what is sent are still shown before you send.',
