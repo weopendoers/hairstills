@@ -43,6 +43,8 @@ Use **Answer optional questions** on a finding to clarify unrecorded moisture, l
 
 A guided retake opens the affected view. For a check-in dated today, it opens that check-in. A new check-in can supply a photo for a future comparison when the original date has passed. Saving in Capture returns to the affected observations and angles. Each new request requires a separate send action.
 
+When two topics reach the same sentence about the same photos, the report says it once and names both. A saved review is worded from its stored findings in the same way, and **Report text as saved** keeps the original text. Reviews without stored findings show only that text.
+
 An unsaved report stays in memory while you use other pages. Open **AI review** to save or discard it. Locking the journal removes it. **Save report** writes the summary, model, source session and photo IDs, and structured findings through the encrypted journal. A finding records the metric and angle, a zero-based value or an unavailable result, and one or two exact photo version IDs in chronological order. Reports appear in **Trends** and are included in encrypted backups. Compare can open saved source versions with their recorded dates and hair conditions. A retake archives the old photo. Removing evidence or correcting the date or hair condition can remove affected reports. If the selected source changes while a review is open, prepare a fresh review before sending or saving.
 
 ## Hosting and verification

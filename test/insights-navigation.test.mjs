@@ -913,3 +913,17 @@ test('an older journal opens saved readings for all 33 topics and changes nothin
   }
   assert.deepEqual(current(), before)
 })
+
+test('a saved review uses the words of a new report and keeps its stored text', t => {
+  const journal = findingJournal()
+  const stored = structuredClone(journal.reports[0].text)
+  const { root } = mountFixture(t, journal)
+  openFinding(root)
+  assert.ok(labeled(root.querySelector('dialog'), 'strong', 'No clear difference in crown coverage.'))
+  click(root, 'Read saved review')
+  const dialog = root.querySelector('dialog')
+  assert.ok(labeled(dialog, 'p', 'No clear difference in crown coverage.'))
+  const original = labeled(dialog, 'summary', 'Report text as saved').parentElement
+  assert.ok(labeled(original, 'p', stored))
+  assert.equal(journal.reports[0].text, stored)
+})
