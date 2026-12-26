@@ -25,7 +25,7 @@ Keep the Hair Stills IndexedDB names, backup format and authenticated encryption
 - **Steps inside a page:** call `ctx.onBack(fn)` when Back should undo a step first, such as a Settings section on a phone or the review before sending. Call `ctx.onBack(null)` when the step ends.
 - **Page choices:** set `ctx.snapshot` to a function returning the options that reopen the page as it is.
 - **Links:** `ctx.go(page)` to the page just below counts as Back. A finished check-in gives up its entry. Opening the current page again adds none. The menu always adds one.
-- **Unsaved work:** Back runs the same `ctx.beforeLeave` guard. If the guard refuses, the browser moves forward again.
+- **Unsaved work:** Back runs the same `ctx.beforeLeave` guard. If the guard refuses, the browser moves forward again. Photos being matched to angles and values typed in a Trends window ask before Back or Escape drops them.
 - **First page:** one entry lies below the first page of an open journal. Back lands there, the page stays open and a message says that going back again leaves and locks. The second Back always leaves. A tap or a key renews the protection, but Back shortcuts and edge swipes do not. The app adds entries only after someone has used the page, because browsers skip the others. In the sample, Back on the first page closes the sample.
 - **Lock, log out and another journal** move below every page. Leftover entries ahead return to the unlock screen. Setup steps go back to the first screen, except while a journal is being opened.
 - **Refresh** keeps the names of the earlier pages in the [refresh record](access.md#refresh-without-the-password), without their selections.

@@ -65,6 +65,8 @@ function reminder(ctx, latest) {
 
 export function mountOverview(root, ctx, icon) {
   const journal = ctx.get()
+  // Coming back to the latest check-in shows whichever is latest now, even without the earlier angle.
+  if (ctx.options.latest && !overviewPair(journal, undefined, ctx.options.view)?.views.includes(ctx.options.view)) delete ctx.options.view
   const pair = overviewPair(journal, ctx.options.sessionId, ctx.options.view)
   if (!pair || ctx.options.view && !pair.views.includes(ctx.options.view)) {
     root.innerHTML = '<p>This check-in or angle is no longer available.</p><button>View journal</button>'
@@ -144,7 +146,7 @@ export function mountOverview(root, ctx, icon) {
     return img
   }
   const angle = find('#angle')
-  ctx.snapshot = () => ({ sessionId: current.id, view: views[Number(angle.value)] })
+  ctx.snapshot = () => ({ ...(index ? { sessionId: current.id } : { latest: true }), view: views[Number(angle.value)] })
   const requested = ctx.options.view
   if (requested && views.includes(requested)) angle.value = String(views.indexOf(requested))
   function showPhotos() {

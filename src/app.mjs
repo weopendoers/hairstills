@@ -108,7 +108,11 @@ const steps=createBack({
   remember:()=>({...pageReturn(activeView),top:window.scrollY}),
   show:entry=>showPage(entry.page,entry.options,{entry}),
   exit:()=>account?.demo?lock:null,
-  resting:()=>notify('Go back again to leave. Your journal will lock.'),
+  resting:shown=>{
+    const hint='Go back again to leave. Your journal will lock.'
+    if(shown)notify(hint)
+    else if(byId('toast').textContent===hint)notify('')
+  },
 },window)
 history.scrollRestoration='manual'
 const changes=typeof BroadcastChannel==='function'?new BroadcastChannel('hair-stills-change'):null

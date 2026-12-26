@@ -141,7 +141,16 @@ export function mountInsights(root, ctx) {
     return focus
   }
 
+  let typed = false
+  dialog.addEventListener('input', () => { typed = true })
+  // Back and Escape slip easily, so typed values need a second word.
+  dialog.addEventListener('cancel', event => {
+    if (event.target === dialog && typed && !confirmLeave()) event.preventDefault()
+  })
+  const confirmLeave = () => globalThis.confirm('Leave without saving? What you entered here will be lost.')
+
   function resetDialog() {
+    typed = false
     for (const url of dialogUrls) URL.revokeObjectURL(url)
     dialogUrls.clear()
     dialog.replaceChildren()
@@ -161,7 +170,7 @@ export function mountInsights(root, ctx) {
     dialog.classList.toggle('hm-insights-dialog-wide', wide)
     const titleEl = heading(title)
     titleEl.id = 'insights-dialog-title'
-    const close = button('Close', () => dialog.close(), 'quiet')
+    const close = button('Close', () => { if (!typed || confirmLeave()) dialog.close() }, 'quiet')
     dialog.append(node('div', undefined, 'hm-insights-dialog-head'))
     dialog.firstChild.append(titleEl, close)
     dialog.append(content)

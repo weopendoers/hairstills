@@ -1,4 +1,4 @@
-import { createJournal, expect, importPhotos, openSample, password, syntheticPhoto, test, touch, visit } from './helpers.mjs';
+import { createJournal, expect, fingers, importPhotos, openSample, password, syntheticPhoto, test, visit } from './helpers.mjs';
 
 // Later, because leaving the site ends the script that asks for it.
 const back = page => page.evaluate(() => { setTimeout(() => history.back()); });
@@ -30,6 +30,7 @@ test('the first page explains one Back, keeps the journal open, and lets a secon
   await title(page, 'Overview');
   // Using the page again renews the protection.
   await visit(page, 'Journal');
+  await expect(hint(page)).toHaveCount(0);
   await title(page, 'Journal');
   await at(page, 2);
   await back(page);
@@ -182,11 +183,7 @@ test('a swipe opens History inside the page, while the edge stays free for Back'
   await createJournal(page);
   await visit(page, 'Chat');
   await expect(page.getByRole('switch', { name: 'Temporary chat' })).toBeEnabled();
-  const swipe = from => touch(page, async send => {
-    await send('touchStart', [[from, 300]]);
-    for (let i = 1; i <= 10; i++) await send('touchMove', [[from + i * 24, 300]]);
-    await send('touchEnd', []);
-  });
+  const swipe = from => fingers(page, [[from, 300]], [[from + 240, 300]]);
   await swipe(4);
   await expect(open(page)).toHaveCount(0);
   await at(page, 2);
@@ -343,4 +340,84 @@ test('a sample AI review goes back step by step', async ({ page }) => {
   await at(page, depth);
   await back(page);
   await title(page, 'Overview');
+});
+
+test('Compare closes its Dates and Angles panels before the page', async ({ page }) => {
+  await openSample(page);
+  await visit(page, 'Compare');
+  const depth = await place(page);
+  const dates = page.getByRole('button', { name: /^Dates/ });
+  const angles = page.getByRole('button', { name: /^Angles/ });
+  await dates.click();
+  await angles.click();
+  await at(page, depth + 1);
+  await back(page);
+  await expect(angles).toHaveAttribute('aria-expanded', 'false');
+  await title(page, 'Compare');
+  await dates.click();
+  await page.locator('#compare-dates').getByRole('button', { name: 'Done' }).click();
+  await at(page, depth);
+  await back(page);
+  await title(page, 'Overview');
+});
+
+test('Back asks before it drops matched photos or a typed reading', async ({ page }) => {
+  let answer = false;
+  const asked = [];
+  page.on('dialog', dialog => { asked.push(dialog.message()); return answer ? dialog.accept() : dialog.dismiss(); });
+  await createJournal(page);
+  await visit(page, 'Capture');
+  await importPhotos(page, [await syntheticPhoto(page, { width: 300, height: 400 }), await syntheticPhoto(page, { name: 'b.jpg', hue: 90, width: 300, height: 400 })]);
+  const select = page.getByLabel('Angle for photo 1');
+  await select.selectOption('Front');
+  await back(page);
+  await expect.poll(() => asked.length).toBe(1);
+  await expect(select).toHaveValue('front');
+  await at(page, 3);
+  answer = true;
+  await back(page);
+  await expect(open(page)).toHaveCount(0);
+  await title(page, 'Capture');
+  await at(page, 2);
+  await back(page);
+  await title(page, 'Overview');
+
+  await checkIn(page, '2026-01-05');
+  await visit(page, 'Trends');
+  await page.getByRole('button', { name: 'Add a reading', exact: true }).click();
+  const value = open(page).getByRole('spinbutton').first();
+  await value.fill('31');
+  answer = false;
+  await back(page);
+  await expect.poll(() => asked.length).toBe(3);
+  await expect(value).toHaveValue('31');
+  await open(page).getByRole('button', { name: 'Close', exact: true }).click();
+  await expect.poll(() => asked.length).toBe(4);
+  answer = true;
+  await back(page);
+  await expect(open(page)).toHaveCount(0);
+  await title(page, 'Trends');
+});
+
+test('Back to Overview shows a check-in saved since', async ({ page }) => {
+  await createJournal(page);
+  await checkIn(page, '2026-01-05');
+  await visit(page, 'Overview');
+  await checkIn(page, '2026-02-05');
+  await back(page);
+  await title(page, 'Overview');
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Feb');
+});
+
+test('Back answers the delete question in Settings with Cancel', async ({ page }) => {
+  await createJournal(page);
+  await checkIn(page, '2026-01-05');
+  await visit(page, 'Settings');
+  await page.getByRole('button', { name: /^Delete data/ }).click();
+  await page.getByRole('button', { name: 'Delete all entries…' }).click();
+  await expect(page.getByText('Delete every entry in this journal?')).toBeVisible();
+  await back(page);
+  await expect(page.getByText('Delete every entry in this journal?')).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Delete all entries…' })).toBeVisible();
+  await title(page, 'Settings');
 });

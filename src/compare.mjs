@@ -260,6 +260,7 @@ export function mountCompare(root, ctx) {
         group.hidden = group !== panel || !opening;
         trigger.setAttribute('aria-expanded', String(!group.hidden));
       }
+      ctx.onBack?.(opening ? () => done.click() : null);
     }, { signal });
     const done = button('Done');
     done.addEventListener('click', () => {

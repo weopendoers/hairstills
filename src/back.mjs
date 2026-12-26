@@ -16,8 +16,8 @@ const position = win => {
 }
 
 // host.leave(action) asks before unsaved work is left, then runs action.
-// host.show(entry) opens a page again. host.resting() explains that the next
-// Back leaves. host.layers() lists open layers as { key, close }, lowest first.
+// host.show(entry) opens a page again. host.resting(true) explains that the next
+// Back leaves, host.resting(false) that it no longer does. host.layers() lists open layers as { key, close }, lowest first.
 // host.exit() is set where leaving the first page is harmless, as in the sample.
 let settled = () => Promise.resolve()
 // Going to another address must wait until the browser has finished moving.
@@ -108,13 +108,17 @@ export function createBack(host, win = globalThis) {
 
   function rest() {
     resting = Date.now()
-    host.resting()
+    host.resting(true)
+  }
+  function resume() {
+    if (resting) host.resting(false)
+    resting = 0
   }
 
   // The person used Back or Forward in the browser, on the phone or by swiping.
   function moved(to) {
     if (to === depth()) {
-      resting = 0
+      resume()
       return sync()
     }
     if (host.blocked()) return sync()
@@ -159,7 +163,7 @@ export function createBack(host, win = globalThis) {
   // again must leave, so keys and swipes that can mean Back do not count.
   const touched = () => {
     if (at >= depth()) return
-    resting = 0
+    resume()
     sync()
   }
   win.addEventListener('click', touched, true)

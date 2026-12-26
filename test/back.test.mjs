@@ -46,7 +46,7 @@ function app(options) {
     remember: () => ({ page: view.page, options: { of: view.page }, top: view.top }),
     exit: () => view.exit,
     blocked: () => view.blocked,
-    resting: () => view.hints++,
+    resting: shown => { if (shown) view.hints++; view.hinting = shown },
   }, win)
   return {
     win, view, back,
@@ -148,6 +148,7 @@ test('using the page after the hint protects it again', async () => {
   win.back()
   win.fire('click')
   assert.equal(win.depth, 1)
+  assert.equal(view.hinting, false, 'the hint is no longer true')
   win.back()
   assert.equal(view.hints, 2)
   win.fire('click')
