@@ -2,6 +2,10 @@
 
 The owner requested a standalone application with familiar Menumoir workflows. The baseline is 9dc6f32. Keep app versions in the 0.x series until the owner declares the formal launch. Existing data identifiers, including internal format revisions, are compatibility contracts.
 
+## Compare starts with the photos · 2026-12-26
+
+Compare puts the photos under the title, the older one always on the left, and the tools below them. Align takes [a finger, two fingers or the mouse](../src/compare-adjust.mjs) on the photo itself, and the split view has one divider, its handle. A [conclusion](comparison.md#write-down-what-you-see) about two dates is a line in the note of the newer check-in, so no data format changed and nothing new is stored or sent. Alignment is still forgotten on a refresh. Pinch and drag were checked with simulated touch, not on a real phone.
+
 ## Photo swaps no longer interrupt a page · 2026-12-26
 
 After an upload this device swaps a photo for its smaller version under a new ID. Compare, Trends and AI review now [find the photo by its source](../src/compare-selection.mjs), as Chat already did, so an open page keeps working and asks for nothing. A change from another device still asks for a refresh. A [browser test](../browser/tests/drive-bench.spec.mjs) covers all four pages and a second device on the simulated Drive.

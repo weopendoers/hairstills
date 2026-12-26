@@ -112,7 +112,7 @@ test('Align names the photo that moves, beside the controls and on the photo', a
     const date = await dates.nth(1).textContent();
     const align = page.locator('.compare-alignment').first();
     await align.locator('summary').click();
-    await expect(align).toContainText(`You are moving the ${place}, ${date}. The other one stays still.`);
+    await expect(align).toContainText(`Drag the ${place}, ${date}.`);
     await expect(dates.nth(1)).toHaveText(date + ' · Moving');
     await expect(dates.first()).not.toContainText('Moving');
     await page.screenshot({ path: info.outputPath(`align-${mode || 'pairs'}.png`) });
@@ -121,24 +121,24 @@ test('Align names the photo that moves, beside the controls and on the photo', a
   }
 });
 
-test('the split divider follows a finger or mouse on the photo and the keyboard slider', async ({ page }, info) => {
+test('the split divider follows a finger or mouse on the photo and the keyboard', async ({ page }, info) => {
   await openPair(page, 'split');
   const stage = page.locator('.compare-split-stage').first();
   await stage.evaluate(node => node.scrollIntoView({ block: 'center' }));
   const box = await stage.boundingBox();
-  const slider = page.getByRole('slider', { name: 'Divider' });
+  const slider = page.getByRole('slider', { name: 'Divider' }).first();
   const y = box.y + box.height * .3;
   for (const [from, to] of [[.5, .8], [.2, .35]]) {
     await drag(page, info, [box.x + box.width * from, y], [box.x + box.width * to, y + 8]);
     const line = await stage.locator('.compare-split-divider').boundingBox();
     expect(Math.abs(line.x + line.width / 2 - box.x - box.width * to)).toBeLessThan(5);
-    expect(Math.abs(Number(await slider.inputValue()) - to * 100)).toBeLessThanOrEqual(2);
+    expect(Math.abs(Number(await slider.getAttribute('aria-valuenow')) - to * 100)).toBeLessThanOrEqual(2);
   }
   expect((await stage.boundingBox()).y, 'dragging the divider leaves the page in place').toBeCloseTo(box.y, 0);
-  const before = Number(await slider.inputValue());
+  const before = Number(await slider.getAttribute('aria-valuenow'));
   await slider.focus();
   await page.keyboard.press('ArrowRight');
-  await expect(slider).toHaveValue(String(before + 1));
+  await expect(slider).toHaveAttribute('aria-valuenow', String(before + 1));
 });
 
 test('zoomed split photos pan while the divider still moves', async ({ page }, info) => {
@@ -147,17 +147,17 @@ test('zoomed split photos pan while the divider still moves', async ({ page }, i
   await stage.evaluate(node => node.scrollIntoView({ block: 'center' }));
   await zoomWithGesture(page, info, stage);
   const results = page.locator('.compare-results');
-  const slider = page.getByRole('slider', { name: 'Divider' });
+  const slider = page.getByRole('slider', { name: 'Divider' }).first();
   expect(await zoomLevel(results)).toBeGreaterThan(1.5);
   const box = await stage.boundingBox();
   const before = await pan(results);
   await drag(page, info, [box.x + box.width * .8, box.y + 80], [box.x + box.width * .7, box.y + 110]);
   expect((await pan(results))[0]).toBeLessThan(before[0]);
-  await expect(slider).toHaveValue('50');
+  await expect(slider).toHaveAttribute('aria-valuenow', '50');
   const after = await pan(results);
   await drag(page, info, [box.x + box.width * .5, box.y + 80], [box.x + box.width * .25, box.y + 80]);
   expect(await pan(results)).toEqual(after);
-  expect(Math.abs(Number(await slider.inputValue()) - 25)).toBeLessThanOrEqual(2);
+  expect(Math.abs(Number(await slider.getAttribute('aria-valuenow')) - 25)).toBeLessThanOrEqual(2);
 });
 
 test('paired photos zoom and pan together, then return to the full photo', async ({ page }, info) => {
@@ -321,7 +321,8 @@ test('a saved picture has the pixels, zoom and alignment on screen', async ({ pa
 
 test('a split picture keeps the divider where it is', async ({ page }) => {
   await openPair(page, 'split');
-  await page.getByRole('slider', { name: 'Divider' }).fill('30');
+  await page.getByRole('slider', { name: 'Divider' }).first().focus();
+  for (let i = 0; i < 2; i++) await page.keyboard.press('PageDown');
   const stage = page.locator('.compare-split-stage').first();
   await page.getByRole('button', { name: /^Save picture of/ }).first().click();
   const { bytes } = await savedBytes(page, 'Save picture');
@@ -482,4 +483,141 @@ test('returning to the full photo keeps the place on the page', async ({ page })
   await page.getByRole('button', { name: 'Full photo' }).click();
   expect(await zoomLevel(results)).toBe(1);
   expect(await page.evaluate(() => scrollY)).toBeCloseTo(before, 0);
+});
+
+test('the photos come right after the title, whole and without scrolling', async ({ page }, info) => {
+  for (const mode of ['', 'split', 'timeline']) {
+    await openPair(page, mode);
+    const title = await page.getByRole('heading', { name: 'Compare', exact: true }).boundingBox();
+    const photo = page.locator('.compare-angle img').first();
+    await photo.evaluate(node => node.decode());
+    const box = await page.locator(mode === 'split' ? '.compare-split-stage' : '.compare-viewport').first().boundingBox();
+    const tools = await page.locator('.compare-tools').boundingBox();
+    expect(box.y - title.y - title.height, 'only the angle and the dates are in between').toBeLessThan(110);
+    if (isPhone(info) || !mode) expect(box.y + box.height, 'the tools stay below the photo').toBeLessThanOrEqual(tools.y);
+    await expect(page.getByRole('button', { name: /^Dates/ })).toBeInViewport({ ratio: 1 });
+  }
+});
+
+test('a newer baseline stays on the right, and the older photo is the one to line up', async ({ page }) => {
+  await openPair(page);
+  await page.getByRole('button', { name: /^Dates/ }).click();
+  await page.getByLabel(/Pinned baseline/).selectOption({ label: 'Jul 8, 2026' });
+  await page.getByRole('button', { name: 'Done' }).click();
+  const pair = page.locator('.compare-pair').first();
+  await expect(pair.locator('.compare-baseline')).toHaveCount(1);
+  await expect(pair.locator('.compare-date')).toHaveText(['Jan 8, 2026', 'Jul 8, 2026']);
+  await expect(pair.locator('.compare-card').nth(1)).toContainText('Baseline');
+  const align = page.locator('.compare-alignment').first();
+  await align.locator('summary').click();
+  await expect(align).toContainText('Drag the photo on the left, Jan 8, 2026.');
+  await expect(pair.locator('.compare-date').first()).toHaveText('Jan 8, 2026 · Moving');
+});
+
+test('a finger or mouse lines up the photo directly, also while zoomed', async ({ page }, info) => {
+  for (const mode of ['', 'split']) {
+    await openPair(page, mode);
+    const align = page.locator('.compare-alignment').first();
+    await align.locator('summary').click();
+    const surface = page.locator(mode ? '.compare-split-stage' : '.compare-viewport').nth(mode ? 0 : 1);
+    const images = page.locator('.compare-angle').first().locator('img');
+    // The newer photo is the right one of a pair and the lower layer of the split view.
+    const moving = images.nth(mode ? 0 : 1), still = images.nth(mode ? 1 : 0);
+    const before = await placement(still);
+    const results = page.locator('.compare-results');
+    for (const zoomed of [false, true]) {
+      if (zoomed) {
+        await align.getByRole('button', { name: 'Reset' }).click();
+        await page.getByRole('button', { name: 'Zoom in' }).click();
+        await page.waitForTimeout(250);
+      }
+      await surface.evaluate(node => node.scrollIntoView({ block: 'start' }));
+      const box = await surface.boundingBox();
+      const from = [box.x + box.width * .75, box.y + box.height * .3];
+      const start = await placement(moving);
+      const scroll = await page.evaluate(() => scrollY);
+      await drag(page, info, from, [from[0] - 30, from[1] + 40]);
+      const after = await placement(moving);
+      expect(Math.abs(after[1] - start[1] + 30), 'the photo follows sideways').toBeLessThan(2);
+      expect(Math.abs(after[2] - start[2] - 40), 'the photo follows down').toBeLessThan(2);
+      expect(await page.evaluate(() => scrollY)).toBe(scroll);
+      expect(await zoomLevel(results)).toBe(zoomed ? 1.5 : 1);
+      expect(await pan(results)).toEqual([0, 0]);
+    }
+    await expect(align.locator('summary')).toContainText('Adjusted');
+    await page.getByRole('button', { name: 'Full photo' }).click();
+    await expect.poll(() => placement(still)).toEqual(before);
+    await page.screenshot({ path: info.outputPath(`aligned-${mode || 'pairs'}.png`) });
+    if (mode) {
+      const divider = page.getByRole('slider', { name: 'Divider' }).first();
+      const place = await placement(moving);
+      const handle = await divider.boundingBox();
+      const y = Math.max(handle.y, 0) + 40;
+      await drag(page, info, [handle.x + handle.width / 2, y], [handle.x + handle.width / 2 - 60, y]);
+      expect(Number(await divider.getAttribute('aria-valuenow'))).toBeLessThan(45);
+      expect(await placement(moving), 'the divider does not move the photo').toEqual(place);
+    }
+    await align.locator('summary').click();
+  }
+});
+
+test('two fingers turn and resize the photo around the spot they hold', async ({ page }, info) => {
+  test.skip(!isPhone(info));
+  await openPair(page, 'split');
+  const align = page.locator('.compare-alignment').first();
+  await align.locator('summary').click();
+  const stage = page.locator('.compare-split-stage').first();
+  await stage.evaluate(node => node.scrollIntoView({ block: 'start' }));
+  const box = await stage.boundingBox();
+  const x = box.x + box.width * .75, y = box.y + box.height * .4;
+  const turn = 10 * Math.PI / 180, far = 52;
+  await fingers(page, [[x - 40, y], [x + 40, y]],
+    [[x - far * Math.cos(turn), y - far * Math.sin(turn)], [x + far * Math.cos(turn), y + far * Math.sin(turn)]]);
+  await expect.poll(async () => Number(await align.getByRole('slider', { name: 'Size' }).inputValue())).toBe(130);
+  expect(Math.abs(Number(await align.getByRole('slider', { name: 'Tilt' }).inputValue()) - 10)).toBeLessThanOrEqual(.5);
+  // The spot between the fingers has not moved: x' = shift + R(tilt) * size * x.
+  const [dx, dy] = [box.width * .25, box.height * -.1];
+  const moved = await stage.locator('img').first().evaluate((img, [dx, dy]) => {
+    const { a, b, c, d, e, f } = new DOMMatrix(getComputedStyle(img).transform);
+    const det = a * d - b * c, u = dx - e, v = dy - f;
+    return [(d * u - c * v) / det, (a * v - b * u) / det];
+  }, [dx, dy]);
+  expect(Math.hypot(moved[0] - dx, moved[1] - dy)).toBeLessThan(3);
+  expect(await zoomLevel(page.locator('.compare-results'))).toBe(1);
+});
+
+test('a conclusion about two dates is saved in the newer note, and can be changed and removed', async ({ page }, info) => {
+  await createJournal(page);
+  await saveCheckIn(page, 20);
+  await saveCheckIn(page, 200);
+  await visit(page, 'Compare');
+  const box = page.locator('.compare-conclusion');
+  await expect(box.getByRole('button', { name: 'Save' })).toBeDisabled();
+  await box.getByLabel('In a few words (optional)').fill('Crown  a bit fuller');
+  // Looking at something else keeps what was typed.
+  await visit(page, 'Journal');
+  await visit(page, 'Compare');
+  await expect(box.getByLabel('In a few words (optional)')).toHaveValue('Crown  a bit fuller');
+  await box.getByLabel('Looks different').check();
+  await box.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('conclusion.png') });
+  await box.getByRole('button', { name: 'Save' }).click();
+  await expect(box).toContainText('Looks different. Crown a bit fuller');
+  await page.screenshot({ path: info.outputPath('conclusion-saved.png') });
+  await visit(page, 'Journal');
+  const line = page.getByText(/^Compared with .+: Looks different\. Crown a bit fuller$/);
+  await expect(line).toHaveCount(1);
+  await visit(page, 'Compare');
+  await box.getByRole('button', { name: 'Change' }).click();
+  await box.getByLabel('Looks the same').check();
+  await box.getByRole('button', { name: 'Save' }).click();
+  await expect(box).toContainText('Looks the same. Crown a bit fuller');
+  await visit(page, 'Journal');
+  await expect(line).toHaveCount(0);
+  await expect(page.getByText(/^Compared with .+: Looks the same\. Crown a bit fuller$/)).toHaveCount(1);
+  await visit(page, 'Compare');
+  await box.getByRole('button', { name: 'Remove' }).click();
+  await expect(box.getByRole('button', { name: 'Save' })).toBeVisible();
+  await visit(page, 'Journal');
+  await expect(page.getByText(/Compared with/)).toHaveCount(0);
 });

@@ -96,7 +96,7 @@
 
 .compare-alignment {
   margin-block-start: .4rem;
-  scroll-margin-block-end: 6rem;
+  scroll-margin-block-end: calc(var(--capture-bottom, 0px) + var(--compare-tools, 0px) + .5rem);
 }
 
 .compare-alignment[open] {
@@ -107,6 +107,22 @@
 
 .compare-alignment .compare-toolbar {
   margin-top: .5rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+}
+
+[data-aligning="true"] {
+  touch-action: none !important;
+  cursor: move !important;
+}
+
+/* Inside the frame, so the photo cannot cover the outline. */
+[data-aligning="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 3px solid var(--green);
+  border-radius: .75rem;
+  pointer-events: none;
 }
 
 .compare-date-choices {
@@ -156,7 +172,7 @@
 }
 
 .compare-page .compare-choice:has(input:checked),
-.compare-page .compare-choice:has(input:indeterminate) {
+.compare-page .compare-choice:has(input[type="checkbox"]:indeterminate) {
   background: var(--mint);
 }
 
@@ -208,14 +224,6 @@
   flex-wrap: wrap;
   gap: .25rem .65rem;
   justify-content: space-between;
-}
-
-.compare-split-control {
-  max-width: 38rem;
-}
-
-.compare-split-control:not([hidden]) + .compare-split-help {
-  margin-block-start: -.9rem;
 }
 
 .compare-value {
@@ -334,7 +342,7 @@ figcaption.compare-pair > .compare-caption:last-child {
 .compare-date {
   position: sticky;
   /* Clear of the menu at the bottom of a small screen. */
-  inset-block-end: calc(var(--capture-bottom, 0px) + .4rem);
+  inset-block-end: calc(var(--capture-bottom, 0px) + var(--compare-tools, 0px) + .4rem);
   grid-area: 1 / 1;
   align-self: end;
   justify-self: start;
@@ -403,8 +411,8 @@ figcaption.compare-pair > .compare-caption:last-child {
 .compare-split-divider::after {
   content: "‹ ›";
   position: absolute;
-  /* Low enough to leave the middle of the photo clear. */
-  inset-block-end: 10%;
+  /* Clear of the middle of the photo and of the dates at its bottom. */
+  inset-block-end: 20%;
   inset-inline-start: calc(50% - 18px);
   display: grid;
   place-items: center;
@@ -463,6 +471,11 @@ figcaption.compare-pair > .compare-caption:last-child {
   transition: transform .18s ease-out;
 }
 
+/* A photo that is being lined up stays right under the finger. */
+.compare-results[data-eased] [data-aligning="true"] img {
+  transition: none;
+}
+
 .zoom-bar {
   display: flex;
   flex-wrap: wrap;
@@ -486,21 +499,51 @@ figcaption.compare-pair > .compare-caption:last-child {
   font-variant-numeric: tabular-nums;
 }
 
-/* Same box at every zoom, so the photos do not shift when it changes. */
-.compare-viewer > .zoom-bar {
-  padding: .3rem;
-  border: 1px solid transparent;
-  margin-inline-start: calc(-.3rem - 1px);
+/* The tools stay in reach below the photos, above the menu on a phone. */
+.compare-tools {
+  position: sticky;
+  inset-block-end: var(--capture-bottom, 0px);
+  z-index: 3;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .4rem;
+  padding-block: .4rem;
+  border-block-start: 1px solid var(--line);
+  background: var(--bg);
 }
 
-/* Keep the way back to the full photo in view while moving down the page.
-   A full row, so it never hides the date on one side only. */
-.compare-viewer > .zoom-bar[data-zoomed="true"] {
-  position: sticky;
-  inset-block-start: 0;
-  z-index: 2;
-  border-block-end-color: var(--line);
-  background: var(--bg);
+.compare-tools .compare-panel {
+  max-block-size: min(60dvh, 36rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.compare-results :is(button, summary),
+.compare-conclusion :is(button, input, label) {
+  scroll-margin-block-end: calc(var(--capture-bottom, 0px) + var(--compare-tools, 0px) + .5rem);
+}
+
+.compare-notes:not(:has(> :not([hidden]))) {
+  display: none;
+}
+
+.compare-split-divider:focus-visible {
+  outline: 3px solid var(--green);
+  outline-offset: -8px;
+}
+
+.compare-conclusion {
+  gap: .6rem;
+}
+
+.compare-verdicts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 
 .hm-gallery .zoom-bar {
@@ -634,28 +677,34 @@ figcaption.compare-pair > .compare-caption:last-child {
 .compare-page { gap: 1rem; }
 .compare-viewer { gap: 1rem; }
 @media(min-width:850px) {
-  .compare-page:has(> .compare-heading + .compare-filters) { grid-template-columns:minmax(0,1fr) auto; align-items:center; }
-  .compare-page > :not(.compare-heading,.compare-filters) { grid-column:1 / -1; }
-  .compare-filters { justify-self:start; }
+  /* One row: zoom on the left, the lists and Share on the right. */
+  .compare-viewer[data-mode="pairs"] > .compare-tools { grid-template-columns:minmax(0,1fr) auto; align-items:center; }
+  .compare-viewer[data-mode="pairs"] > .compare-tools > .compare-panel { grid-column:1 / -1; }
   .compare-filters button { padding-inline:clamp(10px,1.45vw,20px); }
-}
-/* One photo per row leaves room for its controls beside it. */
-@media(min-width:850px) {
+  /* One photo per row leaves room for the tools beside it. */
   .compare-viewer:not([data-mode="pairs"]) {
     grid-template-columns:minmax(0,38rem) minmax(0,1fr);
-    grid-template-rows:repeat(5,auto) 1fr;
-    gap:0 2rem;
+    align-items:start;
+    gap:1rem 2rem;
   }
-  .compare-viewer:not([data-mode="pairs"]) > * { grid-column:2; margin-block-end:1rem; }
-  .compare-viewer:not([data-mode="pairs"]) > .zoom-bar { grid-row:6; align-self:start; }
-  .compare-viewer:not([data-mode="pairs"]) > .compare-results { grid-area:1 / 1 / -1; align-content:start; }
+  .compare-viewer:not([data-mode="pairs"]) > .compare-tools {
+    grid-area:1 / 2; inset-block:1rem auto; border:0; gap:1rem;
+  }
+  .compare-viewer:not([data-mode="pairs"]) > .compare-results { grid-area:1 / 1; }
+  .compare-page:has(> .compare-viewer:not([data-mode="pairs"])) { --compare-tools:0px !important; }
 }
 .compare-angle-title { justify-content:space-between; }
 .compare-angle { gap:.3rem; }
 .compare-angle + .compare-angle { border-top:1px solid var(--line); padding-top:1.3rem; }
 @media(max-width:600px){
+  /* As wide as a pair of photos, so none shows beside the tools. */
+  .compare-tools { margin-inline:-2vw; padding-inline:2vw; }
   .compare-filters { gap:0; }
   .compare-filters button { padding-inline:2px; font-size:clamp(.84rem,3.5vw,.94rem); }
   .compare-angle > .compare-pair { margin-inline:-2vw; gap:6px; }
   .compare-angle > .compare-pair .compare-caption { padding-inline:4px; }
+}
+
+@media(max-width:370px){
+  .compare-tools .zoom-bar .hint { display:none; }
 }
