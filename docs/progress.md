@@ -2,6 +2,10 @@
 
 The owner requested a standalone application with familiar Menumoir workflows. The baseline is 9dc6f32. Keep app versions in the 0.x series until the owner declares the formal launch. Existing data identifiers, including internal format revisions, are compatibility contracts.
 
+## Clearer choices before a paid review · 2026-12-26
+
+AI review now warns before weak comparisons and offers a better choice, Compare names dates with the same photo, and the review setup is shorter. With two check-ins and one angle at 390 px the setup page went from 2,605 to 910 px. Data formats, request content, consent and cost texts are unchanged. Two crops of one picture are not recognized as the same photo. [Browser tests](../browser/tests/review-setup.spec.mjs) cover both sizes with fictional photos and a mock provider.
+
 ## Refresh with the offline copy · 2026-12-26
 
 A lock test failed now and then because the page stayed at “Opening Hair Stills…”. The app was at fault, not the lock. The [service worker](../src/sw.js) checked a clone of each cached file and sent the original. In Chrome 159 about one refresh in five then lost its scripts, also on the start page. The worker now reads the bytes once, checks them and sends those bytes. The journal stayed locked throughout, and another refresh opened it. A device gets this fix after it accepts the update, because the old worker serves the page until then.

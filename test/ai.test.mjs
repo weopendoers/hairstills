@@ -1212,3 +1212,34 @@ test('a paid report is stored without photos and warns only when it could not be
   await keepReport(full, sessionFor(full), result())
   assert.equal(losesReport(full.aiSession), true)
 })
+
+test('a direct send waits for the check of the photos and never starts by itself', async t => {
+  const initial = journalFixture()
+  const [january, july] = ['JAN', 'JUL'].map(id => initial.sessions.find(item => item.id === id))
+  january.photos.crown.blob = new Blob(['one picture'], { type: 'image/jpeg' })
+  july.photos.crown.blob = new Blob(['one picture'], { type: 'image/jpeg' })
+  const { vault } = reviewStorage(t)
+  const ctx = { vault, aiSession: {}, demo: false }
+  sessionFor(ctx).key = key
+  const requests = []
+  const run = () => mountFixture(t, { ...ctx, initial, options: { ...selection }, fetchMock: async (_, options) => {
+    requests.push(options)
+    return Response.json(providerResult(JSON.parse(options.body)))
+  } })
+  const first = run()
+  await preview(first.root)
+  const remember = all(first.root, node => node.tag === 'label' &&
+    node.children.some(child => child.textContent.startsWith('Don’t ask again')))[0].children[0]
+  remember.checked = true
+  withText(first.root, 'button', 'Send for analysis').click()
+  await tick()
+  const sent = requests.length
+  const next = run()
+  const send = withText(next.root, 'button', 'Send for analysis')
+  assert.equal(send.disabled, true)
+  await tick()
+  assert.equal(send.disabled, false)
+  assert.notEqual(send.className, 'primary')
+  assert.ok(all(next.root, node => node.textContent.includes('show the same photo')).length)
+  assert.equal(requests.length, sent)
+})

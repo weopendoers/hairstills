@@ -1,6 +1,7 @@
 export const APP_VERSION = '0.16.0'
 
 export const RELEASE_NOTES = [
+  'AI review is shorter to set up. It tells you before you pay when two dates show the same photo or cannot be compared, and offers a better choice.',
   'What you type stays put. A new reading in Trends keeps its value and date when you change the area, a saved chat keeps your unfinished question, and a paid AI report comes back after a lock until you save or discard it.',
   'Drive sync now keeps going when files or the whole folder were deleted in Google Drive, and it tries again by itself after an outage.',
   'When two devices change the same check-in, Hair Stills asks only about that one, and you can keep both.',
