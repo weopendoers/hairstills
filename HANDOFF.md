@@ -237,9 +237,13 @@ Each session keeps its state in `.work/briefs/STATUS-*.md`, next to the full bri
 
 **3A code structure** runs in its own session on `refactor/capture-split`, branched from `fix/real-features`. It must not touch Chat files. Merge it only after 0.13.0 is live.
 
-**2A update.** `fix/chat-conversations` is at `a62ace7` with 0.12.0 merged. With Chat shown, 870 unit and 148 browser tests pass. One last desktop tester was still running. Its session keeps `2a-chat-findings.md` and `2a-show-chat.patch` in its notes folder. Next: read both, merge the branch, apply the patch, replace the “Chat is being rebuilt” release note and Settings text, raise the version to 0.13.0, run both suites and the release check, then release by the same steps.
+**2A Chat.** `a62ace7` is merged into `fix/real-features` and Chat is shown again. The version is 0.13.0, not released. The Chat session is fixing the last tester round on `fix/chat-conversations` (missing replies in that tester's setup, charge warning, follow-ups without earlier messages, relative cost). Merge those commits, run both suites and the release check, send one new phone and one new desktop tester through all goals, then release by the steps in [release.md](docs/release.md).
 
-**2A.** Tester round 4 is running. Its branch keeps Chat hidden because it merged 0.11.0. `2a-show-chat.patch` in the notes folder of that session brings Chat back.
+**3C. Branches the owner can delete.** Checked 2026-12-25 against `origin/main` with `git cherry`. Nothing has been deleted. All worktrees below are clean.
+
+- Every patch is in `main`: `design/photo-first-ui`, all `hs/*` except `hs/assistant` and `hs/retention`, all `polish/*` except `polish/lead`, all `qa/*`, all `quality/*`, `refactor/journal-entry`, every `release/*` except `release/readable-photos-0.9`, every `feat/*` except the two below, and every `fix/*` except `fix/real-features`, `fix/chat-conversations` and `fix/shared-drive-parent`.
+- Landed in another form under the same commit subject: `hs/assistant`, `hs/retention` and the code commit of `polish/lead`. Its other two commits only change progress notes.
+- Landed in another form, checked line by line: `feat/optional-ai-review` (112 of 131 added source lines are in `main`), `feat/readable-drive-backups` (406 of 425, see `ca4dc8d`) and `fix/shared-drive-parent` (160 of 166, see `a284769`). `main` has later versions of the rest. `release/readable-photos-0.9` and `feat/optional-ai-review` also hold one progress note, `fd7ab7d`, that is not in `main`.
 
 **Known small items.** Drop-down arrows touch the right edge. AI pages show ISO dates. Delete dialogs say “Close” where “Cancel” is clearer. Drive wording appears when Drive is unavailable. Lengths are in centimeters only. Deleting the last check-in also deletes its dated events. A resumed draft forgets the choice to keep a check-in separate. Photos linked to Drive cannot move to another angle.
 

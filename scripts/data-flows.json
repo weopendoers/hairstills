@@ -41,6 +41,9 @@
       "link": "The policy links to the page for revoking access."
     },
     "host oauth2.googleapis.com": "The OpenDoers sign-in service on Cloudflare Pages relays a one-time code to this tab, exchanges it with Google and checks your Drive account.",
+    "host developers.openai.com": {
+      "link": "A comment cites OpenAI’s image price rules. The app never contacts it."
+    },
     "host openai.com": {
       "link": "Settings links to OpenAI’s price list."
     },

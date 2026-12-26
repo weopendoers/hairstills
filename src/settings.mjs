@@ -579,7 +579,7 @@ function reminderDetails(root, ctx, signal, summaries) {
 
 const reviewContents = {
   text: 'Your question and the earlier messages you allow.',
-  photos: 'Your question, the earlier messages you allow and the photos you choose, with their dates and angles. Check-in notes only if you tick them.',
+  photos: 'Your question, the earlier messages you allow and the photos you choose, with their dates and angles. Hair condition, length and notes only if you turn that on.',
   analysis: 'The photos you choose, their dates and what to look for.',
 }
 
