@@ -1,4 +1,4 @@
-export const APP_VERSION = '0.13.5'
+export const APP_VERSION = '0.13.6'
 
 export const RELEASE_NOTES = [
   'In Chat, swipe right to open History and swipe left to close it.',
