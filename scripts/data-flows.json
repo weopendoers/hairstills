@@ -74,7 +74,7 @@
     "browser key hair-stills-reload": "When you refresh, this tab holds the secret that opens them for up to 30 seconds and deletes it on first use."
   },
   "review": {
-    "version": "0.21.0",
+    "version": "0.21.1",
     "note": "An AI review now asks about a Front photo with the temple contour scale and about a Back photo with the scalp visibility scale, and the guidance text for the contour scale names front photos. The kinds of data that leave the journal, their recipient, the consent and the stored fields did not change. Example photos for angles are fictional files served with the app."
   }
 }

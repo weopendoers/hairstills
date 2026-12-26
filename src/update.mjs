@@ -1,4 +1,4 @@
-export const APP_VERSION = '0.21.0'
+export const APP_VERSION = '0.21.1'
 
 export const RELEASE_NOTES = [
   'Hair Stills now sets up its Google Drive folder by itself, in My Drive under OpenDoers / Hair Stills. You no longer choose a folder. The folder “HairStills” you may already have gets the new name, and your journal and photos stay in it. Update your other devices too.',
