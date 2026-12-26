@@ -142,7 +142,8 @@ export function photoPicker({ ctx, dialog, look, url, get, set }) {
     stop(section.first)
   })
   list.addEventListener('scroll', () => {
-    if (returning) return
+    // Closing hides the list, which also counts as scrolling to the top.
+    if (returning || !dialog.open) return
     look.top = list.scrollTop
     if (look.way !== 'date' || !sections.length) return
     // The last months may be too short to reach the top.
