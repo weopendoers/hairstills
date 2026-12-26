@@ -26,7 +26,7 @@ test('groups every setting once, fits the screen and opens each section', async 
   const index = page.getByRole('navigation', { name: 'Settings categories' });
   await expect(index.getByRole('heading')).toHaveText(['Data & backup', 'Access & privacy', 'AI', 'App']);
   const names = await index.locator('.hs-setting-link > span:nth-child(2)').allTextContents();
-  expect(new Set(names).size).toBe(12);
+  expect(new Set(names).size).toBe(13);
   await page.screenshot({ path: info.outputPath('index.png') });
   for (const name of names) {
     await open(page, name);
@@ -34,6 +34,22 @@ test('groups every setting once, fits the screen and opens each section', async 
     expect(overflow, name + ' horizontal overflow').toBeLessThanOrEqual(0);
     await page.screenshot({ path: info.outputPath(name.replaceAll(/\W+/g, '-') + '.png') });
   }
+});
+
+test('Settings lists the steps for a new phone and names what stays behind', async ({ page }) => {
+  await createJournal(page);
+  await visit(page, 'Settings');
+  await open(page, 'Set up a new phone');
+  await expect(panel(page)).toContainText('Restore a local backup');
+  await expect(panel(page)).toContainText('Saved chats stay on this device');
+  await expect(panel(page)).toContainText('An unfinished check-in stays here too, unless you use a backup file.');
+  if (await page.getByRole('button', { name: 'Back to Settings' }).isVisible()) await page.getByRole('button', { name: 'Back to Settings' }).click();
+  await open(page, 'Backups & export');
+  await expect(panel(page).getByText('Open your journal on another device')).toHaveCount(0);
+  if (await page.getByRole('button', { name: 'Back to Settings' }).isVisible()) await page.getByRole('button', { name: 'Back to Settings' }).click();
+  await open(page, 'Who can see your data');
+  await expect(panel(page)).toContainText('all the places your photos and notes can be');
+  await expect(panel(page)).not.toContainText('Only you, unless');
 });
 
 const note = 'Synthetic note: part looks the same as last month.';

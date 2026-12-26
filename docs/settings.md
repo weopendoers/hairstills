@@ -4,7 +4,7 @@ Settings has four groups. Each task has one home, and sections do not link to ea
 
 | Group | Sections |
 | --- | --- |
-| Data & backup | Storage & sync, Backups & export, Delete data |
+| Data & backup | Storage & sync, Backups & export, Set up a new phone, Delete data |
 | Access & privacy | Journal access, Who can see your data, Activity log |
 | AI | Provider & model, Review before sending, Usage & cost, Chat history |
 | App | Check-in reminders, About & updates |
@@ -14,6 +14,10 @@ On a phone, choose a section and use **Back to Settings** or Escape to return to
 **Check-in reminders** sets the interval for this browser and shows the next date, counted from the latest check-in. The app cannot alert you while it is closed. **Add to calendar** saves an `.ics` file with a repeating event at 9:00 local time and an alert. The event is called “Photo check-in” and names neither hair nor the app. It repeats on fixed dates, so later check-ins do not move it. Change or delete it in the calendar. **About & updates** holds the version, release notes, update checks and installation help. **Provider & model**, **Usage & cost** and **Review before sending** explain how to [use AI](ai.md) and check possible charges.
 
 The sample lists only Export photos and About & updates, plus **Exit sample**. Everything else needs a personal journal. Drive details, the photo size kept on this device and the sync limit appear only when Drive is available or sync is on. The size of new photos has one home, in **Capture → Choose angles → Photo quality**.
+
+## Set up a new phone
+
+**Set up a new phone** lists the steps with Google Drive and with a backup file. It also says what stays behind: saved chats always, and a draft unless a backup file carries it. Drive steps appear when this build can use Drive.
 
 ## Review before sending
 
@@ -77,7 +81,7 @@ Delete individual check-ins in Journal. To remove all saved reviews or all entri
 
 The shell imports `mountSettings(root, ctx)` from [settings.mjs](../src/settings.mjs) and links [settings.css](../src/settings.css) after the base styles. Call the returned synchronous cleanup on navigation. The normal [view context](integration.md) supplies journal access and navigation. Pass `closeSettings()`, `vault`, `settled()`, `lock()`, `checkUpdate()`, `updateNow()`, `whatsNew()`, `getUpdates()` and `refreshUpdates()`. Include `settingsBusy(account?.vault)` in the update guard alongside pending saves. The shell retains ownership of update status and the update banner.
 
-Set `ctx.options.section` to `storage`, `backups`, `delete`, `access`, `privacy`, `activity`, `ai`, `review`, `usage`, `chats`, `reminders` or `updates` for direct entry. `about` still opens `updates`. Personal sections require `openAccess(root)` and `openAISettings(root)`. The shell can also provide `openBackupImport(root)`. Each receives its own empty element and can return synchronous cleanup. Settings mounts the [private lists and usage](private-data.md) from `ctx.privateData`. It invokes cleanup when switching sections as well as when leaving. The required `logOut()` and optional `switchAccount()` handle their own navigation guards like `lock()`. The sample accepts only `backups` and `updates`. Any other section opens the list on a phone or the first section on desktop. It skips all personal callbacks and storage operations.
+Set `ctx.options.section` to `storage`, `backups`, `device`, `delete`, `access`, `privacy`, `activity`, `ai`, `review`, `usage`, `chats`, `reminders` or `updates` for direct entry. `about` still opens `updates`. Personal sections require `openAccess(root)` and `openAISettings(root)`. The shell can also provide `openBackupImport(root)`. Each receives its own empty element and can return synchronous cleanup. Settings mounts the [private lists and usage](private-data.md) from `ctx.privateData`. It invokes cleanup when switching sections as well as when leaving. The required `logOut()` and optional `switchAccount()` handle their own navigation guards like `lock()`. The sample accepts only `backups` and `updates`. Any other section opens the list on a phone or the first section on desktop. It skips all personal callbacks and storage operations.
 
 After a successful import, call `ctx.go('settings', { section: 'backups' })` to remount the section with the committed counts and a fresh download snapshot. Later changes still invalidate that snapshot.
 
