@@ -107,11 +107,12 @@ export function mountSyncNotice(root, { sync, get, signal, review, reconnecting 
       return show(putting ? 'Saving to Google Drive…' : deleted, 'Save again', () => sync.restoreDeleted(), putting,
         { label: 'Leave deleted', run: () => sync.leaveDeleted() })
     }
-    if (asksPhotos && result.kind === 'synced') {
+    const told = notices.map(item => noticeText(item, get())).filter(Boolean)
+    // News first, then what the person may decide.
+    if (asksPhotos && !told.length && result.kind === 'synced') {
       return show('Would you like to see your photos in Google Drive? They are encrypted there now. As ordinary pictures, each photo is saved once and you can open it without Hair Stills. So can anyone who has access to your Drive. Their names show the date and angle. Your notes and measurements stay encrypted.',
         'Use ordinary pictures', () => sync.useOrdinaryPhotos(), false, { label: 'Keep encrypted', run: () => sync.keepEncryptedPhotos() })
     }
-    const told = notices.map(item => noticeText(item, get())).filter(Boolean)
     const { count = 0, bytes = 0 } = inventory?.old ?? {}
     if (moving || (!told.length && readable && !keepsOld && count && result.kind === 'synced')) {
       return show(moving || 'Your photos are now ordinary pictures in Google Drive. ' + (count === 1 ? '1 older encrypted copy' : count + ' older encrypted copies') + ' of your journal still ' +

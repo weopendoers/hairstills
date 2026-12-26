@@ -44,6 +44,8 @@ test('one-time questions and offers come with two plain answers', () => {
   let [text, ...labels] = notice({ ...synced, asksPhotos: true });
   assert.match(text, /anyone who has access to your Drive/);
   assert.deepEqual(labels, ['Use ordinary pictures', 'Keep encrypted']);
+  [text] = notice({ ...synced, asksPhotos: true, notices: [{ kind: 'empty' }] });
+  assert.match(text, /no check-ins/);
   [text, ...labels] = notice({ ...synced, readable: true, inventory: { old: { count: 3, bytes: 5 * 1024 * 1024 } } });
   assert.match(text, /3 older encrypted copies.*5\.0 MB/);
   assert.deepEqual(labels, ['Move to Drive Trash', 'Keep']);
