@@ -184,7 +184,23 @@ async function reconcile({
     const after = photoKeys(next), gone = [...photoKeys(local())].filter(key => !after.has(key)).map(key => key.split(' ')[0]);
     return gone.length ? { spared: [...new Set([...(state.spared ?? []), ...gone])] } : {};
   };
+  // A deleted check-in can come back, for example with Keep both. What this
+  // device moved to Trash for it goes back too, without a question.
+  async function returnPhotos() {
+    const used = new Set([...photoKeys(local())].map(key => key.split(' ')[0]));
+    const back = (state.cleared ?? []).filter(({ photoId }) => used.has(photoId));
+    if (!back.length) return;
+    for (const { fileId } of back) {
+      await verify();
+      try { await api.putBack(fileId); }
+      // The next check of the photos asks about this one.
+      catch (error) { if (error.code !== 'RESTORE_REFUSED') throw error; }
+    }
+    links = undefined;
+    await save({ cleared: state.cleared.filter(item => !back.includes(item)) });
+  }
   async function clearPhotos() {
+    await returnPhotos();
     if (!state.trash?.length || !api.photoFiles) return;
     const revision = vault.revision, draft = store.get().draft;
     const used = photoKeys(local()), open = draft ? photoKeys({ sessions: [draft] }) : new Set();
@@ -192,7 +208,7 @@ async function reconcile({
     // Keep a photo that is in use again, and wait for an open draft.
     const wanted = state.trash.filter(({ key }) => !ids.has(key.split(' ')[0]));
     const now = wanted.filter(({ key }) => !open.has(key));
-    let refused = [];
+    let refused = [], moved = [];
     if (now.length) {
       progress('Moving deleted photos to Drive Trash…');
       const keys = new Set(now.map(({ key }) => key));
@@ -201,8 +217,9 @@ async function reconcile({
         await verify();
         if (vault.revision !== revision) throw localEdit();
       });
+      moved = files.filter(file => !refused.includes(file)).map(({ photoId, id }) => ({ photoId: fullId(photoId), fileId: id }));
     }
-    await save({ trash: wanted.filter(item => !now.includes(item)),
+    await save({ cleared: [...(state.cleared ?? []), ...moved].slice(-500), trash: wanted.filter(item => !now.includes(item)),
       ...(refused.length ? { notices: addNotice(state.notices, { kind: 'refused', photos: refused.map(({ photoId }) => photoId) }) } : {}) });
   }
   async function verifySettings() {

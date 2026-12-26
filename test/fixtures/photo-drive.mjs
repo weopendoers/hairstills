@@ -71,7 +71,8 @@ export function mockDrive({ initial = [], pageSize = 1000 } = {}) {
     // Several files move to Trash at once, so their checks and requests mix.
     const trashes = method === 'PATCH' && options.body === '{"trashed":true}';
     if (trashes) assert.ok(state.events.filter(event => event === 'verify').length >= state.writes.length);
-    else if (!setup) assert.equal(state.events.at(-2), 'verify', 'each Drive write follows explicit verification');
+    // Putting a file back looks it up in between.
+    else if (!setup && options.body !== '{"trashed":false}') assert.equal(state.events.at(-2), 'verify', 'each Drive write follows explicit verification');
 
     if (method === 'PATCH') {
       assert.ok(current);

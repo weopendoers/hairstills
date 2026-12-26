@@ -343,7 +343,7 @@ export async function linkedFixture(t, { more = 0 } = {}) {
   const cloud = simulatedDrive();
   const photos = mockDrive();
   const jpegAPI = createCloud(owner.token,signal(),photos.request);
-  const api = {...cloud.api(), list:jpegAPI.list, download:jpegAPI.download, verifyFile:jpegAPI.verifyFile, photoExists:jpegAPI.photoExists, photoRow:jpegAPI.photoRow, photoFiles:jpegAPI.photoFiles,
+  const api = {...cloud.api(), list:jpegAPI.list, download:jpegAPI.download, verifyFile:jpegAPI.verifyFile, photoExists:jpegAPI.photoExists, photoRow:jpegAPI.photoRow, photoFiles:jpegAPI.photoFiles, putBack: async id => { await photos.verify(); return jpegAPI.putBack(id); },
     trashFile: (file, guard) => file.photoId ? jpegAPI.trashFile(file, async () => { await guard(); await photos.verify(); }) :
       cloud.api().trashFile(file, guard),
     upload: (items,guard,...rest) => jpegAPI.upload(items, Object.assign(guard, {

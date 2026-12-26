@@ -52,6 +52,20 @@ test('the pictures stay when the person says so, and a later deletion is not aff
   assert.equal(live().length, 1);
 });
 
+test('a deleted check-in that comes back gets its pictures out of Trash without a question', async t => {
+  const { first, sync, live, trashed } = await lab(t);
+  const [row] = rows(first);
+  await remove(first, 0);
+  await settle(sync);
+  assert.deepEqual([live().length, trashed().length], [1, 1]);
+  assert.equal((await state(first)).cleared.length, 1);
+  await first.store.update(next => { next.sessions.push(row); });
+  await settle(sync);
+  assert.deepEqual([live().length, trashed().length], [2, 0]);
+  const { cleared, gone = [] } = await state(first);
+  assert.deepEqual([cleared, gone], [[], []]);
+});
+
 test('a failed move stays open and is finished by the next sync, and a lost upload moves nothing', async t => {
   const { first, sync, api, live, cloud } = await lab(t);
   await remove(first, 0);
