@@ -243,7 +243,7 @@ function graph(series, range, actions, others, elsewhere) {
     }, 'tr-column')
     action.disabled = !entry && !canFill
     const description = valid ? paired ? pairedLabel(entry, value) : kind === 'length' ? label + ' cm' :
-      kind === 'percent' ? label + (GRID_FEATURE[id] ? ' of the dots' : ' size ratio') : value + ' of 5 · ' + reading(entry) : entry ? 'Insufficient evidence' : canFill ? 'Add reading' + (placed ? ' · ' + placed.map(placeText).join(', ') : '') : 'No reading'
+      kind === 'percent' ? label + (GRID_FEATURE[id] ? ' of the dots' : ' size ratio') : 'Level ' + value + ' of 5 · ' + reading(entry) : entry ? 'Insufficient evidence' : canFill ? 'Add reading' + (placed ? ' · ' + placed.map(placeText).join(', ') : '') : 'No reading'
     const separate = other ? ' · ' + conditions[session.condition] + ', not compared' : ''
     const dates = paired ? entry.frames.map(actions.frameName).join(' to ') : actions.sessionName(session)
     action.setAttribute('aria-label', dates + ' · ' + description + separate)
@@ -359,9 +359,9 @@ export function trendCard({ id, range, choices, opened, actions }) {
   card.append(header, headline, node('p', readingLabel(summary, actions.viewNames), 'tr-caption'))
   const missing = group.kind === 'change' ? 0 : actions.unrecorded(id, view)
   if (group.kind !== 'change' && (!change || missing)) card.append(node('p', group.condition === 'unknown'
-    ? missing === 1 && group.points.length === 1 && !actions.more(id) ? 'Record whether hair was dry, damp or wet, so a later photo can be compared.' : 'No change is shown because it was not recorded whether hair was dry, damp or wet.' :
+    ? missing === 1 && group.points.length === 1 && !actions.more(id, group) ? 'Record whether hair was dry, damp or wet, so a later photo can be compared.' : 'No change is shown because it was not recorded whether hair was dry, damp or wet.' :
     missing ? 'Ratings without a recorded hair condition are charted separately.' :
-    actions.more(id) ? 'One comparable reading in this period. Choose a longer period to see a change.' : 'Add this reading to a check-in on another date to see a change.', 'hint'))
+    actions.more(id, group) ? 'One comparable reading in this period. Choose a longer period to see a change.' : 'Add this reading to a check-in on another date to see a change.', 'hint'))
 
   if (missing) card.append(button('Add hair condition', () => actions.conditions(metric, view), 'tr-newer', 'condition-' + id))
 

@@ -277,7 +277,7 @@ export function mountInsights(root, ctx) {
       const content = node('div', undefined, 'stack')
       for (const item of [entry.before, entry.after]) {
         const value = entry.unit === 'pp' ? measuredPercent(item.metric, item.measure) + '%' :
-          (item.value + 1) + ' of 5 · ' + reading(item)
+          'Level ' + (item.value + 1) + ' of 5 · ' + reading(item)
         content.append(button(sessionName(item.session) + ' · ' + value, () => showEntry(item)))
       }
       content.append(node('div', undefined, 'hm-insights-photos'), evidenceActions(entry.frames))
@@ -449,7 +449,11 @@ export function mountInsights(root, ctx) {
     return 'metric-detail'
   }
 
-  function editObservation(metric, chosenView, { fixedSession, requireMeasure, pick, update } = {}) {
+  // Choosing another area or topic redraws the form. kept carries what the person
+  // entered so far: the check-in, a value per topic, and per photo its hair
+  // condition and measurement.
+  function editObservation(metric, chosenView, { fixedSession, requireMeasure, pick, update,
+    kept = { sessionId: undefined, values: new Map(), hair: new Map(), measures: new Map() } } = {}) {
     const personal = metric.source !== 'photo'
     const angles = recordViews(metric)
     if (!fixedSession && !angles.includes(chosenView)) {
@@ -469,7 +473,9 @@ export function mountInsights(root, ctx) {
 
     const content = node('form', undefined, 'stack')
     const reopen = (nextMetric, angle, focus) => {
-      editObservation(nextMetric, angle, { pick })
+      const unsaved = typed
+      editObservation(nextMetric, angle, { pick, kept })
+      typed = unsaved
       ;[...dialog.querySelectorAll('[data-insights-focus]')].find(el => el.dataset.insightsFocus === focus)?.focus()
     }
     if (pick) {
@@ -502,7 +508,7 @@ export function mountInsights(root, ctx) {
       return
     }
     // Adding must not open an existing reading by default, or it could be replaced by mistake.
-    const rated = !fixedSession && !update && !blocked &&
+    const rated = !fixedSession && !update && !blocked && kept.sessionId === undefined &&
       eligible[0].observations?.some(item => item.metric === metric.id && item.view === chosenView)
     if (rated && personal) content.append(node('p', 'Today already has this reading. Choose a check-in to add or change one.'))
     else if (rated) {
@@ -510,15 +516,20 @@ export function mountInsights(root, ctx) {
         button(journal.draft ? 'Resume check-in' : 'Add a photo', () =>
           ctx.go('capture', captureOptions(chosenView))))
     }
-    const choose = blocked || rated
+    // A date chosen here, or the one a typed value belongs to, never changes by itself.
+    const same = eligible.find(session => session.id === kept.sessionId)
+    const lost = kept.sessionId !== undefined && !same
+    if (lost) content.append(node('p', 'The check-in you chose has no ' + viewName(chosenView) + ' photo. Choose another check-in or go back to the angle before.'))
+    const choose = !same && (blocked || rated || lost)
     const options = eligible.map(session => [session.id, (session.date === date ? 'Today, ' : '') +
       (session === newCheckIn ? dateText(date) : sessionName(session)) +
       (personal || session.condition === 'unknown' ? '' : ' · ' + conditions[session.condition])])
-    const checkIn = selectField('Check-in', options, choose ? '' : eligible[0].id, choose ? 'Choose a check-in' : undefined)
+    const checkIn = selectField('Check-in', options, choose ? '' : (same ?? eligible[0]).id, choose ? 'Choose a check-in' : undefined)
     checkIn.select.required = true
     const inputLabel = node('label', undefined, 'hm-insights-field')
     const photoNote = node('p', 'Today has no photo yet. Your reading is kept here as a note and joins your charts once you add one.', 'hint')
-    const existing = node('p', 'This check-in already has a reading. Saving replaces it.', 'hint')
+    const existing = node('p', '', 'hint')
+    existing.setAttribute('role', 'status')
     const hair = selectField('Was hair dry or wet in this photo?', hairChoices)
     const conditionField = control(hair)
     const conditionNote = node('p', '', 'hint')
@@ -573,6 +584,8 @@ export function mountInsights(root, ctx) {
       readMeasure = () => undefined
       if (metric.source !== 'photo' || !session) return
       const id = metric.id
+      const place = id + '/' + session.photos[chosenView].id
+      const entered = kept.measures.get(place)
       const grid = GRID_FEATURE[id]
       const distances = metric.views.includes(chosenView) && DISTANCE_FEATURE[id]
       const picture = node('div', undefined, 'tr-measure-photo')
@@ -587,7 +600,7 @@ export function mountInsights(root, ctx) {
       const label = node('label')
       const enable = node('input')
       enable.type = 'checkbox'
-      enable.checked = !!original?.measure
+      enable.checked = entered?.on ?? !!original?.measure
       const method = grid ? 'Measure with a 25-point grid' : 'Add a landmark ratio'
       label.append(enable, node('span', method + (requireMeasure ? ' (required)' : '')))
       const details = node('div', undefined, 'stack')
@@ -597,15 +610,16 @@ export function mountInsights(root, ctx) {
         ? 'Tap each white dot that sits on ' + grid + '. Judge the dot itself, not the square around it. Each dot counts for 4%. Turn this off if the center is unclear or a narrow line runs between the dots.'
         : 'Measure both distances on this photo with the same ruler or pixel scale. Use the same landmarks each time. Skip if either landmark is hidden.', 'hint')
       if (!ctx.demo) details.append(node('p', 'If you open this journal on other devices, update Hair Stills there first.', 'hint'))
-      let overlay, current
+      let overlay, current, distancesNow
       function recalculate() {
+        kept.measures.set(place, { on: enable.checked, ...(grid ? { points: current().points } : { distances: distancesNow() }) })
         const value = measuredPercent(id, current())
         results.textContent = value === null ? 'Enter both distances.' :
           grid && !value ? '0% · No dots marked. If ' + grid + ' shows between the dots, turn the grid off.' :
           value + '% · ' + (grid ? current().points.length + ' of 25 dots' : 'Relative to reference')
       }
       if (grid) {
-        const selected = new Set(original?.measure?.points)
+        const selected = new Set(entered?.points ?? original?.measure?.points)
         overlay = node('div', undefined, 'tr-grid')
         for (let i = 0; i < 25; i++) {
           const toggle = button('', () => {
@@ -625,12 +639,13 @@ export function mountInsights(root, ctx) {
           const field = node('label', undefined, 'hm-insights-field')
           const input = node('input')
           Object.assign(input, { type: 'number', min: index ? '0.01' : '0', max: '100000', step: 'any', inputMode: 'decimal',
-            value: original?.measure?.[index ? 'reference' : 'span'] ?? '' })
+            value: entered?.distances[index] ?? original?.measure?.[index ? 'reference' : 'span'] ?? '' })
           field.append(node('span', title), input)
           input.addEventListener('input', recalculate)
           details.append(field)
           return input
         })
+        distancesNow = () => [span.value, reference.value]
         current = () => ({ span: span.value === '' ? NaN : Number(span.value), reference: Number(reference.value) })
       }
       details.append(results)
@@ -660,6 +675,13 @@ export function mountInsights(root, ctx) {
           metric.kind === 'ordinal' ? (i + 1) + ' · ' + label : label]),
           original ? String(original.value) : '', 'Choose a description').select
       }
+      const saved = input.value
+      input.value = kept.values.get(metric.id) ?? saved
+      for (const type of ['input', 'change']) input.addEventListener(type, () => {
+        if (input.value === '') kept.values.delete(metric.id)
+        else kept.values.set(metric.id, input.value)
+        kept.sessionId = session?.id
+      })
       input.required = true
       inputLabel.replaceChildren(node('span', metric.kind === 'length' ? 'Length in centimeters' : 'Description'), input)
       photoNote.hidden = !session || session !== newCheckIn || !!Object.keys(session.photos).length
@@ -667,13 +689,16 @@ export function mountInsights(root, ctx) {
       remove.hidden = !original
       submit.textContent = original ? 'Update reading' : photoNote.hidden ? 'Save reading' : 'Keep in draft'
       existing.hidden = !original || !!fixedSession
+      existing.textContent = original ? (session.date === date ? 'Today' : 'This check-in') + ' already has ' +
+        (metric.kind === 'length' ? number(original.value) + ' cm' : '“' + reading(original) + '”') +
+        (metric.kind === 'length' && angles.length > 1 ? ' for ' + viewName(chosenView) : '') + '. Saving replaces it.' : ''
       const unrecorded = !personal && session?.condition === 'unknown'
       conditionField.hidden = !unrecorded || hasReport(data, session)
       conditionNote.hidden = !unrecorded
       conditionNote.textContent = conditionField.hidden
         ? 'It was not recorded whether hair was dry, damp or wet here, and a saved review uses this photo. This rating gets its own chart.'
         : 'Hair looks different when wet, so changes are shown only between photos taken in the same condition.'
-      hair.select.value = 'unknown'
+      hair.select.value = kept.hair.get(session?.id) ?? 'unknown'
       input.disabled = !session
       error.textContent = ''
     }
@@ -717,7 +742,11 @@ export function mountInsights(root, ctx) {
       }
     }
 
-    checkIn.select.addEventListener('change', fillValue)
+    checkIn.select.addEventListener('change', () => {
+      kept.sessionId = checkIn.select.value || undefined
+      fillValue()
+    })
+    hair.select.addEventListener('change', () => kept.hair.set(session.id, hair.select.value))
     content.addEventListener('submit', async event => {
       event.preventDefault()
       if (input.disabled || !session) return
@@ -1353,7 +1382,10 @@ export function mountInsights(root, ctx) {
     const offsets = new Map([...body.querySelectorAll('.tr-bars')].map(plot => [plot.dataset.series, plot.scrollLeft]))
     const actions = {
       offsets, start, end, viewNames, viewName, sessionName, frameName, canRecord,
-      detail: openTopic, close: closeDetail, more: id => readingCount(range, id) < readings.get(id), showEntry, refresh: render, add: editObservation, edit: editObservation,
+      detail: openTopic, close: closeDetail,
+      // Only a reading that this chart could compare makes a longer period worth choosing.
+      more: (id, group) => (chartSeries(data, id).find(item => item.view === group.view && item.key === group.key)?.points.length ?? 0) > group.points.length,
+      showEntry, refresh: render, add: editObservation, edit: editObservation,
       unrecorded: (id, angle) => unrecordedSessions(id, angle).length, conditions: editConditions,
       openCategory(label, matches) {
         popup(label, list(matches.toReversed().map(point =>
