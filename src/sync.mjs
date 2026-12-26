@@ -867,7 +867,7 @@ function mountJournalControls(root,ctx,run,cloud){
     const edge=localEdge(ctx.vault?.storageId??ctx.vault?.journalId)
     const absent=ctx.vault?[...pictures(ctx.get())].filter(({photo})=>isAbsent(photo)).length:0
     local.textContent=(edge?'This device keeps encrypted copies of your photos, up to '+edge+' px. The full photos are in Google Drive.':'This device keeps full photos, encrypted.')+
-      (absent?' '+(absent===1?'1 photo is':absent+' photos are')+' not on this device yet. '+(absent===1?'It loads':'They load')+' when you open the date.':'')+' Change this in Settings → Storage & sync.'
+      (absent?' '+(absent===1?'1 photo is':absent+' photos are')+' not on this device yet. '+(absent===1?'It loads':'They load')+' when you open the date.':'')+' Change this in Settings → Drive sync & storage.'
     const ordinary=linked||!accountId
     mode.textContent=ordinary?ordinaryPhotos+' Deleting a check-in here leaves its pictures in Drive.':'Every version is a complete encrypted copy with all photos. All versions count toward your Drive storage. Earlier copies can include photos you later delete.'
     photos.hidden=!enabled||!!linked||!drive.connection

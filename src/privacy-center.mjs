@@ -29,7 +29,7 @@ export function describe({ sessions, photos, reviews, draft, previews, inDrive }
     sessions + (sessions === 1 ? ' check-in' : ' check-ins'),
     photos + (photos === 1 ? ' photo' : ' photos'),
     reviews + (reviews === 1 ? ' review' : ' reviews'),
-    draft && '1 draft', previews && previews + ' kept smaller here', inDrive && inDrive + ' only in Google Drive',
+    draft && '1 draft', previews && previews + (previews === 1 ? ' smaller version here' : ' smaller versions here'), inDrive && inDrive + ' only in Google Drive',
   ].filter(Boolean).join(' · ')
 }
 

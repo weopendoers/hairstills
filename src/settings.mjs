@@ -430,7 +430,7 @@ function backupDetails(root, ctx, signal, summaries) {
     ...(counts.photos ? [] : [node('p', 'There are no photos in your journal yet, so this copy would not contain any.', 'problem')]),
     hint('Keep this file somewhere else too, such as another device, a USB drive or a cloud folder. With the file and your password you can open your journal again if this device is lost.'),
     hint('Includes earlier photos, drafts, notes and saved reviews at the quality available here. Saved chats are not included. Download them under Chat history. Keep the original password separately.'),
-    ...(counts.previews ? [node('p', ctx.sync?.read().readable ? 'This download includes smaller photo copies. For full photos without drafts, choose Download full Drive backup in Drive sync.' : 'Some photos here are smaller copies. To back up the full photos, download them from Drive sync first.', 'problem')] : []),
+    ...(counts.previews ? [node('p', ctx.sync?.read().readable ? 'This download includes smaller versions of photos. For full photos without drafts, choose Download full Drive backup in Drive sync.' : 'Some photos here are smaller versions. To back up the full photos, download them from Drive sync first.', 'problem')] : []),
     ...(counts.inDrive ? [node('p', (counts.inDrive === 1 ? '1 photo is' : counts.inDrive + ' photos are') + ' only in your Google Drive. With internet, the download gets ' + (counts.inDrive === 1 ? 'it' : 'them') + ' first.')] : []),
     encrypted, progress, partly,
     disclosure('Verify a downloaded backup', hint('Choose a file from this journal. Verification checks its contents locally without replacing anything.'), picker),
@@ -452,11 +452,11 @@ function deviceDetails(root, ctx, signal) {
   const drive = steps()
   drive.append(first, node('li', 'On the new phone or computer, open Hair Stills and choose Connect Google Drive.'),
     node('li', 'Pick the same Google account and enter your journal password.'))
-  const later = node('li', 'Your latest 5 check-ins come with their photos. Older photos load when you open them. To have them all there, turn on Keep all photos on this device in Settings, under Storage & sync.')
+  const later = node('li', 'Your latest 5 check-ins come with their photos. Older photos load when you open them. To have them all there, turn on Keep all photos on this device in Settings, under Drive sync & storage.')
   drive.append(later)
   const refresh = () => {
-    first.textContent = ctx.sync?.read().enabled ? 'Drive sync is on here. Wait until Storage & sync says Synced.'
-      : 'On this device, turn on Drive sync under Storage & sync. Wait until it says Synced.'
+    first.textContent = ctx.sync?.read().enabled ? 'Drive sync is on here. Wait until Drive sync & storage says Synced.'
+      : 'On this device, turn on Drive sync under Drive sync & storage. Wait until it says Synced.'
   }
   refresh()
   ctx.sync?.subscribe(refresh, signal)
@@ -856,7 +856,7 @@ function symbol(name) {
 }
 
 const sections = [
-  ['Data & backup', 'storage', 'Storage & sync'],
+  ['Data & backup', 'storage', 'Drive sync & storage'],
   ['Data & backup', 'backups', 'Backups & export'],
   ['Data & backup', 'device', 'Set up a new phone'],
   ['Data & backup', 'help', 'If something goes wrong'],

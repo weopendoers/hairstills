@@ -304,7 +304,7 @@ test('a new device loads older photos when they are needed, and says why one wai
   await expect(other).toHaveTitle(/Overview/, { timeout: 30_000 });
   const storage = async () => {
     await other.locator('[aria-label*="ettings"]:visible').first().click();
-    await other.getByText('Storage & sync', { exact: true }).filter({ visible: true }).first().click();
+    await other.getByText('Drive sync & storage', { exact: true }).filter({ visible: true }).first().click();
   };
   const state = other.locator('#keep-all-state');
   await storage();

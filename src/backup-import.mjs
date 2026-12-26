@@ -154,7 +154,7 @@ function renderPlan(panel, plan, save, urls, signal) {
   }
 
   panel.append(element('p', 'Selected check-ins include notes, readings, events and earlier photos. ' +
-    'Photos marked Preview stay at the smaller size saved in the backup.', 'hint'))
+    'Photos marked “Only a smaller photo left” stay at the size saved in the backup.', 'hint'))
   const error = element('p', '', 'problem')
   error.setAttribute('role', 'alert')
   confirm.onclick = () => save(selection(boxes), selection(reviews), error, confirm)
