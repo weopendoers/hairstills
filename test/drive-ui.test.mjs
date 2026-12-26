@@ -268,14 +268,14 @@ test('replacing a full photo requires a per-photo confirmation with cross-device
     drive, get: () => journal, options: {}, signal: controller.signal, async assertCurrent() {},
   }, { client: 'fictional-client', connect: () => ({ list: async () => [row] }) });
   t.after(cleanup);
-  await t.waitFor(() => assert.ok(button(root, 'Replace full photo with preview')));
-  const action = button(root, 'Replace full photo with preview');
+  await t.waitFor(() => assert.ok(button(root, 'Keep a smaller version here')));
+  const action = button(root, 'Keep a smaller version here');
   assert.ok(action);
   assert.equal(action.parent.tagName, 'details');
   assert.match(text(action.parent), /linked devices when they sync, including if you enable sync later/);
-  assert.match(text(action.parent), /New backups there will contain the preview/);
+  assert.match(text(action.parent), /New backups there will contain it/);
   assert.ok(walk(root).some(element => element.tagName === 'summary' &&
-    element.textContent === 'Replace full photos with previews'));
+    element.textContent === 'Keep smaller versions here'));
 });
 
 async function backupIdentity(blob) {
@@ -533,7 +533,7 @@ test('export review through real cloud upload keeps selection, receipts and conf
     go(page, selection) { assert.equal(page, 'sync'); options = selection; },
   };
   const unmount = mountDrive(root, ctx, { client: 'fictional' });
-  await activate(button(root, 'Choose JPEGs for Google Drive'));
+  await activate(button(root, 'Choose photos for Google Drive'));
   unmount();
   assert.deepEqual(options.photoIds, Object.values(session.photos).map(photo => photo.id));
   const connect = (token, signal) => createCloud(token, signal, async (url, init) => {
@@ -562,14 +562,14 @@ test('export review through real cloud upload keeps selection, receipts and conf
   assert.equal(server.state.writes.length, 0);
   await activate(button(root, 'Upload 2 photos'));
   await t.waitFor(() => assert.ok(button(root, 'Upload 1 photo') && !walk(root).some(node => node.inert)));
-  assert.match(text(root), /1 of 2 JPEGs confirmed/);
+  assert.match(text(root), /1 of 2 photos confirmed/);
   assert.match(text(root), /storage is full/);
   assert.equal(store.get().sessions[0].photos.crown.remote.preview, false);
   assert.equal(store.get().sessions[0].photos.front.remote, undefined);
-  assert.equal(button(root, 'Replace full photo with preview'), undefined);
+  assert.equal(button(root, 'Keep a smaller version here'), undefined);
   await activate(button(root, 'Upload 1 photo'));
   await t.waitFor(() => assert.ok(!walk(root).some(node => node.inert)));
-  assert.match(text(root), /Last export to fictional@example.invalid · 1 of 1 JPEGs confirmed/);
+  assert.match(text(root), /Last export to fictional@example.invalid · 1 of 1 photos confirmed/);
   assert.match(text(root), /Photos · 2 saved here and in Drive/);
   assert.equal(button(root, 'Upload 0 photos').disabled, true);
   assert.equal(store.get().sessions[0].photos.front.remote.preview, false);
@@ -593,7 +593,7 @@ test('export review through real cloud upload keeps selection, receipts and conf
   assert.equal(server.state.writes.filter(item => item.bytes).length, 2);
   // The synthetic folders lack owner IDs. Wait for the read-only verification
   // to finish before tearing down this account and its document.
-  await t.waitFor(() => assert.match(text(root), /Could not verify the JPEG folder/));
+  await t.waitFor(() => assert.match(text(root), /Could not verify the photo folder/));
 });
 
 test('a stale Get full photo button cannot turn a deleted preview into a fresh import', async t => {

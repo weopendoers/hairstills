@@ -264,7 +264,7 @@ test('downloads only the selected, still-private JPEG and verifies live metadata
   item.appProperties.date = selected.date;
 
   item.mediaType = 'text/plain';
-  await assert.rejects(cloud.download(selected), /did not return a JPEG/);
+  await assert.rejects(cloud.download(selected), /did not return a photo/);
   item.mediaType = jpeg;
   item.mediaBytes = 'short';
   await assert.rejects(cloud.download(selected), /unexpected size/);

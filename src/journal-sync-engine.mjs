@@ -381,7 +381,7 @@ async function reconcile({
     links = await locks.request('hair-stills-photo-export-google', {signal}, async () => {
       await guard();
       return linkPhotos(source, api, {signal, measure, repairs, ...deletions(), upload: items =>
-        api.upload(items, guard, (count, total) => progress('Saved ' + count + ' of ' + total + ' JPEGs…'),
+        api.upload(items, guard, (count, total) => progress('Saved ' + count + ' of ' + total + ' photos…'),
           undefined, reservePhoto, state.publisherId, interactive)});
     });
     await guard();

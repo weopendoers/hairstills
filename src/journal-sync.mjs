@@ -640,7 +640,7 @@ export function createJournalSync({
       } catch (error) {
         if (active.aborted) return;
         if (error?.reconnect && drive.connection === account) disconnect();
-        report(pending.aborted ? stopMessage : driveError(error, 'Could not finish the JPEG transfer. Refresh the photo list and retry.'));
+        report(pending.aborted ? stopMessage : driveError(error, 'Could not finish the photo transfer. Refresh the photo list and retry.'));
       } finally {
         photoJob = null;
         if (!active.aborted) {

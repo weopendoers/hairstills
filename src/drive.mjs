@@ -50,7 +50,7 @@ export function planPhotoExport(sessions, dates) {
       }
       if (!(photo?.blob instanceof Blob) || photo.blob.type !== 'image/jpeg' ||
           photo.blob.size === 0 || photo.blob.size > 4 * MiB) {
-        throw new ExportError('A selected photo is not a saved JPEG.');
+        throw new ExportError('A selected photo could not be read.');
       }
       const parts = [...folders, angle + '-' + idFragment(photo.id) + '.jpg'];
       const path = parts.join('/');
@@ -269,7 +269,7 @@ export function mountDrive(root, ctx, { client = GOOGLE_CLIENT_ID } = {}) {
 
   const preview = node('div', '', 'drive-preview stack');
   const destinations = node('section', '', 'drive-destinations panel stack');
-  const privacy = node('p', 'Exported JPEGs are unencrypted. Anyone with access to the destination can view them. ZIP and folder exports use the size this device keeps, which can be smaller than the photos in Google Drive. Removing them from your journal does not remove exported copies.', 'hint');
+  const privacy = node('p', 'Exported photos are unencrypted. Anyone with access to the destination can view them. ZIP and folder exports use the size this device keeps, which can be smaller than the photos in Google Drive. Removing them from your journal does not remove exported copies.', 'hint');
   const localActions = node('div', '', 'row drive-actions');
   const verify = demo ? noop : () => ctx.assertCurrent();
   const zipDownload = button('Download ZIP', () => run('Checking photos…', async signal => {
@@ -439,14 +439,14 @@ export function mountDrive(root, ctx, { client = GOOGLE_CLIENT_ID } = {}) {
 
   if (demo) destinations.append(node('p', 'The demo offers ZIP downloads only.', 'hint'));
   else if (client) {
-    reviewDrive = button('Choose JPEGs for Google Drive', () => run('Checking photos…', async signal => {
+    reviewDrive = button('Choose photos for Google Drive', () => run('Checking photos…', async signal => {
       await verify();
       signal.throwIfAborted();
       const photoIds = sessions.filter(session => selected.has(session.date))
         .flatMap(session => Object.values(session.photos).map(photo => photo.id));
       ctx.go('sync', { dates: [...selected], photoIds });
     }));
-    destinations.append(node('p', 'Review the account and selected JPEGs before uploading. This is separate from encrypted journal sync.', 'hint'), reviewDrive);
+    destinations.append(node('p', 'Review the account and selected photos before uploading. This is separate from encrypted journal sync.', 'hint'), reviewDrive);
   }
   destinations.append(node('div', '', 'row drive-feedback'));
   destinations.lastElementChild.append(status, stop);

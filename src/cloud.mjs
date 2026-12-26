@@ -148,7 +148,7 @@ async function readMedia(response, item, signal, mimeType, invalid) {
   const type = response.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
   if (type !== mimeType || !response.body) {
     void response.body?.cancel().catch(noProgress);
-    throw invalid(mimeType === JPEG ? 'Google Drive did not return a JPEG.' : 'Google Drive returned the wrong file type.');
+    throw invalid(mimeType === JPEG ? 'Google Drive did not return a photo.' : 'Google Drive returned the wrong file type.');
   }
 
   const reader = response.body.getReader();
@@ -656,7 +656,7 @@ export function createCloud(token, signal, request = fetch, pickParent = chooseP
     const checkIns = new Map();
     for (const item of items) {
       if (!validPhoto(item) || !(item.blob instanceof Blob) || item.blob.type !== JPEG || !validSize(item.blob.size)) {
-        throw new CloudError('INVALID_PHOTO', 'Choose saved JPEGs up to 4 MiB with a readable image size.');
+        throw new CloudError('INVALID_PHOTO', 'Choose saved photos up to 4 MiB with a readable image size.');
       }
       const { folders, name } = photoPath(item);
       const folder = folders.join('/');

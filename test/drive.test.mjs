@@ -44,8 +44,8 @@ test('rejects invalid dates, paths, duplicate names and non-JPEG objects before 
   assert.throws(() => plan([checkIn(), checkIn()]), /same export name/);
   assert.throws(() => plan([checkIn(), checkIn({ front: photo() }, date,
     '00000000-0000-4001-8000-000000000001')]), /same export folder name/);
-  assert.throws(() => plan([checkIn({ crown: photo(photoId, new Blob(['x'])) })]), /saved JPEG/);
-  assert.throws(() => plan([checkIn({ crown: photo(photoId, fixture('')) })]), /saved JPEG/);
+  assert.throws(() => plan([checkIn({ crown: photo(photoId, new Blob(['x'])) })]), /could not be read/);
+  assert.throws(() => plan([checkIn({ crown: photo(photoId, fixture('')) })]), /could not be read/);
 });
 
 test('writes a store-only ZIP with dated relative paths, correct checksums and matching directory records', async () => {

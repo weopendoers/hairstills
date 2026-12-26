@@ -308,7 +308,7 @@ function download(file, extension, signal, name = 'Hair-Stills-' + today()) {
 
 function photoExport(ctx, label) {
   return group('stack', button(label, () => ctx.go('drive'), '', 'drive'),
-    hint('Choose dates and review JPEGs before saving them separately.'))
+    hint('Choose dates and review photos before saving them separately.'))
 }
 
 function backupDetails(root, ctx, signal, summaries) {

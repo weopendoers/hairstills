@@ -7,7 +7,7 @@ import { absentPhoto, fullId, isAbsent, isMissing, isSmallerId, missingId, missi
 import { VIEWS } from './shared.mjs'
 
 const changed = () => new JournalSyncError('PHOTO_CHANGED',
-  'A saved JPEG is missing, private to another account or changed. Check Photos and Drive Trash. The local copy stays here.')
+  'A saved photo is missing, private to another account or changed. Check Photos and Drive Trash. The local copy stays here.')
 const hashes = new WeakMap()
 const dimensions = new WeakMap()
 async function longEdge(blob, measure) {
@@ -58,7 +58,7 @@ async function digest(blob) {
 
 const photoName = (journal, view, date) =>
   (VIEWS[view] ?? journal.prefs?.custom?.find(item => item.id === view)?.label ?? 'photo') + ' of ' + date
-const sharedPhoto = name => new JournalSyncError('PHOTO_SHARED', 'The JPEG for ' + name +
+const sharedPhoto = name => new JournalSyncError('PHOTO_SHARED', 'The photo for ' + name +
   ' is shared or exists twice in Drive. Stop sharing it or remove the extra copy there. Your photos and notes are safe on this device.')
 const lateList = () => new JournalSyncError('PHOTO_LIST',
   'Google Drive has not listed all photos yet. Your photos are safe on this device.')
