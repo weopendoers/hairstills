@@ -1610,8 +1610,7 @@ export function mountInsights(root, ctx) {
   }
 
   render()
-  if (ctx.options?.customize && data.sessions.length) customize()
-  else if (!kept && METRIC_BY_ID[initial]) {
+  if (!kept && METRIC_BY_ID[initial]) {
     const first = [...body.querySelectorAll('[data-insights-focus]')].find(el => el.dataset.insightsFocus === 'chart-' + initial)
     if (first) first.scrollIntoView({ block: 'start' })
     else {

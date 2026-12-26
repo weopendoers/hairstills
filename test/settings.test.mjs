@@ -279,7 +279,9 @@ test('every setting has one home in four groups without links between sections',
   assert.deepEqual(nav.children.map(group => group.children[0].textContent), ['Data & backup', 'Access & privacy', 'AI', 'App'])
   const rows = walk(nav).filter(el => el.className === 'hs-setting-link')
   const names = rows.map(el => el.children[1].textContent)
-  assert.equal(new Set(names).size, 14)
+  assert.equal(new Set(names).size, 13)
+  // Saved chats live in Chat, under History.
+  assert.ok(!names.some(name => /chat/i.test(name)))
   let news = 0
   for (const name of names) {
     link(name).click()
@@ -641,6 +643,8 @@ test('index remembers scroll, old About links open the combined section and clos
   root.dispatchEvent(key('Escape'))
   root.dispatchEvent(key('Escape'))
   assert.deepEqual(calls, ['close settings', 'close settings', 'close settings'])
+  // Earlier versions had a page for saved chats. Its address opens the list.
+  assert.equal(page(t, { phone: true, section: 'chats' }).nav.hidden, false)
   assert.equal(page(t, { phone: true, section: 'about' }).byId('hs-setting-title').textContent, 'About & updates')
 })
 
@@ -657,7 +661,7 @@ test('who can see your data follows the actual Drive state', t => {
   assert.match(plain(block), /encrypted copies it cannot open/)
   info = { enabled: true, readable: true, result: { kind: 'synced' } }
   listener()
-  assert.match(byId('privacy-drive').textContent, /Synced/)
+  assert.equal(byId('privacy-drive').hidden, true)
   assert.match(plain(root), /photos are ordinary pictures in your Google Drive/)
 })
 

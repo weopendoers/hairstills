@@ -557,14 +557,14 @@ test('the saved list opens a chat, downloads one alone and says which came from 
   await save(first, 2)
   const opened = [], texts = []
   const ui = page(t, { ...first, exportHistory: (revision, deliver, id) => first.exportHistory(revision, file => { texts.push(file.text()); deliver(file) }, id) },
-    false, { go: (...args) => opened.push(args) })
+    false, { openChat: id => opened.push(id) })
   replace(t, 'setTimeout', Object.assign((callback, ms, ...args) => ms === 30000 ? undefined : setImmediate(callback, ...args)))
   const { root } = ui
   await t.waitFor(() => assert.ok(root.find('Fictional question 2')))
   assert.match(root.text(), /1 question · saved by an earlier version/)
   await root.find('Fictional question 1').parent.onclick()
   const [, older] = (await first.history()).rows
-  assert.deepEqual(opened, [['chat', { chatId: older.id }]])
+  assert.deepEqual(opened, [older.id])
   ui.accept = true
   await root.click('Download')
   assert.match(ui.prompts.at(-1), /unencrypted/)

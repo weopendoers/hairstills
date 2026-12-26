@@ -69,10 +69,10 @@ test('going back from Never to a time takes effect at once without locking', asy
   await page.clock.fastForward('01:00:00');
   await never(page).click();
   await expect(warning(page)).toBeHidden();
-  await expect(panel(page)).toContainText('Your journal locks by itself after 2 minutes without use.');
+  await expect(minutes(page)).toHaveValue('2');
   await minutes(page).fill('1');
   await minutes(page).press('Enter');
-  await expect(panel(page)).toContainText('Your journal locks by itself after 1 minute without use.');
+  await expect(panel(page)).toContainText('Saved. Locks after 1 minute without use.');
   await page.clock.runFor(50_000);
   await expect(page).toHaveTitle('Hair Stills · Settings');
   await page.clock.runFor(11_000);

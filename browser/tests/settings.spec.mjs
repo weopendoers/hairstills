@@ -26,7 +26,7 @@ test('groups every setting once, fits the screen and opens each section', async 
   const index = page.getByRole('navigation', { name: 'Settings categories' });
   await expect(index.getByRole('heading')).toHaveText(['Data & backup', 'Access & privacy', 'AI', 'App']);
   const names = await index.locator('.hs-setting-link > span:nth-child(2)').allTextContents();
-  expect(new Set(names).size).toBe(14);
+  expect(new Set(names).size).toBe(13);
   await page.screenshot({ path: info.outputPath('index.png') });
   for (const name of names) {
     await open(page, name);
@@ -241,7 +241,7 @@ test('the sample shows only settings that work there', async ({ page }, info) =>
   await open(page, 'Export photos');
   await expect(page.getByText(/unavailable/i)).toHaveCount(0);
   await panel(page).getByRole('button', { name: 'Export sample photos' }).click();
-  await expect(page).toHaveTitle('Hair Stills · Photo exports');
+  await expect(page).toHaveTitle('Hair Stills · Export photos');
   await visit(page, 'Settings');
   await page.getByRole('button', { name: 'Exit sample' }).click();
   await expect(page.getByRole('button', { name: 'Use this browser only' })).toBeVisible();

@@ -113,7 +113,7 @@ export function mountOverview(root, ctx, icon) {
         <button class="quiet" id="schedule">${esc(due || 'Set a reminder')}</button>
       </section>
       <section class="stack">
-        <div class="hm-heading"><h2>Tracked trends</h2><button class="quiet" id="custom">Customize</button></div>
+        <div class="hm-heading"><h2>Tracked trends</h2></div>
         <div class="reading-list">${trends.length?'':'<p>Add a measurement or rating in Trends to see it here.</p>'}</div>
         <button class="quiet" id="all-trends">View Trends ›</button>
       </section>
@@ -137,7 +137,6 @@ export function mountOverview(root, ctx, icon) {
   find('.day-switch button').onclick = () => step(index+1)
   find('.day-switch button:last-child').onclick = () => step(index-1)
   find('#new').onclick = go('capture')
-  find('#custom').onclick = go('insights',{customize:true})
   find('#all-trends').onclick = go('insights')
   find('#all-dates').onclick = go('journal')
   find('#schedule').onclick = go('settings',{section:'reminders'})

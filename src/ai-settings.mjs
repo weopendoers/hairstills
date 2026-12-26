@@ -297,8 +297,8 @@ export function mountAISettings(root, ctx) {
   actions.append(remember, save, forget)
   section.append(element('p', 'Chat and AI review are optional and use your own OpenAI account. A key is like a password that lets Hair Stills use that account. OpenAI bills you for each request. Everything else works without one.'),
     status, reload, label, getKey, warning, actions,
-    element('p', 'Adding a key sends nothing. A compromised page or extension can read it while unlocked. OpenAI may charge for requests.', 'hint'),
-    element('h3', 'Chat and photo defaults'), fields, saved)
+    element('p', 'Adding a key sends nothing. A compromised page or extension can read it while unlocked.', 'hint'),
+    element('h3', 'Default for Chat and AI review'), fields, saved)
   return cleanup
 }
 
