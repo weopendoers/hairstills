@@ -172,7 +172,7 @@ Use only the app itself: look, click, tap, type, scroll and drag. Do not read an
 Try to do these things in your own way:
 [3 to 6 goals in plain words, with no names of buttons or screens]
 
-Then spend a few minutes exploring. Try the controls you notice and check whether each one does what you expected.
+Then spend a few minutes exploring. Try the controls you notice and check whether each one does what you expected. Pay attention to details: extra steps, waiting without feedback, unclear words, jumps in the page, controls that are hard to hit, gestures you expected but that did nothing, and anything that looks unfinished.
 
 Report:
 1. For each goal: done, done with difficulty, or not done. Say what you did and what you saw.
@@ -237,6 +237,10 @@ Each session keeps its state in `.work/briefs/STATUS-*.md`, next to the full bri
 **0.13.5** is live since 2026-12-26 UTC from `main` at `8c0d4e3` ([release run](https://github.com/weopendoers/hairstills/actions/runs/51899727599), 895 unit and 162 browser tests). The live sample opens on all six pages at phone and desktop sizes without overflow. It also keeps the journal open across a page refresh (`src/reload.mjs`, [access.md](docs/access.md)). Only a refresh skips the password. A new visit, a closed tab, Lock, log out and the idle limit still need it. The test pane already runs 0.13.5 and waits for the owner to unlock once. Then set the default model back to GPT 6.2 Sol (a tester changed it), and run a new blind round that includes refresh. A round without findings is repeated once with the same tasks.
 
 **Next wave, owner direction of 2026-12-25:** UI and UX, and how good the hair quality measures are. The aim is a product that ordinary people can use and want to use. Review which of the 33 topics people understand, can record reliably and act on, and cut or merge the rest. Experience problems from blind tests belong here too. Start after 0.13.5 and its blind tests.
+
+**How work is split (owner, 2026-12-25).** Independent sessions build and test. The lead writes briefs, reviews, merges, releases and keeps this file current.
+
+**In progress: Chat History by swipe.** Right opens it, left closes it. The draft is `feat/chat-history-swipe` at `1c41f95`. A separate session finishes and tests it on a branch cut from there, for the release after 0.13.5.
 
 **Next wave, Drive recovery and on-demand photos (owner request of 2026-12-25).** Nothing is built yet.
 
