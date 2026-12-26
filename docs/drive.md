@@ -22,10 +22,31 @@ Hair Stills combines everything that does not conflict, including new check-ins,
 - **The folder in Trash.** The next sync puts it back and says so, because it can hold full photos that no device has. If Google refuses, the app makes a new folder and saves this device's journal there. To keep the files in Trash, pause sync first.
 - **The folder deleted for good.** Hair Stills makes a new private folder and saves this device's journal there. Other linked devices find it and combine their check-ins.
 - **One photo.** Notes, other photos and new devices keep working. The app [asks](#photos-in-drive) before it saves the photo again. If only a smaller one is left, it is marked **Only a smaller photo left**.
-- **Delete data in Hair Stills.** This is deliberate. A small text file, `Hair Stills journal deleted.txt` in My Drive, tells your other devices, so none of them brings the check-ins back. It holds no journal content.
+- **Delete data in Hair Stills.** This is deliberate. A small text file, `Hair Stills journal deleted.txt` in My Drive, tells your other devices, so none of them brings the check-ins or the journal back. It holds no journal content. See [Deleting in Drive](#deleting-in-drive).
 - **A newer copy on a new device.** Each upload notes the newest version's identifier and time on the Journals folder. If that version is missing, the restore page says so, looks in Drive Trash and offers **Put it back**. If Drive holds no journal, it says that yours may be in another Google account or on another device.
 
 Hair Stills never deletes your files to repair sync.
+
+## Deleting in Drive
+
+Hair Stills moves files to Drive Trash and never deletes them for good. Google keeps them there for up to 30 days.
+
+**A check-in or an earlier photo.** The question before deleting has a tick, **Also delete its photos from Google Drive**, on by default. The pictures go to Trash after the new version without them is confirmed. A picture that a remaining check-in uses stays, also after a retake or **Keep both**. Without the tick, this device leaves the pictures alone. Another device never moves pictures because of a deletion it only received. If Google refuses a picture, a notice names the number and the folder. If sync is paused or offline, the pictures wait on this device's list.
+
+**The whole journal.** Open **Settings → Delete data → Delete this journal**.
+
+1. A note goes to My Drive first: `Hair Stills journal deleted.txt` with the property `whole`. Every device reads it before it writes. It counts in Trash too.
+2. Then the pictures go, then the versions from oldest to newest. The app looks again until nothing is left, so an upload that crossed the deletion goes too.
+3. Only when Drive has confirmed all of it does the copy on this device go.
+
+- **What goes.** Files this app created and marked. Versions carry the journal identifier. Pictures are matched by photo and check-in against this journal and its readable versions.
+- **What stays.** Folders, because the [file permission](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) hides other people's files in them and the app cannot know that they are empty. Also your own files, exports, other journals, and pictures that no longer match a readable version. The result gives their number.
+- **Two journals that were once merged** can share pictures. The other journal then asks before it saves them again.
+- **Another device** keeps its copy and says that the journal was deleted from Google Drive. It uploads nothing. The person deletes the copy or chooses **Keep it in this browser only**. Full photos are fetched from Trash first. If some are gone, the number is shown. Turning on sync later saves the journal in Drive again and withdraws the note.
+- **A folder deleted by hand** has no note, so it still comes back as described above.
+- **Interrupted.** The device remembers that it was deleting and stops syncing. A notice leads to **Finish deleting**, **Keep my journal** or **Delete here now, finish in Drive later**. The last one leaves a short list in this browser. After the next sign-in with the same Google account, the app offers to finish.
+- **A new journal** with the same account starts at once.
+- **Version 0.21.1 and earlier** read the note as an emptied journal. They remove check-ins that did not change since the last sync and do not upload them again. They can leave an empty version in Drive, which newer versions ignore. Check-ins edited there before they saw the note stay and can be uploaded.
 
 On a new device, **Incomplete Drive history** means Hair Stills could not verify every version needed for sync. Other journals with complete histories remain available. Check Drive Trash, the file owner and sharing, then choose **Check again**. If a private encrypted snapshot remains, choose **Recover a local copy**, check the date and version, enter your password and choose **Verify and save locally**. The snapshot may lack later edits or include data you deleted afterward. Hair Stills verifies the selected version and its encrypted contents before saving. This recovery leaves sync off and makes no Drive writes. Use a fresh browser profile if this one already has sync settings for the journal. Download an encrypted backup before making more changes.
 

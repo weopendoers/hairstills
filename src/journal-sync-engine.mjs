@@ -651,6 +651,8 @@ async function reconcile({
       throw new JournalSyncError('STORAGE', 'Could not confirm the journal version in browser storage.');
     }
     onRemoteChange(own);
+    // The person can delete one of these before sync finishes.
+    await save({ sent: [...new Set([...(state.sent ?? []), ...photoKeys(next)])] });
     await finishApply();
   }
   await store.settled();

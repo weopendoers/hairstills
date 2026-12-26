@@ -608,7 +608,7 @@ async function eraseJournal(current,mode,report){
 function noteLeftover(){
   const note=document.createElement('aside')
   note.className='hm-journal-change stack'
-  note.innerHTML='<p>A journal you deleted here is still in your Google Drive. Continue with Google Drive to finish deleting it.</p><div class="row"><button class="quiet">Leave it there</button></div>'
+  note.innerHTML='<p>A journal you deleted here can still be in your Google Drive. Continue with Google Drive to finish deleting it.</p><div class="row"><button class="quiet">Leave it there</button></div>'
   note.querySelector('button').onclick=()=>{
     for(const {journalId} of leftovers())dropLeftover(journalId)
     note.remove()

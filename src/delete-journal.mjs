@@ -243,7 +243,9 @@ export async function mountLeftover(root, { api, item, email, erase, done, signa
   const status = element('p', '', 'hint')
   status.setAttribute('role', 'status')
   const actions = row()
-  root.append(heading, element('strong', email), text, status, actions)
+  const account = element('p')
+  account.append(element('strong', email))
+  root.append(heading, account, text, status, actions)
   let files
   try { files = await api.journalFiles(item.journalId) }
   catch (error) {

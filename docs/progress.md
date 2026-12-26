@@ -2,6 +2,17 @@
 
 The owner requested a standalone application with familiar Menumoir workflows. The baseline is 9dc6f32. Keep app versions in the 0.x series until the owner declares the formal launch. Existing data identifiers, including internal format revisions, are compatibility contracts.
 
+## Deleting reaches Google Drive · 2026-12-26
+
+The owner asked that deleting data can also delete it in Google Drive. The [rules](drive.md#deleting-in-drive) cover single check-ins, the whole journal, other devices and interruptions.
+
+- **Default.** The tick for pictures is on, because people expect deleted to mean deleted. For a whole journal, nothing is selected in advance.
+- **One format change.** The existing deletion note can carry `whole`. Journals, backups and versions are unchanged. The sync settings of a device also remember which pictures wait for Trash.
+- **Other devices never delete by themselves.** They stop uploading and ask.
+- **Checked.** [Unit tests](../test/drive-delete.test.mjs), [random runs](../test/tools/random-sync.mjs) with deletions, and [browser tests](../browser/tests/delete.spec.mjs) with two devices, lost connections, refused files, both devices deleting at once and a device on 0.21.1.
+- **Removed.** The manual steps for Drive in Delete data and on the privacy page.
+- **To check with a real account.** Listing files in Trash without a `trashed` term, moving files to Trash under the file-only permission, and how soon a second device sees the note.
+
 ## The Drive folder sets itself up · 2026-12-26
 
 The owner decided that nobody has to choose a Drive folder. The path is now `My Drive/OpenDoers/Hair Stills/`. The [rules](drive.md#the-drive-folder) cover finding, several folders, the earlier name, two devices that start together and Trash.

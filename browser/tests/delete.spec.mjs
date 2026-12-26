@@ -1,5 +1,5 @@
 import { startApp, startBench } from '../drive-bench/bench.mjs';
-import { expect, importPhotos, password, syntheticPhoto, test as base, visit } from './helpers.mjs';
+import { createJournal, expect, importPhotos, password, syntheticPhoto, test as base, visit } from './helpers.mjs';
 
 const test = base.extend({
   bench: async ({}, use, info) => {
@@ -258,6 +258,33 @@ test('deleting only here keeps Drive, and the journal opens again', async ({ pag
   await expect(page.locator('#records .hm-record')).toHaveCount(2);
 });
 
+test('another journal in this browser stays as it is', async ({ page, bench }) => {
+  test.setTimeout(150_000);
+  page.setDefaultTimeout(20_000);
+  await createJournal(page);
+  await add(page, 300, '2025-12-08');
+  const other = await traces(page);
+  await page.getByRole('button', { name: 'Lock journal' }).click();
+  await page.getByText(/^(More ways to open a journal|Other journals|Open another journal)/).filter({ visible: true }).first().click();
+  await page.getByRole('button', { name: /Google Drive/ }).filter({ visible: true }).first().click();
+  await choose(page);
+  await start(page);
+  await add(page, 30, '2026-01-08');
+  await synced(page);
+  await deletePage(page);
+  await both(page);
+  await expect(page.getByRole('dialog')).toContainText('Journal deleted', { timeout: 40_000 });
+  await closeMessage(page);
+  const kept = await traces(page);
+  expect(kept.filter(name => /journal|vault|private/.test(name)).length).toBeGreaterThan(0);
+  expect(kept.filter(name => !other.includes(name))).toEqual([]);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await visit(page, 'Journal');
+  await expect(page.locator('#records .hm-record')).toHaveCount(1);
+  await expect(page.locator('#records')).toContainText('Dec 8, 2025');
+});
+
 test('without a connection it deletes here, remembers Drive and finishes after sign-in', async ({ page, bench }) => {
   test.setTimeout(150_000);
   await ready(page, bench);
@@ -284,7 +311,7 @@ test('without a connection it deletes here, remembers Drive and finishes after s
   await later.click();
   await expect(page.getByRole('dialog')).toContainText('Some of it can still be in Google Drive');
   await closeMessage(page);
-  await expect(page.getByText('A journal you deleted here is still in your Google Drive', { exact: false })).toBeVisible();
+  await expect(page.getByText('A journal you deleted here can still be in your Google Drive', { exact: false })).toBeVisible();
   expect(await traces(page)).toEqual(['hair-stills-drive-leftover']);
   await shot(page, 'leftover-start-' + (page.viewportSize().width < 700 ? 'phone' : 'desktop'));
   bench.google.faults.offline = false;

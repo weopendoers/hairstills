@@ -8,6 +8,8 @@
     "browser key hair-stills-display": "This browser keeps display and update choices, last camera direction, lock time, your optional reminder interval and opaque journal selectors.",
     "browser key hair-stills-drive-journal-": "This browser remembers which journal to offer next time.",
     "browser key hair-stills-keep-photos-": "If you choose to keep all photos on this device, it downloads the rest too. That choice stays in this browser.",
+    "browser key hair-stills-drive-leftover": "If you choose to finish in Google Drive later, this browser remembers the time, the Drive account identifier and identifiers of the journal and its photos until you finish or decline.",
+    "browser key hair-stills-erasing": "If deleting stops halfway, a short note with this journal’s selector lets the next start remove the rest.",
     "browser key hair-stills-last-profile": "This browser keeps display and update choices, last camera direction, lock time, your optional reminder interval and opaque journal selectors.",
     "browser key hair-stills-local-edge-": "The size preference stays in this browser.",
     "browser key hair-stills-lock-minutes": "This browser keeps display and update choices, last camera direction, lock time, your optional reminder interval and opaque journal selectors.",
@@ -18,8 +20,8 @@
     "browser key hair-stills:oauth:v2": "The browser temporarily keeps the sign-in verification details in this tab.",
     "connect-src https://api.openai.com": "the browser sends prepared copies (full frame unless edited), dates, angle codes, whether hair was dry or wet, the topics you chose, any selected follow-up answers and your API credential directly to OpenAI.",
     "connect-src https://www.googleapis.com": "When enabled, Hair Stills saves encrypted versions of the journal in My Drive/OpenDoers/Hair Stills/Journals and checks for changes while connected.",
-    "database checkpoint": "This browser stores a Drive account identifier, sync status, version references, an encrypted copy of the last synced notes without photos, your choices about photos in Drive and any pending encrypted transfer so you can resume.",
-    "private data sync-base": "This browser stores a Drive account identifier, sync status, version references, an encrypted copy of the last synced notes without photos, your choices about photos in Drive and any pending encrypted transfer so you can resume.",
+    "database checkpoint": "This browser stores a Drive account identifier, sync status, version references, an encrypted copy of the last synced notes without photos, your choices about photos in Drive, identifiers of photos that still have to go to Drive Trash and any pending encrypted transfer so you can resume.",
+    "private data sync-base": "This browser stores a Drive account identifier, sync status, version references, an encrypted copy of the last synced notes without photos, your choices about photos in Drive, identifiers of photos that still have to go to Drive Trash and any pending encrypted transfer so you can resume.",
     "database hair-stills-drive-access-v1": "Your browser encrypts that ticket again with your journal key and saves it separately here.",
     "private data unsaved-reports": "An AI report you have not saved yet stays encrypted on this browser, without photos, until you save or discard it.",
     "private data chat-draft": "While saving is on, your unfinished question and which photos you picked for it are kept too, until you send or clear them.",
@@ -75,6 +77,6 @@
   },
   "review": {
     "version": "0.21.1",
-    "note": "An AI review now asks about a Front photo with the temple contour scale and about a Back photo with the scalp visibility scale, and the guidance text for the contour scale names front photos. The kinds of data that leave the journal, their recipient, the consent and the stored fields did not change. Example photos for angles are fictional files served with the app."
+    "note": "Deleting a check-in can move its pictures in Drive to Trash, and a whole journal can be deleted here and in Drive. The app moves only files it created and marked for that journal. The deletion note in My Drive can carry one more property, whole. This browser stores identifiers of photos that wait for Trash, and after a deletion without a connection the time, the account identifier and identifiers of the journal and its photos until the person finishes. No new kind of data, recipient or permission."
   }
 }
