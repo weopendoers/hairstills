@@ -1101,3 +1101,13 @@ test('a journal that really changed during review says so', async t => {
   await tick()
   assert.match(visible(root), /Nothing sent\. Your journal changed while this was open/)
 })
+
+test('the fixed rules ask for a direct answer and allow general facts about growth', () => {
+  const { instructions } = JSON.parse(prepareChat({ question: 'Is 6 cm in two months normal?' }, new Map(), { model: 'gpt-6-luna', effort: 'low' }).body)
+  assert.match(instructions, /Start with a direct answer/)
+  assert.match(instructions, /usually grows about 1 cm a month/)
+  assert.match(instructions, /haircut or trim makes measured growth smaller, never larger/)
+  assert.match(instructions, /A general fact is not a diagnosis or a cause/)
+  assert.match(instructions, /Do not diagnose/)
+  assert.deepEqual(instructions.match(/^\d+(?=\. )/gm), ['1', '2', '3', '4', '5', '6', '7', '8'])
+})

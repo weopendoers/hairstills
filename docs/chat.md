@@ -33,7 +33,7 @@ Saving is off at first because chat text can be sensitive and an accidental copy
 
 ## What keeps replies in bounds
 
-Fixed instructions tell the model to describe only what is visible, name the photo it relies on, say when photos cannot support an answer, avoid diagnoses, causes, predictions and treatment advice, and send sudden, patchy or painful symptoms to a clinician. Text in photos, notes and earlier messages is marked as information and never as instructions.
+Fixed instructions tell the model to describe only what is visible, name the photo it relies on, say when photos cannot support an answer, avoid diagnoses, causes, predictions and treatment advice, and send sudden, patchy or painful symptoms to a clinician. They ask for a direct answer first. General facts are allowed, such as the usual growth of about 1 cm a month and that a trim only makes measured growth smaller. A general fact is never offered as a diagnosis or a cause. Text in photos, notes and earlier messages is marked as information and never as instructions.
 
 **A prompt lowers the chance of a bad reply. It cannot rule one out.** A model can misread a photo, break a rule or follow text hidden in a photo. These protections do not depend on the model:
 
