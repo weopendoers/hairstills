@@ -292,7 +292,6 @@ export function mountAISettings(root, ctx) {
 const plural = (n, word) => n.toLocaleString('en-US') + ' ' + word + (n === 1 ? '' : 's')
 const dollars = cost => '$' + (cost / 1_000_000).toFixed(cost < 995_000 ? 4 : 2)
 const modelName = model => MODELS[model]?.[0] ?? model
-const capital = text => text[0].toUpperCase() + text.slice(1)
 const monthName = month => new Date(month + '-01T12:00:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
 
 function total(months) {
@@ -302,12 +301,12 @@ function total(months) {
 }
 
 // A missing cost is unknown, never zero.
-const unknownCost = limit => 'cost unknown' + (limit === undefined ? '' : ', up to about ' + dollars(limit))
+const upTo = limit => limit === undefined ? '' : ', up to about ' + dollars(limit)
 function costText({ requests, priced, cost }, limit) {
   if (!requests) return 'No requests · $0'
   const unknown = requests - priced
-  return plural(requests, 'request') + ' · ' + (priced ? 'about ' + dollars(cost) : unknownCost(limit)) +
-    (priced && unknown ? ' plus ' + unknown + ' with ' + unknownCost(limit).replace('cost unknown', 'unknown cost') : '')
+  return plural(requests, 'request') + ' · ' + (priced ? 'about ' + dollars(cost) : 'cost unknown' + upTo(limit)) +
+    (priced && unknown ? ' plus ' + unknown + ' with unknown cost' + upTo(limit) : '')
 }
 
 // The most the unknown costs can add up to, only if every one has a limit.
@@ -346,7 +345,7 @@ export function mountAIUsage(root, ctx) {
   function sessionList() {
     scope.textContent = 'Requests since you unlocked, up to 20. This browser could not open saved usage, so locking clears this list.'
     body.replaceChildren(...(state.usage.length ? state.usage.map(({ feature, model, usage, limit }) =>
-      element('p', feature + ' · ' + modelName(model) + ' · ' + (usage || capital(unknownCost(limit)) + '. Check OpenAI billing.'), 'hint')) :
+      element('p', feature + ' · ' + modelName(model) + ' · ' + (usage || 'Cost unknown' + upTo(limit) + '. Check OpenAI billing.'), 'hint')) :
       [element('p', 'No requests yet.')]))
   }
 
@@ -396,8 +395,8 @@ export function mountAIUsage(root, ctx) {
     recent.append(element('summary', 'Recent requests (' + rows.length + ')'),
       ...rows.map(row => element('p', new Date(row.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) +
         ' · ' + (row.feature === 'Chat' ? 'Chat' : 'Photo analysis') + ' · ' + modelName(row.model) + ' · ' +
-        (row.cost === undefined ? capital(unknownCost(row.limit)) : dollars(row.cost) + ' · ' + plural(row.input, 'input token') + ', ' +
-          plural(row.output, 'output token')), 'hint')))
+        (row.cost === undefined ? 'Cost unknown' : dollars(row.cost) + ' · ' + plural(row.input, 'input token') + ', ' +
+          plural(row.output, 'output token')) + upTo(row.limit), 'hint')))
     body.append(recent, clearButton('Clear usage history', revision,
       'Clear the totals and request list in this browser? This cannot be undone. OpenAI billing stays the same.'))
   }
