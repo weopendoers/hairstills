@@ -21,7 +21,7 @@ const monthFormat = new Intl.DateTimeFormat('en', { month: 'long', year: 'numeri
 const countLabel = (n, noun) => n + ' ' + noun + (n === 1 ? '' : 's')
 const createdLabel = created => {
   const date = new Date(created)
-  return Number.isFinite(date.valueOf()) ? dateText(date.toISOString().slice(0, 10)) : 'Date unavailable'
+  return Number.isFinite(date.valueOf()) ? dateText(today(date)) : 'Date unavailable'
 }
 const comparabilityLabels = { matched: 'Matched photos', limited: 'Limited comparison', unusable: 'Cannot compare', single: 'Single photo' }
 const issues = {
@@ -625,7 +625,7 @@ export function mountInsights(root, ctx) {
       photoNote.hidden = !session || session !== newCheckIn || !!Object.keys(session.photos).length
       showMeasure()
       remove.hidden = !original
-      submit.textContent = original ? 'Update reading' : 'Save reading'
+      submit.textContent = original ? 'Update reading' : photoNote.hidden ? 'Save reading' : 'Keep in draft'
       existing.hidden = !original || !!fixedSession
       const unrecorded = !personal && session?.condition === 'unknown'
       conditionField.hidden = !unrecorded || hasReport(data, session)
@@ -1054,7 +1054,8 @@ export function mountInsights(root, ctx) {
       }))
     } else section.append(node('p', paired
       ? 'No comparisons for this angle in the selected period.'
-      : 'No observations recorded for this selection.'))
+      : allChanges.some(item => item.view === selectedView) ? 'No ratings of single photos yet. Your saved AI comparisons are below.'
+        : 'No observations recorded for this selection.'))
 
     if (!paired) {
       const photoCount = selectedView ? range.sessions.filter(session => session.photos[selectedView]).length : 0
@@ -1066,8 +1067,10 @@ export function mountInsights(root, ctx) {
       if (dateCount < 2) coverage.push('Record on two different dates to see a trend')
       section.append(node('p', coverage.join(' · '), 'hint'))
       if (usablePairs.length) {
-        section.append(details('Saved AI comparisons (' + usablePairs.length + ')',
-          trendRows(metric, [...usablePairs].reverse(), true)))
+        const saved = details('Saved AI comparisons (' + usablePairs.length + ')',
+          trendRows(metric, [...usablePairs].reverse(), true))
+        saved.open = !points.length
+        section.append(saved)
       }
     }
     if (metric.kind === 'length') {

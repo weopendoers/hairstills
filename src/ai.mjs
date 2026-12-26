@@ -487,7 +487,9 @@ export function mountAI(root, ctx) {
         })
         incoming?.record(id, condition)
         if (!active || !isCurrent(ctx, session) || !page.contains(note)) return
-        selectAnalysis()
+        const top = globalThis.scrollY
+        selectAnalysis(false)
+        globalThis.scrollTo?.({ top, behavior: 'instant' })
         ctx.notify?.('Hair condition saved.')
       } catch {
         if (!active) return
@@ -908,6 +910,8 @@ export function mountAI(root, ctx) {
         if (!pending()) return
         review.reveal?.()
         review.attempt = null
+        // Only a second request needs this. Showing it while waiting is confusing.
+        if (review.dispatched) retry.label.hidden = false
         if (remember) remember.disabled = false
         credential = ''
         back.disabled = false
@@ -947,7 +951,6 @@ export function mountAI(root, ctx) {
           void ctx.privateData?.record('ai')
           delete session.analysisNotice
           review.dispatched = true
-          retry.label.hidden = false
           return requestAnalysis(prepared, plan, credential, signal, fetch, usage => {
             if (pending() && controls.current()) complete(usage)
           })

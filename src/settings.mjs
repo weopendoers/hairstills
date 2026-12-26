@@ -563,8 +563,8 @@ function reminderDetails(root, ctx, signal, summaries) {
     const due = nextCheckIn(latest ?? today(), days)
     const overdue = !!due && due <= today()
     first = overdue ? nextCheckIn(today(), days) : due
-    alert.textContent = first ? 'First alert: ' + show(first) + ', then every ' + days + ' days.' : ''
-    next.textContent = !due ? '' : overdue ? 'Your last check-in was ' + show(latest) + '. Take the next one whenever you are ready.' : 'Next check-in: ' + show(due)
+    alert.textContent = first ? 'First calendar alert: ' + show(first) + (overdue ? ', ' + days + ' days from today' : '') + '. Then every ' + days + ' days.' : ''
+    next.textContent = !due ? '' : overdue ? 'Your last check-in was ' + show(latest) + ', so the next one is due now.' : 'Next check-in: ' + show(due)
   }
   select.onchange = () => {
     if (signal.aborted) return

@@ -12,7 +12,7 @@ Open **Check-in options** (…) beside the date to pin or unpin a baseline. When
 
 ## Compare
 
-The first view shows the photos side by side. Each photo shows its date. A shared hair condition appears beside the angle. When conditions differ, check the label for each date. The baseline stays on the left even when it is the later photo. If you temporarily clear all angles or leave fewer than two dates selected, your view mode returns when you select a pair again.
+Compare opens on your two newest check-ins. If they share no angle, it opens on the newest two that do. A pinned baseline is always kept. The first view shows the photos side by side. Each photo shows its date. A shared hair condition appears beside the angle. When conditions differ, check the label for each date. The baseline stays on the left even when it is the later photo. If you temporarily clear all angles or leave fewer than two dates selected, your view mode returns when you select a pair again.
 
 - **Dates** lists individual check-ins, including multiple visits on one day. The shortcuts replace the date selection with a pair ending at the latest selected check-in. **Previous** uses the preceding check-in, which can be on the same date. The 3, 6 and 12 month buttons show the nearest day in the target calendar month. Ties favor the later check-in. An empty month disables the shortcut. A date is offered once, so **3 months ago** is left out when **Previous** already covers it.
 - **Pinned baseline** saves your preferred reference. Excluding it temporarily uses the earliest selected check-in and keeps the pin for later. Choose **Earliest selected** while the pin is included to clear it.

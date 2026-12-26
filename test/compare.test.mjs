@@ -43,8 +43,15 @@ test('default, single and exact multi-date selections preserve chronological ord
   assert.deepEqual(comparisonSessions(journal), []);
   journal.sessions = [january];
   assert.deepEqual(comparisonSessions(journal), [january]);
+  // The newest two share no angle, so the newest pair that does opens.
   journal.sessions = [january, julyLater, april];
-  assert.deepEqual(comparisonSessions(journal), [april, julyLater]);
+  assert.deepEqual(comparisonSessions(journal), [january, julyLater]);
+  journal.sessions = [january, april, july, session('today', '2026-08-21', 5, 'dry', ['back'])];
+  assert.deepEqual(comparisonSessions(journal), [april, july]);
+  journal.sessions = [january, april, session('today', '2026-08-21', 5, 'dry', ['back'])];
+  assert.deepEqual(comparisonSessions(journal), [january, april]);
+  journal.sessions = [january, session('today', '2026-08-21', 5, 'dry', ['back'])];
+  assert.equal(comparisonSessions(journal).length, 2);
   journal.sessions = [july, january, julyLater, april];
   assert.deepEqual(comparisonSessions(journal), [july, julyLater]);
   journal.prefs.baseline = january.id;

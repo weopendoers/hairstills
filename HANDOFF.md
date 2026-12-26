@@ -238,7 +238,12 @@ Each session keeps its state in `.work/briefs/STATUS-*.md`, next to the full bri
 
 **3A code structure** runs in its own session on `refactor/capture-split`, branched from `fix/real-features`. It must not touch Chat files. Merge it only after 0.13.0 is live.
 
-**0.13.0 candidate.** `fix/real-features` at `614135c` holds the finished Chat branch (`7b5e0ff`), reviewed by the lead. 875 unit and 152 browser tests and the release check pass. New phone and desktop testers are running. If neither finds a blocker or major, release by the steps in [release.md](docs/release.md). The missing replies of the earlier tester came from the test setup.
+**0.13.0 candidate** is on `fix/real-features` and contains the finished Chat branch (`7b5e0ff`), reviewed by the lead. 877 unit tests, 154 browser tests and the release check pass.
+
+- **First testers:** no blocker. Fixed: AI review could not continue without a hair condition and now asks for it on the page, Settings lost the AI selection, no way to straighten a photo, no date for the first calendar alert.
+- **Second testers, blind in new sessions:** the desktop tester reached all seven goals, the phone tester six goals, one with difficulty. No blocker, both would keep using it. Fixed: a saved review showed tomorrow's date in the evening, Compare opened on empty boxes after a check-in with a new angle, the overdue reminder and the calendar alert seemed to disagree, AI comparisons looked missing in a topic, a repeat-request checkbox appeared during the first request.
+- **Left, needs a new saved format:** a hair length without any photo stays in the draft. The button now says “Keep in draft”. Released versions reject a check-in without photos, so this needs its own plan.
+- **Left, minor:** no overall sentence in the AI report, all matching angles and topics start selected, technical words such as “tokens”, no reminder to make a first backup, model name cut off in closed menus.
 
 **After that:** merge `refactor/capture-split` (`4d61a79`, 3A, done, 856 unit and 136 browser tests on its own base) as 0.13.1. It needs a `review` note for `src/photo-sync.mjs` in `scripts/data-flows.json`, a higher version and a release note.
 
@@ -265,12 +270,12 @@ Update this after each step. Put evidence in [docs/progress.md](docs/progress.md
 | 1D Settings and sample | Done | `fix/settings-groups` `31164cd`, merged | 801 unit, 28 browser on branch | 7 testers, no blocker left | Last three wording changes in combined round |
 | 1E Release checks | Done | `fix/release-checks` `ac3446e`, merged | 791 unit, 4 browser on branch | Not user-facing. 4 reviewers | No real CI run yet. `main` must require the `browser` job |
 | 1 Lead items and integration | Done, live in 0.11.0 | `fix/real-features` `d3ea8de` | 822 unit, 88 browser pass | Phone and desktop testers reached all goals, no blocker, would keep using it | Four majors remain in the follow-ups above |
-| 2A Chat | In progress | `fix/chat-conversations` | | |  |
-| 2B Passwords | In progress | `fix/password-strength` | | |  |
-| 2 Integration | Not started | | | | |
-| 3A Code structure | Not started | | | | |
-| 3B Leftovers | Not started | | | | |
-| 3C Branches and worktrees | Not started | | | | |
+| 2A Chat | Done, merged for 0.13.0 | `fix/chat-conversations` `7b5e0ff` | 875 unit, 152 browser after merge | Four testers in two rounds, no blocker | Live OpenAI check needs owner approval |
+| 2B Passwords | Done, live in 0.12.0 | `fix/password-strength` `46daba4` | See 0.12.0 | See 0.12.0 | None |
+| 2 Integration | Done | `fix/real-features` | 877 unit, 154 browser | See 0.13.0 candidate | None |
+| 3A Code structure | Done, waits for 0.13.1 | `refactor/capture-split` `1a359ed` | 875 unit, 152 browser | Not user-facing | Merge after 0.13.0 |
+| 3B Leftovers | Done | `fix/real-features` `9a4b55b` | See 0.13.0 candidate | See 0.13.0 candidate | None |
+| 3C Branches and worktrees | List ready | | | | Owner decides |
 
 ## Finished when
 
