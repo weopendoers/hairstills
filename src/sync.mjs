@@ -588,7 +588,8 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
   const unmountJournal=sync && mountJournalControls(journal,ctx,run,cloud)
   if(drive.connection){
     waitForExpiry()
-    void run('Checking dates and angles…',refresh)
+    // Offline, the sync status already says what matters.
+    if(globalThis.navigator?.onLine!==false)void run('Checking dates and angles…',refresh)
   }
   return ()=>{operation?.abort();clearFolder();clearTimeout(expiry);unbind?.();unmountJournal?.();release();root.replaceChildren()}
 }
@@ -924,7 +925,7 @@ function mountJournalControls(root,ctx,run,cloud){
     // Before the first upload, everything about it stays in view.
     if(enabled!==wasEnabled)about.open=!enabled
     wasEnabled=enabled
-    retry.hidden=!enabled||!drive.connection
+    retry.hidden=!enabled||!drive.connection||!!question
     retry.disabled=syncing
     backup.hidden=!['error','trashed'].includes(result.kind)
     pause.hidden=!enabled

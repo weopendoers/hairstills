@@ -55,7 +55,7 @@ test('returns to the app when sign-in is canceled', async ({ page }) => {
   await page.getByRole('button', { name: 'Connect Google Drive' }).click();
   await page.getByRole('button', { name: 'Robin Vale' }).click();
   await page.getByRole('button', { name: 'Cancel' }).click();
-  await expect(page.locator('#toast')).toContainText('Google sign-in was canceled');
+  await expect(page.getByRole('alert')).toContainText('Google sign-in was canceled');
 });
 
 test('a pretend device acts only through visible names', async ({ bench }, info) => {
