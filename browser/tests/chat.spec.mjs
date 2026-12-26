@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { reply, readRequest } from '../mock-provider.mjs';
-import { createJournal, expect, importPhotos, navigation, openSample, password, syntheticPhoto, test, visit } from './helpers.mjs';
+import { createJournal, expect, fingers, importPhotos, navigation, openSample, password, syntheticPhoto, test, touch, visit } from './helpers.mjs';
 
 const key = 'sk-fictional-browser-key-000000';
 const noOverflow = async page => expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
@@ -355,4 +355,378 @@ test('a length and an event noted in Trends reach Chat, and a back photo keeps i
   const sent = JSON.parse(JSON.parse(requests[0].body).input[0].content[0].text);
   expect(sent.checkIns[0].lengthsCm).toEqual([{ area: 'back', cm: 35 }]);
   expect(sent.events).toEqual([expect.objectContaining({ type: 'routine', note: 'New shampoo' })]);
+});
+
+// How much of the drawer is in view, from 0 to 1. Null while it is closed.
+const inView = page => history(page).evaluateAll(([dialog]) => {
+  if (!dialog?.open) return null;
+  const { right, width } = dialog.getBoundingClientRect();
+  return Math.round(right / width * 100) / 100;
+});
+const swipe = (page, from, to, steps) => fingers(page, [from], [to], steps);
+// 80 pixels in 64 milliseconds, however long the test itself takes.
+const flick = (page, [x, y], way) => touch(page, async send => {
+  const start = Date.now() / 1000;
+  await send('touchStart', [[x, y]], start);
+  for (let i = 1; i <= 4; i++) await send('touchMove', [[x + way * 20 * i, y]], start + i * .016);
+  await send('touchEnd', [], start + .08);
+});
+const phoneOnly = info => test.skip(info.project.name !== 'phone', 'Touch needs the phone project');
+const openHistory = async page => {
+  await page.getByRole('button', { name: 'History', exact: true }).click();
+  await expect.poll(() => inView(page)).toBe(1);
+};
+
+// Moves in small steps and keeps the finger down for the caller.
+async function pull(page, send, from, to) {
+  await send('touchStart', [from]);
+  for (let i = 1; i <= 10; i++) await send('touchMove', [[from[0] + (to[0] - from[0]) * i / 10, from[1] + (to[1] - from[1]) * i / 10]]);
+  await page.waitForTimeout(150);
+}
+
+// Saves chats through the app and returns to the last one.
+async function saveChats(page, questions) {
+  await temporary(page).click();
+  await expect(temporary(page)).not.toBeChecked();
+  for (const [index, question] of questions.entries()) {
+    if (index) await page.getByRole('button', { name: 'New chat' }).click();
+    await ask(page, question);
+    await expect(thread(page).getByText(/please see a clinician/)).toBeVisible();
+  }
+}
+
+test('History follows a finger, then opens or closes by distance or a flick', async ({ page }, info) => {
+  phoneOnly(info);
+  await createJournal(page);
+  await visit(page, 'Chat');
+  await expect(temporary(page)).toBeEnabled();
+  await page.evaluate(() => document.activeElement.blur());
+  await touch(page, async send => {
+    await pull(page, send, [60, 300], [240, 310]);
+    const half = await inView(page);
+    expect(half).toBeCloseTo(172 / 343, 1);
+    await noOverflow(page);
+    await page.screenshot({ path: info.outputPath('half-open.png') });
+    await send('touchEnd', []);
+  });
+  await expect.poll(() => inView(page), 'half way opens').toBe(1);
+  await expect(history(page).getByText('No saved chats. Saving is off.')).toBeVisible();
+  await page.screenshot({ path: info.outputPath('open-empty.png') });
+
+  await touch(page, async send => {
+    await pull(page, send, [300, 400], [250, 400]);
+    await send('touchEnd', []);
+  });
+  await expect.poll(() => inView(page), 'a short slow drag goes back').toBe(1);
+  await touch(page, async send => {
+    await pull(page, send, [300, 400], [150, 400]);
+    await send('touchEnd', []);
+  });
+  await expect(history(page)).toBeHidden();
+  await expect(page.getByRole('button', { name: 'History', exact: true })).toBeFocused();
+
+  await touch(page, async send => {
+    await pull(page, send, [60, 300], [120, 300]);
+    await send('touchEnd', []);
+  });
+  await expect(history(page), 'a short slow drag does not open it').toBeHidden();
+  await flick(page, [60, 300], 1);
+  await expect.poll(() => inView(page), 'a flick opens').toBe(1);
+  await flick(page, [300, 400], -1);
+  await expect(history(page)).toBeHidden();
+  // Caught on its way open, it stays with the finger.
+  const slow = await page.addStyleTag({ content: '.chat-drawer:not([data-dragging]) { transition-duration:3s !important; }' });
+  await page.getByRole('button', { name: 'History', exact: true }).click();
+  await touch(page, async send => {
+    await pull(page, send, [300, 400], [250, 400]);
+    const caught = await inView(page);
+    expect(caught).toBeLessThan(0.95);
+    await page.waitForTimeout(300);
+    expect(await inView(page), 'waits for the finger').toBe(caught);
+    await slow.evaluate(node => node.remove());
+    await send('touchMove', [[60, 400]]);
+    await page.waitForTimeout(120);
+    await send('touchEnd', []);
+  });
+  await expect(history(page)).toBeHidden();
+  await flick(page, [60, 300], 1);
+  await expect.poll(() => inView(page)).toBe(1);
+  await flick(page, [300, 400], -1);
+  await expect(history(page), 'a flick closes').toBeHidden();
+  // Far enough to open, then thrown back.
+  await touch(page, async send => {
+    await pull(page, send, [60, 300], [300, 300]);
+    const start = Date.now() / 1000;
+    for (const [i, x] of [280, 260, 240].entries()) await send('touchMove', [[x, 300]], start + i * .016);
+    await send('touchEnd', [], start + .05);
+  });
+  await expect(history(page), 'the last direction wins').toBeHidden();
+});
+
+test('History never stays half open after an interrupted drag', async ({ page }, info) => {
+  phoneOnly(info);
+  await mockProvider(page);
+  await createJournal(page);
+  await addKey(page);
+  await saveChats(page, ['How should I light the photo?']);
+  const interrupted = async (from, to, interrupt) => {
+    await touch(page, async send => {
+      await pull(page, send, from, to);
+      expect(await inView(page)).toBeGreaterThan(0.1);
+      expect(await inView(page)).toBeLessThan(0.9);
+      await interrupt(send);
+    });
+  };
+  await interrupted([60, 300], [260, 300], send => send('touchCancel', []));
+  await expect(history(page)).toBeHidden();
+  await interrupted([60, 300], [260, 300], async send => {
+    await send('touchStart', [[260, 300], [300, 500]]);
+    await expect(history(page)).toBeHidden();
+    await send('touchEnd', []);
+  });
+  await expect(history(page)).toBeHidden();
+  await interrupted([60, 300], [260, 300], async send => {
+    await page.keyboard.press('Escape');
+    await expect(history(page)).toBeHidden();
+    await send('touchMove', [[280, 300]]);
+    await send('touchEnd', []);
+  });
+  await expect(history(page)).toBeHidden();
+
+  // The list redraws while the finger rests on one of its rows.
+  await openHistory(page);
+  const row = history(page).getByRole('button', { name: /How should I light/ });
+  const box = await row.boundingBox();
+  for (const [x, open] of [[200, true], [90, false]]) {
+    await interrupted([250, box.y + 20], [x, box.y + 20], async send => {
+      await row.evaluate(node => node.closest('ul').replaceWith(node.closest('ul').cloneNode(true)));
+      await send('touchMove', [[x - 5, box.y + 20]]);
+      await page.waitForTimeout(120);
+      await send('touchEnd', []);
+    });
+    if (open) await expect.poll(() => inView(page)).toBe(1);
+    else await expect(history(page)).toBeHidden();
+  }
+
+  // Leaving Chat takes the drawer along, and it works again afterwards.
+  await interrupted([60, 300], [260, 300], async send => {
+    await page.evaluate(() => [...document.querySelectorAll('#bar button')].find(node => node.textContent.trim() === 'Journal').click());
+    await expect(page).toHaveTitle('Hair Stills · Journal');
+    await send('touchEnd', []);
+  });
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  await visit(page, 'Chat');
+  await expect(temporary(page)).toBeEnabled();
+  await swipe(page, [60, 300], [260, 300]);
+  await expect.poll(() => inView(page)).toBe(1);
+});
+
+test('a swipe leaves scrolling, selection, typing, buttons and the browser edges alone', async ({ page }, info) => {
+  phoneOnly(info);
+  const long = 'Match the camera height. '.repeat(90) + '\n\n```\n' + 'wide '.repeat(60) + '\n```\n\nThe end.';
+  await mockProvider(page, () => long);
+  await createJournal(page);
+  await savePhotos(page, ['Front', 'Top', 'Crown', 'Back']);
+  await addKey(page);
+  await page.getByRole('button', { name: 'Photos', exact: true }).click();
+  for (const box of await page.getByRole('dialog', { name: 'Photos' }).getByRole('checkbox').all()) await box.check();
+  const photos = await page.getByRole('dialog', { name: 'Photos' }).boundingBox();
+  await swipe(page, [60, photos.y + 60], [300, photos.y + 60]);
+  await expect(page.getByRole('dialog', { name: 'Photos' })).toBeVisible();
+  await page.getByRole('dialog', { name: 'Photos' }).getByRole('button', { name: 'Done' }).click();
+  await ask(page, 'How do I keep photos the same?');
+  await expect(thread(page).getByText('The end.')).toBeVisible();
+  const none = async why => { await page.waitForTimeout(300); await expect(history(page), why).toBeHidden(); };
+
+  const strip = page.locator('.chat-strip');
+  const photo = await strip.boundingBox();
+  await swipe(page, [300, photo.y + 25], [100, photo.y + 25]);
+  await expect.poll(() => strip.evaluate(node => node.scrollLeft)).toBeGreaterThan(30);
+  await swipe(page, [100, photo.y + 25], [300, photo.y + 25]);
+  await none('photo strip');
+  const field = await input(page).boundingBox();
+  await swipe(page, [80, field.y + 20], [300, field.y + 20]);
+  await none('question field');
+
+  const code = thread(page).locator('pre');
+  await code.scrollIntoViewIfNeeded();
+  const wide = await code.boundingBox();
+  await swipe(page, [300, wide.y + 15], [80, wide.y + 15]);
+  await expect.poll(() => code.evaluate(node => node.scrollLeft)).toBeGreaterThan(30);
+  await swipe(page, [80, wide.y + 15], [300, wide.y + 15]);
+  await none('sideways code');
+
+  const talk = await thread(page).boundingBox();
+  const middle = talk.y + talk.height / 2;
+  await thread(page).evaluate(node => { node.scrollTop = 200; });
+  await swipe(page, [150, middle + 80], [175, middle - 80]);
+  await expect.poll(() => thread(page).evaluate(node => node.scrollTop)).toBeGreaterThan(250);
+  await none('vertical scrolling');
+  await swipe(page, [10, middle], [250, middle]);
+  await none('left edge');
+  await swipe(page, [300, middle], [80, middle]);
+  await none('swiping left while closed');
+  await thread(page).evaluate(node => getSelection().selectAllChildren(node.querySelector('.chat-answer p')));
+  await swipe(page, [80, middle], [300, middle]);
+  await none('selected text');
+  await page.evaluate(() => getSelection().removeAllRanges());
+
+  // Over a message and from a button, which must not be pressed as well.
+  await swipe(page, [80, middle], [300, middle]);
+  await expect.poll(() => inView(page), 'over messages').toBe(1);
+  await history(page).getByRole('button', { name: 'Close' }).click();
+  await expect(history(page)).toBeHidden();
+  const start = await page.getByRole('button', { name: 'New chat' }).boundingBox();
+  await swipe(page, [start.x + 20, start.y + 20], [start.x - 60, start.y + 20]);
+  await none('left from a button');
+  const chat = await page.locator('.chat-temporary').boundingBox();
+  await swipe(page, [chat.x + 30, chat.y + 20], [chat.x + 270, chat.y + 20]);
+  await expect.poll(() => inView(page), 'from the switch').toBe(1);
+  await expect(temporary(page)).toBeChecked();
+});
+
+test('an installed app opens History from the very edge', async ({ page }, info) => {
+  phoneOnly(info);
+  await page.addInitScript(() => {
+    const real = window.matchMedia.bind(window);
+    window.matchMedia = query => query === '(display-mode: standalone)' ? { matches: true, addEventListener() {} } : real(query);
+  });
+  await createJournal(page);
+  await visit(page, 'Chat');
+  await expect(temporary(page)).toBeEnabled();
+  await swipe(page, [4, 300], [250, 300]);
+  await expect.poll(() => inView(page)).toBe(1);
+});
+
+test('no swipe opens History during a reply, in the review or in the sample', async ({ page }, info) => {
+  phoneOnly(info);
+  await mockProvider(page);
+  await createJournal(page);
+  await addKey(page);
+  await page.evaluate(() => { window.mock.hold = true; });
+  const still = async () => {
+    await swipe(page, [60, 300], [300, 300]);
+    await page.waitForTimeout(300);
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+  };
+  await input(page).fill('How should I light the photo?');
+  await page.getByRole('button', { name: 'Review before sending' }).click();
+  await expect(page.getByRole('heading', { name: 'Review before sending' })).toBeVisible();
+  await still();
+  await page.getByRole('button', { name: 'Send to OpenAI' }).click();
+  await expect(thread(page).getByText('Writing…')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'History', exact: true })).toBeDisabled();
+  await still();
+  await page.evaluate(() => window.mock.release());
+  await expect(thread(page).getByText(/please see a clinician/)).toBeVisible();
+  await swipe(page, [60, 300], [300, 300]);
+  await expect.poll(() => inView(page)).toBe(1);
+});
+
+test('the sample has no History to swipe to', async ({ page }, info) => {
+  phoneOnly(info);
+  await openSample(page);
+  await visit(page, 'Chat');
+  await swipe(page, [60, 300], [300, 300]);
+  await page.waitForTimeout(300);
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+});
+
+test('History slides for the button, Close, Escape and a tap beside it, and returns focus', async ({ page }, info) => {
+  await createJournal(page);
+  await visit(page, 'Chat');
+  await expect(temporary(page)).toBeEnabled();
+  const opener = page.getByRole('button', { name: 'History', exact: true });
+  // Slow every slide down enough to catch it on the way.
+  await page.addStyleTag({ content: '.chat-drawer { transition-duration:.6s !important; }' });
+  const moving = () => history(page).evaluateAll(([dialog]) => dialog.getAnimations().some(item => item.transitionProperty === 'transform'));
+  const outside = () => page.mouse.click(page.viewportSize().width - 12, 400);
+  for (const close of [
+    () => history(page).getByRole('button', { name: 'Close' }).click(),
+    () => page.keyboard.press('Escape'),
+    outside,
+  ]) {
+    await opener.click();
+    expect(await moving(), 'slides in').toBe(true);
+    await expect.poll(() => inView(page)).toBe(1);
+    await close();
+    expect(await moving(), 'slides out').toBe(true);
+    await expect(history(page)).toBeHidden();
+    await expect(opener).toBeFocused();
+  }
+  // Closing before it finished opening still closes.
+  await opener.click();
+  await page.keyboard.press('Escape');
+  await expect(history(page)).toBeHidden();
+  // A press inside the drawer's own padding is not beside it.
+  await openHistory(page);
+  await page.mouse.click(6, 500);
+  await page.waitForTimeout(700);
+  expect(await inView(page)).toBe(1);
+  await page.keyboard.press('Escape');
+  await expect(history(page)).toBeHidden();
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await opener.click();
+  expect(await moving()).toBe(false);
+  expect(await inView(page)).toBe(1);
+  await page.keyboard.press('Escape');
+  await expect(history(page)).toBeHidden({ timeout: 300 });
+});
+
+test('long titles and many chats fit the drawer, and its chats still open and delete', async ({ page }, info) => {
+  test.setTimeout(90_000);
+  await mockProvider(page);
+  page.on('dialog', dialog => dialog.accept());
+  await createJournal(page);
+  await addKey(page);
+  const long = 'Pneumonoultramicroscopicsilicovolcanoconiosis'.repeat(3);
+  await saveChats(page, [long, ...Array.from({ length: 8 }, (_, i) => 'Question number ' + (i + 1) + ' about how my hairline looks in the light of the bathroom')]);
+  await openHistory(page);
+  const rows = history(page).locator('.chat-saved > li');
+  await expect(rows).toHaveCount(9);
+  await page.screenshot({ path: info.outputPath('many.png') });
+  const sizes = info.project.name === 'phone' ? [[390, 844], [320, 568], [844, 390]] : [[1280, 800], [1280, 480]];
+  for (const [width, height] of sizes) {
+    await page.setViewportSize({ width, height });
+    await noOverflow(page);
+    expect(await history(page).evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
+    await history(page).evaluate(node => { node.scrollTop = node.scrollHeight; });
+    await expect(history(page).getByRole('button', { name: 'Delete all chats' })).toBeInViewport({ ratio: 1 });
+    await expect(history(page).getByRole('button', { name: 'Close' })).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: info.outputPath(`end-${width}x${height}.png`) });
+  }
+  await page.setViewportSize({ width: sizes[0][0], height: sizes[0][1] });
+
+  if (info.project.name === 'phone') {
+    await history(page).evaluate(node => { node.scrollTop = 0; });
+    await swipe(page, [200, 600], [215, 300]);
+    await expect.poll(() => history(page).evaluate(node => node.scrollTop), 'the list scrolls').toBeGreaterThan(100);
+    expect(await inView(page)).toBe(1);
+    // A drag that starts on a saved chat moves the drawer and opens nothing.
+    await history(page).evaluate(node => { node.scrollTop = 0; });
+    const box = await rows.nth(3).boundingBox();
+    await swipe(page, [250, box.y + 25], [60, box.y + 25]);
+    await expect(history(page)).toBeHidden();
+    await expect(thread(page).getByText(/^Question number 8 /)).toBeVisible();
+    await swipe(page, [60, 300], [300, 300]);
+    await expect.poll(() => inView(page)).toBe(1);
+  }
+  await rows.nth(1).getByText('More', { exact: true }).click();
+  await rows.nth(1).getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(rows).toHaveCount(8);
+  await rows.filter({ hasText: 'Pneumono' }).getByRole('button').first().click();
+  await expect(history(page)).toBeHidden();
+  await expect(thread(page).getByText(long)).toBeVisible();
+  await expect(input(page)).toBeFocused();
+
+  // An unsaved chat asks first, once the drawer is out of the way.
+  await temporary(page).click();
+  await expect(temporary(page)).toBeChecked();
+  await openHistory(page);
+  await rows.first().getByRole('button').first().click();
+  await expect(page.getByRole('dialog', { name: 'This chat isn’t saved' })).toBeVisible();
+  await expect(history(page)).toBeHidden();
+  await page.getByRole('button', { name: 'Continue without saving' }).click();
+  await expect(thread(page).getByText(/^Question number/)).toBeVisible();
 });

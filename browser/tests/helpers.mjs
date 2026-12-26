@@ -64,3 +64,25 @@ export async function importPhotos(page, files) {
   await page.getByRole('button', { name: 'Choose photos', exact: true }).click();
   await (await chooser).setFiles(files);
 }
+
+// CDP delivers trusted touches through the browser's own scroll and gesture arbitration.
+export async function touch(page, run) {
+  const session = await page.context().newCDPSession(page);
+  // A timestamp in seconds keeps speed tests independent of a busy computer.
+  const send = (type, points, timestamp) => session.send('Input.dispatchTouchEvent', {
+    type, timestamp, touchPoints: points.map(([x, y], id) => ({ x, y, id })),
+  });
+  await run(send);
+  await session.detach();
+}
+
+export async function fingers(page, from, to, steps = 12) {
+  await touch(page, async send => {
+    await send('touchStart', from);
+    for (let i = 1; i <= steps; i++) {
+      await send('touchMove', from.map(([x, y], n) => [x + (to[n][0] - x) * i / steps, y + (to[n][1] - y) * i / steps]));
+      await page.waitForTimeout(12);
+    }
+    await send('touchEnd', []);
+  });
+}

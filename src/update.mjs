@@ -1,6 +1,7 @@
 export const APP_VERSION = '0.13.5'
 
 export const RELEASE_NOTES = [
+  'In Chat, swipe right to open History and swipe left to close it.',
   'Refreshing the page keeps your journal open and Google Drive connected. Closing the page still locks it.',
   'Chat and AI review keep working while Google Drive backs up your photos.',
   'A hair length noted in Capture now says where you measured, so it joins the right chart.',
