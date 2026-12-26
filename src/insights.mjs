@@ -626,7 +626,6 @@ export function mountInsights(root, ctx) {
       const help = node('p', grid
         ? 'Tap each white dot that sits on ' + grid + '. Judge the dot itself, not the square around it. Each dot counts for 4%. Turn this off if the center is unclear or a narrow line runs between the dots.'
         : 'Measure both distances on this photo with the same ruler or pixel scale. Use the same landmarks each time. Skip if either landmark is hidden.', 'hint')
-      if (!ctx.demo) details.append(node('p', 'If you open this journal on other devices, update Hair Stills there first.', 'hint'))
       let overlay, current, distancesNow
       function recalculate() {
         kept.measures.set(place, { on: enable.checked, ...(grid ? { points: current().points } : { distances: distancesNow() }) })

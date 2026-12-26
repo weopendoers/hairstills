@@ -16,7 +16,7 @@ import { clarificationQuestions, comparisonBlocker, followUpPlan, requestAnswers
 import { PHOTO_TOKENS, costLimit, textTokens } from './chat-request.mjs'
 import { showGallery } from './journal-gallery.mjs'
 import { METRIC_BY_ID, metricApplies } from './metrics.mjs'
-import { REVIEW_METRICS, TOPICS, resultName, reviewScales, scaleName } from './topics.mjs'
+import { REVIEW_METRICS, TOPICS, resultName, reviewScales } from './topics.mjs'
 import { ABSTAIN, ISSUES, findingTitle, OWN_LENGTH, groupFindings, lengthLines, ownLength, summarize } from './ai-findings.mjs'
 import { CHANGE_CODES, lengthChanges, outcomeCodes, requestObservation, topicCoverage } from './ai-observations.mjs'
 
@@ -276,7 +276,7 @@ export function readAnalysis(reply, plan, prepared) {
 }
 
 // The most one request should cost. Each label sent beside a photo is a few tokens.
-export function requestCost({ model, contextText, schema, maxOutput }, photos) {
+function requestCost({ model, contextText, schema, maxOutput }, photos) {
   const text = instructions + contextText + JSON.stringify(schema)
   const input = Math.ceil(textTokens(text)) + photos * (PHOTO_TOKENS + 10)
   const [, inputRate, outputRate] = MODELS[model]

@@ -60,8 +60,7 @@ const icons={
   more:'M5 12h.01M12 12h.01M19 12h.01',
   layout:'M3 6h5m4 0h9M3 12h10m4 0h4M3 18h3m4 0h11M8 4h4v4H8Zm5 6h4v4h-4Zm-7 6h4v4H6Z',
   shield:'M12 2 3 6v6c0 5 5 8.5 9 10 4-1.5 9-5 9-10V6ZM8 12l3 3 5-6',
-  lock:'M5 10h14v11H5ZM8 10V7a4 4 0 1 1 8 0v3m-4 5v2',
-  plus:'M5 12h14M12 5v14'
+  lock:'M5 10h14v11H5ZM8 10V7a4 4 0 1 1 8 0v3m-4 5v2'
 }
 const icon=name=>'<svg aria-hidden="true" class="hm-symbol" viewBox="0 0 24 24"><path d="'+icons[name]+'"/></svg>'
 const dateLabel=date=>new Date(date+'T12:00:00').toLocaleDateString('en-US',{dateStyle:'medium'})

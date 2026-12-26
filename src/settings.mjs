@@ -642,7 +642,7 @@ const repeats = { 7: 'WEEKLY', 14: 'WEEKLY;INTERVAL=2', 30: 'DAILY;INTERVAL=30',
 
 // Calendars can sync and show events on a lock screen. Name neither hair nor
 // this app. A time without a zone means 9 in the morning wherever the user is.
-export function reminderFile(date, days, now = new Date()) {
+function reminderFile(date, days, now = new Date()) {
   const stamp = now.toISOString().replace(/[-:]|\.\d+/g, '')
   return new Blob([[
     'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//OpenDoers//Check-in//EN', 'BEGIN:VEVENT',

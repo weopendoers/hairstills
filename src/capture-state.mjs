@@ -1,5 +1,4 @@
-import { STANDARD_VIEWS, labels, newestFirst } from "./shared.mjs"
-import { angleNames } from "./capture-guidance.mjs"
+import { STANDARD_VIEWS, angleNames, labels, newestFirst } from "./shared.mjs"
 import { dayCheckIn } from "./capture-day.mjs"
 import { photoObservations } from "./capture-journal.mjs"
 import { captureQuality } from "./capture-photo.mjs"

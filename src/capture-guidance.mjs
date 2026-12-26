@@ -2,8 +2,6 @@ import { element } from './ui.mjs'
 
 export const MIN_CAPTURE_EDGE = 1600
 
-export { angleNames } from './shared.mjs'
-
 export const directions = {
   front: "Hold the phone at your hairline. Brush your hair back.",
   top: "Hold the phone directly above your head. Aim straight down.",

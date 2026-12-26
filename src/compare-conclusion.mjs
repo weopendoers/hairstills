@@ -3,7 +3,7 @@ import { sessionLabels } from './compare-selection.mjs';
 
 // What a person concludes about two dates is one line in the note of the newer
 // check-in. It shows, syncs and exports like any other text there.
-export const VERDICTS = ['Looks the same', 'Looks different', 'Not sure'];
+const VERDICTS = ['Looks the same', 'Looks different', 'Not sure'];
 const NOTE_LIMIT = 2000;
 const WORDS = 300;
 const start = older => 'Compared with ' + older + ':';

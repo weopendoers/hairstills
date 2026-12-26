@@ -1,3 +1,4 @@
+import { coversText } from '../src/ai.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { emptyJournal } from '../src/shared.mjs'
@@ -108,4 +109,13 @@ test('a topic takes the same photos in Trends and in an AI review, and names its
     // Flakes asks how much they bother the person, which no photo shows.
     if (id !== '23') assert.equal(review, id)
   }
+})
+
+test('one sentence says which topics, angles and photos a review covers', () => {
+  const check = (metric, viewName) => ({ metric, viewName })
+  const cover = (checks, photos) => coversText({ checks, photos: Array(photos).fill({}) })
+  assert.equal(cover([check('02', 'Top'), check('02', 'Back'), check('02', 'Top'), check('08', 'Front')], 6),
+    'The AI looks at Thinning (Top, Back) and Hairline (Front) in 6 photos.')
+  assert.equal(cover([check('10', 'Crown')], 1), 'The AI looks at Crown in 1 photo.')
+  assert.equal(cover([], 0), '')
 })
