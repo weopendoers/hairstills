@@ -596,7 +596,7 @@ test('export review through real cloud upload keeps selection, receipts and conf
   await t.waitFor(() => assert.match(text(root), /Could not verify the JPEG folder/));
 });
 
-test('a stale Get HD button cannot turn a deleted preview into a fresh import', async t => {
+test('a stale Get full photo button cannot turn a deleted preview into a fresh import', async t => {
   const { root } = rootAndHead();
   mockGlobal(t, 'document', { createElement: tag => new Element(tag) });
   const session = makeSession();
@@ -617,9 +617,9 @@ test('a stale Get HD button cannot turn a deleted preview into a fresh import', 
     connect: () => ({ list: async () => [row], download: async () => { reads++; return preview.blob; } }),
   });
   t.after(cleanup);
-  await t.waitFor(() => assert.ok(button(root, 'Get HD')));
+  await t.waitFor(() => assert.ok(button(root, 'Get full photo')));
   await store.update(next => { next.sessions = []; });
-  await activate(button(root, 'Get HD'));
+  await activate(button(root, 'Get full photo'));
   assert.match(text(root), /photo changed/);
   assert.equal(reads, 0);
   assert.deepEqual(store.get().sessions, []);

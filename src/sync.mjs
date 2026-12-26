@@ -45,9 +45,9 @@ const panel=title=>{
 const readableSize=bytes=>{
   if(!bytes)return '0 bytes'
   if(bytes<1024)return bytes+' bytes'
-  if(bytes<1024*1024)return Math.round(bytes/1024)+' KiB'
-  if(bytes<1024*1024*1024)return (bytes/(1024*1024)).toFixed(1)+' MiB'
-  return (bytes/(1024*1024*1024)).toFixed(1)+' GiB'
+  if(bytes<1024*1024)return Math.round(bytes/1024)+' KB'
+  if(bytes<1024*1024*1024)return (bytes/(1024*1024)).toFixed(1)+' MB'
+  return (bytes/(1024*1024*1024)).toFixed(1)+' GB'
 }
 const newest=(a,b)=>b.date.localeCompare(a.date)||b.created-a.created
 
@@ -173,7 +173,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
       if(typeof id!=='string'||!/^[A-Za-z0-9_-]+$/.test(id))throw new SyncError('Folder unavailable.')
       await ctx.assertCurrent()
       if(!current())return
-      const link=el('a','Open JPEG folder in Drive','drive-result-link')
+      const link=el('a','Open photo folder in Drive','drive-result-link')
       link.href='https://drive.google.com/drive/folders/'+id
       link.target='_blank'
       link.rel='noopener noreferrer'
@@ -269,8 +269,8 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
     details.open=verificationOpen
     details.ontoggle=()=>{verificationOpen=details.open}
     const list=el('div','','stack hm-sync-list')
-    details.append(el('summary','Verify matching JPEGs'),
-      hint('Download one JPEG to check it against your saved photo. Nothing is saved or uploaded.'),list)
+    details.append(el('summary','Check saved photos'),
+      hint('Download one photo from Drive to check that it matches the one saved here. Nothing is saved or uploaded.'),list)
     const sessions=new Map(journal.sessions.map(session=>[session.id,session]))
     for(const row of full.sort(newest)){
       const session=sessions.get(row.sessionId)
@@ -306,15 +306,15 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
         const dimensions=await jpegDimensions(copy,row.edge)
         await ctx.assertCurrent()
         checkPhoto()
-        return 'JPEG verified · '+name+' · '+dimensions+' · '+readableSize(copy.size)+'. The Drive copy matches your saved photo.'
+        return 'Photo checked · '+name+' · '+dimensions+' · '+readableSize(copy.size)+'. The Drive copy matches your saved photo.'
       }
       const line=el('div','','hm-heading')
-      const action=button('Verify JPEG',()=>{
-        const result=run('Verifying JPEG…',verify)
+      const action=button('Check photo',()=>{
+        const result=run('Checking the photo…',verify)
         status.scrollIntoView?.({block:'nearest'})
         return result
       })
-      action.setAttribute('aria-label','Verify JPEG · '+name)
+      action.setAttribute('aria-label','Check photo · '+name)
       line.append(el('span',name+' · '+readableSize(row.size)),action)
       list.append(line)
     }
@@ -410,7 +410,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
     let downloadPanel
     if(downloads.length){
       const download=panel('Get photos from Drive')
-      download.append(hint('Pick a photo to keep its full saved resolution here. New check-ins have an unknown hair condition and no notes.'))
+      download.append(hint('Get a photo to keep it in full size on this device.'+(available.length?' A photo that is only in Drive comes back without its notes. You can add them in the journal.':'')))
       downloads.sort((a,b)=>Number(b.fileId===choice)-Number(a.fileId===choice))
       const list=el('div','','stack hm-sync-list')
       const previewIds=new Set(previews.map(r=>r.fileId))
@@ -418,13 +418,13 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
         const line=el('div','','hm-heading')
         const name=title(row)
         const detail=el('div')
-        detail.append(el('strong',name),hint(row.edge+' px · '+readableSize(row.size)+' in Drive · '+(previewIds.has(row.fileId)?'smaller here':'only in Drive')))
+        detail.append(el('strong',name),hint(readableSize(row.size)+' in Drive · '+(previewIds.has(row.fileId)?'smaller here':'only in Drive')))
         const localDate=j.sessions.find(s=>s.id===row.sessionId)?.date
         if(localDate && localDate!==row.date)detail.append(hint('Drive shows a different date. This photo will use your journal date of '+localDate+'.'))
-        const action=row.edge>=PREVIEW_MIN_EDGE?'Get HD':'Get JPEG'
+        const action=row.edge>=PREVIEW_MIN_EDGE?'Get full photo':'Get photo'
         const b=button(action,()=>transfer('Downloading one photo…',async (journalContext,sig,report,account)=>{
           await getHD(journalContext,cloud(sig,account),row,sig,measure,j)
-          return 'Saved the '+row.edge+' px JPEG in your journal.'
+          return 'The full photo is now on this device.'
         }),row.fileId===choice?'primary':'')
         b.setAttribute('aria-label',action+' · '+name)
         line.append(detail,b)
@@ -545,10 +545,10 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
         item.append(el('summary',name+' · '+row.edge+' px · '+readableSize(row.size)+' in Drive'))
         const shrink=button('Replace full photo with preview',()=>transfer('Checking the Drive copy…',async (journalContext,sig,report,account)=>{
           const changed=await keepPreview(journalContext,cloud(sig,account),row,sig,undefined,measure)
-          return changed?'Preview saved in the journal. Use Get HD to restore full resolution.':'No space saved. Kept the full photo.'
+          return changed?'Preview saved in the journal. Use Get full photo to restore full resolution.':'No space saved. Kept the full photo.'
         }))
         shrink.setAttribute('aria-label','Replace full photo with preview · '+name)
-        item.append(hint('This replaces the full photo in your journal. The preview will reach linked devices when they sync, including if you enable sync later. New backups there will contain the preview. Keep the full JPEG in Drive to restore it with Get HD.'),shrink)
+        item.append(hint('This replaces the full photo in your journal. The preview will reach linked devices when they sync, including if you enable sync later. New backups there will contain the preview. Keep the full JPEG in Drive to restore it with Get full photo.'),shrink)
         tray.append(item)
       }
       content.append(details)
@@ -842,8 +842,9 @@ function mountJournalControls(root,ctx,run,cloud){
   const about=el('details')
   about.append(el('summary','What is saved in Drive'),
     hint('Sync saved check-ins, photos, preferences and reports. Drafts stay here. Changes to a draft’s source wait until you finish or discard it. You need your password to open the journal again.'),
-    mode)
-  root.append(el('h2','Journal sync'),connected,status,review,check,folder.label,actions,storage,mergeBox,about,photos,managed,mergeHelp)
+    mode,storage)
+  const help=button('If something goes wrong',()=>ctx.go('settings',{section:'help'}),'quiet')
+  root.append(el('h2','Journal sync'),connected,status,review,check,folder.label,actions,mergeBox,about,photos,managed,mergeHelp,help)
   actions.append(enable,retry,backup,pause)
 
   async function download(pending){
@@ -878,7 +879,7 @@ function mountJournalControls(root,ctx,run,cloud){
     connected.hidden=!drive.connection
     storage.hidden=!enabled||!inventory||!drive.connection||['error','trashed'].includes(result.kind)
     if(!storage.hidden){
-      const text=inventory.count+' encrypted '+(inventory.count===1?'version':'versions')+' · '+readableSize(inventory.bytes)+(linked&&!inventory.old?.count?' in Drive, without photos':' stored in Drive')
+      const text='Your encrypted journal file uses '+readableSize(inventory.bytes)+' in Drive, with '+(inventory.count===1?'1 saved version':inventory.count+' saved versions')+'.'+(linked&&!inventory.old?.count?' Your photos are saved separately.':'')
       if(storage.textContent!==text)storage.textContent=text
     }
     const text=drive.connection?'Sync this journal to '+drive.connection.email+'. '+(ordinary?ordinaryPhotos:'Your photos stay encrypted there.'):''

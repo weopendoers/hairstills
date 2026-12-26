@@ -4,7 +4,7 @@ Settings has four groups. Each task has one home, and sections do not link to ea
 
 | Group | Sections |
 | --- | --- |
-| Data & backup | Storage & sync, Backups & export, Set up a new phone, Delete data |
+| Data & backup | Storage & sync, Backups & export, Set up a new phone, If something goes wrong, Delete data |
 | Access & privacy | Journal access, Who can see your data, Activity log |
 | AI | Provider & model, Review before sending, Usage & cost, Chat history |
 | App | Check-in reminders, About & updates |
@@ -14,6 +14,10 @@ On a phone, choose a section and use **Back to Settings** or Escape to return to
 **Check-in reminders** sets the interval for this browser and shows the next date, counted from the latest check-in. The app cannot alert you while it is closed. **Add to calendar** saves an `.ics` file with a repeating event at 9:00 local time and an alert. The event is called “Photo check-in” and names neither hair nor the app. It repeats on fixed dates, so later check-ins do not move it. Change or delete it in the calendar. **About & updates** holds the version, release notes, update checks and installation help. **Provider & model**, **Usage & cost** and **Review before sending** explain how to [use AI](ai.md) and check possible charges.
 
 The sample lists only Export photos and About & updates, plus **Exit sample**. Everything else needs a personal journal. Drive details, the photo size kept on this device and the sync limit appear only when Drive is available or sync is on. The size of new photos has one home, in **Capture → Choose angles → Photo quality**.
+
+## If something goes wrong
+
+**If something goes wrong** covers a deleted Drive folder, a lost phone and a forgotten password. It follows the open journal: with or without Drive sync, encrypted or ordinary photos, and the photo size kept here. Drive sync links to it.
 
 ## Set up a new phone
 

@@ -1,6 +1,6 @@
 import { startBench } from '../drive-bench/bench.mjs';
 import { Device } from '../drive-bench/device.mjs';
-import { expect, password, test as base } from './helpers.mjs';
+import { expect, importPhotos, password, syntheticPhoto, test as base, visit } from './helpers.mjs';
 
 // The bench replaces the preview server, so each worker gets ports of its own.
 const test = base.extend({
@@ -48,6 +48,36 @@ test('signs in, syncs and shows the files in the simulated Drive', async ({ page
   await drive.getByRole('button', { name: 'Restore' }).click();
   await drive.getByRole('link', { name: 'My Drive' }).click();
   await expect(drive.getByRole('link', { name: 'OpenDoers' })).toBeVisible();
+});
+
+test('a page never asks to be refreshed for a change made here', async ({ page, bench }) => {
+  await signIn(page);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByLabel('Confirm password').fill(password);
+  await page.getByRole('button', { name: 'Create and sync journal' }).click();
+  const badge = page.locator('#global-sync');
+  await expect(badge).toHaveAccessibleName(/No check-ins yet/, { timeout: 20_000 });
+  const photo = await syntheticPhoto(page, { width: 1800, height: 2400 });
+  // Remember every notice, also one that shows only for a moment.
+  await page.evaluate(() => {
+    window.asked = 0;
+    new MutationObserver(() => {
+      const box = document.querySelector('#journal-change');
+      if (box && !box.hidden) window.asked++;
+    }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden'] });
+  });
+  await visit(page, 'Capture');
+  await importPhotos(page, photo);
+  await page.getByRole('button', { name: /^Save check-in/ }).click();
+  await expect(page).toHaveTitle(/Journal/);
+  await badge.click();
+  await expect(page.getByRole('heading', { name: 'Drive sync' })).toBeVisible();
+  // The swap to the smaller version is done when Drive offers the full photo.
+  await expect(page.getByRole('button', { name: /^Get full photo/ })).toBeVisible({ timeout: 30_000 });
+  await visit(page, 'Journal');
+  await expect(page.locator('#records .hm-record')).toHaveCount(1);
+  expect(await page.evaluate(() => window.asked)).toBe(0);
+  expect([...bench.google.drives.get('robin.vale@example.com').files.values()].filter(file => /\.jpg$/.test(file.name))).toHaveLength(1);
 });
 
 test('returns to the app when sign-in is canceled', async ({ page }) => {

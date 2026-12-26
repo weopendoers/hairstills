@@ -279,7 +279,7 @@ test('every setting has one home in four groups without links between sections',
   assert.deepEqual(nav.children.map(group => group.children[0].textContent), ['Data & backup', 'Access & privacy', 'AI', 'App'])
   const rows = walk(nav).filter(el => el.className === 'hs-setting-link')
   const names = rows.map(el => el.children[1].textContent)
-  assert.equal(new Set(names).size, 13)
+  assert.equal(new Set(names).size, 14)
   let news = 0
   for (const name of names) {
     link(name).click()
@@ -659,6 +659,20 @@ test('who can see your data follows the actual Drive state', t => {
   listener()
   assert.match(byId('privacy-drive').textContent, /Synced/)
   assert.match(plain(root), /photos are ordinary pictures in your Google Drive/)
+})
+
+test('help for bad moments promises only what the open journal can do', t => {
+  let info = { enabled: false, result: { kind: 'off' } }, listener
+  const { root } = page(t, { section: 'help', sync: { read: () => info, subscribe(next) { listener = next } } })
+  assert.match(plain(root), /lost together with this device/)
+  assert.doesNotMatch(plain(root), /Put it back|ordinary pictures/)
+  info = { enabled: true, result: { kind: 'synced' } }
+  listener()
+  assert.match(plain(root), /Choose Put it back.*Pick the same Google account.*Nobody can reset it/)
+  assert.doesNotMatch(plain(root), /ordinary pictures/)
+  info = { ...info, readable: true }
+  listener()
+  assert.match(plain(root), /Full photos that were deleted for good are gone.*open them there without the password/)
 })
 
 function browserStorage(t, overrides = {}) {
