@@ -93,7 +93,7 @@ export function mountOverview(root, ctx, icon) {
           <button class="quiet" aria-label="Newer check-in" ${index===0?'disabled':''}>›</button>
         </div>
       </div><p class="hint">${index===0?'Latest check-in':'Earlier check-in'} · ${Object.keys(current.photos).length} ${Object.keys(current.photos).length===1?'photo':'photos'}</p></div>
-      <button class="primary ${journal.draft?'':'overview-new'}" id="new">${icon('plus')}${journal.draft?'Resume draft':'New check-in'}</button>
+      <button class="primary" id="new">${icon('capture')}${journal.draft?'Resume draft':'New check-in'}</button>
     </header>
     <section class="hm-overview" id="unsaved-report" hidden><span>Your AI report is not saved yet. Open it to save or discard it.</span><button class="primary">Open report</button></section>
     <section class="overview-hero">

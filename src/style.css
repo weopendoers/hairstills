@@ -53,8 +53,14 @@ button.danger,.problem{color:#982d1c}
 .hm-nav,.hm-tools{gap:4px}
 .hm-nav button,.hm-tools button{padding:8px 12px;border:none;background:none;min-height:44px}
 .hm-nav button{border-radius:22px;padding-inline:11px;font-weight:490;color:#49534d}
-.hm-nav [aria-current]{font-weight:650;color:var(--green)}
+/* A stroke looks bold without widening the word, so nothing beside it moves. */
+.hm-nav [aria-current]{-webkit-text-stroke:.5px;color:var(--green)}
 .hm-nav [aria-current],.hm-tools [aria-current]{background:var(--mint)}
+/* The two main things people do. A frame around the icon stays the same on every
+   screen, so only the mint field says which one is open. */
+.hm-nav [data-page=capture] .hm-symbol,.hm-nav [data-page=compare] .hm-symbol{box-sizing:content-box;padding:4px 7px;margin-block:-5px;border:1.5px solid var(--green);border-radius:10px;color:var(--green)}
+.hm-nav [data-page=capture] .hm-symbol{background:var(--green);color:var(--white)}
+.hm-nav :is([data-page=capture],[data-page=compare]){color:var(--ink);font-weight:650;-webkit-text-stroke:0}
 .hm-symbol{width:19px;height:19px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .hm-banner{font-size:.82rem;color:var(--green);background:var(--mint);text-align:center;padding:4px 12px}
 #main{padding-block:30px 54px;flex:1;outline:0}
@@ -219,7 +225,7 @@ label.hm-remember{display:flex;gap:10px;align-items:flex-start;cursor:pointer;fo
   html:has(.hm-nav) { scroll-padding-bottom:calc(86px + env(safe-area-inset-bottom)); }
   .bar-inner { min-height:64px; gap:5px; padding-block:5px; }
   .hm-nav { position:fixed; inset:auto 0 0; z-index:10; display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:0; background:var(--paper); border-top:1px solid var(--line); padding:4px max(4px,env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) max(4px,env(safe-area-inset-left)); }
-  .hm-nav button { flex-direction:column; font-size:clamp(.67rem,2.95vw,.8rem); gap:4px; line-height:1.2; padding:5px 0; min-height:59px; border-radius:12px; overflow-wrap:anywhere; }
+  .hm-nav button { flex-direction:column; font-size:clamp(.67rem,2.95vw,.8rem); gap:7px; line-height:1.2; padding:5px 0; min-height:59px; border-radius:12px; overflow-wrap:anywhere; }
   .hm-nav .hm-symbol { width:21px; height:21px; }
   .hm-nav [aria-current] .hm-symbol{stroke-width:2.15}
   .hm-nav button:focus-visible { outline-offset:-3px; }
