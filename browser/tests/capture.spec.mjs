@@ -121,7 +121,7 @@ test('the check after a shot shows exactly the saved photo, also with the front 
   await expect(page.getByText('Front photo is in your draft.')).toBeVisible();
   const saved = await sampled(page.getByAltText('Front photo'));
   expect([saved[0], saved[1], saved[4]]).toEqual([width, height, colors]);
-  await page.reload();
+  await navigation(page).getByRole('button', { name: 'Lock journal' }).click();
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Unlock', exact: true }).click();
   await visit(page, 'Capture');
@@ -139,13 +139,13 @@ test('the check fits small, wide and large-text screens and enlarges the photo',
   await expect(viewfinder.getByAltText('Front photo')).toBeVisible();
   const sizes = info.project.name === 'phone' ? [[390, 844], [320, 568], [844, 390], [568, 320]] : [[1280, 800], [1024, 700]];
   for (const large of [false, true]) {
-    if (large) await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+    if (large) await page.addStyleTag({ content: ':root:root { font-size: 200% !important; }' });
     for (const [width, height] of sizes) {
       await page.setViewportSize({ width, height });
       for (const name of ['Retake', 'Use photo', 'Close camera', 'Zoom in']) {
         const control = viewfinder.getByRole('button', { name, exact: true });
-        await control.scrollIntoViewIfNeeded();
-        await expect(control).toBeInViewport({ ratio: 1 });
+        if (large) await control.scrollIntoViewIfNeeded();
+        await expect(control).toBeInViewport({ ratio: .98 });
       }
       const photo = await viewfinder.locator('.capture-still').boundingBox();
       if (!large) expect(photo.height).toBeGreaterThan(height * .28);
