@@ -6,6 +6,8 @@ The owner requested a standalone application with familiar Menumoir workflows. T
 
 The owner decided that photos go to Drive as [ordinary pictures](drive.md#photos-in-drive), once each, while the journal file and the photos on the device stay encrypted. New journals start that way. Journals with encrypted photos ask once. Other devices follow the choice. The cleanup that rewrote each old version as a compact index is gone, because sync no longer needs the old versions. A plain move to Drive Trash replaces it. Compact indexes written earlier still open. New are checkpoint fields for the answers. No file format changed.
 
+Blind round 6 added a page for [bad moments](settings.md#if-something-goes-wrong), the last backup time while syncing and plainer words. It also confirmed a false request to refresh. After each save the device swaps the uploaded photo for a smaller one, and pages took that for news from another device. Overview, Journal, Settings and Drive sync now take the swap in. Compare, Trends, Chat and AI review still ask.
+
 ## Drive sync that survives real life · 2026-12-26
 
 Released with 0.16.0, prepared from `5160c67` after blind tests on a simulated Drive. Sync now continues without old versions, single photos or the whole folder, [combines devices](drive.md#changes-on-two-devices) without dropping check-ins, warns when a newer copy is missing, retries by itself and tolerates a wrong clock. Existing identifiers stay. New are the checkpoint fields for notices, a folder property that names the newest version and a deletion note in My Drive. Earlier versions ignore all three.

@@ -17,7 +17,7 @@ The sample lists only Export photos and About & updates, plus **Exit sample**. E
 
 ## If something goes wrong
 
-**If something goes wrong** covers a deleted Drive folder, a lost phone and a forgotten password. It follows the open journal: with or without Drive sync, encrypted or ordinary photos, and the photo size kept here. Drive sync links to it.
+**If something goes wrong** covers a deleted Drive folder, a lost phone and a forgotten password. It follows the open journal: with or without Drive sync, and with encrypted or ordinary photos. Drive sync links to it.
 
 ## Set up a new phone
 

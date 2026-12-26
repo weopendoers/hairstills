@@ -410,7 +410,7 @@ function helpDetails(root, ctx, signal) {
         [node('p', 'This journal is not in Google Drive. Without a backup file, it is lost together with this device. With a backup file, open Hair Stills on another device and choose Restore a local backup.')],
       node('p', 'Someone who finds the phone needs your journal password, or your phone’s own unlock if you set up Face ID or a passkey.')))
     parts.push(block('You forgot your password',
-      node('p', 'Nobody can reset it or recover it, including Google and OpenDoers. Without it, notes and measurements cannot be opened.'),
+      node('p', 'Nobody can reset it or recover it, including Google and OpenDoers. Without it, this journal cannot be opened.'),
       node('p', 'If Face ID or a passkey opens this journal, unlock with it and change the password under Journal access.'),
       ...enabled && readable ? [node('p', 'Your photos in Google Drive are ordinary pictures. You can open them there without the password.')] : [],
       node('p', 'Write the password down now and keep it somewhere safe, away from this phone.')))
