@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { planAnalysis } from '../src/ai.mjs'
-import { metricCoverage } from '../src/ai-observations.mjs'
+import { isTopic } from '../src/topics.mjs'
+import { topicCoverage } from '../src/ai-observations.mjs'
 import { validate } from '../src/vault.mjs'
 import { comparisonPlan, evidenceJournal, sessionLabels } from '../src/compare.mjs'
 import { emptyJournal, removeHistoryPhoto } from '../src/shared.mjs'
@@ -67,11 +68,10 @@ test('matching moisture clarification resolves only the exact saved pair and ena
   journal.sessions = [first, second]
   journal.reports = [report('review', 1, [first.id, second.id], [saved])]
   const plan = planAnalysis(journal, { sessionIds: [first.id, second.id], views: ['crown'], metrics: ['10'] })
-  const coverage = metric => metricCoverage(journal, plan).find(item => item.metric.id === metric).status
+  const coverage = metric => topicCoverage(journal, plan).find(item => item.id === metric).status
 
   let data = insightsData(journal)
   assert.equal(reading(data.changes[0], true), 'Could not assess')
-  assert.equal(coverage('29'), 'gap')
   assert.equal(coverage('10'), 'gap')
   first.condition = 'unknown'
   assert.equal(reading(insightsData(journal).changes[0], true), 'Could not assess')
@@ -82,7 +82,6 @@ test('matching moisture clarification resolves only the exact saved pair and ena
   saved.clarifiedCondition = 'dry'
   data = insightsData(journal)
   assert.equal(reading(data.changes[0], true), 'More')
-  assert.equal(coverage('29'), 'available')
   assert.equal(coverage('10'), 'available')
   assert.deepEqual(data.changes[0].frames.map(frame => frame.condition), ['dry', 'dry'])
   assert.equal(data.changes[0].clarifiedCondition, 'dry')
@@ -187,7 +186,9 @@ test('sample replay resets exact dates, evidence, favorites, gaps, and the measu
     '2025-07-08', '2025-08-08', '2025-09-08', '2025-10-08', '2025-11-08', '2025-12-08',
     '2026-01-08', '2026-04-09', '2026-07-08'])
   assert.equal(first.sessions.at(-2).photos.crown, undefined)
-  assert.ok(first.prefs.favorites.includes('33'))
+  // The sample teaches only the topics people see.
+  assert.ok(first.prefs.favorites.every(isTopic))
+  assert.ok(first.sessions.every(({ observations }) => observations.every(({ metric }) => isTopic(metric))))
   assert.equal(insightsData(first).history.length, 1)
   assert.equal(insightsData(first).changes.filter(item => item.value === null).length, 1)
   const getLength = journal => {

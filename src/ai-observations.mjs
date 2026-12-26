@@ -1,10 +1,8 @@
 import { comparisonBlocker, matchingMoisture } from './ai-clarifications.mjs'
-import { eventDate } from './event-date.mjs'
-import { contextBetween, insightsData, latestLengthInterval } from './insights-data.mjs'
-import { METRICS, METRIC_BY_ID } from './metrics.mjs'
+import { contextBetween, insightsData } from './insights-data.mjs'
+import { METRIC_BY_ID } from './metrics.mjs'
+import { TOPICS, reviewScale } from './topics.mjs'
 import { VIEWS } from './shared.mjs'
-
-export const PHOTO_METRICS = METRICS.filter(metric => metric.source === 'photo')
 
 export const CHANGE_CODES = ['less', 'possibly_less', 'similar', 'possibly_more', 'more']
 
@@ -35,7 +33,6 @@ const interpretation = {
   '28': ['extent of other visible features', 'Only describe visible features such as bumps or crusts without identifying a cause.'],
 }
 
-export const metricApplies = (metric, view) => metric.views.includes(view) || view.startsWith('custom-')
 export const directionFor = id => interpretation[id][0]
 export const outcomeCodes = metric => Object.fromEntries(metric.labels.map((label, index) => ['level_' + index, label]))
 
@@ -47,96 +44,65 @@ export function requestObservation(id, mode) {
     : { name: metric.name, direction, guidance }
 }
 
-const historyInputs = {
-  '29': { metrics: ['01', '02', '03', '04', '05', '06', '10'], hint: 'Review matching coverage comparisons.' },
-  '30': { metrics: ['07', '08', '09'], hint: 'Review matching front or temple comparisons.' },
-  '31': { metrics: ['16'], hint: 'Review matching gray-hair comparisons and check any cut or color events.' },
-}
-
-function comparableHistory(journal, sessions) {
-  const { changes, entries } = insightsData({ ...journal, sessions })
-  const clarified = new Set()
-  const pairs = changes.flatMap(entry => {
+// Saved comparisons whose hair conditions the person clarified.
+function clarifiedPairs({ changes }) {
+  return new Set(changes.filter(entry => {
     const [before, after] = entry.frames
-    if (entry.value === null || !matchingMoisture(before.condition, after.condition)) return []
-    if (entry.clarifiedCondition && ['matched', 'limited'].includes(entry.comparability))
-      clarified.add([entry.metric, entry.view, ...entry.photoIds].join(':'))
-    return entry.comparability === 'matched' ? [{ metric: entry.metric, before: before.date, after: after.date }] : []
-  })
-  const earlier = new Map()
-  for (const { metric, view, session, source } of entries) {
-    if (source !== 'Manual' || session.condition === 'unknown') continue
-    const key = [metric, view, session.condition].join(':')
-    const first = earlier.get(key)
-    if (first && first.date < session.date) pairs.push({ metric, before: first.date, after: session.date })
-    else if (!first) earlier.set(key, session)
-  }
-  const events = journal.sessions.flatMap(session => (session.events ?? []).map(event => ({ ...event, session })))
-  return { pairs, events, entries, clarified }
+    return entry.value !== null && entry.clarifiedCondition && matchingMoisture(before.condition, after.condition) &&
+      ['matched', 'limited'].includes(entry.comparability)
+  }).map(entry => [entry.metric, entry.view, ...entry.photoIds].join(':')))
 }
 
-export function metricCoverage(journal, plan, findings) {
+// What the selected check-ins hold for each topic people see.
+export function topicCoverage(journal, plan, findings) {
   const checks = plan?.checks ?? []
   const sessions = journal.sessions.filter(session => plan?.dates.some(date => date.id === session.id))
-  const { pairs, events, entries, clarified } = comparableHistory(journal, sessions)
+  const data = insightsData({ ...journal, sessions })
+  const clarified = clarifiedPairs(data)
   const photoIds = new Map(plan?.photos?.map(photo => [photo.ref, photo.id]))
   const hasClarifiedEvidence = check => clarified.has([check.metric, check.view,
     ...check.evidence.map(ref => photoIds.get(ref))].join(':'))
-  return METRICS.map(metric => {
-    const { id, source } = metric
-    if (source === 'photo') {
-      const rows = checks.flatMap((check, index) => check.metric === id ? [{ check, finding: findings?.[index] }] : [])
-      if (!rows.length) {
-        const matching = plan?.views?.some(view => metricApplies(metric, view))
-        return {
-          metric, status: 'gap',
-          detail: matching ? 'Select this observation and check its photo slots.' : 'Use ' + metric.views.map(view => VIEWS[view]).join(', ') + ' photos.',
-        }
-      }
+  return TOPICS.map(topic => {
+    const { id, name, review } = topic
+    const result = (status, detail) => ({ id, name, status, detail })
+    const rows = checks.flatMap((check, index) => review.includes(check.metric) ? [{ check, finding: findings?.[index] }] : [])
+    if (rows.length) {
       const usable = rows.filter(({ check, finding }) =>
         !comparisonBlocker(plan, check) && (!finding || finding.outcome !== 'cannot_assess')).length
-      const hasSavedEvidence = !findings && rows.some(({ check }) => hasClarifiedEvidence(check))
-      return {
-        metric, status: usable || hasSavedEvidence ? 'available' : 'gap',
-        detail: usable
-          ? usable + ' of ' + rows.length + (findings ? ' assessed' : ' photo checks ready')
-          : hasSavedEvidence ? 'A saved review clarified the matching hair conditions for this pair.'
-            : rows.some(({ check }) => comparisonBlocker(plan, check) === 'unclear')
-            ? 'Both hair conditions need to be known and match.'
-            : 'A matching photo or more consistent conditions may help.',
-      }
-    }
-    if (source === 'self') {
-      const count = sessions.filter(session => session.observations?.some(entry => entry.metric === id)).length
-      return {
-        metric, status: count ? 'available' : 'gap',
-        detail: count ? 'Recorded on ' + count + (count === 1 ? ' selected check-in.' : ' selected check-ins.')
-          : 'Add a personal observation.',
-      }
+      if (usable) return result('available', usable + ' of ' + rows.length + (findings ? ' assessed' : ' photo checks ready'))
+      if (!findings && rows.some(({ check }) => hasClarifiedEvidence(check)))
+        return result('available', 'A saved review clarified the matching hair conditions for this pair.')
+      return result('gap', rows.some(({ check }) => comparisonBlocker(plan, check) === 'unclear')
+        ? 'Both hair conditions need to be known and match.' : 'A matching photo or more consistent conditions may help.')
     }
     if (id === '32') {
-      const views = new Set(entries.filter(entry => entry.metric === id).map(entry => entry.view))
-      const repeated = [...views].some(view => latestLengthInterval(entries, events, view))
-      return {
-        metric, status: repeated ? 'available' : 'gap',
-        detail: repeated ? 'Repeat measurements are available. Check for cuts between dates.'
-          : 'Record length in centimeters for the same area on at least two dates.',
-      }
+      return lengthChanges(journal, sessions).length ? result('available', 'Measured on two dates.')
+        : result('gap', 'Record length in centimeters for the same area on at least two dates.')
     }
-    if (id === '33') {
-      const routines = events.filter(event => event.type === 'routine')
-      const spansEvent = pairs.some(({ before, after }) =>
-        routines.some(event => before < eventDate(event) && eventDate(event) < after))
-      return {
-        metric, status: spansEvent ? 'available' : 'gap',
-        detail: spansEvent ? 'Comparable evidence is available before and after a routine event.'
-          : routines.length ? 'Add comparable evidence from both sides of a routine event.'
-            : 'Add a routine event and compare matching photos from before and after it.',
-      }
+    if (METRIC_BY_ID[id].source === 'self') {
+      const count = sessions.filter(session => session.observations?.some(entry => entry.metric === id)).length
+      if (count) return result('available', 'Recorded on ' + count + (count === 1 ? ' selected check-in.' : ' selected check-ins.'))
+      return result('gap', 'Add how it feels or looks to you in Trends.')
     }
-    const { metrics, hint } = historyInputs[id]
-    const hasPairs = pairs.some(pair => metrics.includes(pair.metric) &&
-      (id !== '31' || !contextBetween(events, pair.before, pair.after, ['color']).length))
-    return { metric, status: hasPairs ? 'available' : 'gap', detail: hint }
+    return result('gap', plan?.views?.some(view => reviewScale(topic, view)) ? 'Choose this topic and check its photo slots.'
+      : 'Use ' + topicViews(topic).map(view => VIEWS[view]).join(', ') + ' photos.')
+  })
+}
+
+export const topicViews = topic => [...new Set(topic.review.flatMap(id => METRIC_BY_ID[id].views))]
+
+// The person's own measurements on the first and last chosen date of each area.
+// They come from the journal and are never part of a request.
+export function lengthChanges(journal, chosen) {
+  const { entries, events } = insightsData(journal)
+  const ids = new Set(chosen.map(({ id }) => id))
+  const areas = Map.groupBy(entries.filter(entry => entry.metric === '32' && ids.has(entry.session.id)), entry => entry.view)
+  return [...areas].flatMap(([view, rows]) => {
+    const first = rows[0], last = rows.at(-1)
+    const only = ({ session }) => rows.filter(row => row.session.date === session.date).length === 1
+    if (first.session.date === last.session.date || !only(first) || !only(last)) return []
+    const difference = Number((last.value - first.value).toPrecision(12))
+    const cuts = contextBetween(events, first.session.date, last.session.date, ['cut']).map(event => event.date)
+    return [{ view, first, last, difference, cuts }]
   })
 }

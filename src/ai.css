@@ -9,7 +9,6 @@
 .ai-page .ai-finding { padding: 18px; background: white; border: 0; border-radius: 16px; }
 .ai-page .ai-finding > h3 { line-height: 1.45; }
 .ai-page .ai-finding > h3 + p { color: var(--ink); font-weight: 560; }
-.ai-page .ai-groups { gap: 0; }
 .ai-heading { display: grid; gap: 6px; }
 .ai-panel { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 12px; }
 .ai-panel > button { justify-self: start; }
@@ -112,8 +111,6 @@
   .ai-actions { align-items: stretch; flex-direction: column; }
 }
 
-.ai-groups { display: grid; gap: 6px; }
-.ai-groups > details { border-bottom: 1px solid var(--line); padding-bottom: 6px; }
 .ai-coverage h3 { margin-top: 12px; }
 .ai-coverage li p { margin-bottom: 4px; }
 .ai-gaps li + li { margin-top: 12px; }
@@ -135,3 +132,5 @@
 .ai-summary { font-weight: 600; line-height: 1.5; }
 .ai-total { margin: 0; }
 .ai-frame .ai-enlarge { width: 100%; height: 100%; min-height: 0; padding: 0; border: 0; border-radius: inherit; background: transparent; cursor: zoom-in; }
+
+.ai-coverage .ai-list { margin-top: 12px; }

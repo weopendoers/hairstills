@@ -1,6 +1,7 @@
 import { METRICS, METRIC_BY_ID, measuredPercent, GRID_FEATURE, DISTANCE_FEATURE } from './metrics.mjs'
 import { insightsData, reading, startOfRange } from './insights-data.mjs'
 import { directionFor } from './ai-observations.mjs'
+import { topicName } from './topics.mjs'
 
 export const HISTORY_INPUTS = {
   '29': ['01', '02', '03', '04', '05', '06', '10'],
@@ -127,12 +128,12 @@ function betweenRatings({ unit, metric, before, after }, value) {
 
 // Name a comparison by what changed. A bare "More" would not say more of what.
 export function pairedLabel(entry, value) {
-  if (entry.unit) return METRIC_BY_ID[entry.metric].name + ' · ' + betweenRatings(entry, value)
+  if (entry.unit) return topicName(entry.metric) + ' · ' + betweenRatings(entry, value)
   return comparedFeature(entry) + ' · ' + reading(entry, true)
 }
 
 const comparedFeature = entry => !entry.unit && METRIC_BY_ID[entry.metric].source === 'photo'
-  ? capital(directionFor(entry.metric)) : METRIC_BY_ID[entry.metric].name
+  ? capital(directionFor(entry.metric)) : topicName(entry.metric)
 
 // Describe a series only by what sets it apart from the others in its menu.
 // A single series needs no more than its method.
@@ -210,7 +211,7 @@ export function chartSummary(series) {
   const last = points.at(-1)
   const count = date => points.filter(p => p.entry.session.date === date).length
   const summary = {
-    id, name: METRIC_BY_ID[id].name, view, kind, source, latest: '—', meaning: '', change: '—',
+    id, name: topicName(id), view, kind, source, latest: '—', meaning: '', change: '—',
     points: ['ordinal', 'length', 'percent'].includes(kind) && condition !== 'unknown' &&
       new Set(points.map(p => p.entry.session.date)).size === points.length ? points.map(p => p.value) : [],
   }
@@ -266,7 +267,7 @@ export function trendSummaries(journal) {
   return chartIds(journal, data).map(id => {
     const series = chartSeries(data, id)[0]
     return series ? chartSummary(series) : {
-      id, name: METRIC_BY_ID[id].name, source: '', view: METRIC_BY_ID[id].views[0] ?? '',
+      id, name: topicName(id), source: '', view: METRIC_BY_ID[id].views[0] ?? '',
       latest: '—', meaning: '', change: '—', points: [],
     }
   })

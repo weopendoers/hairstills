@@ -8,8 +8,9 @@ async function noOverflow(page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 }
 
-async function saveCheckIn(page, hue) {
+async function saveCheckIn(page, hue, angle) {
   await visit(page, 'Capture');
+  if (angle) await page.getByRole('button', { name: angle, exact: true }).first().click();
   await importPhotos(page, [await syntheticPhoto(page, { hue })]);
   await page.getByRole('button', { name: 'Save check-in' }).click();
   await expect(page).toHaveTitle('Hair Stills · Journal');
@@ -63,9 +64,9 @@ test('arrows move by the selected period, show new dates and stop at the ends', 
 test('more topics hold every other reading and open it for editing', async ({ page }) => {
   await openSample(page);
   await visit(page, 'Trends');
-  await page.getByText('More topics (28) · 8 with readings').click();
-  await page.getByRole('button', { name: 'Dandruff concern 2 readings' }).click();
-  const heading = page.getByRole('heading', { name: 'Dandruff concern' });
+  await page.getByText('More topics (6) · 3 with readings').click();
+  await page.getByRole('button', { name: 'Flakes 2 readings' }).click();
+  const heading = page.getByRole('heading', { name: 'Flakes', exact: true });
   await expect(heading).toBeInViewport();
   await page.getByRole('button', { name: /^Jul 8, 2026.*No concern/ }).click();
   await page.getByRole('button', { name: 'Edit reading' }).click();
@@ -123,39 +124,36 @@ test('a reading for a saved photo appears at once and no empty charts are drawn'
 
 test('a rating for a new photo shows at once and a second Add cannot replace it by default', async ({ page }) => {
   await createJournal(page);
-  await saveCheckIn(page, 20);
+  await saveCheckIn(page, 20, 'Top');
   await visit(page, 'Trends');
-  await page.getByText(/^More topics/).click();
-  await page.getByRole('button', { name: 'Volume', exact: true }).click();
-  await page.locator('.hm-insights-detail').getByRole('button', { name: 'Add a reading' }).click();
-  await page.getByLabel('Description').selectOption({ label: '4 · Full silhouette' });
+  await page.getByRole('button', { name: 'Add a reading · Thinning' }).click();
+  await page.getByLabel('Description').selectOption({ label: '4 · Much scalp visible' });
   await page.getByRole('button', { name: 'Save reading' }).click();
-  const volume = card(page, 'Volume');
-  await expect(volume.getByText('Full silhouette', { exact: true })).toBeInViewport();
-  await volume.getByRole('button', { name: 'Add hair condition' }).click();
+  const thinning = card(page, 'Thinning');
+  await expect(thinning.getByText('Much scalp visible', { exact: true })).toBeInViewport();
+  await thinning.getByRole('button', { name: 'Add hair condition' }).click();
   await page.getByRole('dialog').getByRole('combobox').selectOption('Dry');
   await page.getByRole('button', { name: 'Save hair condition' }).click();
-  await expect(volume.getByText('Full silhouette', { exact: true })).toBeVisible();
-  await expect(volume.getByRole('button', { name: 'Add hair condition' })).toHaveCount(0);
-  await volume.getByRole('button', { name: 'Add a reading · Volume' }).click();
-  await expect(page.getByText('Your latest front photo already has this rating.', { exact: false })).toBeVisible();
+  await expect(thinning.getByText('Much scalp visible', { exact: true })).toBeVisible();
+  await expect(thinning.getByRole('button', { name: 'Add hair condition' })).toHaveCount(0);
+  await thinning.getByRole('button', { name: 'Add a reading · Thinning' }).click();
+  await expect(page.getByText('Your latest top photo already has this rating.', { exact: false })).toBeVisible();
   await expect(page.getByRole('combobox', { name: /^Check-in/ })).toHaveValue('');
   await expect(page.getByLabel('Description')).toBeDisabled();
 });
 
 test('ratings with different hair conditions all stay on the chart until they can be compared', async ({ page }) => {
   await createJournal(page);
-  await saveCheckIn(page, 20);
+  await saveCheckIn(page, 20, 'Top');
   await visit(page, 'Trends');
-  await page.getByText(/^More topics/).click();
-  await page.getByRole('button', { name: 'Volume', exact: true }).click();
-  await page.locator('.hm-insights-detail').getByRole('button', { name: 'Add a reading' }).click();
-  await page.getByLabel('Description').selectOption({ label: '4 · Full silhouette' });
+  await page.getByRole('button', { name: 'Add a reading · Thinning' }).click();
+  await page.getByLabel('Description').selectOption({ label: '4 · Much scalp visible' });
   await page.getByRole('button', { name: 'Save reading' }).click();
   await expect(page.getByRole('button', { name: 'Add hair condition' })).toBeVisible();
 
   // An older photo of dry hair joins the journal.
   await visit(page, 'Capture');
+  await page.getByRole('button', { name: 'Top', exact: true }).first().click();
   await importPhotos(page, [await syntheticPhoto(page, { hue: 80 })]);
   await page.locator('.capture-details > summary').click();
   await page.getByLabel('Date', { exact: true }).fill(await page.evaluate(() => new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10)));
@@ -163,22 +161,22 @@ test('ratings with different hair conditions all stay on the chart until they ca
   await page.getByRole('button', { name: 'Save check-in' }).click();
   await expect(page).toHaveTitle('Hair Stills · Journal');
   await visit(page, 'Trends');
-  const volume = card(page, 'Volume');
-  await volume.getByRole('button', { name: 'Add a reading · Volume' }).click();
+  const thinning = card(page, 'Thinning');
+  await thinning.getByRole('button', { name: 'Add a reading · Thinning' }).click();
   await page.getByRole('combobox', { name: /^Check-in/ }).selectOption({ index: 2 });
   await page.getByLabel('Description').selectOption({ index: 3 });
   await page.getByRole('button', { name: 'Save reading' }).click();
   // The latest rating leads. The older one stays beside it, marked as separate.
-  await expect(volume.locator('.tr-headline strong')).toHaveText('Full silhouette');
-  await expect(volume.getByRole('button', { name: /Dry hair, not compared/ })).toBeVisible();
-  await volume.getByRole('button', { name: 'Add hair condition' }).click();
+  await expect(thinning.locator('.tr-headline strong')).toHaveText('Much scalp visible');
+  await expect(thinning.getByRole('button', { name: /Dry hair, not compared/ })).toBeVisible();
+  await thinning.getByRole('button', { name: 'Add hair condition' }).click();
   await page.getByRole('dialog').getByRole('combobox').selectOption('Dry');
   await page.getByRole('button', { name: 'Save hair condition' }).click();
-  await expect(volume.getByText(/^Was “/)).toBeVisible();
-  await expect(volume.getByText(/^Lighter bars/)).toHaveCount(0);
+  await expect(thinning.getByText(/^Was “/)).toBeVisible();
+  await expect(thinning.getByText(/^Lighter bars/)).toHaveCount(0);
 });
 
-test('Part width can be rated on a Top photo, and reopens after a lock', async ({ page }) => {
+test('Part line can be rated on a Top photo, and reopens after a lock', async ({ page }) => {
   await createJournal(page);
   await visit(page, 'Capture');
   await page.locator('.capture-angle, .capture-angles button, [data-view="top"]').filter({ hasText: 'Top' }).first().click();
@@ -188,7 +186,7 @@ test('Part width can be rated on a Top photo, and reopens after a lock', async (
   await visit(page, 'Trends');
   await page.getByRole('button', { name: /Add a reading/ }).first().click();
   const form = page.getByRole('dialog');
-  await form.getByLabel('Topic').selectOption({ label: 'Part width' });
+  await form.getByLabel('Topic').selectOption({ label: 'Part line' });
   await form.getByLabel('Description').selectOption({ index: 2 });
   await expect(form.getByText(/ruler|same scale/)).toHaveCount(0);
   await form.getByRole('button', { name: 'Save reading' }).click();
@@ -310,7 +308,7 @@ test('an older reading added later never leads as the current result', async ({ 
     await visit(page, 'Trends');
     await page.getByRole('button', { name: 'Add a reading', exact: true }).click();
     const form = page.getByRole('dialog');
-    await form.getByLabel('Topic').selectOption({ label: 'Part width' });
+    await form.getByLabel('Topic').selectOption({ label: 'Part line' });
     const checkIn = form.getByLabel('Check-in');
     if (date) await checkIn.selectOption(await checkIn.locator('option', { hasText: 'Jan 10' }).getAttribute('value'));
     const description = form.getByLabel('Description');
@@ -318,8 +316,8 @@ test('an older reading added later never leads as the current result', async ({ 
     await page.getByRole('button', { name: 'Save reading' }).click();
     await expect(form).toBeHidden();
   }
-  await expect(card(page, 'Part width').getByRole('button', { name: /Jan 10, 2026/ }).first()).toBeVisible();
-  await expect(card(page, 'Part width').locator('.tr-headline strong')).toHaveText('Distinct scalp band');
+  await expect(card(page, 'Part line').getByRole('button', { name: /Jan 10, 2026/ }).first()).toBeVisible();
+  await expect(card(page, 'Part line').locator('.tr-headline strong')).toHaveText('Distinct scalp band');
 });
 
 test('a date with a length for another area says so, and event lines stay off the labels', async ({ page }, info) => {
@@ -376,4 +374,35 @@ test('a date with a length for another area says so, and event lines stay off th
   expect(layers).toEqual([0, 0, 0, 0]);
   await noOverflow(page);
   await length.screenshot({ path: info.outputPath('areas.png') });
+});
+
+test('an older journal keeps every reading in reach under its own name', async ({ page }) => {
+  await page.goto('./');
+  const files = await Promise.all([40, 140].map(async hue => (await syntheticPhoto(page, { hue })).buffer.toString('base64')));
+  await page.evaluate(async ({ files, password }) => {
+    const [{ create }, { emptyJournal, uid }] = await Promise.all([import('/vault.mjs'), import('/shared.mjs')]);
+    const journal = emptyJournal();
+    journal.prefs.favorites = ['32', '02', '25'];
+    journal.sessions = ['2026-01-08', '2026-07-08'].map((date, i) => {
+      const photo = () => ({ id: uid(), blob: new Blob([Uint8Array.from(atob(files[i]), char => char.charCodeAt(0))], { type: 'image/jpeg' }) });
+      return { id: uid(), created: i + 1, date, notes: '', condition: 'dry', photos: { top: photo(), front: photo() },
+        observations: [['32', '', 30 + i * 2.5], ['02', 'top', 1 + i], ['01', 'top', 2 + i], ['06', 'front', 2], ['25', '', i]]
+          .map(([metric, view, value]) => ({ metric, view, value })) };
+    });
+    (await create(password, journal)).close();
+  }, { files, password });
+  await page.reload();
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await visit(page, 'Trends');
+  // A cut topic that someone follows keeps its card.
+  await expect(card(page, 'Scalp oiliness')).toBeVisible();
+  await page.getByText('Earlier topics (1)').click();
+  await page.getByRole('button', { name: 'Volume 2 readings' }).click();
+  await expect(page.locator('.hm-insights-detail .hm-insights-point')).toHaveCount(2);
+  await expect(page.locator('.hm-insights-detail').getByRole('button', { name: 'Add a reading' })).toHaveCount(0);
+  await card(page, 'Thinning').getByRole('button', { name: 'View readings' }).click();
+  await page.locator('.hm-insights-detail').getByRole('button', { name: 'Apparent density · 2 readings' }).click();
+  await expect(page.locator('.hm-insights-detail').getByRole('heading', { name: 'Apparent density' })).toBeVisible();
+  await noOverflow(page);
 });

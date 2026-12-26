@@ -1,6 +1,7 @@
 export const APP_VERSION = '0.18.0'
 
 export const RELEASE_NOTES = [
+  'Trends, Capture and AI review now show ten topics in everyday words instead of 33. Everything you recorded is kept, under its own name and scale. An AI review also repeats the length change you measured yourself.',
   'Compare shows the photos first, with the older one on the left. Line them up by dragging the photo itself, and write down what you see. It is saved in the note of the newer check-in.',
   'AI review is shorter to set up. It tells you before you pay when two dates show the same photo or cannot be compared, and offers a better choice.',
   'A paid AI report you have not saved yet comes back after a lock or a refresh, until you save or discard it.',

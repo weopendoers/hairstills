@@ -2,6 +2,10 @@
 
 The owner requested a standalone application with familiar Menumoir workflows. The baseline is 9dc6f32. Keep app versions in the 0.x series until the owner declares the formal launch. Existing data identifiers, including internal format revisions, are compatibility contracts.
 
+## Ten topics in everyday words · 2026-12-26
+
+Trends, Capture and AI review offer [ten topics](observations.md#ten-topics) instead of 33. The list was approved by the coordinating lead, and the owner has not confirmed it yet. It lives in [one table](../src/topics.mjs). No data format changed: all 33 scales still open, show, sync and export, and exports keep the original names. An AI report repeats the length change the person measured. Nothing new is sent. A Front photo alone supports no manual rating.
+
 ## Compare starts with the photos · 2026-12-26
 
 Compare puts the photos under the title, the older one always on the left, and the tools below them. Align takes [a finger, two fingers or the mouse](../src/compare-adjust.mjs) on the photo itself, and the split view has one divider, its handle. A [conclusion](comparison.md#write-down-what-you-see) about two dates is a line in the note of the newer check-in, so no data format changed and nothing new is stored or sent. Alignment is still forgotten on a refresh. Pinch and drag were checked with simulated touch, not on a real phone.

@@ -5,6 +5,7 @@ import { EFFORTS, MODELS, OPENAI_ENDPOINT, hasKeys, invalidReply, structuredOutp
 import { MAX_JPEG_CHARS, PHOTO_URL, photoCaption, photoReview, sessionTitles } from './ai-photos.mjs'
 import { button, checkbox, element, panel, selectField } from './ai-ui.mjs'
 import { reviewWarnings } from './ai-better.mjs'
+import { dateText } from './trends.mjs'
 import { listText, samePhotos, samePhotoTexts } from './same-photo.mjs'
 import { dropReport, keepReport, loadReports } from './ai-kept.mjs'
 import { isCurrent, reviewControls, sessionFor, trackRequest } from './ai-settings.mjs'
@@ -15,8 +16,9 @@ import { clarificationQuestions, comparisonBlocker, followUpPlan, requestAnswers
 import { PHOTO_TOKENS, costLimit, textTokens } from './chat-request.mjs'
 import { showGallery } from './journal-gallery.mjs'
 import { METRIC_BY_ID } from './metrics.mjs'
-import { ABSTAIN, ISSUES, groupFindings, summarize } from './ai-findings.mjs'
-import { CHANGE_CODES, PHOTO_METRICS, metricApplies, metricCoverage, outcomeCodes, requestObservation } from './ai-observations.mjs'
+import { REVIEW_METRICS, TOPICS, reviewApplies, reviewScale, reviewScales, topicName } from './topics.mjs'
+import { ABSTAIN, ISSUES, OWN_LENGTH, groupFindings, lengthLines, ownLength, summarize } from './ai-findings.mjs'
+import { CHANGE_CODES, lengthChanges, outcomeCodes, requestObservation, topicCoverage, topicViews } from './ai-observations.mjs'
 
 const MAX_PHOTOS = 12
 const MAX_CHECKS = 64
@@ -39,9 +41,9 @@ export function planAnalysis(journal, { sessionIds, views, metrics, baselineId }
   const dates = sessions.map(session => ({
     id: session.id, date: session.date, condition: session.condition, title: titles.get(session.id),
   }))
-  if (!allowEmpty && (!views.length || !metrics.length)) throw Error('Choose at least one angle and one observation.')
+  if (!allowEmpty && (!views.length || !metrics.length)) throw Error('Choose at least one angle and one topic.')
   const viewNames = reviewNames(journal)
-  const chosenMetrics = PHOTO_METRICS.filter(metric => metrics.includes(metric.id))
+  const chosenMetrics = REVIEW_METRICS.filter(metric => metrics.includes(metric.id))
   const photos = []
   const checks = []
   const missing = []
@@ -50,9 +52,9 @@ export function planAnalysis(journal, { sessionIds, views, metrics, baselineId }
   const gaps = []
   for (const view of new Set(views)) {
     if (!Object.hasOwn(viewNames, view)) throw Error('An angle changed. Review your selection.')
-    const topics = chosenMetrics.filter(metric => metricApplies(metric, view))
+    const topics = chosenMetrics.filter(metric => reviewApplies(metric, view))
     if (!topics.length) {
-      skipped.push(viewNames[view] + ' has no matching selected observations.')
+      skipped.push(viewNames[view] + ' has none of the chosen topics.')
       continue
     }
 
@@ -104,11 +106,11 @@ export function planAnalysis(journal, { sessionIds, views, metrics, baselineId }
   if (!allowEmpty && !checks.length) {
     const missingBaseline = gaps.some(gap => gap.isBaseline)
     throw Error(missingBaseline ? 'The chosen baseline is missing a selected angle. Add the photo or choose a different baseline.'
-      : mode === 'comparison' ? 'Choose an angle with photos in at least two selected check-ins and a matching observation.'
-        : 'Choose an angle with a photo and a matching observation.')
+      : mode === 'comparison' ? 'Choose an angle with photos in at least two selected check-ins and a matching topic.'
+        : 'Choose an angle with a photo and a matching topic.')
   }
   if (!allowEmpty && (photos.length > MAX_PHOTOS || checks.length > MAX_CHECKS))
-    throw Error('Choose fewer check-ins, angles or observations. A request can include up to 12 photos and 64 findings.')
+    throw Error('Choose fewer check-ins, angles or topics. A request can include up to 12 photos and 64 findings.')
   return { mode, baselineId, dates, photos, checks, missing, skipped, slots, gaps, views: [...new Set(views)] }
 }
 
@@ -282,13 +284,25 @@ function evidenceDates(plan, finding) {
   return finding.evidence.map(ref => plan.photos.find(photo => photo.ref === ref).title).join(' → ')
 }
 
-export function makeReport(plan, findings, model, effort, usage) {
+// The person's own measurements, so nobody reads them as the AI's work.
+function lengthTexts(journal, plan) {
+  if (plan.mode !== 'comparison') return []
+  const names = reviewNames(journal)
+  const cm = value => value.toLocaleString('en', { maximumSignificantDigits: 6 }) + ' cm'
+  return lengthChanges(journal, plan.dates).map(({ view, first, last, difference, cuts }) =>
+    OWN_LENGTH + (view ? names[view] + ' · ' : '') + cm(first.value) + ' on ' + dateText(first.session.date) + ' → ' +
+    cm(last.value) + ' on ' + dateText(last.session.date) + ' (' + (difference ? (difference > 0 ? '+' : '−') + cm(Math.abs(difference)) : 'no change') + ')' +
+    (cuts.length ? '. Haircut in between on ' + listText(cuts.map(dateText)) : '') + '.')
+}
+
+export function makeReport(plan, findings, model, effort, usage, lengths = []) {
   const photos = new Map(plan.photos.map(photo => [photo.ref, photo]))
   const lines = [
     (plan.mode === 'baseline' ? 'AI appearance baseline' : 'AI appearance comparison') +
       ' · OpenAI ' + MODELS[model][0] + ' · ' + effort + ' reasoning',
     'In short · ' + summarize(plan, findings),
     'Use the photos to judge each AI estimate.',
+    ...lengths,
   ]
   for (const { question, photo, answer } of requestAnswers(plan)) {
     const subject = { condition: 'Hair condition', lighting: 'Lighting', framing: 'Framing',
@@ -391,8 +405,8 @@ export function mountAI(root, ctx) {
     .flatMap(session => Object.keys(session.photos)))]
   const selectedViews = new Set(options.views ?? defaultViews)
   const initialViews = [...selectedViews]
-  const applicable = PHOTO_METRICS.filter(metric => initialViews.some(view => metricApplies(metric, view))).map(metric => metric.id)
-  const favorites = (opening.prefs.favorites ?? []).filter(id => applicable.includes(id))
+  const applicable = REVIEW_METRICS.filter(metric => initialViews.some(view => reviewApplies(metric, view))).map(metric => metric.id)
+  const favorites = reviewScales(opening.prefs.favorites ?? []).filter(id => applicable.includes(id))
   let defaults = applicable
   try {
     planAnalysis(opening, {
@@ -402,7 +416,9 @@ export function mountAI(root, ctx) {
     defaults = applicable.filter(id => DEFAULT_METRICS.includes(id))
     if (!defaults.length) defaults = applicable.slice(0, 1)
   }
-  const selectedMetrics = new Set(options.metrics ?? (favorites.length ? favorites : defaults))
+  // A request from another page can name an older scale. Its topic takes over.
+  const requested = reviewScales(options.metrics ?? [])
+  const selectedMetrics = new Set(requested.length ? requested : favorites.length ? favorites : defaults)
   let baselineId = options.baselineId
   // An unchanged selection keeps its object, and with it the check of its photos.
   ctx.snapshot = () => {
@@ -451,22 +467,20 @@ export function mountAI(root, ctx) {
   }
 
   function coveragePanel(plan, findings) {
-    const rows = metricCoverage(ctx.get(), plan, findings)
+    const rows = topicCoverage(ctx.get(), plan, findings)
     const covered = rows.filter(row => row.status === 'available').length
     const details = element('details', '', 'panel ai-details ai-coverage')
     details.append(element('summary', (findings ? 'What this report could assess · ' : 'What these photos can show · ') + covered + ' of ' + rows.length + ' topics'),
-      element('p', 'Check which observations have evidence in your selection. You can record personal observations and measurements in Trends.', 'hint'),
+      element('p', 'Check which topics your selection covers. You can add your own entries and measurements in Trends.', 'hint'),
       button('Open Trends for missing inputs', () => ctx.go('insights')))
-    for (const group of new Set(rows.map(({ metric }) => metric.group))) {
-      const list = element('ul', '', 'ai-list')
-      for (const { metric, status, detail } of rows.filter(row => row.metric.group === group)) {
-        const row = element('li')
-        row.append(element('strong', metric.name),
-          element('p', (status === 'gap' ? 'Gap · ' : '') + detail, 'hint'))
-        list.append(row)
-      }
-      details.append(element('h3', group), list)
+    const list = element('ul', '', 'ai-list')
+    for (const { name, status, detail } of rows) {
+      const row = element('li')
+      row.append(element('strong', name),
+        element('p', (status === 'gap' ? 'Gap · ' : '') + detail, 'hint'))
+      list.append(row)
     }
+    details.append(list)
     return details
   }
 
@@ -653,9 +667,9 @@ export function mountAI(root, ctx) {
     const dateChoices = element('div', '', 'ai-choices ai-sessions')
     const anglesFold = fold('Angles', !prepared)
     const angleChoices = element('div', '', 'ai-choices ai-angles')
-    const metricFold = fold('Observations', false)
+    const metricFold = fold('Topics', false)
     const warnings = element('div')
-    const metricChoices = element('div', '', 'ai-groups')
+    const metricChoices = element('div', '', 'ai-choices')
     const scope = element('p', '', 'hint')
     scope.setAttribute('role', 'status')
     const status = element('p', '', 'ai-status')
@@ -685,8 +699,8 @@ export function mountAI(root, ctx) {
     const viewNames = reviewNames(saved)
     const titles = sessionTitles(saved.sessions)
     const baselineSlot = element('div', '', 'ai-settings')
-    const metricInputs = new Map()
-    const groupRows = []
+    const topicInputs = new Map()
+    const reviewable = TOPICS.filter(({ review }) => review.length)
     const unavailable = element('details', '', 'ai-details')
     let coverageDetails, displayedPlan
     const selection = () => ({
@@ -729,23 +743,16 @@ export function mountAI(root, ctx) {
 
     // Topics these angles cannot show share one line instead of a disabled box each.
     function refreshTopics() {
-      const usable = metric => [...selectedViews].some(view => metricApplies(metric, view))
-      const other = []
-      let chosen = 0, all = 0
-      for (const { details, caption, metrics } of groupRows) {
-        const matching = metrics.filter(usable)
-        const count = matching.filter(({ id }) => selectedMetrics.has(id)).length
-        for (const metric of metrics) metricInputs.get(metric.id).label.hidden = !usable(metric)
-        details.hidden = !matching.length
-        caption.textContent = metrics[0].group + ' · ' + count + ' of ' + matching.length
-        other.push(...metrics.filter(metric => !usable(metric)))
-        chosen += count
-        all += matching.length
-      }
+      const usable = topic => [...selectedViews].some(view => reviewScale(topic, view))
+      const other = reviewable.filter(topic => !usable(topic))
+      const matching = reviewable.filter(usable)
+      for (const [topic, { label }] of topicInputs) label.hidden = !usable(topic)
+      const chosen = matching.filter(({ review }) => review.some(id => selectedMetrics.has(id))).length
+      const all = matching.length
       metricFold.chosen.textContent = all ? chosen + ' of ' + all : 'Choose an angle first'
       unavailable.hidden = !other.length
       const list = element('ul', '', 'ai-list')
-      for (const metric of other) list.append(element('li', metric.name + ' · ' + metric.views.map(view => VIEWS[view]).join(', ')))
+      for (const topic of other) list.append(element('li', topic.name + ' · ' + topicViews(topic).map(view => VIEWS[view]).join(', ')))
       unavailable.replaceChildren(element('summary', other.length + (other.length === 1 ? ' topic needs' : ' topics need') + ' another angle'), list)
     }
 
@@ -810,42 +817,21 @@ export function mountAI(root, ctx) {
           refreshAngles()
         }).label)
     }
-    for (const group of new Set(PHOTO_METRICS.map(metric => metric.group))) {
-      const details = element('details', '', 'ai-details')
-      const caption = element('summary')
-      const choices = element('div', '', 'ai-choices')
-      const metrics = PHOTO_METRICS.filter(metric => metric.group === group)
-      for (const { id, name } of metrics) {
-        const choice = checkbox(name, selectedMetrics.has(id), checked => {
+    for (const topic of reviewable) {
+      const choice = checkbox(topic.name, topic.review.some(id => selectedMetrics.has(id)), checked => {
+        for (const id of topic.review) {
           if (checked) selectedMetrics.add(id)
           else selectedMetrics.delete(id)
-          refreshSummary()
-        })
-        metricInputs.set(id, choice)
-        choices.append(choice.label)
-      }
-      details.append(caption, choices)
-      groupRows.push({ details, caption, metrics })
-      metricChoices.append(details)
+        }
+        refreshSummary()
+      })
+      topicInputs.set(topic, choice)
+      metricChoices.append(choice.label)
     }
 
     datesFold.node.append(dateChoices, baselineSlot)
     anglesFold.node.append(angleChoices)
-    metricFold.node.append(button('Select all matching observations', () => {
-      const matching = PHOTO_METRICS.filter(metric => [...selectedViews].some(view => metricApplies(metric, view)))
-      const metrics = [...new Set([...selectedMetrics, ...matching.map(metric => metric.id)])]
-      try {
-        planAnalysis(saved, { ...selection(), metrics })
-      } catch (error) {
-        status.textContent = error.message
-        return
-      }
-      for (const id of metrics) {
-        selectedMetrics.add(id)
-        metricInputs.get(id).input.checked = true
-      }
-      refreshSummary()
-    }), metricChoices, unavailable)
+    metricFold.node.append(metricChoices, unavailable)
     refreshAngles()
     const actions = element('div', '', 'row ai-actions')
     actions.append(next)
@@ -893,7 +879,7 @@ export function mountAI(root, ctx) {
     const scope = element('ul', '', 'ai-list')
     for (const view of new Set(plan.checks.map(check => check.view))) {
       const checks = plan.checks.filter(check => check.view === view)
-      const metrics = [...new Set(checks.map(check => METRIC_BY_ID[check.metric].name))]
+      const metrics = [...new Set(checks.map(check => topicName(check.metric)))]
       const pairs = [...new Set(checks.map(check => check.evidence.map(ref => ref.toUpperCase()).join(' → ')))]
       scope.append(element('li', checks[0].viewName + ' · ' + metrics.join(', ') + ' · ' + pairs.join(', ')))
     }
@@ -980,7 +966,7 @@ export function mountAI(root, ctx) {
       }
       // This answer cost money. Keep it until it is saved or discarded.
       if (!demo && !onlyLimits) {
-        result.report = makeReport(plan, findings, model, effort, usage)
+        result.report = makeReport(plan, findings, model, effort, usage, lengthTexts(ctx.get(), plan))
         void keepReport(ctx, session, result)
       }
       showResult(result)
@@ -1215,7 +1201,7 @@ export function mountAI(root, ctx) {
           : ''
     }
     refresh()
-    return { form, refresh, name: check.viewName + ' · ' + METRIC_BY_ID[check.metric].name +
+    return { form, refresh, name: check.viewName + ' · ' + topicName(check.metric) +
       (plan.mode === 'comparison' ? ' · ' + evidenceDates(plan, finding) : '') }
   }
 
@@ -1301,6 +1287,9 @@ export function mountAI(root, ctx) {
     evidence.append(grid)
     const results = panel(local ? 'What could not be compared' : 'Findings')
     if (!local) results.append(element('p', summarize(plan, findings), 'ai-summary'))
+    // A finished report keeps the measurements it was made with.
+    const lengths = result.report ? lengthLines(result.report.text) : lengthTexts(ctx.get(), plan)
+    if (lengths.length) results.append(ownLength(lengths))
     const navigation = []
     const entries = []
     for (const { sentence, topics, details, rows } of groupFindings(plan.checks, findings)) {
@@ -1334,7 +1323,7 @@ export function mountAI(root, ctx) {
     const back = button('Edit selection', () => selectAnalysis())
     if (!demo && !local) {
       results.append(element('p', usage || 'OpenAI usage was unavailable. Check your API project for billing.', 'hint ai-usage'))
-      const report = result.report ??= makeReport(plan, findings, result.model, result.effort, usage)
+      const report = result.report ??= makeReport(plan, findings, result.model, result.effort, usage, lengths)
       const go = button('Open Trends', () => ctx.go('insights'))
       go.hidden = !result.saved
       const save = button('Save report', async () => {
