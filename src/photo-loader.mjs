@@ -301,6 +301,13 @@ export async function photoBytes(photo, signal) {
   if (!current) throw new PhotoWaiting('connect')
   return current.bytes(photo, signal)
 }
+// The words for one photo on screen. Empty as soon as its picture is here.
+export function watchWait(photo, signal, say) {
+  if (!isAbsent(photo)) return
+  const refresh = () => say(current?.picture(photo) ? '' : waitText(waitReason(photo), 1))
+  current?.subscribe(refresh, signal)
+  refresh()
+}
 export const waitReason = photo => isAbsent(photo) ? current ? current.reason(photo) : 'connect' : null
 // null stands for every photo of the journal. Returns how many are not here.
 export const ensurePhotos = async (photos, signal, progress) => current ? current.ensure(photos, signal, progress) : (photos ?? []).filter(isAbsent).length

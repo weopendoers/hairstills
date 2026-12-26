@@ -360,6 +360,10 @@ On baseline `28764aa`, replaced automatic creation of the outer **OpenDoers** fo
 
 The five focused Node suites passed 127 tests with simulated Drive data. Checks included cancellation, reconnect, a fresh local setup, concurrent exports and competing folder IDs. Review exposed a folder substitution risk. New HairStills folders and journal setup now retain the original parent ID. A competing app folder or changed destination blocks the upload. Independent review confirmed both substitution checks after the fix. All 514 tests passed and 85 build files matched their checksums. A local simulation covered folder selection, cancellation and retry in the in-app browser at desktop and mobile sizes. The [live Google handoff checks](release.md) remain open, including installed phone apps.
 
+## Photos on demand
+
+Built on 0.18.0 (`eebc6e3`). With readable photos, a device that opens a journal downloads the photos of the latest 5 check-ins. The others keep a local stand-in with its own identifier, which only this device knows. The journal format is unchanged. An uploaded version lists the real photo file, so versions from 0.15.1 on open it. `src/photo-loader.mjs` downloads a photo when a page needs it and stores it without creating an edit. An optional field `left` in the encrypted photo list carries the answer **Leave deleted** to other devices, and `wanted` asks them to bring back photos of a lost folder. Older versions ignore both.
+
 ## Remaining product decisions
 
 Prioritize long-term storage management and event summaries. Evaluate photo grouping, household profiles and consent for any scheduled AI separately. Keep manual capture, comparison, recovery and local summaries useful with no provider.
