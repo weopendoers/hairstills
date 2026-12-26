@@ -451,3 +451,17 @@ test('the examples keep one shape for every angle, on the page and in the camera
   await expect(page.locator('.camera-examples').getByText('Example', { exact: true })).toHaveCount(2);
   await page.screenshot({ path: info.outputPath('camera.png') });
 });
+
+test('Move to… shows its whole name', async ({ page }) => {
+  await openSample(page);
+  await visit(page, 'Capture');
+  await page.getByRole('button', { name: 'Add sample photo' }).click();
+  const move = page.locator('.capture-move');
+  await expect(move).toBeVisible();
+  const room = await move.evaluate(select => {
+    const style = getComputedStyle(select), pen = document.createElement('canvas').getContext('2d');
+    pen.font = style.font;
+    return select.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - pen.measureText('Move to…').width;
+  });
+  expect(room).toBeGreaterThanOrEqual(0);
+});

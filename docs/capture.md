@@ -1,6 +1,6 @@
 # Take or import photos
 
-Open **Capture** to start a check-in or resume the current draft, which opens on an angle that has a photo. The selected angle is highlighted. Tap an angle to switch directly. The four standard angles show paired long and short hair pictures, each labeled **Example**. Those fictional guides are separate from your photos. One photo is enough. **Date** sits above the photo and covers every photo in the check-in. It starts at today, so change it for older photos. Open **Add length or notes** to record hair condition, hair length in centimeters, notes and events. **Discard draft** sits beside that row once there is something to discard. For a saved check-in, **Discard changes** appears after the first change. A future date or a length over 200 cm shows a reminder and can still be saved. A check-in needs a photo. Until you add one, the page says so beside **Save check-in** and keeps your details in the draft.
+Open **Capture** to start a check-in or resume the current draft, which opens on an angle that has a photo. A new check-in opens on an angle that your last check-in has. The selected angle is highlighted. Tap an angle to switch directly. Front, Top, Crown and Back show a photo of a woman and one of a man, each labeled **Example**, on the page and under **Guide** in the camera. The other built-in angles show a drawing until their photos are added. A custom angle has no example. These fictional pictures are separate from your photos. One photo is enough. **Date** sits above the photo and covers every photo in the check-in. It starts at today, so change it for older photos. Open **Add length or notes** to record hair condition, hair length in centimeters, notes and events. **Discard draft** sits beside that row once there is something to discard. For a saved check-in, **Discard changes** appears after the first change. A future date or a length over 200 cm shows a reminder and can still be saved. A check-in needs a photo. Until you add one, the page says so beside **Save check-in** and keeps your details in the draft.
 
 ## One check-in per day by default
 
@@ -19,6 +19,10 @@ Open **Choose angles** next to the title and select the areas you want to follow
 **Add your own angle or change the order** creates and renames custom angles and moves the selected ones. An angle you clear and select again before leaving Capture returns to its place. Clearing a custom angle keeps its name and photos. Select it again at any time. **Photo quality** in the same panel applies to new photos.
 
 After **Save check-in**, Journal places the confirmation beside the saved date. A backdated entry opens on its own if a newer entry exists. Choose **Clear filters** to see all dates. The confirmation applies to this browser. Check sync separately before changing devices.
+
+## Add example photos for an angle
+
+Put two JPEGs in `src/angle-photos/`, named `<angle>-woman.jpg` and `<angle>-man.jpg`, where `<angle>` is the ID in [angle-photos.mjs](../src/angle-photos.mjs), such as `part-woman.jpg`. No code changes. The build shows the pair once both files are there, stops if only one is, and keeps the drawing otherwise. Use 960 × 720 pixels (4:3) and stay under 90 KB each, because every device stores them for offline use. A photo in 3:2 also works and is cropped at the sides. Remove location and camera data first.
 
 ## Camera
 

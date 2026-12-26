@@ -783,3 +783,24 @@ test('a phone leaves room to read an answer with two photos attached, and still 
     }
   }
 });
+
+test('two attached photos both keep their whole Remove button once a chat has started', async ({ page }, info) => {
+  await mockProvider(page);
+  await createJournal(page);
+  await savePhotos(page, ['Front', 'Back']);
+  await addKey(page);
+  await page.getByRole('button', { name: 'Photos', exact: true }).click();
+  const picker = page.getByRole('dialog', { name: 'Photos' });
+  for (const box of await picker.getByRole('checkbox').all()) await box.click();
+  await picker.getByRole('button', { name: 'Done' }).click();
+  await ask(page, 'Which photo is sharper?');
+  await expect(thread(page).getByText(/^Cost about/)).toBeVisible();
+  const strip = await page.locator('.chat-strip').boundingBox();
+  const removes = page.getByRole('button', { name: /^Remove P/ });
+  await expect(removes).toHaveCount(2);
+  for (const remove of await removes.all()) {
+    const box = await remove.boundingBox();
+    expect(box.x + box.width).toBeLessThanOrEqual(strip.x + strip.width + 1);
+  }
+  await page.screenshot({ path: info.outputPath('two-photos.png') });
+});

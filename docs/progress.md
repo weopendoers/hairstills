@@ -2,6 +2,20 @@
 
 The owner requested a standalone application with familiar Menumoir workflows. The baseline is 9dc6f32. Keep app versions in the 0.x series until the owner declares the formal launch. Existing data identifiers, including internal format revisions, are compatibility contracts.
 
+## Ratings in Journal, clearer charts and one rule for photos · 2026-12-26
+
+Changes after the seventh blind test. No stored format changed, and nothing new is stored.
+
+- **One rule for photos.** The angles of a scale in [metrics.mjs](../src/metrics.mjs) count for your own rating and for an AI review. Hairline takes Front and both temples, Thinning also takes Back, and Part line also takes Top. A Front photo alone can now be rated. In a request, Front is asked with scale 08 instead of 07 and Back with 02 instead of 03, so results count under the topic people see. Findings from 0.19.0 to 0.20.1 on 03 and 07 keep the names of those scales. The kinds of data that are sent did not change.
+- **AI review** says in one sentence what it looks at before anyone pays, and lists what it does not cover with the reason.
+- **Charts** open on the newest reading, count the dates out of sight and say why a date is empty.
+- **Capture** asks before it discards without moving the page, and opens on an angle the person uses. Hair length starts on the area measured most often.
+- **Labels.** The five answers for Frizz and Flakes got everyday words with the same meaning and order.
+- **Menu.** Capture has a filled frame around its icon and Compare an outlined one, on every screen. The mint field alone marks the open screen. Contrast is at least 7:1. The widths no longer change with the selection.
+- **Examples.** Each angle uses [one pair of photos](capture.md#add-example-photos-for-an-angle) in Capture, the camera and a new journal. Photos for seven angles are still missing, so those show their drawings.
+- **Not built.** A rating needs a photo from that day, because a saved check-in must have one. Shedding and itching have no scale, and a new scale or event type would change the format. They fit as an event with a note, and the form says so.
+- **Removed.** The four-in-one sheet of short hair, the sheet positions in CSS, the note for photos without a rating, the function that chose a second scale per angle, the warning about older app versions in the measurement form, an unused icon and unused exports.
+
 ## A change always says more or less of what · 2026-12-26
 
 After the ten topics, Trends showed “Thinning · Possibly less” for a finding of less visible coverage, the opposite of what it meant. The topic name had replaced the scale name, and “Possibly less” belonged to the scale. [One function](../src/metrics.mjs) now writes every change with what it counts, for Trends, charts, Overview, AI reports, their first line and saved reviews. A chart whose high levels contradict its topic keeps the name of its scale, so an AI-only chart of coverage is called Coverage. Stored values, saved report text, requests and exports are unchanged. A [test](../test/directions.test.mjs) checks all 33 scales in both directions against a table written by hand.
@@ -14,11 +28,11 @@ Still open, as in 0.20.0: a device does not record what it took over while a que
 
 ## Everyday words and shorter pages · 2026-12-26
 
-Screens use [one everyday word for each idea](observations.md#words-people-see), and a [test](../test/words.test.mjs) keeps the old words out. New AI results go by their topic and name the exact scale once opened. Stored fields, IDs, scales and saved reports are unchanged. The words sent to OpenAI are unchanged too. In Chat at 390 × 844 with two photos attached, the answer area went from 339 to 469 px. In a review, models and prices moved into **Model and prices**. The most a request can cost and what is sent stay in view. Capture says that length and notes work with any photo when none of the photos supports a rating.
+Screens use [one everyday word for each idea](observations.md#words-people-see), and a [test](../test/words.test.mjs) keeps the old words out. New AI results go by their topic and name the exact scale once opened. Stored fields, IDs, scales and saved reports are unchanged. The words sent to OpenAI are unchanged too. In Chat at 390 × 844 with two photos attached, the answer area went from 339 to 469 px. In a review, models and prices moved into **Model and prices**. The most a request can cost and what is sent stay in view.
 
 ## Ten topics in everyday words · 2026-12-26
 
-Trends, Capture and AI review offer [ten topics](observations.md#ten-topics) instead of 33. The list was approved by the coordinating lead, and the owner has not confirmed it yet. It lives in [one table](../src/topics.mjs). No data format changed: all 33 scales still open, show, sync and export, and exports keep the original names. An AI report repeats the length change the person measured. Nothing new is sent. A Front photo alone supports no manual rating.
+Trends, Capture and AI review offer [ten topics](observations.md#ten-topics) instead of 33. The list was approved by the coordinating lead, and the owner has not confirmed it yet. It lives in [one table](../src/topics.mjs). No data format changed: all 33 scales still open, show, sync and export, and exports keep the original names. An AI report repeats the length change the person measured. Nothing new is sent.
 
 ## Compare starts with the photos · 2026-12-26
 
@@ -134,7 +148,7 @@ The interface changes below are the only feature changes since 0.7.0. Removed th
 
 Local development based on `290b1eb`. Adapted the public Menumoir PWA’s grouped settings, phone detail navigation, desktop panes, centered chat illustration and bottom composer. Hair Stills retains its own local state, explicit request review, journal access and privacy controls. The six destinations share the new typography and navigation. A single import stays visible for review. Camera sequences and reviewed batches can continue automatically. Journal now opens photos directly, groups date actions under one menu and keeps search and layout separate from Settings. Retired duplicate storage and photo actions, settings search, the header chat shortcut, repeated unlocked footers and the generated line drawings in the sample journal. No journal format, recovery, account or AI payload changes.
 
-- Built-in image generation used fictional subjects and original artwork. Prompt themes for [long hair](../src/guide-long.jpg) and [short hair](../src/guide-short.jpg) were everyday adult hair in soft window light, matched front, overhead, crown and back views with a neutral background. The [history sheet](../src/sample-history.jpg) adds dry and damp views and close-ups of the center part for one fictional subject. Some earlier dates reuse dry examples. The [chat illustration](../src/chat-camera.png) combines a camera, instant prints, a comb and foliage. No personal photos are bundled. Only the three named JPEG sheets are eligible for the offline build.
+- Built-in image generation used fictional subjects and original artwork. Prompt themes for [long hair](../src/guide-long.jpg) and [short hair](../src/angle-photos/front-man.jpg) were everyday adult hair in soft window light, matched front, overhead, crown and back views with a neutral background. The [history sheet](../src/sample-history.jpg) adds dry and damp views and close-ups of the center part for one fictional subject. Some earlier dates reuse dry examples. The [chat illustration](../src/chat-camera.png) combines a camera, instant prints, a comb and foliage. No personal photos are bundled. Only the three named JPEG sheets are eligible for the offline build.
 - Independent checks covered the shell, capture, settings, chat and corrections. Review and walkthroughs caught a lost edit route after closing Settings, an outdated reminder shortcut, a sample load failure message and the confusing angle change on single import. Tests exercise draft retries, selection isolation, settings summaries, offline assets and release file types.
 - In-app browser checks used isolated fictional journals at widths from 320 to 1600 CSS pixels. Checked the settings transition around 780 pixels, navigation around 1120 pixels, sample camera, library import, saving, filtering, photo viewing, comparisons, trends, chat review and cancellation, offline sample reply, reminders, editing and locking. Rechecked the final single-photo preview, gallery, chat, settings and overview on a fresh origin.
 - Node 24.13.0 `npm run verify` passed all 728 tests, the offline build and checksum validation. Local work only. No physical camera, live Drive transfer, passkey enrollment or paid provider call was tested.

@@ -74,6 +74,6 @@
   },
   "review": {
     "version": "0.20.2",
-    "note": "The words for what an AI comparison counts moved to metrics.mjs. The instructions and scale descriptions sent to OpenAI are identical for every photo scale. Only the wording on screen and in the text of new reports changed. What leaves the journal and which fields are stored did not change."
+    "note": "An AI review now asks about a Front photo with the temple contour scale and about a Back photo with the scalp visibility scale, and the guidance text for the contour scale names front photos. The kinds of data that leave the journal, their recipient, the consent and the stored fields did not change. Example photos for angles are fictional files served with the app."
   }
 }
