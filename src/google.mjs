@@ -1,5 +1,6 @@
 import { accountSlot, recoverySlot, matchesJournalSlot } from './accounts.mjs'
 import * as vaultStore from './vault.mjs'
+import { historySettled } from './back.mjs'
 
 const origin = 'https://hairstills.weopendoers.org'
 const callback = origin + '/oauth-return'
@@ -46,6 +47,7 @@ export async function beginGoogle(client, signal, resume = null, win = window, s
     prompt: remember ? 'select_account consent' : 'select_account', access_type: remember ? 'offline' : 'online', state,
     code_challenge: challenge, code_challenge_method: 'S256',
   })
+  await historySettled()
   signal.throwIfAborted()
   try {
     win.sessionStorage.setItem(pending, JSON.stringify({client, state, verifier, resume, selection, remember, fromEntry, until:Date.now()+600000}))

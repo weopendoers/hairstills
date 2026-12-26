@@ -262,7 +262,11 @@ Each session keeps its state in `.work/briefs/STATUS-*.md`, next to the full bri
 5. Hair topics: 33 down to about ten in everyday words. Old readings stay readable.
 6. Plain words and shorter pages: Drive sync, Chat on phones, "Hair condition", "Baseline", names for smaller photos.
 
-Owner decision needed: fetching only the latest 5 check-ins works at once for readable photos. The encrypted journal is one file, so it would need encrypted photos stored one by one. Google behaviors marked as assumed in the report need one check with the real test account.
+**Owner decision of 2026-12-26, photos in Drive.** Photos are uploaded as ordinary image files on purpose, so people can view them without Hair Stills. Do not store encrypted photos in Drive and never store the same photo twice. The photo cache on the device must stay encrypted. The journal file in Drive stays encrypted and holds no photos. This makes fetching only the latest 5 check-ins possible. Journals that sync encrypted photos today ask once before they change over.
+
+**0.16.0 candidate.** Contains `drive-safety` stage 1 (`478aa39`) and `back-navigation` (`952e138`), merged and tested together: 988 unit and 243 browser tests. PR 13. A loss beside a 0.15.1 device ("Use this version" there dropped new check-ins here) is fixed in `478aa39` and merged. Stage 2 (readable photos) continues on that branch. After the release: check the owner's phone, then look at the real Google behavior the bench only assumes.
+
+**Urgent.** The owner deleted the app's files in their own Drive, and 0.15.1 cannot sync since ("A version needed for sync is missing in Drive"). Session `drive-safety` fixes this first (stage 1, its own release), then the photo decision (stage 2). Google behaviors marked as assumed in the report need one check with the real test account.
 
 **Next wave, Drive recovery and on-demand photos (owner request of 2026-12-25).** Nothing is built yet.
 

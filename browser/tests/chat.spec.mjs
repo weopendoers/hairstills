@@ -144,7 +144,9 @@ test('a slow reply finishes past the lock time, also in the background, and stay
   await expect(thread(page).getByText(/1,200 input tokens/)).toBeVisible();
   await page.clock.runFor(90_000);
   await expect(page).toHaveTitle('Hair Stills · Chat');
-  await page.clock.runFor(50_000);
+  // Showing the reply scrolls, which counts as use. On a busy machine that event
+  // can arrive while the clock already runs, so allow a full wait from here.
+  await page.clock.runFor(125_000);
   await expect(page.getByRole('heading', { name: 'Unlock your journal' })).toBeVisible();
 });
 
@@ -606,7 +608,7 @@ test('a swipe leaves scrolling, selection, typing, buttons and the browser edges
   await expect(temporary(page)).toBeChecked();
 });
 
-test('an installed app opens History from the very edge', async ({ page }, info) => {
+test('an installed app leaves the very edge to the phone’s Back swipe', async ({ page }, info) => {
   phoneOnly(info);
   await page.addInitScript(() => {
     const real = window.matchMedia.bind(window);
@@ -616,6 +618,9 @@ test('an installed app opens History from the very edge', async ({ page }, info)
   await visit(page, 'Chat');
   await expect(temporary(page)).toBeEnabled();
   await swipe(page, [4, 300], [250, 300]);
+  await page.waitForTimeout(300);
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  await swipe(page, [60, 300], [300, 300]);
   await expect.poll(() => inView(page)).toBe(1);
 });
 

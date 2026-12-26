@@ -105,16 +105,15 @@ test('review navigation returns to the filtered journal through Compare without 
   assert.deepEqual(reviewReturns({page:'compare'},'chat'),{})
 })
 
-test('closing Settings restores browsing selections without replaying AI or Chat context',async()=>{
-  const {settingsReturn}=await import('../src/journal-home.mjs')
+test('Back restores browsing selections without replaying AI or Chat context',async()=>{
+  const {pageReturn}=await import('../src/journal-home.mjs')
   const selection={sessionIds:['one','two'],views:['top']}
   const view={page:'compare',revision:3,snapshot:()=>selection}
-  const back=settingsReturn(view)
-  assert.deepEqual(back,{page:'compare',options:{...selection,revision:3}})
-  assert.equal(settingsReturn({page:'settings',back}),back)
-  assert.deepEqual(settingsReturn({page:'capture',options:{editId:'old',returnToAI:selection}}),
+  assert.deepEqual(pageReturn(view),{page:'compare',options:{...selection,revision:3}})
+  assert.deepEqual(pageReturn({page:'settings',snapshot:()=>({section:'ai'})}),{page:'settings',options:{section:'ai'}})
+  assert.deepEqual(pageReturn({page:'capture',options:{editId:'old',returnToAI:selection}}),
     {page:'capture',options:{editId:'old'}})
-  assert.deepEqual(settingsReturn({page:'chat',options:selection}),{page:'chat'})
-  assert.deepEqual(settingsReturn({page:'journal',snapshot:()=>({filters:{query:'Apr'}})}),
+  assert.deepEqual(pageReturn({page:'chat',options:selection}),{page:'chat'})
+  assert.deepEqual(pageReturn({page:'journal',snapshot:()=>({filters:{query:'Apr'}})}),
     {page:'journal',options:{filters:{query:'Apr'}}})
 })

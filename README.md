@@ -1,6 +1,6 @@
 # Hair Stills
 
-An OpenDoers photo journal for revisiting the same angles over time. **0.15.1 is a development version of this local-first PWA.** Keep this repository private. The static client is delivered to visitors, who each create their own journal.
+An OpenDoers photo journal for revisiting the same angles over time. **0.16.0 is a development version of this local-first PWA.** Keep this repository private. The static client is delivered to visitors, who each create their own journal.
 
 See the [development and verification tracker](docs/progress.md) for planned work, independent review and remaining checks.
 
@@ -55,7 +55,7 @@ Open [the local app](http://127.0.0.1:47639/). The server serves only the built 
 
 Set `HAIR_STILLS_PORT` to preview another checkout at the same time. Each port has its own journal storage.
 
-The optional browser suite has its own lockfile in `browser/`, so the app itself stays free of dependencies. It builds the app, serves it on port 47700 or `HAIR_STILLS_PORT` and runs each workflow with phone touch emulation at 390 × 844 and on desktop at 1280 × 800. It uses installed Google Chrome. To use Playwright's own Chromium instead, install it with `npx playwright install chromium` and set `HAIR_STILLS_BROWSER_CHANNEL` to an empty value.
+The optional browser suite has its own lockfile in `browser/`, so the app itself stays free of dependencies. It builds the app, serves it on port 27700 or `HAIR_STILLS_PORT` and runs each workflow with phone touch emulation at 390 × 844 and on desktop at 1280 × 800. It uses installed Google Chrome. To use Playwright's own Chromium instead, install it with `npx playwright install chromium` and set `HAIR_STILLS_BROWSER_CHANNEL` to an empty value.
 
 ```sh
 npm ci --prefix browser --ignore-scripts

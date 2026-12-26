@@ -476,7 +476,7 @@ function privacyDetails(root, ctx, signal) {
   root.append(policy)
 }
 
-function deleteDetails(root, ctx, signal, summaries) {
+function deleteDetails(root, ctx, signal, summaries, stepBack) {
   const management = group('stack'), drive = usesDrive(ctx)
   root.append(node('p', 'To remove one check-in, use the menu beside its date in Journal.'), management,
     node('p', 'Saved chats, the activity log and AI usage are kept separately. Delete them in Chat history, Activity log and Usage & cost.', 'hint'),
@@ -500,6 +500,7 @@ function deleteDetails(root, ctx, signal, summaries) {
     function review(scope, trigger) {
       const all = scope === 'entries'
       const cancel = button('Cancel', () => {
+        stepBack()
         confirmation.hidden = true
         options.hidden = false
         trigger.focus()
@@ -523,6 +524,7 @@ function deleteDetails(root, ctx, signal, summaries) {
             'Journal changed. Reopen Settings and review the current entries before trying again.' :
             'Could not delete. Check storage and reopen your journal.'
         }
+        stepBack()
         choices()
         result.tabIndex = -1
         result.focus()
@@ -540,6 +542,7 @@ function deleteDetails(root, ctx, signal, summaries) {
           cancel.click()
         }
       }
+      stepBack(() => cancel.click())
       confirmation.hidden = false
       options.hidden = true
       cancel.focus()
@@ -851,7 +854,15 @@ export function mountSettings(root, ctx) {
     index.hidden = heading.hidden = detail
     back.hidden = !detail
     panel.hidden = title.hidden = !selected
+    stepBack()
   }
+
+  // What Back does first here: an open question, then the section on a phone.
+  function stepBack(question) {
+    ctx.onBack?.(question ?? (phone.matches && selected ? () => show('') : null))
+  }
+
+  ctx.snapshot = () => ({ section: selected, returnSync: ctx.options?.returnSync })
 
   function show(id, focus = true) {
     if (signal.aborted) return
@@ -885,7 +896,7 @@ export function mountSettings(root, ctx) {
     } else if (id === 'device') {
       deviceDetails(content, ctx, detail)
     } else if (id === 'delete') {
-      deleteDetails(content, ctx, detail, summaries)
+      deleteDetails(content, ctx, detail, summaries, stepBack)
     } else if (id === 'privacy') {
       privacyDetails(content, ctx, detail)
     } else if (id === 'activity' || id === 'chats') {

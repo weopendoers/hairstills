@@ -14,7 +14,7 @@ import {changedText,UNFINISHED} from './password-settings.mjs'
 import {knownSlots,signedOut,signOut,MAX_LOCK_MINUTES,lockMinutes,lockChoice,setLockChoice,lockDelay,onLockChoice,chooseProfile,driveTarget,preferDriveTarget,previousProfile,rememberProfile} from './profiles.mjs'
 import {checkpoint} from './journal-sync-state.mjs'
 import * as vaultStore from './vault.mjs'
-import {customizeJournal,syncBadge,journalReminder,settingsReturn,reviewReturns,comparisonReturn} from './journal-home.mjs'
+import {customizeJournal,syncBadge,journalReminder,pageReturn,reviewReturns,comparisonReturn} from './journal-home.mjs'
 import {emptyJournal,writer,removeSession,checkInPair,esc,labels,newestFirst,today,idleLock} from './shared.mjs'
 import {create,exists,unlock,restore} from './vault.mjs'
 import {mountCapture} from './capture.mjs'
@@ -40,6 +40,7 @@ import {mountOverview,filterCheckIns} from './overview.mjs'
 import {mountInsights} from './insights.mjs'
 import {sample} from './sample.mjs'
 import {createCounts} from './counts.mjs'
+import {createBack,historySettled,restoreScroll,watchLayers} from './back.mjs'
 import {GOOGLE_CLIENT_ID} from './config.mjs'
 import {APP_VERSION,RELEASE_NOTES,createAppUpdates,updateBlock} from './update.mjs'
 
@@ -100,6 +101,22 @@ window.addEventListener('click',({target})=>{if(target?.type==='file')pickingUnt
 for(const type of ['change','cancel'])
   window.addEventListener(type,({target})=>{if(target?.type==='file'){idle.active();pickingUntil=0}},true)
 onLockChoice(()=>idle.start())
+// Back closes what is on top, then returns to the page before. See docs/integration.md.
+const layers=watchLayers(()=>steps.refresh())
+const steps=createBack({
+  leave,layers:layers.layers,
+  blocked:()=>loginBusy||!!updateState.applying,
+  // Only the unlocked journal keeps page choices. They never enter the browser's history.
+  remember:()=>({...pageReturn(activeView),top:window.scrollY}),
+  show:entry=>showPage(entry.page,entry.options,{entry}),
+  exit:()=>account?.demo?lock:null,
+  resting:shown=>{
+    const hint='Go back again to leave. Your journal will lock.'
+    if(shown)notify(hint)
+    else if(byId('toast').textContent===hint)notify('')
+  },
+},window)
+history.scrollRestoration='manual'
 const changes=typeof BroadcastChannel==='function'?new BroadcastChannel('hair-stills-change'):null
 let refreshBadge=()=>{}
 let priorGoogleSelection
@@ -132,7 +149,7 @@ const updates=createAppUpdates({
     entering:!!(byId('password')?.value||byId('repeat')?.value||byId('file')?.files?.length||byId('repair-file')?.files?.length),
   }),
   publish:state=>{updateState=state;renderUpdates()},
-  reload:()=>location.reload(),
+  reload:()=>void historySettled().then(()=>location.reload()),
 })
 function renderUpdates(){
   const {supported,offlineReady,ready,visible,checking,applying,status}=updateState
@@ -255,6 +272,7 @@ function header(page){
 }
 
 function clearView(){
+  layers.clear()
   refreshBadge=()=>{}
   beforeLeave=null
   if(dialog.open)dialog.close()
@@ -267,6 +285,7 @@ function clearView(){
 }
 function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,autoDevice=false,repairSource=connection,storageMode}={}){
   clearView()
+  steps.gate(['create','restore'].includes(mode)||connection?()=>byId('back')?.click():null)
   activeView={gate:mode}
   header()
   const viewSignal=controller.signal
@@ -471,6 +490,7 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
     gate(undefined,null,{storageMode})
   }
   function showRepair(visible){
+    layers.setPart(visible?()=>showRepair(false):null)
     byId('unlock-step').hidden=visible
     byId('repair').hidden=!visible
     byId('repair-status').textContent=''
@@ -576,6 +596,13 @@ function googleStart(returned,{copyTarget=null,browseOnly=false,returnSync=false
   main.append(outlet)
   const copyOnly=!!copyTarget
   let target=copyTarget??{}
+  const goBack=()=>{
+    if(signal.aborted)return
+    if(browseOnly||copyOnly)return gate('unlock',returned,{resumeSync:returnSync})
+    restoreSelection()
+    gate()
+  }
+  steps.gate(goBack)
   cleanup=mountGoogleStart(outlet,{
     signal,autoStart:true,returned,copyOnly,browseOnly,remember,resumeSlot,
     async browserJournal(connection){
@@ -630,12 +657,7 @@ function googleStart(returned,{copyTarget=null,browseOnly=false,returnSync=false
     },
     restoreVault:(file,password)=>restore(file,password,target),
     getCheckpoint:id=>checkpoint(target.slot?vaultDatabase(target)+':'+id:id),
-    onBack:()=>{
-      if(signal.aborted)return
-      if(browseOnly||copyOnly)return gate('unlock',returned,{resumeSync:returnSync})
-      restoreSelection()
-      gate()
-    },
+    onBack:goBack,
     onOpen:(vault,connection)=>{
       if(signal.aborted){vault.close();void refreshOpening();return}
       profile=target
@@ -648,7 +670,8 @@ function googleStart(returned,{copyTarget=null,browseOnly=false,returnSync=false
   main.focus({preventScroll:true})
 }
 
-function enter(vault,journal,connection,resumeSync=false,next=null,page='overview'){
+function enter(vault,journal,connection,resumeSync=false,next=null,page='overview',trail=[]){
+  steps.enter(trail)
   priorGoogleSelection=null
   // Every way into a journal passes here: unlock, create, restore, merge and sample.
   openAlignments(vault?.journalId)
@@ -856,14 +879,18 @@ async function refreshOpening(){
   }catch{if(!view.aborted)notify('Could not check browser storage. Reload before creating a journal.')}
 }
 window.addEventListener('pageshow',event=>{
+  steps.resume()
   // The browser brought back a page it had kept. It is locked and stays so.
   if(event.persisted)claimReload()
   void refreshOpening()
 })
 window.addEventListener('pagehide',()=>{
+  steps.pause()
   if(account){
-    const page=activeView?.page
-    account.reload?.arm(account.savingPassword||stale?0:idle.remaining(),Object.hasOwn(navNames,page)?page:'overview')
+    const page=Object.hasOwn(navNames,activeView?.page)?activeView.page:'overview'
+    const trail=steps.trail().filter(name=>Object.hasOwn(navNames,name))
+    while(trail.at(-1)===page)trail.pop()
+    account.reload?.arm(account.savingPassword||stale?0:idle.remaining(),page,trail)
     return lock()
   }
   restoreSelection()
@@ -884,19 +911,25 @@ async function leave(action){
   }
   if(!signal.aborted)action()
 }
-function go(page,options){
+// own marks a link inside a page, as opposed to the menu.
+function go(page,options,how){
   // A Settings shortcut to Sync must resume the same selection as Close.
-  if(page==='sync'&&activeView?.back?.page==='sync')options??=activeView.back.options
-  return leave(()=>showPage(page,options??{}))
+  if(page==='sync')options??=activeView?.options?.returnSync
+  return leave(()=>showPage(page,options,how))
 }
-function showPage(page,options){
+function showPage(page,options,{entry,...how}={}){
   if(!account)return
-  const back=page==='settings'?(options.returnSync?{page:'sync',options:options.returnSync}:settingsReturn(activeView)):undefined
   const returns=reviewReturns(activeView,page)
+  if(!entry){
+    if(activeView?.page)steps.remember()
+    const earlier=steps.visit(page,how)
+    if(!options&&earlier)({options}=entry=earlier)
+  }
+  options??={}
   clearView()
   const current=account,signal=controller.signal
   const revision=current.remoteRevision
-  activeView={page,revision,options,returns,back,empty:!current.store.get().sessions.length}
+  activeView={page,revision,options,returns,empty:!current.store.get().sessions.length}
   const changedHere=()=>revision!==current.remoteRevision
   const outdated=()=>Object.assign(new Error('Refresh this view to load the latest synced check-ins.'),{code:'VIEW_STALE'})
   async function assertCurrent({finishOnNavigation=false}={}){
@@ -949,7 +982,14 @@ function showPage(page,options){
     beginTask,sessionNotice:text=>{if(account===current)notify(text)},
     privateData:current.privateData,
     openBackupImport:root=>mountBackupImport(root,ctx),
-    closeSettings:()=>{if(back&&!signal.aborted)go(back.page,back.options)},
+    closeSettings:()=>{
+      if(signal.aborted)return
+      if(options.returnSync)go('sync',options.returnSync,{replace:true})
+      else if(steps.previous())steps.back()
+      else go('overview',{},{replace:true})
+    },
+    // A step inside the page that Back should undo first, or null.
+    onBack:fn=>{if(!signal.aborted)layers.setPart(fn)},
     checkUpdate:()=>updates.check({manual:true}),updateNow:updates.updateNow,whatsNew,
     getUpdates:()=>updateState,refreshUpdates:()=>{
       updates.refreshBlock()
@@ -969,7 +1009,7 @@ function showPage(page,options){
           return
         }
       }
-      go(destination,options)
+      go(destination,options,{own:true})
     },
     // A page that can take in synced changes by itself needs no notice.
     onJournalChange:fn=>{if(!signal.aborted)activeView.follow=fn},
@@ -1018,6 +1058,7 @@ function showPage(page,options){
       if(signal.aborted)return
       outlet.replaceChildren()
       cleanup=mount(outlet,ctx)
+      activeView.snapshot=ctx.snapshot
       renderUpdates()
     })
   }else{
@@ -1027,6 +1068,9 @@ function showPage(page,options){
   renderJournalNotice()
   renderUpdates()
   main.focus({preventScroll:true})
+  layers.settle()
+  steps.sync()
+  if(entry)restoreScroll(entry.top,signal)
 }
 // A completed pull should not leave an idle journal showing the previous
 // check-in under a Synced badge. Preserve open controls and reading position.
@@ -1338,7 +1382,8 @@ async function reopen(claim){
   existing=true
   // No view exists yet for the first page to replace.
   controller??=new AbortController()
-  enter(vault,vault.journal,connection,false,null,Object.hasOwn(navNames,claim.page)?claim.page:'overview')
+  enter(vault,vault.journal,connection,false,null,Object.hasOwn(navNames,claim.page)?claim.page:'overview',
+    claim.trail?.filter(name=>Object.hasOwn(navNames,name)))
   return true
 }
 const claim=claimReload()

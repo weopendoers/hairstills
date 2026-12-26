@@ -16,6 +16,21 @@ Keep the Hair Stills IndexedDB names, backup format and authenticated encryption
 - src/vault.mjs named exports async exists():boolean, create(password,journal):vault, unlock(password):vault, restore(file,password):vault (empty slot only), validate(journal) synchronous throws on malformed. Vault has .journal (initial), await .save(nextJournal), await .backup():Blob, .close(). Backup uses current password. Save conflict throws Error with code 'CONFLICT'. No journal contents or keys in plaintext storage.
 - Feature entrypoints src/capture.mjs mountCapture(root,ctx), src/compare.mjs mountCompare(root,ctx), src/ai.mjs mountAI(root,ctx). Each has its own .css. The shell mounts src/insights.mjs through mountInsights(root,ctx). The shell renders journal, settings including backup/restore, onboarding, lock, navigation and demo. No AI calls in demo. All modules use fictional data in tests. Tests test/*.test.mjs. No author commits on shared branch except lead.
 
+## Back and Forward
+
+[back.mjs](../src/back.mjs) gives each page and each layer above it one browser history entry. Back closes the top layer first, then returns to the page before with its dates, angles, filters and scroll position. Forward reopens pages, never closed layers.
+
+- **What the browser stores:** a position number under `history.state.hairStills`. The address stays the same. Selections and scroll positions live in memory and go when the journal locks. Never add journal content to an address, a history entry or a page title.
+- **Layers:** every open modal `dialog` and the menus listed in `MENUS` are found automatically. Back sends a dialog the same `cancel` event as Escape, so handle `cancel` when closing needs more than `close()`. A dialog that stays open keeps its entry. A drawer sets `data-dragging` while a finger moves it and `data-closing` once it is on its way out.
+- **Steps inside a page:** call `ctx.onBack(fn)` when Back should undo a step first, such as a Settings section on a phone or the review before sending. Call `ctx.onBack(null)` when the step ends.
+- **Page choices:** set `ctx.snapshot` to a function returning the options that reopen the page as it is.
+- **Links:** `ctx.go(page)` to the page just below counts as Back. A finished check-in gives up its entry. Opening the current page again adds none. The menu always adds one.
+- **Unsaved work:** Back runs the same `ctx.beforeLeave` guard. If the guard refuses, the browser moves forward again. Photos being matched to angles and values typed in a Trends window ask before Back or Escape drops them.
+- **First page:** one entry lies below the first page of an open journal. Back lands there, the page stays open and a message says that going back again leaves and locks. The second Back always leaves. A tap or a key renews the protection, but Back shortcuts and edge swipes do not. The app adds entries only after someone has used the page, because browsers skip the others. In the sample, Back on the first page closes the sample.
+- **Lock, log out and another journal** move below every page. Leftover entries ahead return to the unlock screen. Setup steps go back to the first screen, except while a journal is being opened.
+- **Refresh** keeps the names of the earlier pages in the [refresh record](access.md#refresh-without-the-password), without their selections.
+- **Google sign-in** leaves the app in the same tab. Back from the returned page can show Google’s account list again. The used sign-in cannot be repeated.
+
 ## Optional journal fields
 
 The [catalog](../src/metrics.mjs) defines stable two-digit IDs and zero-based label indexes. Store measured length in centimeters and keep unknown values distinct from zero. Existing journals may omit the following fields.

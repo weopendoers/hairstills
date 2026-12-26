@@ -1,9 +1,12 @@
-export const APP_VERSION = '0.15.1'
+export const APP_VERSION = '0.16.0'
 
 export const RELEASE_NOTES = [
   'Photos in Google Drive are now ordinary pictures that you can open without Hair Stills, each saved once. Your notes stay encrypted. Journals with encrypted photos ask you first.',
-  'Drive sync keeps going when files or the whole folder were deleted in Google Drive, and it asks before it brings back a photo you deleted there.',
-  'When two devices change the same check-in, Hair Stills asks only about that one. A new device tells you if a newer copy of your journal is missing.',
+  'If you delete a photo in Google Drive, Hair Stills asks before it saves the photo there again.',
+  'Drive sync now keeps going when files or the whole folder were deleted in Google Drive, and it tries again by itself after an outage.',
+  'When two devices change the same check-in, Hair Stills asks only about that one, and you can keep both.',
+  'A new device tells you if a newer copy of your journal is missing, and the status says when your last backup was.',
+  'Your phone’s or browser’s Back now closes an open photo or menu first, then returns to the page before. On the first page it asks before leaving, so your journal no longer locks by accident.',
   'Your journal now locks after 2 minutes without use unless you chose another time. In Settings, Journal access lets you type your own minutes or turn on Never lock.',
   'Basic usage counts can start on for new journals in parts of the US. Skip them at setup. Existing journals with sharing off stay off. Return visits need permission. Review both in Settings → Who can see your data.',
   'In Chat, swipe right to open History and swipe left to close it.',

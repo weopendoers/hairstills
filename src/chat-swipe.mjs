@@ -1,6 +1,6 @@
 // A drawer at the left edge. Buttons and fingers move it through the same steps,
 // so it can only come to rest open or closed.
-const EDGE = 24 // A browser tab uses its edges to go back.
+const EDGE = 24 // Phones use the edges to go back, in a browser tab and in the installed app.
 const SLOP = 8 // Less than this is a tap.
 const FLICK = 0.3 // Pixels per millisecond.
 const RECENT = 80 // Older movement says nothing about the speed at release.
@@ -40,6 +40,7 @@ export function sideDrawer(dialog, load) {
   function rest() {
     heading = ''
     delete dialog.dataset.dragging
+    delete dialog.dataset.closing
     dialog.style.removeProperty('--reveal')
   }
   function settle(open, next) {
@@ -49,6 +50,8 @@ export function sideDrawer(dialog, load) {
     // Apply the current position first, so the transition starts there.
     void dialog.offsetWidth
     delete dialog.dataset.dragging
+    // From here on it counts as closed, also for the browser's Back.
+    if (!open) dialog.dataset.closing = ''
     reveal(open ? 1 : 0)
     const slide = ++slides
     const finish = () => {
@@ -133,7 +136,7 @@ export function followSwipe(page, current, signal) {
     if (target.closest('dialog') !== (wasOpen ? drawer.dialog : null)) return
     if (target.closest(TYPING) || scrolls(target)) return
     const { clientX: x, clientY: y } = event.touches[0]
-    if (!matchMedia('(display-mode: standalone)').matches && (x < EDGE || x > innerWidth - EDGE)) return
+    if (x < EDGE || x > innerWidth - EDGE) return
     const listening = new AbortController()
     drag = { drawer, wasOpen, from: 0, x, y, trail: [[event.timeStamp, x]], listening }
     // Listen on the element itself. If a refresh removes it from the page, its
