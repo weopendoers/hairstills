@@ -371,7 +371,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
       return full.length||previews.length||available.length||conflicts.length
     }
     if(!fromPhotos&&showJournal&&sync.read().enabled&&!sync.read().readable&&!photoBusy&&!(rows&&used())){
-      const extra=el('details','','panel hm-extra-copies')
+      const extra=el('details','','panel')
       extra.open=extraOpen
       extra.ontoggle=()=>{if(extra.isConnected)extraOpen=extra.open}
       extra.append(el('summary','Also save separate photo files in Drive'),

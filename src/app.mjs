@@ -174,7 +174,7 @@ byId('update-later').onclick=updates.later
 // What went wrong during sign-in stays on the page until the next step.
 function keepMessage(text){
   const note=document.createElement('p')
-  note.className='problem hm-kept-message'
+  note.className='problem'
   note.setAttribute('role','alert')
   note.textContent=text
   main.prepend(note)
