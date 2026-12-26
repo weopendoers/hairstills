@@ -1,9 +1,10 @@
-export const APP_VERSION = '0.19.0'
+export const APP_VERSION = '0.20.0'
 
 export const RELEASE_NOTES = [
   'A new device opens your journal faster. All dates and notes are there at once, with the photos of your latest 5 check-ins. Older photos load when you open them.',
   'Going offline? Turn on “Keep all photos on this device” in Settings, under Storage & sync. It shows how much space the photos need.',
   'One tap on “Get full photo” in Compare now loads the full photo. If you leave a photo deleted in Google Drive, your other devices no longer ask about it.',
+  'If you use three devices and change the same check-in on more than one, Hair Stills now asks you what to keep. Before, sync could stay busy without asking. “Keep both” no longer repeats lines in a note, and it also works when both devices took new photos.',
   'Simpler words everywhere, such as “Starting photo” and “Was your hair dry or wet?”. AI results use the same topic names as Trends. Chat leaves more room to read on a phone, and AI review pages are shorter. Prices and what is sent are still shown before you send.',
   'Trends, Capture and AI review now show ten topics in everyday words instead of 33. Everything you recorded is kept, under its own name and scale. An AI review also repeats the length change you measured yourself.',
   'Compare shows the photos first, with the older one on the left. Line them up by dragging the photo itself, and write down what you see. It is saved in the note of the newer check-in.',

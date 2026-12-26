@@ -206,7 +206,7 @@ export function createJournalSync({
           throw new JournalSyncError('ACCOUNT', 'Reconnect the Google account this journal used before.');
         }
         if (previous || enabled) {
-          const next = previous ? { ...previous, enabled } : initialCheckpoint(current.accountId);
+          const next = previous ? { ...previous, enabled, taken: null } : initialCheckpoint(current.accountId);
           if (enabled) {
             next.publisherId = folder.id;
             if (folder.replaced) next.notices = addNotice(next.notices, { kind: 'folder', waiting: true });

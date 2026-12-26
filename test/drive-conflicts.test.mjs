@@ -100,6 +100,152 @@ test('an open question causes no uploads and no repeated downloads', async t => 
   assert.deepEqual(notes(a), ['from b\nfrom a']);
 });
 
+test('three devices that changed one check-in all ask, and one round of answers gives them the same notes', async t => {
+  const { cloud, items: [a, b, c] } = await group(t, 3, session('01', 'base'));
+  const [{ id }] = a.store.get().sessions;
+  const row = (first, day, text) => ({ ...session(day, text), id: first + crypto.randomUUID().slice(1) });
+  // Two devices know the check-in of day 2, the third one does not. Lists that
+  // grew from different versions then have a different order.
+  await note(a, id, 'first change');
+  await edit(a, next => { next.sessions.push(row('f', '02', 'day two')); });
+  await settle(a);
+  await settle(c);
+  await note(a, id, 'from a');
+  await edit(a, next => { next.sessions.push(row('0', '03', 'day three')); });
+  await note(b, id, 'from b');
+  await note(c, id, 'from c');
+  for (const item of [b, c]) await settle(item);
+  const engines = [a, b, c].map(item => createJournalSync({ ...item, drive: { connection: owner }, connect: cloud.api }));
+  t.after(() => { for (const engine of engines) engine.close(); });
+  const everyone = async () => {
+    for (let round = 0; round < 6; round++) for (const engine of engines) await engine.run();
+  };
+  await everyone();
+  // The question is there, it stays, and nothing is sent while it waits.
+  for (const engine of engines) {
+    assert.match(engine.read().statusText, /One check-in was changed on two devices/);
+    assert.deepEqual(engine.read().question.checkIns.map(item => item.id), [id]);
+  }
+  const uploads = cloud.puts.length;
+  await everyone();
+  assert.equal(cloud.puts.length, uploads);
+  let answers = 0;
+  for (; engines[0].read().question; answers++) {
+    assert.ok(answers < 3);
+    await engines[0].run({ ...engines[0].read().question, choices: { [id]: 'both' } });
+    for (let i = 0; i < 6; i++) await engines[0].run();
+  }
+  await everyone();
+  for (const [index, item] of [a, b, c].entries()) {
+    assert.deepEqual([engines[index].read().result.kind, engines[index].read().question], ['synced', null]);
+    assert.deepEqual(notes(item).slice(0, 2), ['day three', 'day two']);
+    assert.deepEqual(notes(item)[2].split('\n').sort(), ['from a', 'from b', 'from c']);
+    assert.equal(notes(item).length, 3);
+  }
+});
+
+test('a check-in deleted while a question is open does not come and go without end', async t => {
+  const { cloud, items: [a, b, c] } = await group(t, 3, session('01', 'base'));
+  const [{ id }] = a.store.get().sessions;
+  await note(a, id, 'first change');
+  await add(a, '02', 'deleted later');
+  await settle(a);
+  await settle(c);
+  // This device takes over day 2 while its own change waits for an answer.
+  await note(b, id, 'from b');
+  assert.equal((await settle(b)).kind, 'conflict');
+  await note(c, id, 'from c');
+  await edit(c, next => { next.sessions = next.sessions.filter(row => row.id === id); });
+  await note(a, id, 'from a');
+  for (let round = 0; round < 10; round++) for (const item of [c, a, b]) await item.sync();
+  const uploads = cloud.puts.length;
+  let last;
+  for (let round = 0; round < 6; round++) for (const item of [c, a, b]) {
+    last = await item.sync();
+    assert.equal(last.kind, 'conflict');
+  }
+  assert.equal(cloud.puts.length, uploads);
+  for (let i = 0; i < 12 && last.kind !== 'synced'; i++) last = await b.sync(last.kind === 'conflict' ? { ...last, choices: { [id]: 'both' } } : null);
+  await each(a, c, b);
+  for (const item of [a, b, c]) {
+    assert.deepEqual(notes(item), notes(a));
+    const text = notes(item).find(text => text !== 'deleted later');
+    assert.deepEqual(text.split('\n').sort(), ['from a', 'from b', 'from c']);
+    assert.equal((await item.sync()).kind, 'synced');
+  }
+});
+
+test('a change that is undone after an answer is taken over while another question waits', async t => {
+  const { items: [a, b, c] } = await group(t, 3, session('01', 'base'), session('03', 'three'));
+  const [{ id }, { id: third }] = a.store.get().sessions;
+  await note(a, id, 'from a');
+  await note(a, third, 'changed on a');
+  await note(b, id, 'from b');
+  await note(c, id, 'from c');
+  await settle(b);
+  await settle(a);
+  const day3 = item => item.store.get().sessions.find(row => row.id === third).notes;
+  const question = await settle(c);
+  assert.equal(day3(c), 'changed on a');
+  // C answers about A. The question about B stays open.
+  let last = question;
+  for (let i = 0; i < 4 && last.checkIns[0].right.notes !== 'from b'; i++) {
+    await c.sync({ ...last, choices: { [id]: 'left' } });
+    last = await settle(c);
+  }
+  assert.equal(last.checkIns[0].right.notes, 'from b');
+  await note(a, id, 'from a again');
+  await note(a, third, 'three');
+  await a.sync();
+  assert.equal((await settle(c)).kind, 'conflict');
+  assert.equal(day3(c), 'three');
+});
+
+test('keeping both works when the photo of one device is an earlier photo on the other', () => {
+  const row = session('01', 'base'), base = { ...emptyJournal(), sessions: [row] };
+  const [first, second] = [session('01').photos.front, session('01').photos.front];
+  const old = photo => ({ view: 'front', photo, date: row.date, condition: row.condition });
+  const taken = (photo, ...history) => ({ ...base, sessions: [{ ...row, photos: { front: photo }, history: history.map(old) }] });
+  const left = taken(first, row.photos.front), right = taken(second, row.photos.front, first);
+  for (const [a, b] of [[left, right], [right, left]]) {
+    const { journal, conflicts } = mergeJournals(base, a, b, { choices: { [row.id]: 'both' } });
+    assert.deepEqual(conflicts, []);
+    const [joined] = journal.sessions;
+    assert.equal(joined.photos.front.id, a.sessions[0].photos.front.id);
+    assert.deepEqual([joined.photos.front, ...joined.history.map(item => item.photo)].map(photo => photo.id).sort(),
+      [row.photos.front, first, second].map(photo => photo.id).sort());
+  }
+});
+
+test('pausing sync forgets which states an open question already had', async t => {
+  const { cloud, items: [a, b] } = await group(t, 2, session('01', 'base'));
+  const [{ id }] = a.store.get().sessions;
+  await note(a, id, 'from a');
+  await add(a, '02', 'new on a');
+  await note(b, id, 'from b');
+  await settle(a);
+  assert.equal((await settle(b)).kind, 'conflict');
+  assert.ok((await b.persistence.read()).taken.length);
+  const engine = createJournalSync({ ...b, drive: { connection: owner }, connect: cloud.api });
+  t.after(() => engine.close());
+  await engine.run();
+  await engine.configure(false);
+  assert.equal((await b.persistence.read()).taken, null);
+});
+
+test('keeping both adds only note lines that are not there yet', () => {
+  const row = session('01', 'base'), base = { ...emptyJournal(), sessions: [row] };
+  const change = notes => ({ ...base, sessions: [{ ...row, notes }] });
+  const text = (left, right) => mergeJournals(base, change(left), change(right), { choices: { [row.id]: 'both' } }).journal.sessions[0].notes;
+  assert.equal(text('from a\nfrom b', 'from b'), 'from a\nfrom b');
+  assert.equal(text('from a\nfrom b', 'from b\nfrom c'), 'from a\nfrom b\nfrom c');
+  assert.equal(text('dry\n\nlong', 'cut'), 'dry\n\nlong\ncut');
+  assert.equal(text('dry\n\nlong', 'wet\n\nshort'), 'dry\n\nlong\nwet\n\nshort');
+  assert.equal(text('dry\n\nlong', 'dry\n\nshort\n\nlong'), 'dry\n\nlong\n\nshort');
+  assert.equal(text('', 'cut'), 'cut');
+  assert.equal(text('cut', ''), 'cut');
+});
+
 test('versions without a common past are joined and nothing is dropped', async t => {
   const { items: [a, b], cloud, head } = await group(t, 2, session('01', 'base'), session('02', 'same'));
   const [{ id }] = a.store.get().sessions;
