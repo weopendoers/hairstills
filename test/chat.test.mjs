@@ -155,7 +155,7 @@ test('a question streams an answer, and a follow-up sends the earlier turn and p
 
   // A removed photo stops going out and its number is never reused.
   action(root, 'Remove ' + attached(root)[0]).click()
-  choosePhotos(root, '2026-01-04')
+  choosePhotos(root, 'Jan 4, 2026')
   assert.deepEqual(attached(root).map(text => text.slice(0, 2)), ['P2', 'P3'])
   assert.equal(saves(), 0)
   assert.equal(aiSession.readAI().usage.length, 2)
@@ -461,7 +461,7 @@ test('Compare and Trends attach current versions, name missing angles and apply 
   const aiSession = {}, initial = fixture()
   const { root, controller } = mount(t, { options, aiSession, initial })
   assert.deepEqual(attached(root), ['P1 · Mar 12, 2026 (check-in 1) · PRIVATE_LABEL', 'P2 · Mar 12, 2026 (check-in 1) · Crown', 'P3 · Mar 12, 2026 (check-in 2) · Crown'])
-  assert.match(visible(root), /No photo: 2026-03-12 \(check-in 2\) · PRIVATE_LABEL/)
+  assert.match(visible(root), /No photo: Mar 12, 2026 \(check-in 2\) · PRIVATE_LABEL/)
   action(root, 'Remove ' + attached(root)[0]).click()
   controller.abort()
   // Refreshing the page must not bring the removed photo back.
@@ -842,9 +842,9 @@ test('a saved chat opens from a link, continues with its text and keeps photo nu
   assert.match(visible(root), /SAVED_QUESTION[^]*SAVED_ANSWER/)
   assert.match(visible(root), /No photos attached\. The photos from earlier in this chat won’t go/)
   action(root, 'Attach that photo again').click()
-  assert.match(attached(root)[0], /^P2 · 2026-01-05/)
+  assert.match(attached(root)[0], /^P2 · Jan 5, 2026/)
   choosePhotos(root, 'PRIVATE_LABEL')
-  assert.match(attached(root)[1], /^P3 · 2026-03-12/)
+  assert.match(attached(root)[1], /^P3 · Mar 12, 2026/)
   assert.doesNotMatch(visible(root), /No photos attached/)
   review(root, 'And now?')
   await tick()

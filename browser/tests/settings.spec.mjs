@@ -49,20 +49,27 @@ async function saveBackup(page, path) {
   await expect(panel(page).getByText(/File verified · 1 check-in · 1 photo/)).toBeVisible();
 }
 
-// Compare every decoded pixel, not only that some image appears. The page's
-// security policy blocks fetching the JPEG itself.
+// Compare the exact bytes behind the shown photo. Decoded pixels can differ
+// slightly between contexts, and the page's security policy blocks fetching.
+const keepBlobs = page => page.addInitScript(() => {
+  const create = URL.createObjectURL;
+  globalThis.shownBlobs = new Map();
+  URL.createObjectURL = value => {
+    const url = create.call(URL, value);
+    globalThis.shownBlobs.set(url, value);
+    return url;
+  };
+});
+
 async function journalContents(page) {
   await visit(page, 'Journal');
   const image = page.locator('#records img').first();
   await expect(image).toBeVisible();
   const photo = await image.evaluate(async node => {
     await node.decode();
-    const canvas = Object.assign(document.createElement('canvas'), { width: node.naturalWidth, height: node.naturalHeight });
-    const draw = canvas.getContext('2d');
-    draw.drawImage(node, 0, 0);
-    const { data } = draw.getImageData(0, 0, canvas.width, canvas.height);
-    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
-    return { width: canvas.width, height: canvas.height,
+    const bytes = await globalThis.shownBlobs.get(node.src).arrayBuffer();
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+    return { width: node.naturalWidth, height: node.naturalHeight, size: bytes.byteLength,
       hash: Array.from(hash, value => value.toString(16).padStart(2, '0')).join('') };
   });
   const text = await page.locator('#records').textContent();
@@ -73,6 +80,7 @@ async function restore(browser, info, baseURL, path, secret) {
   const { viewport, hasTouch, isMobile } = info.project.use;
   const context = await browser.newContext({ baseURL, viewport, hasTouch, isMobile });
   const page = await context.newPage();
+  await keepBlobs(page);
   await page.goto('./');
   await page.getByText('Restore a local backup').click();
   await page.getByRole('button', { name: 'Choose a backup' }).click();
@@ -91,6 +99,7 @@ async function restore(browser, info, baseURL, path, secret) {
 }
 
 test('a backup restores the same photo and notes in a clean browser, before and after a password change', async ({ page, browser, baseURL }, info) => {
+  await keepBlobs(page);
   await createJournal(page);
   await visit(page, 'Capture');
   await importPhotos(page, [await syntheticPhoto(page)]);
