@@ -1,47 +1,45 @@
 import { comparisonBlocker, matchingMoisture } from './ai-clarifications.mjs'
 import { contextBetween, insightsData } from './insights-data.mjs'
-import { METRIC_BY_ID } from './metrics.mjs'
-import { TOPICS, reviewScale } from './topics.mjs'
+import { METRIC_BY_ID, comparedFeature, metricApplies } from './metrics.mjs'
+import { TOPICS } from './topics.mjs'
 import { VIEWS } from './shared.mjs'
 
 export const CHANGE_CODES = ['less', 'possibly_less', 'similar', 'possibly_more', 'more']
 
-// Pair directions also apply to metrics whose single-photo labels are unordered.
-const interpretation = {
-  '01': ['apparent fullness', 'Judge qualitative fullness in the visible region.'],
-  '02': ['visible scalp', 'Account for glare, clumping and hair–scalp contrast.'],
-  '03': ['visible coverage', 'Judge how continuously hair covers the comparable region.'],
-  '04': ['part width', 'Use the same deliberate part. Abstain if the part changes or is hidden.'],
-  '05': ['extent of sparse-looking areas', 'Judge only the visibly sparse region within the shared frame.'],
-  '06': ['volume', 'Compare hair silhouette and lift with similar length and styling.'],
-  '07': ['setback of the visible frontal edge', 'Match framing, head tilt and hair tension. Single-photo categories describe shape only.'],
-  '08': ['temple indentation', 'Keep left and right separate. Match head tilt and hair tension.'],
-  '09': ['difference between the two sides', 'Use a straight-on view with both sides visible.'],
-  '10': ['visible crown coverage', 'Distinguish the natural whorl from exposure beyond the whorl.'],
-  '11': ['extent of sparse-looking areas', 'Describe the visible distribution without assigning a cause.'],
-  '13': ['apparent strand thickness', 'Abstain when individual strands are unresolved. Estimate no physical diameter.'],
-  '14': ['surface roughness', 'Describe the visible surface independently of strand thickness or curl.'],
-  '15': ['lightness of the visible color', 'Compare lightness under similar lighting and white balance. Abstain from direction for hue-only changes.'],
-  '16': ['visible gray or white strands', 'Use the same area under similar light. Avoid estimating a whole-head percentage.'],
-  '17': ['shine', 'Match light direction and exposure. Reflections alone cannot establish strength or health.'],
-  '18': ['visible frizz', 'Judge strands outside the main silhouette in similarly positioned hair.'],
-  '19': ['visible split tips', 'Require sharp, clearly resolved hair tips.'],
-  '20': ['visible snapped or frayed ends', 'Require sharp close-up evidence. Short strands alone are insufficient.'],
-  '22': ['visible rough or frayed areas', 'Require sharp close-up evidence. Do not infer strength or cause.'],
-  '24': ['visible scalp redness', 'Require visible scalp and account for lighting or color cast.'],
-  '27': ['visible scales or flakes', 'Require a sharp scalp close-up. Describe only visible flakes or scales.'],
-  '28': ['extent of other visible features', 'Only describe visible features such as bumps or crusts without identifying a cause.'],
+const guidanceFor = {
+  '01': 'Judge qualitative fullness in the visible region.',
+  '02': 'Account for glare, clumping and hair–scalp contrast.',
+  '03': 'Judge how continuously hair covers the comparable region.',
+  '04': 'Use the same deliberate part. Abstain if the part changes or is hidden.',
+  '05': 'Judge only the visibly sparse region within the shared frame.',
+  '06': 'Compare hair silhouette and lift with similar length and styling.',
+  '07': 'Match framing, head tilt and hair tension. Single-photo categories describe shape only.',
+  '08': 'On a temple photo keep left and right separate. On a front photo judge both temples together. Match head tilt and hair tension.',
+  '09': 'Use a straight-on view with both sides visible.',
+  '10': 'Distinguish the natural whorl from exposure beyond the whorl.',
+  '11': 'Describe the visible distribution without assigning a cause.',
+  '13': 'Abstain when individual strands are unresolved. Estimate no physical diameter.',
+  '14': 'Describe the visible surface independently of strand thickness or curl.',
+  '15': 'Compare lightness under similar lighting and white balance. Abstain from direction for hue-only changes.',
+  '16': 'Use the same area under similar light. Avoid estimating a whole-head percentage.',
+  '17': 'Match light direction and exposure. Reflections alone cannot establish strength or health.',
+  '18': 'Judge strands outside the main silhouette in similarly positioned hair.',
+  '19': 'Require sharp, clearly resolved hair tips.',
+  '20': 'Require sharp close-up evidence. Short strands alone are insufficient.',
+  '22': 'Require sharp close-up evidence. Do not infer strength or cause.',
+  '24': 'Require visible scalp and account for lighting or color cast.',
+  '27': 'Require a sharp scalp close-up. Describe only visible flakes or scales.',
+  '28': 'Only describe visible features such as bumps or crusts without identifying a cause.',
 }
 
-export const directionFor = id => interpretation[id][0]
 export const outcomeCodes = metric => Object.fromEntries(metric.labels.map((label, index) => ['level_' + index, label]))
 
 export function requestObservation(id, mode) {
   const metric = METRIC_BY_ID[id]
-  const [direction, guidance] = interpretation[id]
+  const guidance = guidanceFor[id]
   return mode === 'baseline'
     ? { name: metric.name, kind: metric.kind, outcomes: outcomeCodes(metric), guidance }
-    : { name: metric.name, direction, guidance }
+    : { name: metric.name, direction: comparedFeature(id), guidance }
 }
 
 // Saved comparisons whose hair conditions the person clarified.
@@ -53,43 +51,29 @@ function clarifiedPairs({ changes }) {
   }).map(entry => [entry.metric, entry.view, ...entry.photoIds].join(':')))
 }
 
-// What the selected check-ins hold for each topic people see.
+// Which topics a review covers, and in plain words why it leaves the others out.
 export function topicCoverage(journal, plan, findings) {
   const checks = plan?.checks ?? []
   const sessions = journal.sessions.filter(session => plan?.dates.some(date => date.id === session.id))
-  const data = insightsData({ ...journal, sessions })
-  const clarified = clarifiedPairs(data)
+  const clarified = clarifiedPairs(insightsData({ ...journal, sessions }))
   const photoIds = new Map(plan?.photos?.map(photo => [photo.ref, photo.id]))
-  const hasClarifiedEvidence = check => clarified.has([check.metric, check.view,
-    ...check.evidence.map(ref => photoIds.get(ref))].join(':'))
-  return TOPICS.map(topic => {
-    const { id, name, review } = topic
-    const result = (status, detail) => ({ id, name, status, detail })
-    const rows = checks.flatMap((check, index) => review.includes(check.metric) ? [{ check, finding: findings?.[index] }] : [])
-    if (rows.length) {
-      const usable = rows.filter(({ check, finding }) =>
-        !comparisonBlocker(plan, check) && (!finding || finding.outcome !== 'cannot_assess')).length
-      if (usable) return result('available', usable + ' of ' + rows.length + (findings ? ' assessed' : ' photo checks ready'))
-      if (!findings && rows.some(({ check }) => hasClarifiedEvidence(check)))
-        return result('available', 'A saved review says hair was equally dry or wet in this pair.')
-      return result('gap', rows.some(({ check }) => comparisonBlocker(plan, check) === 'unclear')
-        ? 'Hair needs to be equally dry or wet in both photos.' : 'A matching photo or more similar light and styling may help.')
-    }
-    if (id === '32') {
-      return lengthChanges(journal, sessions).length ? result('available', 'Measured on two dates.')
-        : result('gap', 'Record length in centimeters for the same area on at least two dates.')
-    }
-    if (METRIC_BY_ID[id].source === 'self') {
-      const count = sessions.filter(session => session.observations?.some(entry => entry.metric === id)).length
-      if (count) return result('available', 'Recorded on ' + count + (count === 1 ? ' selected check-in.' : ' selected check-ins.'))
-      return result('gap', 'Add how it feels or looks to you in Trends.')
-    }
-    return result('gap', plan?.views?.some(view => reviewScale(topic, view)) ? 'Choose this topic and check its photo slots.'
-      : 'Use ' + topicViews(topic).map(view => VIEWS[view]).join(', ') + ' photos.')
+  const isClarified = check => clarified.has([check.metric, check.view, ...check.evidence.map(ref => photoIds.get(ref))].join(':'))
+  return TOPICS.map(({ id, name, review }) => {
+    const result = (covered, detail = '') => ({ id, name, covered, detail })
+    if (id === '32') return result(false, lengthChanges(journal, sessions).length
+      ? 'The report adds the change you measured yourself.' : 'The AI does not measure. Add your own lengths in Trends.')
+    if (!review) return result(false, 'Only you can tell. Add it in Trends.')
+    const rows = checks.flatMap((check, index) => check.metric === review ? [{ check, finding: findings?.[index] }] : [])
+    if (rows.some(({ check, finding }) => (!comparisonBlocker(plan, check) || !finding && isClarified(check)) &&
+      finding?.outcome !== 'cannot_assess')) return result(true)
+    if (rows.length) return result(false, rows.some(({ check }) => comparisonBlocker(plan, check))
+      ? 'Hair needs to be equally dry or wet in both photos.' : 'The AI could not judge it from these photos.')
+    const metric = METRIC_BY_ID[review]
+    return result(false, plan?.views?.some(view => metricApplies(metric, view))
+      ? 'Not chosen, or its photo is missing on one of the dates.'
+      : 'Needs a photo of: ' + metric.views.map(view => VIEWS[view]).join(', ') + '.')
   })
 }
-
-export const topicViews = topic => [...new Set(topic.review.flatMap(id => METRIC_BY_ID[id].views))]
 
 // The person's own measurements on the first and last chosen date of each area.
 // They come from the journal and are never part of a request.

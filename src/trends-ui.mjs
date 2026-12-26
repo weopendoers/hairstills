@@ -1,4 +1,4 @@
-import { METRIC_BY_ID, GRID_FEATURE, DISTANCE_FEATURE } from './metrics.mjs'
+import { METRIC_BY_ID, comparedFeature, GRID_FEATURE, DISTANCE_FEATURE } from './metrics.mjs'
 import { chartSeries, conditions, chartSummary, changeLabel, dateText, number, pairedLabel, readingLabel } from './trends.mjs'
 import { EVENT_NAMES, reading } from './insights-data.mjs'
 import { topicName } from './topics.mjs'
@@ -229,9 +229,12 @@ function graph(series, range, actions, others, elsewhere) {
     const other = point ? undefined : others.get(session.id)
     const { entry, value } = point ?? other ?? {}
     const valid = value != null
-    const label = !valid ? '—' : (paired && value > 0 ? '+' : '') + number(value) +
+    // An empty place always says why, so it never looks like a missing reading.
+    const noPhoto = !entry && metric.source === 'photo' && !session.photos[series.view]
+    const gap = entry ? 'Unclear' : noPhoto ? 'No photo' : 'Not rated'
+    const label = !valid ? gap : (paired && value > 0 ? '+' : '') + number(value) +
       (kind === 'percent' ? '%' : '')
-    const canFill = !entry && manual && (!series.condition || series.condition === session.condition) &&
+    const canFill = !entry && manual && (kind === 'ordinal' || !series.condition || series.condition === session.condition) &&
       actions.canRecord(metric, series.view, session)
     const placed = canFill ? elsewhere.get(session.id) : undefined
     const action = button('', () => {
@@ -240,7 +243,7 @@ function graph(series, range, actions, others, elsewhere) {
     }, 'tr-column')
     action.disabled = !entry && !canFill
     const description = valid ? paired ? pairedLabel(entry, value) : kind === 'length' ? label + ' cm' :
-      kind === 'percent' ? label + (GRID_FEATURE[id] ? ' of the dots' : ' size ratio') : 'Level ' + value + ' of 5 · ' + reading(entry) : entry ? 'Insufficient evidence' : canFill ? 'Add reading' + (placed ? ' · ' + placed.map(placeText).join(', ') : '') : 'No reading'
+      kind === 'percent' ? label + (GRID_FEATURE[id] ? ' of the dots' : ' size ratio') : 'Level ' + value + ' of 5 · ' + reading(entry) : entry ? 'Insufficient evidence' : canFill ? 'Add reading' + (placed ? ' · ' + placed.map(placeText).join(', ') : '') : noPhoto ? 'No ' + actions.viewName(series.view) + ' photo on this date' : 'No reading'
     const separate = other ? ' · ' + conditions[session.condition] + ', not compared' : ''
     const dates = paired ? entry.frames.map(actions.frameName).join(' to ') : actions.sessionName(session)
     action.setAttribute('aria-label', dates + ' · ' + description + separate)
@@ -255,7 +258,7 @@ function graph(series, range, actions, others, elsewhere) {
       if (value < 0) bar.classList.add('tr-negative')
       area.append(bar)
     }
-    const text = node('strong', placed ? 'Other area' : canFill ? '+ Add' : label, canFill ? 'tr-add' : '')
+    const text = node('strong', placed ? 'Other area' : canFill ? '+ Add' : label, canFill ? 'tr-add' : valid ? '' : 'tr-gap')
     text.style.setProperty('--position', (base + height) + '%')
     area.append(text)
     const tick = node('span', undefined, 'tr-tick')
@@ -307,8 +310,34 @@ function graph(series, range, actions, others, elsewhere) {
   // return to the same columns. New series and date ranges start at the end.
   plot.dataset.series = JSON.stringify([id, series.key, actions.start, actions.end])
   const offset = actions.offsets.get(plot.dataset.series)
-  queueMicrotask(() => { plot.scrollLeft = offset ?? plot.scrollWidth })
-  return chart
+  // Says how many dates are out of sight on either side, and brings them in.
+  const reach = node('div', undefined, 'tr-reach')
+  const step = direction => () => plot.scrollBy({ left: direction * plot.clientWidth,
+    behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+  const earlier = button('', step(-1), 'quiet'), later = button('', step(1), 'quiet')
+  reach.hidden = true
+  reach.append(earlier, later)
+  const dates = n => n + (n === 1 ? ' date' : ' dates')
+  function count() {
+    const hidden = plot.scrollWidth - plot.clientWidth
+    reach.hidden = !(hidden > 4)
+    if (reach.hidden) return
+    const width = plot.scrollWidth / slots.length
+    const before = Math.round(plot.scrollLeft / width), after = Math.round((hidden - plot.scrollLeft) / width)
+    earlier.textContent = before ? '‹ ' + dates(before) + ' earlier' : 'First date'
+    later.textContent = after ? dates(after) + ' later ›' : 'Latest date'
+    earlier.disabled = !before
+    later.disabled = !after
+  }
+  plot.addEventListener('scroll', count)
+  if (globalThis.ResizeObserver) new ResizeObserver(count).observe(plot)
+  // Start at the newest reading. Newer dates without one would look like an empty chart.
+  const newest = plot.children[slots.findLastIndex(([session, point]) => point?.value != null || others.has(session.id))]
+  queueMicrotask(() => {
+    plot.scrollLeft = offset ?? (newest ? newest.offsetLeft - plot.offsetLeft + newest.offsetWidth - plot.clientWidth : plot.scrollWidth)
+    count()
+  })
+  return [reach, chart]
 }
 
 export function explain(series) {
@@ -320,8 +349,9 @@ export function explain(series) {
   if (kind === 'length') return 'Measure the same section each time. Cuts and styling can affect length.'
   if (series.unit) return 'Each bar shows the difference between two of your readings, in ' +
     (series.unit === 'pp' ? 'percentage points.' : 'steps on a scale of 1 to 5.') +
+    ' A bar above the line means more ' + comparedFeature(series.points[0].entry.metric) + '.' +
     (id === '33' ? ' It compares the nearest dates on either side of the routine change. Timing alone cannot establish cause.' : '')
-  if (kind === 'change') return 'Each bar compares two photos. −2 less, −1 possibly less, 0 similar, +1 possibly more, +2 more. Only matched pairs with adequate evidence receive scores.'
+  if (kind === 'change') return 'Each bar compares ' + comparedFeature(series.points[0].entry.metric) + ' in two photos. −2 less, −1 possibly less, 0 similar, +1 possibly more, +2 more. Only matched pairs with adequate evidence receive scores.'
   if (kind === 'category') return 'How often you chose each description. Select one to see its dates.'
   return 'A scale from 1 to 5. ' + METRIC_BY_ID[id].labels.map((label, i) => (i + 1) + ' · ' + label).join(' / ')
 }
@@ -407,7 +437,7 @@ export function trendCard({ id, range, choices, opened, actions }) {
   }
 
   // One comparison is already stated in full above. A lone bar adds nothing.
-  if (group.kind !== 'change' || group.points.length > 1) card.append(graph(group, range, actions, others, elsewhere))
+  if (group.kind !== 'change' || group.points.length > 1) card.append(...[graph(group, range, actions, others, elsewhere)].flat())
   if (elsewhere.size) {
     const dates = range.sessions.filter(session => elsewhere.has(session.id))
     card.append(node('p', dates.length > 2 ? 'Some dates have a length for another area. Choose it under Area to see it.' :
@@ -437,8 +467,8 @@ export const purposes = {
   '08': 'How far the hairline sets back at each temple.',
   '16': 'How many gray or white strands show.',
   '19': 'How many split tips show in a close-up.',
-  '21': 'How dry your hair feels to you.',
-  '23': 'How much flaking you notice yourself.',
+  '21': 'How dry your hair feels, or how much frizz shows.',
+  '23': 'How much flakes bother you.',
   '24': 'How much redness shows on the scalp.',
 }
 

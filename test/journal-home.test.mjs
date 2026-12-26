@@ -29,15 +29,14 @@ test('stale tabs, paused sync and unsynced drafts have distinct status even afte
   assert.equal(syncBadge({enabled:true,result:{kind:'synced',draft:true}})[0],'Local draft')
 })
 
-test('the same custom name always identifies the same angle across capture, comparison and AI',async()=>{
+test('the same custom name always identifies the same angle across comparison and AI',async()=>{
   const {angleNames}=await import('../src/shared.mjs')
-  const {angleNames:capture}=await import('../src/capture-guidance.mjs')
   const {angleNames:compare}=await import('../src/compare-selection.mjs')
   const {reviewNames}=await import('../src/ai-selection.mjs')
   const j={prefs:{custom:[{id:'one',label:'Crown'},{id:'two',label:'Crown · Custom 1'}]}}
   const names=angleNames(j)
   assert.notEqual(names.one,names.two)
-  for(const read of [capture,compare,reviewNames])assert.deepEqual(read(j),names)
+  for(const read of [compare,reviewNames])assert.deepEqual(read(j),names)
 })
 
 test('in-app reminder uses local calendar days without a push service or a sample write',async()=>{

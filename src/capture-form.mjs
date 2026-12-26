@@ -1,6 +1,7 @@
-import { TOPICS, isTopic, topicName } from "./topics.mjs"
-import { METRICS, METRIC_BY_ID, ratingViews, validObservationValue } from "./metrics.mjs"
-import { VIEWS, newestFirst, today } from "./shared.mjs"
+import { isTopic, topicName } from "./topics.mjs"
+import { METRICS, METRIC_BY_ID, validObservationValue } from "./metrics.mjs"
+import { usualLengthView } from "./insights-data.mjs"
+import { VIEWS, today } from "./shared.mjs"
 import { dayCheckIn, detailConflicts, joinCheckIns } from "./capture-day.mjs"
 import { createEventEditor } from "./capture-events.mjs"
 import { field, selectOptions } from "./capture-fields.mjs"
@@ -59,13 +60,12 @@ export function createCaptureForm(state, page) {
   length.min = "0"
   length.step = "any"
   length.inputMode = "decimal"
-  // Lengths compare only within one area, so start with the one used last.
+  // Lengths compare only within one area, so start with the one used most.
   const lengthOf = view => draft.observations?.find(item => item.metric === LENGTH_METRIC && item.view === view)?.value
   const areas = ["", ...METRIC_BY_ID[LENGTH_METRIC].views]
-  const lastArea = newestFirst(ctx.get()).flatMap(session => session.observations ?? [])
-    .find(item => item.metric === LENGTH_METRIC && areas.includes(item.view))?.view ?? ""
+  const usualArea = usualLengthView(ctx.get())
   const area = selectOptions(areas.map(view => [view, view ? VIEWS[view] : "Overall"]))
-  area.value = [lastArea, ...areas].find(view => lengthOf(view) !== undefined) ?? lastArea
+  area.value = [usualArea, ...areas].find(view => lengthOf(view) !== undefined) ?? usualArea
   let measured = area.value
   length.value = String(lengthOf(measured) ?? "")
   const keepLength = () => setObservation(LENGTH_METRIC, length.value === "" ? null : Number(length.value), measured)
@@ -123,9 +123,7 @@ export function createCaptureForm(state, page) {
   }
   optional.append(element("summary", "How your hair and scalp feel (optional)"), optionalFields)
 
-  // A Front photo, for example, supports no rating. That is fine, so say what works.
-  const enough = element("p", "Length and notes work with any photo. To rate something like your crown in Trends later, add a photo of that area.", "hint")
-  detailsBody.append(enough, optional, events.editor)
+  detailsBody.append(optional, events.editor)
   if (draft.observations?.some(item => item.view === "" && item.metric !== LENGTH_METRIC &&
     METRIC_BY_ID[item.metric]?.source === "self")) optional.open = true
 
@@ -141,7 +139,6 @@ export function createCaptureForm(state, page) {
   const discardConfirmation = element("div", "", "capture-discard-confirmation")
   discardConfirmation.append(
     element("p", original ? "Your saved check-in will stay as it is." : "Photos and notes in this draft will be deleted."),
-    // Keep comes first because it can land where Discard was just tapped.
     button(original ? "Keep editing" : "Keep draft", () => {
       discard.open = false
       discardSummary.focus()
@@ -151,10 +148,8 @@ export function createCaptureForm(state, page) {
   const discardSummary = element("summary", original ? "Discard changes" : "Discard draft")
   discard.append(discardSummary, discardConfirmation)
   discard.addEventListener("toggle", () => {
-    // Wait out a double tap, or its second tap lands on whatever moved there.
-    if (discard.open) setTimeout(() => {
-      if (discard.open && discard.isConnected) discardConfirmation.scrollIntoView?.({ block: "center" })
-    }, 400)
+    // Opens over the page, so nothing moves and no answer appears under the finger.
+    if (discard.open) discard.classList.toggle("capture-discard-below", discardSummary.getBoundingClientRect().top < 220)
   })
   detailsBody.append(saveReview)
   const keepDetails = selectOptions([])
@@ -205,8 +200,6 @@ export function createCaptureForm(state, page) {
     const hasDetails = draft.notes || draft.condition !== "unknown" || draft.events?.length ||
       draft.observations?.some(item => item.view === "")
     // Details alone stay in the draft. Say so where the save action belongs.
-    enough.hidden = !count || TOPICS.some(({ id }) => METRIC_BY_ID[id].source === "photo" &&
-      ratingViews(METRIC_BY_ID[id]).some(view => draft.photos[view]))
     const needsPhoto = !count && Boolean(hasDetails || detailsPanel.open || original)
     const warnings = []
     if (needsPhoto) warnings.push("Add a photo to save this check-in. Until then, your details stay in this draft." +

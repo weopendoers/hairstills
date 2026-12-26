@@ -1,15 +1,14 @@
 import { copyLabel } from './photo-copies.mjs'
 import { TOPICS, isTopic, resultName, reviewScales, scaleName, topicName, topicOf } from './topics.mjs'
-import { METRICS, METRIC_BY_ID, metricApplies, validObservationValue, ratingViews, measuredPercent, validMeasure, GRID_FEATURE, DISTANCE_FEATURE } from './metrics.mjs'
+import { METRICS, METRIC_BY_ID, metricApplies, validObservationValue, measuredPercent, validMeasure, GRID_FEATURE, DISTANCE_FEATURE, DISTANCE_VIEWS } from './metrics.mjs'
 import { EVENT_FIRST_DAY, EVENT_NOTE_LIMIT, fitsNote, nearestCheckIn, savedEvent } from './event-date.mjs'
 import { evidenceJournal } from './compare.mjs'
 import { currentEvidence, currentPhotoId, evidenceSources, isSamePhoto, openSelection, reportContent, selectionSource } from './compare-selection.mjs'
 import { today, removeHistoryPhoto, uid } from './shared.mjs'
 import { describeOutcome, findingDetail, findingTitle, ownLength, savedFinding, savedReview } from './ai-findings.mjs'
-import { directionFor } from './ai-observations.mjs'
 import {
   EVENT_NAMES, contextBetween, insightsData,
-  latestLengthInterval, manualDifference, monthlyReview, reading,
+  latestLengthInterval, manualDifference, monthlyReview, reading, usualLengthView,
 } from './insights-data.mjs'
 
 import { HISTORY_INPUTS, chartIds, chartSeries, conditions, dateText, hasChart, number, pairedLabel, periodAt, readingCount, windowData } from './trends.mjs'
@@ -19,6 +18,7 @@ import {
 
 // Catches slips such as a missing decimal point. Longer saved values stay readable.
 const MAX_LENGTH = 300
+const DRY_OR_FRIZZY = [['21', 'How dry it feels'], ['18', 'Frizz in a photo']]
 const monthFormat = new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric', timeZone: 'UTC' })
 const countLabel = (n, noun) => n + ' ' + noun + (n === 1 ? '' : 's')
 const createdLabel = created => {
@@ -408,7 +408,7 @@ export function mountInsights(root, ctx) {
   }
 
   function canRecord(metric, angle, session) {
-    if (metric.source === 'photo') return ratingViews(metric).includes(angle) && !!session.photos[angle]
+    if (metric.source === 'photo') return metric.views.includes(angle) && !!session.photos[angle]
     return (metric.kind === 'length' || metric.source === 'self') && (angle === '' || metric.views.includes(angle))
   }
 
@@ -428,7 +428,7 @@ export function mountInsights(root, ctx) {
 
   function recordViews(metric) {
     if (metric.source !== 'photo') return ['', ...metric.views]
-    return ratingViews(metric).filter(view => data.sessions.some(session => session.photos[view]))
+    return metric.views.filter(view => data.sessions.some(session => session.photos[view]))
   }
 
   // After saving, show the period that holds the new reading.
@@ -467,7 +467,7 @@ export function mountInsights(root, ctx) {
     const angles = recordViews(metric)
     if (!fixedSession && !angles.includes(chosenView)) {
       const latest = data.sessions.findLast(session => angles.some(angle => session.photos[angle]))
-      chosenView = personal ? '' : angles.find(angle => latest?.photos[angle]) ?? metric.views[0]
+      chosenView = metric.kind === 'length' ? usualLengthView(journal) : personal ? '' : angles.find(angle => latest?.photos[angle]) ?? metric.views[0]
     }
     const date = today()
     const unsaved = unsavedDraft()
@@ -490,10 +490,17 @@ export function mountInsights(root, ctx) {
     if (pick) {
       // The ten topics, and any other that this journal already follows.
       const order = [...new Set([...ids, ...TOPICS.map(({ id }) => id)])].filter(id => METRIC_BY_ID[id].kind !== 'change')
-      const topic = selectField('Topic', order.map(id => [id, topicName(id)]), metric.id)
+      const topic = selectField('Topic', order.map(id => [id, topicName(id)]), order.includes(metric.id) ? metric.id : topicOf(metric.id).id)
       topic.select.dataset.insightsFocus = 'form-topic'
       topic.select.addEventListener('change', () => reopen(METRIC_BY_ID[topic.select.value], undefined, 'form-topic'))
       content.append(control(topic))
+    }
+    // One topic, two questions. Each keeps its own scale and chart.
+    if (!fixedSession && !update && DRY_OR_FRIZZY.some(([id]) => id === metric.id)) {
+      const kind = selectField('What do you want to note?', DRY_OR_FRIZZY, metric.id)
+      kind.select.dataset.insightsFocus = 'form-kind'
+      kind.select.addEventListener('change', () => reopen(METRIC_BY_ID[kind.select.value], undefined, 'form-kind'))
+      content.append(control(kind))
     }
     if (!fixedSession && angles.length > 1) {
       const area = selectField(personal ? 'Area' : 'Angle', angles.map(id => [id, viewName(id)]), chosenView)
@@ -597,7 +604,7 @@ export function mountInsights(root, ctx) {
       const place = id + '/' + session.photos[chosenView].id
       const entered = kept.measures.get(place)
       const grid = GRID_FEATURE[id]
-      const distances = metric.views.includes(chosenView) && DISTANCE_FEATURE[id]
+      const distances = DISTANCE_VIEWS[id]?.includes(chosenView) && DISTANCE_FEATURE[id]
       const picture = node('div', undefined, 'tr-measure-photo')
       const img = node('img')
       img.alt = viewName(chosenView) + ' · ' + sessionName(session)
@@ -619,7 +626,6 @@ export function mountInsights(root, ctx) {
       const help = node('p', grid
         ? 'Tap each white dot that sits on ' + grid + '. Judge the dot itself, not the square around it. Each dot counts for 4%. Turn this off if the center is unclear or a narrow line runs between the dots.'
         : 'Measure both distances on this photo with the same ruler or pixel scale. Use the same landmarks each time. Skip if either landmark is hidden.', 'hint')
-      if (!ctx.demo) details.append(node('p', 'If you open this journal on other devices, update Hair Stills there first.', 'hint'))
       let overlay, current, distancesNow
       function recalculate() {
         kept.measures.set(place, { on: enable.checked, ...(grid ? { points: current().points } : { distances: distancesNow() }) })
@@ -777,7 +783,7 @@ export function mountInsights(root, ctx) {
       for (const field of [checkIn.select, hair.select, input, submit, remove]) field.disabled = true
       measurement.inert = true
       const saved = metric.kind === 'length' ? number(value) + ' cm' : metric.labels[value]
-      await save(changeObservation(value, measure, conditionField.hidden ? undefined : hair.select.value), topicName(metric.id) + (session === newCheckIn ? ' noted: ' : ' saved: ') + saved + '.', returnKey, text => { error.textContent = text })
+      await save(changeObservation(value, measure, conditionField.hidden ? undefined : hair.select.value), topicName(metric.id) + (session === newCheckIn ? ' noted for ' : ' saved for ') + dateText(session.date) + ': ' + saved + '.', returnKey, text => { error.textContent = text })
       measurement.inert = false
       checkIn.select.disabled = !!fixedSession
       input.disabled = hair.select.disabled = submit.disabled = remove.disabled = false
@@ -864,7 +870,7 @@ export function mountInsights(root, ctx) {
       EVENT_NAMES[existing.type] + ' on ' + dateText(existing.date) + (existing.note ? ' and its note' : '') + ' will be removed.', 'Remove event',
       onError => save(changeEvent(null), 'Event removed.', focus, onError)), 'danger'))
     content.append(dateField, node('p', 'Use the day it happened. No photo is needed for that day.', 'hint'),
-      control(type), noteField, error, actions)
+      control(type), noteField, node('p', 'For wash day, shedding or an itchy scalp, choose Other event and write it in the note.', 'hint'), error, actions)
 
     const carrier = day => existing?.date === day ? existing.session : nearestCheckIn(data.sessions, day)
 
@@ -1071,11 +1077,10 @@ export function mountInsights(root, ctx) {
       const title = node('span', pointCaption(entry), 'hm-insights-point-date')
       const description = node('span', labels.get(entry) ?? reading(entry, paired), 'hm-insights-point-value')
       const condition = !paired && topic.source === 'photo' && entry.frames[0] ? ' · ' + conditions[entry.frames[0].condition] : ''
-      const direction = paired && !entry.unit && topic.source === 'photo' && hasValue(entry) ? ' · ' + directionFor(topic.id) : ''
       const clarification = entry.clarifiedCondition ? ' · ' + conditions[entry.clarifiedCondition] + ' (your answer)' : ''
       const measurement = entry.measure && !entry.unit ? ' · ' + measuredPercent(entry.metric, entry.measure) + '%' : ''
       const quality = paired && entry.comparability === 'limited' ? ' · Limited comparison' : ''
-      const source = node('span', (entry.unit === 'pp' ? GRID_FEATURE[entry.metric] ? 'My dot count' : 'My size ratio' : readingSource(entry)) + measurement + condition + direction + clarification + quality, 'hm-insights-point-source')
+      const source = node('span', (entry.unit === 'pp' ? GRID_FEATURE[entry.metric] ? 'My dot count' : 'My size ratio' : readingSource(entry)) + measurement + condition + clarification + quality, 'hm-insights-point-source')
       const tile = button('', () => showEntry(entry), 'hm-insights-point')
       tile.append(title, description, source)
       if (hasValue(entry) && !paired && (metric.kind === 'ordinal' || metric.kind === 'length')) {
@@ -1173,7 +1178,7 @@ export function mountInsights(root, ctx) {
     if (metric.id === '33') return [...new Set(range.sessions.flatMap(session => Object.keys(session.photos)))]
     const custom = Object.keys(viewNames).filter(id => id.startsWith('custom-'))
     const history = matchingTopics(metric).flatMap(id => METRIC_BY_ID[id].views)
-    return [...new Set([...ratingViews(metric), ...history, ...custom])]
+    return [...new Set([...metric.views, ...history, ...custom])]
   }
 
   function detailPanel(metric, charted) {
@@ -1238,7 +1243,7 @@ export function mountInsights(root, ctx) {
     if (shown && charted) {
       const help = details('How to read this chart')
       help.append(node('p', explain(detailGroup?.id === metric.id && detailGroup.view === view ? detailGroup : shown), 'hint'))
-      if (shown.kind !== 'category') help.append(node('p', 'Swipe or drag long charts. Select a reading for details. A dash marks a gap.', 'hint'))
+      if (shown.kind !== 'category') help.append(node('p', 'Swipe or drag long charts. Select a reading for details.', 'hint'))
       section.append(help)
     }
     if (metric.kind === 'change') {
@@ -1367,8 +1372,10 @@ export function mountInsights(root, ctx) {
       observations.firstChild.dataset.insightsFocus = 'month-observations'
       observations.append(list([...entries, ...changes].sort((a, b) => b.session.date.localeCompare(a.session.date)).map(item => {
         const link = button('', () => showEntry(item), 'hm-insights-link')
-        link.append(node('strong', entryName(item) + ' · ' + reading(item, item.frames.length === 2)),
-          node('small', pointCaption(item) + ' · ' + viewName(item.view) + ' · ' + readingSource(item)))
+        // For a change the topic comes second, so "less" is never read as less of the topic.
+        const paired = item.frames.length === 2
+        link.append(node('strong', (paired ? '' : entryName(item) + ' · ') + reading(item, paired)),
+          node('small', (paired ? entryName(item) + ' · ' : '') + pointCaption(item) + ' · ' + viewName(item.view) + ' · ' + readingSource(item)))
         return link
       })))
       section.append(observations)
@@ -1484,7 +1491,7 @@ export function mountInsights(root, ctx) {
   // What a topic is about, and which photo a first entry needs.
   function purpose(id) {
     const metric = METRIC_BY_ID[id]
-    const missing = metric.source === 'photo' && !data.sessions.some(({ photos }) => ratingViews(metric).some(view => photos[view]))
+    const missing = metric.source === 'photo' && !data.sessions.some(({ photos }) => metric.views.some(view => photos[view]))
     return [purposes[id], missing && 'Needs a ' + viewName(metric.views[0]) + ' photo.'].filter(Boolean).join(' ')
   }
 
@@ -1559,7 +1566,7 @@ export function mountInsights(root, ctx) {
     const recorded = [...readings.values()].some(Boolean)
     const charted = ids.filter(id => hasChart(range, id))
     const elsewhere = ids.filter(id => !charted.includes(id) && hasChart(data, id))
-    // An AI review can start a topic on its other scale. Its card already carries the name.
+    // A review of flakes has a card under that name already.
     const started = new Set([...charted, ...elsewhere].filter(id => resultName(id) !== topicName(id)).map(id => topicOf(id).id))
     const unstarted = ids.filter(id => !hasChart(data, id) && !started.has(id))
 

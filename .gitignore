@@ -9,10 +9,31 @@ node_modules/
 *.enc
 *.zip
 *.jpg
-# Only the approved fictional photo sheets ship with the application.
+# Only the approved fictional photos ship with the application.
 !/src/guide-long.jpg
-!/src/guide-short.jpg
 !/src/sample-history.jpg
+!/src/angle-photos/front-woman.jpg
+!/src/angle-photos/front-man.jpg
+!/src/angle-photos/top-woman.jpg
+!/src/angle-photos/top-man.jpg
+!/src/angle-photos/crown-woman.jpg
+!/src/angle-photos/crown-man.jpg
+!/src/angle-photos/back-woman.jpg
+!/src/angle-photos/back-man.jpg
+!/src/angle-photos/left-side-woman.jpg
+!/src/angle-photos/left-side-man.jpg
+!/src/angle-photos/right-side-woman.jpg
+!/src/angle-photos/right-side-man.jpg
+!/src/angle-photos/left-temple-woman.jpg
+!/src/angle-photos/left-temple-man.jpg
+!/src/angle-photos/right-temple-woman.jpg
+!/src/angle-photos/right-temple-man.jpg
+!/src/angle-photos/part-woman.jpg
+!/src/angle-photos/part-man.jpg
+!/src/angle-photos/scalp-woman.jpg
+!/src/angle-photos/scalp-man.jpg
+!/src/angle-photos/ends-woman.jpg
+!/src/angle-photos/ends-man.jpg
 *.jpeg
 *.heic
 *.mov

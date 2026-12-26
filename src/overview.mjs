@@ -4,7 +4,7 @@ import {AREAS, angleNames, checkInPair, esc, newestFirst, today, VIEWS} from './
 import {selectionSource, openSelection} from './compare-selection.mjs'
 import {changeLabel, dateText, readingLabel, trendSummaries} from './trends.mjs'
 import {showGallery} from './journal-gallery.mjs'
-import {EVENT_NAMES} from './insights-data.mjs'
+import {EVENT_NAMES, recordedReadings} from './insights-data.mjs'
 import {eventDate,eventNote} from './event-date.mjs'
 import {nextCheckIn,reminderDays} from './journal-home.mjs'
 
@@ -40,7 +40,7 @@ export function filterCheckIns(sessions, names, {query='', from='', to='', inclu
         return Number(m) === month && Number(d) === Number(date[2]) && (!date[3] || year === date[3])
       })
     }
-    const text = [s.date, title, calendar.format(Date.parse(s.date)), s.condition, includeNotes ? s.notes : '', ...Object.keys(s.photos).flatMap(view => [names[view], AREAS[view]]),
+    const text = [s.date, title, calendar.format(Date.parse(s.date)), s.condition, includeNotes ? s.notes : '', ...Object.keys(s.photos).flatMap(view => [names[view], AREAS[view]]), ...recordedReadings(s).map(({words}) => words),
       ...(s.events || []).flatMap(event => [event.type, EVENT_NAMES[event.type], eventDate(event, s), calendar.format(Date.parse(eventDate(event, s))), includeNotes ? eventNote(event) : ''])].join(' ').toLowerCase()
     return terms.every(term => text.includes(term))
   })
@@ -93,7 +93,7 @@ export function mountOverview(root, ctx, icon) {
           <button class="quiet" aria-label="Newer check-in" ${index===0?'disabled':''}>›</button>
         </div>
       </div><p class="hint">${index===0?'Latest check-in':'Earlier check-in'} · ${Object.keys(current.photos).length} ${Object.keys(current.photos).length===1?'photo':'photos'}</p></div>
-      <button class="primary ${journal.draft?'':'overview-new'}" id="new">${icon('plus')}${journal.draft?'Resume draft':'New check-in'}</button>
+      <button class="primary" id="new">${icon('capture')}${journal.draft?'Resume draft':'New check-in'}</button>
     </header>
     <section class="hm-overview" id="unsaved-report" hidden><span>Your AI report is not saved yet. Open it to save or discard it.</span><button class="primary">Open report</button></section>
     <section class="overview-hero">

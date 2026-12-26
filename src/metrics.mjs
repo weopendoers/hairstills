@@ -13,14 +13,15 @@ function metric(id, name, views, kind, labels, source = 'photo') {
 }
 
 // Every scale a journal can hold. topics.mjs says which of them people see.
+// `views` are the photos a scale can be used on, by a person or an AI review alike.
 export const METRICS = Object.freeze([
   metric('01', 'Apparent density', ['top', 'crown'], 'ordinal',
     ['Very sparse-looking', 'Sparse-looking', 'Moderately full', 'Full-looking', 'Very full-looking']),
-  metric('02', 'Scalp visibility', [...coverageViews, 'scalp'], 'ordinal',
+  metric('02', 'Scalp visibility', [...coverageViews, 'scalp', 'back'], 'ordinal',
     ['Scalp hidden', 'Small glimpses', 'Some scalp visible', 'Much scalp visible', 'Scalp dominates the area']),
   metric('03', 'Coverage', ['top', 'crown', 'back'], 'ordinal',
     ['Little visible coverage', 'Coverage in patches', 'Partial coverage', 'Mostly covered', 'Evenly covered']),
-  metric('04', 'Part width', ['part'], 'ordinal',
+  metric('04', 'Part width', ['part', 'top'], 'ordinal',
     ['Hair nearly meets', 'Narrow scalp line', 'Distinct scalp band', 'Broad scalp band', 'Very broad scalp band']),
   metric('05', 'Localized thinning appearance', ['top', 'crown', 'back', 'scalp'], 'ordinal',
     ['No visibly sparse area', 'Small sparse spot', 'Distinct sparse area', 'Broad sparse area', 'Most of the region looks sparse']),
@@ -29,7 +30,7 @@ export const METRICS = Object.freeze([
 
   metric('07', 'Frontal hairline', ['front'], 'category',
     ['Mostly straight', 'Rounded', 'Center peak', 'Corners set back', 'Mixed outline']),
-  metric('08', 'Temple contour', temples, 'ordinal',
+  metric('08', 'Temple contour', hairlineViews, 'ordinal',
     ['Smooth contour', 'Shallow indentation', 'Distinct indentation', 'Deep indentation', 'Very deep indentation']),
   metric('09', 'Hairline symmetry', ['front'], 'ordinal',
     ['Similar sides', 'Slight difference', 'Noticeable difference', 'Clear difference', 'Strong difference']),
@@ -52,7 +53,7 @@ export const METRICS = Object.freeze([
   metric('17', 'Shine', appearanceViews, 'ordinal',
     ['Matte appearance', 'Faint highlights', 'Some highlights', 'Clear highlights', 'Strong highlights']),
   metric('18', 'Frizz', [...sides, 'back'], 'ordinal',
-    ['No stray halo', 'A few stray strands', 'Patchy stray halo', 'Continuous stray halo', 'Prominent stray halo']),
+    ['No stray hairs', 'A few stray hairs', 'Stray hairs in places', 'Stray hairs all around', 'Many stray hairs all around']),
   metric('19', 'Visible split ends', ['ends'], 'ordinal',
     ['None among visible tips', 'Isolated split tips', 'Scattered split tips', 'Many split tips', 'Splits dominate visible tips']),
   metric('20', 'Visible breakage cues', ['ends', 'scalp'], 'ordinal',
@@ -63,7 +64,7 @@ export const METRICS = Object.freeze([
     ['No visible rough or frayed areas', 'Isolated rough or frayed areas', 'Scattered rough or frayed areas', 'Many rough or frayed areas', 'Rough or frayed areas throughout']),
 
   metric('23', 'Dandruff concern', ['scalp'], 'ordinal',
-    ['No concern', 'Slight concern', 'Moderate concern', 'High concern', 'Very high concern'], 'self'),
+    ['Not bothered', 'Slightly bothered', 'Somewhat bothered', 'Very bothered', 'Extremely bothered'], 'self'),
   metric('24', 'Visible scalp redness', ['scalp'], 'ordinal',
     ['No visible redness', 'Faint redness', 'Noticeable redness', 'Clear redness', 'Prominent redness']),
   metric('25', 'Scalp oiliness', [], 'ordinal',
@@ -83,6 +84,50 @@ export const METRICS = Object.freeze([
 ])
 
 export const METRIC_BY_ID = Object.freeze(Object.fromEntries(METRICS.map(item => [item.id, item])))
+// What "more" and "less" count when two photos are compared. The name of a scale
+// or topic can point the other way: more visible coverage is less thinning. So a
+// change is always written with these words and never as a bare "More" or "Less".
+const compared = {
+  '01': 'apparent fullness',
+  '02': 'visible scalp',
+  '03': 'visible coverage',
+  '04': 'part width',
+  '05': 'extent of sparse-looking areas',
+  '06': 'volume',
+  '07': 'setback of the visible frontal edge',
+  '08': 'temple indentation',
+  '09': 'difference between the two sides',
+  '10': 'visible crown coverage',
+  '11': 'extent of sparse-looking areas',
+  '12': 'curl',
+  '13': 'apparent strand thickness',
+  '14': 'surface roughness',
+  '15': 'lightness of the visible color',
+  '16': 'visible gray or white strands',
+  '17': 'shine',
+  '18': 'visible frizz',
+  '19': 'visible split tips',
+  '20': 'visible snapped or frayed ends',
+  '21': 'hair dryness',
+  '22': 'visible rough or frayed areas',
+  '23': 'dandruff concern',
+  '24': 'visible scalp redness',
+  '25': 'scalp oiliness',
+  '26': 'scalp dryness',
+  '27': 'visible scales or flakes',
+  '28': 'extent of other visible features',
+  '29': 'visible coverage',
+  '30': 'hairline indentation',
+  '31': 'visible gray or white strands',
+  '32': 'hair length',
+  '33': 'visible change',
+}
+export const comparedFeature = id => compared[id]
+export function changeText(id, value) {
+  const label = changeLabels[value]
+  return value === 2 ? label : label + ' ' + compared[id]
+}
+
 export const metricApplies = (metric, view) => metric.views.includes(view) || view.startsWith('custom-')
 
 export function validObservationValue(metric, value) {
@@ -90,10 +135,6 @@ export function validObservationValue(metric, value) {
   if (metric.kind === 'length') return value >= 0
   return Number.isInteger(value) && value >= 0 && value < metric.labels.length
 }
-
-// A photo from above usually shows the parting too, so a person can rate it there.
-// Measurements and reviews keep to metric.views. Older versions reject the rest.
-export const ratingViews = metric => metric.id === '04' ? ['part', 'top'] : metric.views
 
 // Optional manual measurements are stored alongside, never inferred from, a rating.
 // A 5×5 point count samples only the central half of the frame in each dimension.
@@ -106,6 +147,9 @@ export const DISTANCE_FEATURE = Object.freeze({
   '07': ['Brow midpoint to center hairline', 'Distance between pupil centers'],
   '08': ['Outer brow tip to temple edge directly above', 'Visible eye width on this side'],
 })
+
+// Both landmarks are clear only on these photos.
+export const DISTANCE_VIEWS = Object.freeze({ '04': ['part'], '07': ['front'], '08': temples })
 
 export function validMeasure(id, measure) {
   if (!measure || typeof measure !== 'object' || Array.isArray(measure)) return false

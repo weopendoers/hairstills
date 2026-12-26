@@ -1,5 +1,4 @@
-import { STANDARD_VIEWS, labels, newestFirst } from "./shared.mjs"
-import { angleNames } from "./capture-guidance.mjs"
+import { STANDARD_VIEWS, angleNames, labels, newestFirst } from "./shared.mjs"
 import { dayCheckIn } from "./capture-day.mjs"
 import { photoObservations } from "./capture-journal.mjs"
 import { captureQuality } from "./capture-photo.mjs"
@@ -100,6 +99,8 @@ export function createCaptureState({ ctx, journal, original, draft, target, sign
     }
   }
   const angles = state.allAngles()
-  state.selected = target ?? angles.find(view => draft.photos[view]) ?? angles[0]
+  // A new check-in starts on an angle the last one has, not always on the first in the list.
+  const last = newestFirst(journal)[0]
+  state.selected = target ?? angles.find(view => draft.photos[view]) ?? angles.find(view => !original && last?.photos[view]) ?? angles[0]
   return state
 }

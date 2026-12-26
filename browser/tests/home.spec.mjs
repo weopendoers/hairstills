@@ -1,5 +1,5 @@
 import { reviewReply } from '../mock-provider.mjs';
-import { createJournal, expect, importPhotos, openSample, syntheticPhoto, test, visit } from './helpers.mjs';
+import { createJournal, expect, importPhotos, openSample, password, syntheticPhoto, test, visit } from './helpers.mjs';
 
 test('Overview starts the first check-in and Journal explains what it will hold', async ({ page }) => {
   await createJournal(page);
@@ -176,7 +176,7 @@ test('AI review records a missing hair condition, keeps its photos and saves a r
   await page.getByText(/^Model and prices ·/).click();
   await page.getByRole('combobox', { name: /^Model/ }).selectOption('gpt-6-luna');
   await expect(page.getByText(/^Costs .* with GPT 6 Luna on your OpenAI account/)).toBeVisible();
-  await page.getByRole('button', { name: 'Send for analysis' }).click();
+  await page.getByRole('button', { name: 'Send to OpenAI' }).click();
   await expect(page.getByRole('heading', { name: 'AI review report' })).toBeVisible();
   await expect(page.locator('.ai-summary')).not.toBeEmpty();
   await expect(page.locator('.ai-finding').first()).toContainText(' → ');
@@ -257,7 +257,62 @@ test('a new journal shows example pictures for its angles', async ({ page }) => 
   const examples = page.locator('.hm-study [role=img] > div');
   await expect(examples).toHaveCount(4);
   for (const example of await examples.all()) {
-    await expect(example).toHaveCSS('background-image', /guide-(long|short)\.[0-9a-f]{12}\.jpg/);
+    await expect(example.locator('img')).toHaveJSProperty('complete', true);
+    expect(await example.locator('img').evaluate(image => image.naturalWidth)).toBeGreaterThan(400);
+    await expect(example.getByText('Example', { exact: true })).toBeVisible();
     expect((await example.boundingBox()).height).toBeGreaterThan(40);
+  }
+});
+
+test('the Journal has no Show more dates for a single remaining check-in', async ({ page }) => {
+  await page.goto('./');
+  await page.evaluate(async password => {
+    const [{ create }, { emptyJournal, uid }] = await Promise.all([import('/vault.mjs'), import('/shared.mjs')]);
+    const journal = emptyJournal();
+    journal.sessions = Array.from({ length: 9 }, (_, i) => ({ id: uid(), created: i + 1, date: '2026-01-0' + (i + 1), notes: '', condition: 'dry',
+      photos: { front: { id: uid(), blob: new Blob([new Uint8Array([255, 216, 255])], { type: 'image/jpeg' }) } } }));
+    (await create(password, journal)).close();
+  }, password);
+  await page.reload();
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await visit(page, 'Journal');
+  await expect(page.locator('.hm-record')).toHaveCount(9);
+  await expect(page.getByRole('button', { name: 'Show more dates' })).toBeHidden();
+});
+
+test('Capture and Compare stand out in the menu, and the open screen is marked in its own way', async ({ page }, info) => {
+  await openSample(page);
+  const menu = page.getByRole('navigation', { name: 'Main' });
+  const look = () => menu.getByRole('button').evaluateAll(buttons => buttons.map(button => {
+    const box = button.getBoundingClientRect(), icon = getComputedStyle(button.querySelector('svg')), own = getComputedStyle(button);
+    return { name: button.textContent, open: button.hasAttribute('aria-current'), box: [box.x, box.y, box.width, box.height].map(Math.round),
+      field: own.backgroundColor, size: own.fontSize, frame: icon.borderTopWidth !== '0px', fill: icon.backgroundColor };
+  }));
+  const none = 'rgba(0, 0, 0, 0)';
+  let places;
+  for (const name of ['Overview', 'Journal', 'Capture', 'Compare', 'Trends', 'Chat']) {
+    await visit(page, name);
+    // Move the pointer away, because hovering tints a button too.
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(300);
+    const items = await look();
+    expect(items.filter(item => item.open).map(item => item.name)).toEqual([name]);
+    expect(items.filter(item => item.field !== none).map(item => item.name)).toEqual([name]);
+    expect(items.filter(item => item.frame).map(item => item.name)).toEqual(['Capture', 'Compare']);
+    expect(items.filter(item => item.fill !== none).map(item => item.name)).toEqual(['Capture']);
+    expect(new Set(items.map(item => item.size)).size).toBe(1);
+    places ??= items.map(item => item.box);
+    expect(items.map(item => item.box)).toEqual(places);
+    await page.screenshot({ path: info.outputPath(name + '.png') });
+  }
+  if (info.project.name === 'phone') {
+    await visit(page, 'Overview');
+    // Both ways to start are buttons of the same kind.
+    await expect(page.getByRole('button', { name: 'New check-in' })).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('#pair-open')).toBeInViewport({ ratio: 1 });
+    await page.setViewportSize({ width: 320, height: 640 });
+    expect(await menu.getByRole('button').evaluateAll(buttons => buttons.every(button => button.scrollWidth <= button.clientWidth))).toBe(true);
+    await page.screenshot({ path: info.outputPath('w320.png') });
   }
 });

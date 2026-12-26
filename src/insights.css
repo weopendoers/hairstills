@@ -120,6 +120,11 @@
   .tr-fit .tr-tick{font-size:.7rem;padding-inline:0}
   .tr-fit .tr-date-detail{font-size:.68rem}
 }
+.tr-reach{display:flex;justify-content:space-between;gap:8px;margin-bottom:-8px}
+.tr-reach[hidden]{display:none}
+.tr-reach button{padding-inline:0;font-size:.89rem;min-height:44px}
+.tr-reach button:disabled{color:var(--muted);opacity:1;font-weight:450}
+.tr-area strong.tr-gap{color:var(--muted);font-weight:450;font-size:.76rem}
 .tr-column:focus-visible{outline-offset:-3px}
 .tr-area{display:block;flex:none;height:var(--height-chart);position:relative;width:100%}
 .tr-bar{position:absolute;inset:auto 0 var(--base);margin:auto;width:52%;max-width:74px;height:max(var(--height),3px);background:#70977b;border-radius:6px 6px 0 0}

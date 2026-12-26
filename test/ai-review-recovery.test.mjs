@@ -18,7 +18,7 @@ async function preview(t, options) {
   const key = all(root, node => node.type === 'password')[0]
   const agreement = all(root, node => node.tag === 'label' &&
     node.children.some(child => child.textContent.startsWith('I agree to another request')))[0].children[0]
-  const send = withText(root, 'button', 'Send for analysis')
+  const send = withText(root, 'button', 'Send to OpenAI')
   function confirm() {
     key.value = 'sk-' + crypto.randomUUID()
     key.dispatchEvent(new Event('input'))

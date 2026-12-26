@@ -16,8 +16,8 @@ const count = (n, label) => n + ' ' + label + (n === 1 ? '' : 's')
 function reading(entry) {
   const { topic, label, direction, value, unit, percent, method, points, span, reference } =
     readingFields(entry, entry.photoIds?.length === 2)
-  const parts = [topic, label || (unit === 'cm' ? value + ' cm' : '')]
-  if (direction) parts.push(direction)
+  // "Less" next to a name such as "Shine" or "Thinning" would leave open less of what.
+  const parts = [topic, direction && label && ![2, null].includes(value) ? label + ' ' + direction : label || (unit === 'cm' ? value + ' cm' : '')]
   if (method) parts.push(percent + '%', method, points ? points.length + ' of 25' : span + ' / ' + reference)
   return parts.join(' · ')
 }

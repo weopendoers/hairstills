@@ -33,7 +33,7 @@ import {createJournalSync,mountGoogleStart,mountSync} from './sync.mjs'
 import {showGallery} from './journal-gallery.mjs'
 import {copyLabel} from './photo-copies.mjs'
 import {mountSyncNotice} from './sync-notice.mjs'
-import {EVENT_NAMES} from './insights-data.mjs'
+import {EVENT_NAMES,recordedReadings} from './insights-data.mjs'
 import {eventDate,eventNote} from './event-date.mjs'
 import {dateText} from './trends.mjs'
 import {selectionSource,openSelection} from './compare-selection.mjs'
@@ -60,11 +60,10 @@ const icons={
   more:'M5 12h.01M12 12h.01M19 12h.01',
   layout:'M3 6h5m4 0h9M3 12h10m4 0h4M3 18h3m4 0h11M8 4h4v4H8Zm5 6h4v4h-4Zm-7 6h4v4H6Z',
   shield:'M12 2 3 6v6c0 5 5 8.5 9 10 4-1.5 9-5 9-10V6ZM8 12l3 3 5-6',
-  lock:'M5 10h14v11H5ZM8 10V7a4 4 0 1 1 8 0v3m-4 5v2',
-  plus:'M5 12h14M12 5v14'
+  lock:'M5 10h14v11H5ZM8 10V7a4 4 0 1 1 8 0v3m-4 5v2'
 }
 const icon=name=>'<svg aria-hidden="true" class="hm-symbol" viewBox="0 0 24 24"><path d="'+icons[name]+'"/></svg>'
-const dateLabel=date=>new Date(date+'T12:00:00').toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'})
+const dateLabel=date=>new Date(date+'T12:00:00').toLocaleDateString('en-US',{dateStyle:'medium'})
 let profile=previousProfile()
 let account,controller,cleanup,existing=false,toastTimer,loginBusy=false
 // Earlier versions left no marker when someone withdrew. Only the first
@@ -1257,6 +1256,9 @@ function mountJournal(root,ctx){
     const facts=[length===undefined?'':length+' cm long · Overall',
       ...areas.map(({view,value})=>value+' cm long · '+(labels(j)[view]??'Custom angle')),
       s.condition==='unknown'?'':s.condition[0].toUpperCase()+s.condition.slice(1)+' hair'].filter(Boolean).join(' · ')
+    // Lengths stand beside the date. Ratings get a line each, with the angle they belong to.
+    const ratings=recordedReadings(s).filter(({metric})=>metric!=='32')
+    const ratingText=({text,view},shown)=>text+(view&&shown?' · '+(names[view]??'Custom angle'):'')
     el.innerHTML=`<div class="record-heading">
         <div class="row"><h2>${title}</h2>${receipt}${pinned?'<span class="hm-tag">Starting photo</span>':''}
           ${facts?'<small>'+esc(facts)+'</small>':''}</div>
@@ -1272,6 +1274,7 @@ function mountJournal(root,ctx){
         </details>
       </div>
       <div class="hm-strip"></div>
+      ${ratings.length?'<ul class="hm-ratings" aria-label="Ratings">'+ratings.map(item=>'<li><strong>'+esc(item.name)+'</strong> '+esc(ratingText(item,true))+'</li>').join('')+'</ul>':''}
       ${events}${s.notes?'<p class="hm-text">'+esc(s.notes)+'</p>':''}
       ${reference?'<button class="quiet" data-action="compare">'+icon('compare')+esc(compareLabel)+'</button>':''}`
     const gallery=[]
@@ -1281,7 +1284,7 @@ function mountJournal(root,ctx){
       b.className='hm-thumb'
       b.innerHTML='<figure><img loading="lazy" alt="" src="'+url+'"><figcaption>'+esc(names[view])+(copyLabel(photo)&&' · '+copyLabel(photo))+'</figcaption></figure>'
       const index=gallery.length
-      gallery.push({url,name:names[view],photo})
+      gallery.push({url,name:names[view],photo,notes:ratings.filter(item=>item.view===view).map(item=>item.name+': '+ratingText(item))})
       b.onclick=()=>showGallery(root,ctx,titles.get(s.id),gallery,index)
       el.querySelector('.hm-strip').append(b)
     }
@@ -1324,18 +1327,20 @@ function mountJournal(root,ctx){
   }
   const more=byId('more')
   const release=()=>urls.splice(0).forEach(url=>URL.revokeObjectURL(url))
+  // A button that reveals only one or two dates is not worth a tap.
+  const page=shown=>matches.length-shown<3?matches.length:shown
   function display(){
     release()
     byId('records').replaceChildren()
-    limit=ctx.options.limit??8
+    limit=page(ctx.options.limit??8)
     delete ctx.options.limit
     matches.slice(0,limit).forEach(add)
     more.hidden=limit>=matches.length
   }
   more.onclick=()=>{
     const first=limit
-    matches.slice(limit,limit+8).forEach(add)
-    limit+=8
+    limit=page(first+8)
+    matches.slice(first,limit).forEach(add)
     more.hidden=limit>=matches.length
     const heading=byId('records').querySelectorAll('.hm-record')[first]?.querySelector('h2')
     if(heading){heading.tabIndex=-1;heading.focus()}
@@ -1353,7 +1358,7 @@ function mountJournal(root,ctx){
     function filter(){
       const exact=ctx.options.sessionId
       const includeNotes=byId('home-notes').checked
-      search.placeholder=includeNotes?'Notes, angles, events, dates':'Angles, events, dates'
+      search.placeholder=includeNotes?'Notes, topics, angles, events, dates':'Topics, angles, events, dates'
       matches=exact?sessions.filter(row=>row.id===exact):filterCheckIns(sessions,names,{query:search.value,from:from.value,to:to.value,includeNotes,titles})
       reset.hidden=!(exact||search.value.trim()||from.value||to.value)
       count.textContent=reset.hidden?'':exact&&matches.length?'Selected check-in':

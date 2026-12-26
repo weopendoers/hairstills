@@ -4,13 +4,13 @@ People see ten topics. They were chosen for what people understand, can record r
 
 ## Ten topics
 
-| Shown as | New entries use | Earlier scales in this topic | AI review uses |
+| Shown as | New entries use | Other scales in this topic | AI review uses |
 | --- | --- | --- | --- |
 | Hair length | 32 | None | None. The report repeats your own measurements. |
-| Hairline | 08 | 07, 09, 30 | 08 for temples, 07 for Front |
+| Hairline | 08 | 07, 09, 30 | 08 |
 | Part line | 04 | None | 04 |
 | Crown | 10 | None | 10 |
-| Thinning | 02 | 01, 03, 05, 11, 29 | 02, or 03 for Back |
+| Thinning | 02 | 01, 03, 05, 11, 29 | 02 |
 | Gray hair | 16 | 31 | 16 |
 | Split ends and breakage | 19 | 20, 22 | 19 |
 | Dry or frizzy hair | 21 | 14, 17, 18 | None. This is how hair feels to you. |
@@ -24,9 +24,14 @@ These are no longer offered: 06 Volume, 12 Curl pattern, 13 Apparent strand thic
 - **Earlier topics** appears only when the journal holds readings for a topic that is no longer offered. A topic someone follows on Trends keeps its card and its **+ Add** button.
 - **Haircuts and other events** opens the before-and-after view when a routine change is recorded.
 - Flakes and Red scalp describe what is seen or noticed. They name no cause and give no treatment advice.
-- A Front photo alone supports no manual rating, because the Hairline scale needs a temple photo. An AI review can still use it.
+- One table of photos per scale, `views` in [metrics.mjs](../src/metrics.mjs), counts for your own ratings and an AI review. Hairline takes Front and both temples, Thinning also takes Back and Part line also takes Top.
+- Reviews from 0.19.0 and 0.20.x could use 07 for Front and 03 for Back. Those findings keep the names of their scales.
 
 In a first session, describe visible features only. Reserve words like "receding" for a comparison with usable prior evidence. Present the photo alongside every observation.
+
+## More or less of what
+
+A topic can point the other way than one of its scales: more visible coverage is less thinning. Never write “more” or “less” next to a topic name alone. `changeText` in [metrics.mjs](../src/metrics.mjs) adds what is counted, and a new scale or topic needs a row in [directions.test.mjs](../test/directions.test.mjs).
 
 ## Words people see
 
@@ -105,9 +110,11 @@ The first view covers the latest year, or all dates when the last check-in is ol
 
 **Add a reading** covers the ten topics and any other topic you follow. A typed value and a chosen check-in stay when you change the topic, area or check-in. If the check-in already has a value, the form shows it and says that saving replaces it. If the chosen check-in has no photo for a new angle, the form asks you to choose again. The **+ Add** button on a card starts with that topic. Hair length and personal ratings start with today, or with no choice if today already has that reading. Every saved check-in needs a photo, so a reading for a day without one waits in the check-in draft. Trends shows it as **Noted today** until you add a photo and save. Length entries above 300 cm are refused as likely slips. If a draft from another day is open, finish it first. Photo ratings need a check-in with a matching angle. The picker shows the hair condition beside each date and starts with the newest photo, or with no choice if that photo is already rated. Ratings under different hair conditions are never compared. The chart shows the others as lighter bars, and a card points to a newer reading in another condition. Use **+ Add** inside a chart to fill a gap on that exact check-in. A grid or ratio gap requires the corresponding measurement. Missing photos, different conditions and gaps in AI estimates stay separate. After a save, Trends moves to the period and topic that show the reading.
 
-**Add event** records a haircut, color, routine or other change on the day it happened. Today is the default, any past date works and that day needs no photo. The journal needs at least one saved check-in. Charts, routine comparisons, cut intervals, monthly review, Journal, search and readable exports use the event's date. A dot marks a check-in day with an event. Each event day between check-ins has its own dashed line, placed by date in the gap between their bars. The nearest check-in stores the event. When the dates differ, the event's date is kept at the start of its note behind an invisible character, so the saved format is unchanged. Older versions show it as `2026-02-01 · New shampoo` and use the check-in's date in charts. Existing events are never rewritten. Deleting a check-in moves events from other days to the nearest remaining check-in. Its own day's events are deleted, and the confirmation names both. A note on such an event holds up to 186 characters.
+**Dry or frizzy hair** asks what you want to note: how dry your hair feels (21) or the frizz a photo shows (18). Each keeps its own scale and chart. Journal shows the ratings of a check-in under its photos, and search finds them by topic.
 
-**View readings** lists the observations, sources, measurements and available photo comparisons below the chart. Select a column or reading to inspect it, then **Edit reading** to correct a manual value. Cancel a removal to return to the unfinished edit. If Capture has conflicting changes, finish that draft first. Choose a category to inspect the dates that contribute to its count. Scroll long charts horizontally. Each slot represents a check-in or a comparison. Equal spacing does not imply equal time intervals.
+**Add event** records a haircut, color, routine or other change on the day it happened. Today is the default, any past date works and that day needs no photo. Use **Other event** with a note for wash day, shedding or an itchy scalp. The journal needs at least one saved check-in. Charts, routine comparisons, cut intervals, monthly review, Journal, search and readable exports use the event's date. A dot marks a check-in day with an event. Each event day between check-ins has its own dashed line, placed by date in the gap between their bars. The nearest check-in stores the event. When the dates differ, the event's date is kept at the start of its note behind an invisible character, so the saved format is unchanged. Older versions show it as `2026-02-01 · New shampoo` and use the check-in's date in charts. Existing events are never rewritten. Deleting a check-in moves events from other days to the nearest remaining check-in. Its own day's events are deleted, and the confirmation names both. A note on such an event holds up to 186 characters.
+
+**View readings** lists the observations, sources, measurements and available photo comparisons below the chart. Select a column or reading to inspect it, then **Edit reading** to correct a manual value. Cancel a removal to return to the unfinished edit. If Capture has conflicting changes, finish that draft first. Choose a category to inspect the dates that contribute to its count. A long chart opens on its newest reading. Above it, **‹ 10 dates earlier** says how many dates are out of sight and brings them in. An empty date says **No photo**, **Unclear** or **+ Add**. Each slot represents a check-in or a comparison. Equal spacing does not imply equal time intervals.
 
 **Sources.** For the same topic, angle and exact photos, the newest review from each model supplies its own reading. Older reports without a model name share one source. All saved reviews remain available. When a topic has several sources or hair conditions, the menu names only what differs. Charts favor series with more usable readings. Among equally populated comparisons, the most recent usable end date takes priority, followed by the most recent routine date.
 

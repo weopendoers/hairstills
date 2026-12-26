@@ -1,29 +1,15 @@
-import { STANDARD_VIEWS, VIEWS, labels, today, uid } from "./shared.mjs"
+import { STANDARD_VIEWS, labels, today, uid } from "./shared.mjs"
+import { showExamples } from "./angle-photos.mjs"
 import { createAnglePicker } from "./capture-angles.mjs"
 import { createCamera } from "./capture-camera.mjs"
 import { createCorrections } from "./capture-corrections.mjs"
 import { createDraftWriter } from "./capture-draft.mjs"
 import { createCaptureForm } from "./capture-form.mjs"
-import { directions, placementDiagram } from "./capture-guidance.mjs"
+import { directions } from "./capture-guidance.mjs"
 import { createLibrary } from "./capture-import.mjs"
 import { copySession, photoObservations } from "./capture-journal.mjs"
 import { MAX_VIEWS, createCaptureState } from "./capture-state.mjs"
 import { button, element } from "./ui.mjs"
-
-// Full names let the build add each picture's content digest.
-const guides = {
-  "front": "./capture-guides/front.svg",
-  "top": "./capture-guides/top.svg",
-  "back": "./capture-guides/back.svg",
-  "crown": "./capture-guides/crown.svg",
-  "part": "./capture-guides/part.svg",
-  "left-side": "./capture-guides/left-side.svg",
-  "right-side": "./capture-guides/right-side.svg",
-  "left-temple": "./capture-guides/left-temple.svg",
-  "right-temple": "./capture-guides/right-temple.svg",
-  "scalp": "./capture-guides/scalp.svg",
-  "ends": "./capture-guides/ends.svg",
-}
 
 function mountUnavailableEdit(root, ctx, lockedByDraft) {
   const panel = element("section", "", "panel stack capture")
@@ -71,17 +57,9 @@ export function mountCapture(root, ctx) {
   angleSlot.append(angleList)
 
   const directionsText = element("p", "", "hint")
-  const diagram = placementDiagram()
   const instruction = element("div", "", "capture-instruction")
-  const examples = element("div", "", "capture-examples")
-  examples.setAttribute("role", "img")
-  // These fictional pictures must never pass for the person's own photos.
-  examples.append(...["long", "short"].map(length => {
-    const example = element("div", "", "capture-example capture-example-" + length)
-    example.append(element("span", "Example"))
-    return example
-  }))
-  instruction.append(examples, diagram, directionsText)
+  const examples = element("div")
+  instruction.append(examples, directionsText)
   const preview = element("div", "", "capture-preview")
   const observationNotice = element("p",
     "Replacing or removing this photo clears its readings when you save.", "hint")
@@ -114,7 +92,7 @@ export function mountCapture(root, ctx) {
     focusLibrary: () => importPhoto.focus(),
     focusOpener: () => openCamera.focus(),
     showReview() { preview.hidden = !draft.photos[state.selected] },
-    hideReview() { preview.hidden = diagram.hidden = true }
+    hideReview() { preview.hidden = true }
   })
   const corrections = createCorrections(state, { camera, recovery, shotStatus }, {
     chooseAngle, focusReview, refresh,
@@ -211,20 +189,12 @@ export function mountCapture(root, ctx) {
 
   function refreshInstructions() {
     const { selected } = state
-    const builtIn = Object.hasOwn(VIEWS, selected)
     const text = directions[selected] ?? "Try to repeat the same framing and light at your next check-in."
     const missingSample = ctx.demo && !state.sampleFor(selected)
-    const asset = builtIn ? new URL(guides[selected], import.meta.url).href : ""
     instruction.hidden = camera.live || Boolean(draft.photos[selected])
-    examples.hidden = !STANDARD_VIEWS.includes(selected)
-    if (!examples.hidden) {
-      examples.dataset.angle = selected
-      examples.setAttribute("aria-label", state.name(selected) + " examples with long and short hair")
-    }
-    diagram.hidden = !builtIn || !examples.hidden || instruction.hidden
-    if (!diagram.hidden) diagram.src = asset
+    showExamples(examples, selected)
     directionsText.textContent = text + (missingSample ? " Choose another angle to use a sample photo." : "")
-    if (camera.live) camera.showGuide(asset, text)
+    if (camera.live) camera.showGuide(text)
   }
 
   function releasePreview() {

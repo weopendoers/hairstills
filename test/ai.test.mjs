@@ -116,10 +116,10 @@ test('selection keeps same-day check-ins separate and never fills missing slots 
 test('nonconsecutive same-angle pairs name the earliest available evidence and restrict each observation', () => {
   const journal = journalFixture()
   const plan = planAnalysis(journal, {
-    sessionIds: ['JUL', 'UNSELECTED_ID', 'APR', 'JAN'], views: ['crown', 'front'], metrics: ['10', '07'],
+    sessionIds: ['JUL', 'UNSELECTED_ID', 'APR', 'JAN'], views: ['crown', 'front'], metrics: ['10', '08'],
   })
   assert.deepEqual(plan.checks.map(check => [check.metric, check.evidence, check.differentConditions]), [
-    ['10', ['p1', 'p2'], true], ['10', ['p1', 'p3'], false], ['07', ['p4', 'p5'], true],
+    ['10', ['p1', 'p2'], true], ['10', ['p1', 'p3'], false], ['08', ['p4', 'p5'], true],
   ])
   assert.deepEqual(plan.photos.map(photo => photo.sessionId), ['JAN', 'UNSELECTED_ID', 'JUL', 'APR', 'JUL'])
 })
@@ -264,7 +264,7 @@ test('real AI entry point previews the modified copy, waits for edits, saves onc
     },
   })
   await preview(root)
-  const send = withText(root, 'button', 'Send for analysis')
+  const send = withText(root, 'button', 'Send to OpenAI')
   const input = enterKey(root)
   assert.equal(send.disabled, false)
   const framing = all(root, node => node.tag === 'select' && node.children.some(option => option.value === 'cover'))[0]
@@ -283,7 +283,7 @@ test('real AI entry point previews the modified copy, waits for edits, saves onc
   await preview(root)
   assert.equal(all(root, node => node.tag === 'img')[0].src, jpeg('COVERED_COPY'))
   const currentKey = enterKey(root)
-  const reviewedSend = withText(root, 'button', 'Send for analysis')
+  const reviewedSend = withText(root, 'button', 'Send to OpenAI')
   reviewedSend.click()
   reviewedSend.click()
   assert.equal(currentKey.value, '')
@@ -309,7 +309,7 @@ test('a stale vault cannot send a previously reviewed image', async t => {
   })
   await preview(root)
   enterKey(root)
-  withText(root, 'button', 'Send for analysis').click()
+  withText(root, 'button', 'Send to OpenAI').click()
   await tick()
   assert.equal(sent, 0)
   assert.equal(checks, 1)
@@ -324,17 +324,17 @@ test('failed, cancelled and stale replies preserve the journal and require fresh
   })
   await preview(root)
   enterKey(root)
-  withText(root, 'button', 'Send for analysis').click()
+  withText(root, 'button', 'Send to OpenAI').click()
   await tick()
   requests[0].resolve(Response.json(envelope({ findings: [] })))
   await tick()
   assert.ok(!withText(root, 'button', 'Save report'))
-  assert.equal(withText(root, 'button', 'Send for analysis').disabled, true)
+  assert.equal(withText(root, 'button', 'Send to OpenAI').disabled, true)
 
   enterKey(root)
-  assert.equal(withText(root, 'button', 'Send for analysis').disabled, true)
+  assert.equal(withText(root, 'button', 'Send to OpenAI').disabled, true)
   allowRetry(root)
-  withText(root, 'button', 'Send for analysis').click()
+  withText(root, 'button', 'Send to OpenAI').click()
   await tick()
   withText(root, 'button', 'Stop waiting').click()
   assert.equal(requests[1].options.signal.aborted, true)
@@ -343,9 +343,9 @@ test('failed, cancelled and stale replies preserve the journal and require fresh
   assert.ok(!withText(root, 'button', 'Save report'))
 
   enterKey(root)
-  assert.equal(withText(root, 'button', 'Send for analysis').disabled, true)
+  assert.equal(withText(root, 'button', 'Send to OpenAI').disabled, true)
   allowRetry(root)
-  withText(root, 'button', 'Send for analysis').click()
+  withText(root, 'button', 'Send to OpenAI').click()
   await tick()
   requests[2].resolve(Response.json(providerResult(requests[2].payload)))
   await tick()
@@ -362,7 +362,7 @@ test('demo can prepare and view a fictional result without offering key entry, a
   const { root, journal } = mountFixture(t, { demo: true })
   await preview(root)
   assert.equal(all(root, node => node.type === 'password').length, 0)
-  assert.ok(!withText(root, 'button', 'Send for analysis'))
+  assert.ok(!withText(root, 'button', 'Send to OpenAI'))
   withText(root, 'button', 'View sample report').click()
   assert.ok(withText(root, 'h1', 'Sample report'))
   assert.ok(!withText(root, 'button', 'Save report'))
@@ -371,9 +371,9 @@ test('demo can prepare and view a fictional result without offering key entry, a
 
 test('fixed April baseline leaves its crown missing, while a fixed July baseline keeps earlier pairs chronological', () => {
   const journal = journalFixture()
-  const fixed = { ...selection, views: ['front', 'crown'], metrics: ['07', '10'] }
+  const fixed = { ...selection, views: ['front', 'crown'], metrics: ['08', '10'] }
   const april = planAnalysis(journal, { ...fixed, baselineId: 'APR' })
-  assert.deepEqual(april.checks.map(check => check.metric), ['07'])
+  assert.deepEqual(april.checks.map(check => check.metric), ['08'])
   assert.deepEqual(april.photos.map(photo => photo.sessionId), ['APR', 'JUL'])
   assert.ok(april.gaps.some(gap => gap.isBaseline && gap.view === 'crown' && gap.sessionId === 'APR'))
   assert.throws(() => planAnalysis(journal, { ...selection, baselineId: 'APR' }), /starting photo has no photo/)
@@ -422,8 +422,9 @@ test('every photo metric fits one complete baseline and saves schema-compatible 
   validate(journal)
   const coverage = topicCoverage(journal, plan, findings)
   assert.deepEqual(coverage.map(row => row.name), TOPICS.map(topic => topic.name))
-  assert.equal(coverage.find(row => row.id === '21').status, 'available')
-  assert.equal(coverage.find(row => row.id === '32').status, 'gap')
+  assert.equal(coverage.find(row => row.id === '21').covered, false, 'only the person can tell')
+  assert.match(coverage.find(row => row.id === '32').detail, /does not measure/)
+  assert.deepEqual(coverage.filter(row => !row.covered).map(row => row.id), ['32', '21'])
 })
 
 test('selection and prepared request enforce photo, finding and model bounds without sending', () => {
@@ -455,9 +456,9 @@ test('guided capture returns only the affected angle, observations and comparato
 
 test('fictional damp comparison offers a scoped retake before and after the preset result', async t => {
   const navigation = []
-  const options = { sessionIds: ['JAN', 'APR', 'JUL'], views: ['crown', 'front'], metrics: ['07', '10'], baselineId: 'APR' }
+  const options = { sessionIds: ['JAN', 'APR', 'JUL'], views: ['crown', 'front'], metrics: ['08', '10'], baselineId: 'APR' }
   const { root } = mountFixture(t, { demo: true, options, go: (...args) => navigation.push(args) })
-  const sent = () => withText(root, 'button', 'Send for analysis')
+  const sent = () => withText(root, 'button', 'Send to OpenAI')
   assert.equal(withText(root, 'summary', 'Missing photos (2)').parentNode.open, true)
   await preview(root)
   assert.ok(withText(root, 'summary', 'Hair was not equally dry in 1 pair'))
@@ -468,7 +469,7 @@ test('fictional damp comparison offers a scoped retake before and after the pres
   withText(root, 'button', 'Capture Front in a new check-in').click()
   assert.deepEqual(navigation, [['capture', {
     view: 'front',
-    returnToAI: { sessionIds: ['JUL'], views: ['front'], metrics: ['07'] },
+    returnToAI: { sessionIds: ['JUL'], views: ['front'], metrics: ['08'] },
   }]])
   assert.ok(!sent())
 })
@@ -501,7 +502,7 @@ test('follow-up sends only answered choices and the original reviewed copies for
   choose(root, 'Photo framing', 'cover')
   await tick()
   enterKey(root)
-  withText(root, 'button', 'Send for analysis').click()
+  withText(root, 'button', 'Send to OpenAI').click()
   await tick()
   assert.equal(requests.length, 1)
   withText(root, 'button', 'Save report').click()
@@ -520,7 +521,7 @@ test('follow-up sends only answered choices and the original reviewed copies for
     jpeg('COVERED_COPY'), jpeg('CLEAR_COPY'),
   ])
   assert.equal(requests.length, 1)
-  const outgoing = withText(root, 'button', 'Send follow-up for analysis')
+  const outgoing = withText(root, 'button', 'Send follow-up to OpenAI')
   assert.equal(outgoing.disabled, true)
   outgoing.click()
   assert.equal(requests.length, 1)
@@ -584,7 +585,7 @@ test('unrecorded moisture stays unassessed locally until matching answers are co
   next.click()
   const previewText = all(root, node => node.tag === 'pre')[0].textContent
   assert.match(previewText, /"clarificationAnswers":\[{"question":"condition","photo":"p2","answer":"dry"}\]/)
-  assert.equal(withText(root, 'button', 'Send follow-up for analysis').disabled, true)
+  assert.equal(withText(root, 'button', 'Send follow-up to OpenAI').disabled, true)
   withText(root, 'button', 'Back to report').click()
   assert.ok(withText(root, 'p', 'Cannot assess from these photos.'))
   assert.equal(withText(root, 'button', 'Prepare follow-up preview').disabled, false)
@@ -615,7 +616,7 @@ test('adverse style, color, lighting and unknown conditions require abstention e
 })
 
 test('default scope includes every matching topic when it fits and respects a focused starting selection', async t => {
-  const expected = REVIEW_METRICS.filter(metric => metric.views.includes('crown') && metric.id !== '03')
+  const expected = REVIEW_METRICS.filter(metric => metric.views.includes('crown'))
   await t.test('without favorite or focus', async sub => {
     const { root } = mountFixture(sub, { options: { sessionIds: ['JAN'], views: ['crown'] } })
     await preview(root)
@@ -674,7 +675,7 @@ test('a saved dry clarification keeps the same finding in the report, Insights a
   choose(root, 'Was the hair dry, damp or wet in P2 · Jul 12, 2026?', 'dry')
   withText(root, 'button', 'Prepare follow-up preview').click()
   enterKey(root)
-  withText(root, 'button', 'Send follow-up for analysis').click()
+  withText(root, 'button', 'Send follow-up to OpenAI').click()
   await tick()
   assert.equal(requests.length, 1)
   assert.equal(requests[0].photos[1].condition, 'unknown')
@@ -687,17 +688,17 @@ test('a saved dry clarification keeps the same finding in the report, Insights a
   assert.equal(report.findings[0].clarifiedCondition, 'dry')
   assert.equal(report.findings[0].value, 4)
   const insights = insightsData(journal())
-  assert.equal(reading(insights.changes[0], true), 'More')
+  assert.equal(reading(insights.changes[0], true), 'More visible crown coverage')
   assert.deepEqual(insights.changes[0].frames.map(frame => frame.condition), ['dry', 'dry'])
   assert.equal(insights.photos.get(report.findings[0].photoIds[1]).condition, 'unknown')
   assert.equal(journal().sessions.find(session => session.id === ids.get('JUL')).condition, 'unknown')
   const plan = planAnalysis(journal(), options)
-  assert.equal(topicCoverage(journal(), plan).find(row => row.id === '10').status, 'available')
+  assert.equal(topicCoverage(journal(), plan).find(row => row.id === '10').covered, true)
   const legacy = structuredClone(journal())
   delete legacy.reports[0].findings[0].clarifiedCondition
   validate(legacy)
   assert.equal(insightsData(legacy).changes[0].value, null)
-  assert.equal(topicCoverage(legacy, plan).find(row => row.id === '10').status, 'gap')
+  assert.equal(topicCoverage(legacy, plan).find(row => row.id === '10').covered, false)
 })
 
 test('makeReport saves moisture only for usable pairs with matching explicit answers to every unknown', () => {
@@ -742,7 +743,7 @@ test('session settings share defaults, one revocable credential and content-free
   const analysis = mountFixture(t, { aiSession, fetchMock })
   await preview(analysis.root)
   assert.equal(all(analysis.root, node => node.type === 'password').length, 0)
-  withText(analysis.root, 'button', 'Send for analysis').click()
+  withText(analysis.root, 'button', 'Send to OpenAI').click()
   await tick()
   assert.equal(requests, 1)
   assert.ok(withText(analysis.root, 'button', 'Save report'))
@@ -754,7 +755,7 @@ test('session settings share defaults, one revocable credential and content-free
   assert.equal(aiSession.readAI().key, undefined)
   const unkeyed = mountFixture(t, { aiSession, fetchMock })
   await preview(unkeyed.root)
-  assert.equal(withText(unkeyed.root, 'button', 'Send for analysis').disabled, true)
+  assert.equal(withText(unkeyed.root, 'button', 'Send to OpenAI').disabled, true)
   clearAISession(aiSession)
   assert.deepEqual(aiSession, {})
 })
@@ -774,7 +775,7 @@ test('switching accounts or clearing the session during preflight blocks analysi
     })
     await preview(root)
     enterKey(root)
-    withText(root, 'button', 'Send for analysis').click()
+    withText(root, 'button', 'Send to OpenAI').click()
     await tick()
     assert.equal(calls, 0)
   }
@@ -839,7 +840,7 @@ test('analysis save checks account and AI session before queueing and inside the
         })
         await preview(root)
         enterKey(root)
-        withText(root, 'button', 'Send for analysis').click()
+        withText(root, 'button', 'Send to OpenAI').click()
         await tick()
         if (timing === 'before') invalidate()
         withText(root, 'button', 'Save report').click()
@@ -866,7 +867,7 @@ test('analysis denies contradictory message completion while retaining validated
   for (let index = 1; index <= 2; index++) {
     enterKey(root)
     if (index > 1) allowRetry(root)
-    withText(root, 'button', 'Send for analysis').click()
+    withText(root, 'button', 'Send to OpenAI').click()
     await tick()
     assert.equal(calls, index)
     assert.equal(withText(root, 'button', 'Save report'), undefined)
@@ -885,9 +886,9 @@ test('consent must follow preparation and a stopped preflight releases controls 
   })
   withText(root, 'button', 'Prepare photo preview').click()
   enterKey(root)
-  assert.equal(withText(root, 'button', 'Send for analysis').disabled, true)
+  assert.equal(withText(root, 'button', 'Send to OpenAI').disabled, true)
   await tick()
-  const send = withText(root, 'button', 'Send for analysis')
+  const send = withText(root, 'button', 'Send to OpenAI')
   const back = withText(root, 'button', 'Edit selection')
   const stop = withText(root, 'button', 'Stop waiting')
   assert.equal(send.disabled, false)
@@ -925,7 +926,7 @@ test('analysis rejects changed Blob identity and custom labels after preparation
     })
     await preview(root)
     enterKey(root)
-    withText(root, 'button', 'Send for analysis').click()
+    withText(root, 'button', 'Send to OpenAI').click()
     await tick()
     assert.equal(requests, 0)
     assert.ok(all(root, node => node.textContent.includes('photo changed')).length)
@@ -952,7 +953,7 @@ test('analysis rejects a changed same-day check-in number before preview and bef
       assert.ok(all(root, item => item.textContent.includes('selected photos changed')).length)
     } else {
       enterKey(root)
-      withText(root, 'button', 'Send for analysis').click()
+      withText(root, 'button', 'Send to OpenAI').click()
       await tick()
       assert.equal(calls, 0)
       assert.ok(all(root, item => item.textContent.includes('Nothing sent')).length)
@@ -973,7 +974,7 @@ test('analysis remembers a sent review only, preserves preview and blocks replac
     return Response.json(providerResult(payload))
   } })
   const first = run()
-  assert.ok(withText(first.root, 'p', '1 photo · 1 possible finding'))
+  assert.ok(withText(first.root, 'p', 'The AI looks at Crown in 1 photo.'))
   const remember = root => all(root, node => node.tag === 'label' &&
     node.children.some(child => child.textContent.startsWith('Don’t ask again')))[0].children[0]
   await preview(first.root)
@@ -983,12 +984,12 @@ test('analysis remembers a sent review only, preserves preview and blocks replac
   await preview(first.root)
   assert.equal(remember(first.root).checked, false)
   remember(first.root).checked = true
-  withText(first.root, 'button', 'Send for analysis').click()
+  withText(first.root, 'button', 'Send to OpenAI').click()
   await tick()
   assert.equal(requests.length, 1)
   assert.equal(values.size, 1)
   const next = run()
-  const send = withText(next.root, 'button', 'Send for analysis')
+  const send = withText(next.root, 'button', 'Send to OpenAI')
   send.click()
   send.click()
   await tick()
@@ -998,17 +999,17 @@ test('analysis remembers a sent review only, preserves preview and blocks replac
   const changed = run()
   const current = changed.journal().sessions.find(item => item.id === 'JAN')
   current.photos.crown = { id: 'replaced', blob: new Blob(['replaced']) }
-  withText(changed.root, 'button', 'Send for analysis').click()
+  withText(changed.root, 'button', 'Send to OpenAI').click()
   await tick()
   assert.equal(requests.length, 2)
   assert.ok(all(changed.root, node => node.textContent.includes('photo changed')).length)
   const stale = run()
   reviewChoice(ctx, 'analysis').restore()
-  withText(stale.root, 'button', 'Send for analysis').click()
+  withText(stale.root, 'button', 'Send to OpenAI').click()
   await tick()
   assert.ok(withText(stale.root, 'h1', 'Review photos'))
   assert.equal(requests.length, 2)
-  assert.equal(withText(run().root, 'button', 'Send for analysis'), undefined)
+  assert.equal(withText(run().root, 'button', 'Send to OpenAI'), undefined)
 })
 
 test('stopping direct analysis during JPEG preparation prevents any late send', async t => {
@@ -1018,7 +1019,7 @@ test('stopping direct analysis during JPEG preparation prevents any late send', 
   reviewChoice(ctx, 'analysis').remember()
   let calls = 0
   const { root } = mountFixture(t, { ...ctx, fetchMock: () => { calls++ } })
-  withText(root, 'button', 'Send for analysis').click()
+  withText(root, 'button', 'Send to OpenAI').click()
   withText(root, 'button', 'Stop waiting').click()
   await tick()
   assert.equal(calls, 0)
@@ -1029,7 +1030,7 @@ test('a report opens with a summary that never calls a limited comparison a real
   const plan = { mode: 'comparison', checks: ['02', '06', '08'].map(metric => ({ metric })) }
   const finding = (outcome, comparability) => ({ outcome, comparability })
   const text = summarize(plan, [finding('possibly_more', 'limited'), finding('similar', 'matched'), finding('cannot_assess', 'unusable')])
-  assert.match(text, /^Possible difference: [^.]+\. Light, styling or camera position may explain it/)
+  assert.match(text, /^Possibly more visible scalp in the later photo \(Thinning\)\. Light, styling or camera position may explain it/)
   assert.match(text, /No clear difference: [^.]+\./)
   assert.match(text, /Could not be judged: [^.]+\.$/)
   const same = summarize(plan, plan.checks.map(() => finding('similar', 'matched')))
@@ -1052,7 +1053,7 @@ test('a paid report survives a backup that renames its photos, and links to the 
   current = journal
   await preview(root)
   enterKey(root)
-  withText(root, 'button', 'Send for analysis').click()
+  withText(root, 'button', 'Send to OpenAI').click()
   await tick()
   withText(root, 'button', 'Save report').click()
   await tick()
@@ -1065,9 +1066,9 @@ test('a report counts limited findings as assessed and only abstentions as gaps'
   const journal = journalFixture()
   const plan = planAnalysis(journal, { sessionIds: ['JAN', 'JUL'], views: ['crown'], metrics: ['02', '10'] })
   const status = outcome => topicCoverage(journal, plan, plan.checks.map(() => ({ outcome, comparability: 'limited' })))
-    .filter(row => ['02', '10'].includes(row.id)).map(row => row.status)
-  assert.deepEqual(status('possibly_more'), ['available', 'available'])
-  assert.deepEqual(status('cannot_assess'), ['gap', 'gap'])
+    .filter(row => ['02', '10'].includes(row.id)).map(row => row.covered)
+  assert.deepEqual(status('possibly_more'), [true, true])
+  assert.deepEqual(status('cannot_assess'), [false, false])
 })
 
 test('two topics with the same sentence about the same photos share one finding', () => {
@@ -1085,7 +1086,7 @@ test('two topics with the same sentence about the same photos share one finding'
   assert.equal(shared[0].details.length, 1)
 
   const report = makeReport(plan, findings, model, 'low', '')
-  assert.equal(report.text.match(/Possibly less extent of sparse-looking areas/g).length, 1)
+  assert.equal(report.text.match(/^Possibly less extent of sparse-looking areas/gm).length, 1)
   assert.ok(report.text.includes(both))
   assert.equal(report.findings.length, plan.checks.length, 'each topic is still saved on its own')
 
@@ -1209,11 +1210,11 @@ test('a direct send waits for the check of the photos and never starts by itself
   const remember = all(first.root, node => node.tag === 'label' &&
     node.children.some(child => child.textContent.startsWith('Don’t ask again')))[0].children[0]
   remember.checked = true
-  withText(first.root, 'button', 'Send for analysis').click()
+  withText(first.root, 'button', 'Send to OpenAI').click()
   await tick()
   const sent = requests.length
   const next = run()
-  const send = withText(next.root, 'button', 'Send for analysis')
+  const send = withText(next.root, 'button', 'Send to OpenAI')
   assert.equal(send.disabled, true)
   await tick()
   assert.equal(send.disabled, false)
@@ -1249,7 +1250,7 @@ test('a report repeats the length change the person measured, with dates, and ne
   })
   await preview(root)
   enterKey(root)
-  withText(root, 'button', 'Send for analysis').click()
+  withText(root, 'button', 'Send to OpenAI').click()
   await tick()
   assert.equal(bodies.length, 1)
   assert.doesNotMatch(bodies[0], /31\.25|2\.75|CUT_EXCLUDED|[Ll]ength/)
@@ -1280,22 +1281,22 @@ test('a length change needs one clear reading for the same area on both dates', 
 test('new results use topic names, name the angle when angles disagree, and keep the exact scale', () => {
   const journal = journalFixture()
   const crown = planAnalysis(journal, { ...selection, sessionIds: ['JAN', 'JUL'] })
-  const views = [['07', 'front', 'Front'], ['08', 'left-temple', 'Left temple'], ['03', 'back', 'Back']]
+  const views = [['08', 'front', 'Front'], ['08', 'left-temple', 'Left temple'], ['02', 'back', 'Back']]
   const plan = { ...crown, checks: views.map(([metric, view, viewName], i) => ({ ...crown.checks[0], ref: 'c' + i, metric, view, viewName })) }
   const findings = plan.checks.map((check, i) => ({ check: check.ref, evidence: check.evidence, issues: [],
     outcome: i ? 'similar' : 'less', comparability: 'matched', uncertainty: 'low' }))
   const report = makeReport(plan, findings, model, 'low', '')
   assert.ok(report.text.includes('Front · Hairline\n'))
-  assert.ok(report.text.includes('Scale · Frontal hairline'))
+  assert.ok(report.text.includes('Scale · Temple contour'))
   assert.ok(report.text.includes('Back · Thinning\n'))
-  assert.deepEqual(report.findings.map(({ metric }) => metric), ['07', '08', '03'], 'stored scales stay as they are')
+  assert.deepEqual(report.findings.map(({ metric }) => metric), ['08', '08', '02'], 'stored scales stay as they are')
   assert.equal(summarize(plan, findings),
-    'Possible difference: Hairline (Front). No clear difference: Hairline (Left temple), Thinning.')
+    'Less temple indentation in the later photo (Front · Hairline). No clear difference: Hairline (Left temple), Thinning.')
   const names = Object.fromEntries(views.map(([, view, name]) => [view, name]))
   assert.equal(savedReview(report, view => names[view]).summary, summarize(plan, findings))
 
   // An older report with two scales of one topic for one angle keeps them apart.
   const older = ['02', '05'].map(metric => ({ ...plan.checks[0], metric, view: 'crown', viewName: 'Crown' }))
   assert.deepEqual(groupFindings(older, findings.slice(1)).flatMap(({ topics }) => topics.split(', ')),
-    ['Scalp visibility', 'Localized thinning appearance'])
+    ['Thinning', 'Localized thinning appearance'])
 })

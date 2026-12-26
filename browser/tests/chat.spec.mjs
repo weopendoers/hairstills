@@ -266,7 +266,7 @@ test('a key typed during review works once, and a reopened chat offers its photo
   await input(page).fill('Is my crown in focus?');
   await page.getByRole('button', { name: 'Review before sending' }).click();
   const send = page.getByRole('button', { name: 'Send to OpenAI' });
-  await page.getByText('Adjust crop', { exact: true }).click();
+  await page.getByText('Adjust photo', { exact: true }).click();
   await page.getByLabel('Trim top').fill('10');
   await expect(send).toBeDisabled();
   const typed = page.getByLabel('OpenAI project key');
@@ -294,7 +294,7 @@ test('a key typed during review works once, and a reopened chat offers its photo
   // A tighter crop was a choice about privacy, so it survives the lock.
   await input(page).fill('And now?');
   await page.getByRole('button', { name: 'Review before sending' }).click();
-  await page.getByText('Adjust crop', { exact: true }).click();
+  await page.getByText('Adjust photo', { exact: true }).click();
   await expect(page.getByLabel('Trim top')).toHaveValue('10');
 });
 
@@ -369,7 +369,7 @@ test('a length and an event noted in Trends reach Chat, and a back photo keeps i
   await page.getByRole('button', { name: 'Review before sending' }).click();
   await expect(page.getByText(/35 cm long · Back/)).toBeVisible();
   await expect(page.getByText(/Routine or product change · New shampoo/)).toBeVisible();
-  await page.getByText('Adjust crop', { exact: true }).click();
+  await page.getByText('Adjust photo', { exact: true }).click();
   await expect(page.getByLabel('Trim bottom')).toHaveValue('0');
   await noOverflow(page);
   await page.screenshot({ path: info.outputPath('details-review.png'), fullPage: true });
@@ -782,4 +782,26 @@ test('a phone leaves room to read an answer with two photos attached, and still 
       expect(Math.min(box.width, box.height), name).toBeGreaterThanOrEqual(43.5);
     }
   }
+});
+
+test('two attached photos both keep their whole Remove button once a chat has started', async ({ page }, info) => {
+  await mockProvider(page);
+  await createJournal(page);
+  await savePhotos(page, ['Front', 'Back']);
+  await addKey(page);
+  await page.getByRole('button', { name: 'Photos', exact: true }).click();
+  const picker = page.getByRole('dialog', { name: 'Photos' });
+  for (const box of await picker.getByRole('checkbox').all()) await box.click();
+  await picker.getByRole('button', { name: 'Done' }).click();
+  await ask(page, 'Which photo is sharper?');
+  await expect(thread(page).getByText(/^Cost about/)).toBeVisible();
+  const strip = await page.locator('.chat-strip').boundingBox();
+  const removes = page.getByRole('button', { name: /^Remove P/ });
+  await expect(removes).toHaveCount(2);
+  for (const remove of await removes.all()) {
+    const box = await remove.boundingBox();
+    expect(box.x + box.width).toBeLessThanOrEqual(strip.x + strip.width + 1);
+  }
+  expect(await page.locator('.chat-taken').evaluateAll(dates => dates.every(date => date.scrollWidth <= date.clientWidth))).toBe(true);
+  await page.screenshot({ path: info.outputPath('two-photos.png') });
 });

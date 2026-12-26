@@ -16,7 +16,6 @@ const source = {
   'hair-stills-header.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>',
   'hair-stills-icon.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>',
   'guide-long.jpg': 'Fictional hair example',
-  'guide-short.jpg': 'Short hair example',
   'sample-history.jpg': 'Sample history',
   'chat-camera.png': 'Camera artwork',
   'icon-192.png': 'Synthetic icon fixture',
@@ -74,7 +73,7 @@ test('builds the same checksummed shell, deploy headers and relative manifest tw
   assert.deepEqual(await deployment(), first);
   assert.deepEqual((await readdir(dist)).sort(), [
     'SHA256SUMS', '_headers', 'app.mjs', 'index.html', 'manifest.webmanifest', 'parts', 'sw.js', 'update.mjs',
-    ...['chat-camera.png', 'guide-long.jpg', 'guide-short.jpg', 'hair-stills-header.svg', 'hair-stills-icon.svg',
+    ...['chat-camera.png', 'guide-long.jpg', 'hair-stills-header.svg', 'hair-stills-icon.svg',
       'icon-192.png', 'icon-512.png', 'sample-history.jpg', 'style.css'].map(path => published(path)),
   ].sort());
 

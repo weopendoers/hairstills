@@ -68,11 +68,11 @@ test('matching moisture clarification resolves only the exact saved pair and ena
   journal.sessions = [first, second]
   journal.reports = [report('review', 1, [first.id, second.id], [saved])]
   const plan = planAnalysis(journal, { sessionIds: [first.id, second.id], views: ['crown'], metrics: ['10'] })
-  const coverage = metric => topicCoverage(journal, plan).find(item => item.id === metric).status
+  const coverage = metric => topicCoverage(journal, plan).find(item => item.id === metric).covered
 
   let data = insightsData(journal)
   assert.equal(reading(data.changes[0], true), 'Could not assess')
-  assert.equal(coverage('10'), 'gap')
+  assert.equal(coverage('10'), false)
   first.condition = 'unknown'
   assert.equal(reading(insightsData(journal).changes[0], true), 'Could not assess')
 
@@ -81,8 +81,8 @@ test('matching moisture clarification resolves only the exact saved pair and ena
   assert.equal(reading(insightsData(journal).changes[0], true), 'Could not assess')
   saved.clarifiedCondition = 'dry'
   data = insightsData(journal)
-  assert.equal(reading(data.changes[0], true), 'More')
-  assert.equal(coverage('10'), 'available')
+  assert.equal(reading(data.changes[0], true), 'More visible crown coverage')
+  assert.equal(coverage('10'), true)
   assert.deepEqual(data.changes[0].frames.map(frame => frame.condition), ['dry', 'dry'])
   assert.equal(data.changes[0].clarifiedCondition, 'dry')
   assert.equal(data.photos.get(ids[1]).condition, 'unknown')
@@ -91,12 +91,12 @@ test('matching moisture clarification resolves only the exact saved pair and ena
 
   // Clarification also applies when both conditions were unrecorded and the user confirmed both.
   first.condition = 'unknown'
-  assert.equal(reading(insightsData(journal).changes[0], true), 'More')
+  assert.equal(reading(insightsData(journal).changes[0], true), 'More visible crown coverage')
   saved.value = 3
   saved.comparability = 'limited'
   saved.uncertainty = 'moderate'
   saved.issues = ['framing']
-  assert.equal(reading(insightsData(journal).changes[0], true), 'Possibly more')
+  assert.equal(reading(insightsData(journal).changes[0], true), 'Possibly more visible crown coverage')
   saved.value = null
   saved.comparability = 'unusable'
   saved.uncertainty = 'high'

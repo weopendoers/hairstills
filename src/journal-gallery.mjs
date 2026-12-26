@@ -16,11 +16,13 @@ export function showGallery(root, ctx, title, photos, start) {
       <div role="status"></div>
       <button aria-label="Next photo">›</button>
     </div>
+    <p class="gallery-ratings hint" hidden></p>
     <div class="gallery-preview"><p></p><button>Get full photo</button></div>`
   const find = selector => dialog.querySelector(selector)
   find('h2').textContent = title
   const stage = find('.gallery-stage'), caption = find('[role=status]')
   const previous = find('.gallery-nav button'), next = find('.gallery-nav button:last-child')
+  const ratings = find('.gallery-ratings')
   const preview = find('.gallery-preview')
   const close = () => dialog.close()
   find('button').onclick = close
@@ -42,7 +44,7 @@ export function showGallery(root, ctx, title, photos, start) {
   function show(i) {
     if (!photos[i] || ctx.signal.aborted) return
     index = i
-    const {url, name, photo} = photos[i]
+    const {url, name, photo, notes = []} = photos[i]
     const image = document.createElement('img')
     image.alt = name
     image.draggable = false
@@ -56,6 +58,8 @@ export function showGallery(root, ctx, title, photos, start) {
     zoom.bar.hidden = false
     zoom.reset()
     caption.textContent = name + (photos.length > 1 ? ' · '+(i+1)+' of '+photos.length : '')
+    ratings.textContent = notes.join(' · ')
+    ratings.hidden = !notes.length
     previous.hidden = next.hidden = photos.length === 1
     previous.disabled = i === 0
     next.disabled = i === photos.length-1

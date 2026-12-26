@@ -1,8 +1,4 @@
-import { element } from './ui.mjs'
-
 export const MIN_CAPTURE_EDGE = 1600
-
-export { angleNames } from './shared.mjs'
 
 export const directions = {
   front: "Hold the phone at your hairline. Brush your hair back.",
@@ -16,14 +12,6 @@ export const directions = {
   part: "Make the same part each time. Hold the phone overhead and frame the exposed line from end to end.",
   scalp: "Move the phone close to the same exposed area of scalp in similar light. Move back a little if the lens cannot focus.",
   ends: "Hold a small section of hair against a plain background. Aim the phone at the tips in even light."
-}
-
-export function placementDiagram() {
-  const image = element("img", "", "capture-diagram")
-  image.alt = ""
-  image.width = 286
-  image.height = 150
-  return image
 }
 
 export function qualityHintForPixels({ data, width, height }) {

@@ -312,7 +312,7 @@ test("the shutter saves immediately, waits before advancing, and allows deletion
   assert.ok(camera.open)
   assert.ok(camera.querySelectorAll("button").includes(shutter))
   assert.ok(camera.querySelectorAll("details").includes(guide))
-  assert.match(guide.querySelector("img").src, /front\.svg$/)
+  assert.match(guide.querySelectorAll("div").find(node => node.className === "camera-examples").innerHTML, /front-woman\.jpg/)
   guide.open = true
   shutter.click()
   await tick()
@@ -325,7 +325,7 @@ test("the shutter saves immediately, waits before advancing, and allows deletion
   assert.equal(app.button("Take photo"), shutter)
   assert.equal(guide.open, false)
   assert.equal(guide.firstElementChild.getAttribute("aria-label"), "Top guide")
-  assert.match(guide.querySelector("img").src, /top\.svg$/)
+  assert.match(guide.querySelectorAll("div").find(node => node.className === "camera-examples").innerHTML, /top-woman\.jpg/)
   assert.match(guide.querySelector("p").textContent, /directly above/)
   assert.equal(app.document.focused, shutter)
 
@@ -588,23 +588,23 @@ test("angle examples are separate from the draft, and custom angles never borrow
   journal.prefs.views.push("left-temple", custom.id)
   const app = fixture(context, journal)
   assert.equal(app.root.querySelector("ul").dataset.compact, "false")
-  const examples = app.root.querySelectorAll("div").find(node => node.className === "capture-examples")
-  const placement = app.root.querySelectorAll("img").find(node => node.className === "capture-diagram")
-  for (const view of ["Front", "Top", "Crown", "Back"]) {
-    app.button(view).click()
+  const instruction = app.root.querySelectorAll("div").find(node => node.className === "capture-instruction")
+  const [examples] = instruction.children
+  // Every built-in angle uses the same pair, with the same label and size.
+  const shape = html => html.replaceAll(/src="[^"]+"|data-angle="[^"]+"|aria-label="[^"]+"/g, "")
+  let first
+  for (const [view, name] of [["front", "Front"], ["top", "Top"], ["crown", "Crown"], ["back", "Back"], ["left-temple", "Left temple"]]) {
+    app.button(name).click()
     assert.equal(examples.hidden, false)
-    assert.equal(placement.hidden, true)
-    assert.equal(examples.dataset.angle, view.toLowerCase())
-    assert.equal(examples.getAttribute("aria-label"), view + " examples with long and short hair")
+    assert.ok(examples.innerHTML.includes('aria-label="' + name + ', example photos of a woman and a man"'))
+    assert.match(examples.innerHTML, new RegExp(view + "-woman\\.jpg.*" + view + "-man\\.jpg"))
+    assert.equal(examples.innerHTML.split("<span>Example</span>").length, 3)
+    first ??= shape(examples.innerHTML)
+    assert.equal(shape(examples.innerHTML), first)
   }
-  app.button("Left temple").click()
-  assert.equal(examples.hidden, true)
-  assert.equal(placement.hidden, false)
-  assert.match(placement.src, /left-temple\.svg$/)
   app.button("Other angle").click()
   assert.equal(app.document.focused, app.button("Other angle"))
   assert.equal(examples.hidden, true)
-  assert.equal(placement.hidden, true)
   assert.equal(app.journal().draft, null)
   assert.equal(app.updates.length, 0)
 })
@@ -630,7 +630,6 @@ test("one shot reveals the primary save action without opening optional settings
   assert.equal(app.detailsLabel(), "Add length or notes")
   assert.ok(shot.querySelectorAll("input").some(input => input.type === "date"))
   assert.equal(details.querySelectorAll("input").some(input => input.type === "date"), false)
-  assert.deepEqual(shot.querySelectorAll("span").filter(node => node.textContent === "Example").length, 2)
   assert.ok(details.contains(app.button("Save & review with AI")))
   const save = app.button("Save check-in")
   assert.ok(footer.querySelectorAll("button").includes(save))

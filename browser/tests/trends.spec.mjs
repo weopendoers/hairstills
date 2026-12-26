@@ -68,11 +68,11 @@ test('more topics hold every other reading and open it for editing', async ({ pa
   await page.getByRole('button', { name: 'Flakes 2 readings' }).click();
   const heading = page.getByRole('heading', { name: 'Flakes', exact: true });
   await expect(heading).toBeInViewport();
-  await page.getByRole('button', { name: /^Jul 8, 2026.*No concern/ }).click();
+  await page.getByRole('button', { name: /^Jul 8, 2026.*Not bothered/ }).click();
   await page.getByRole('button', { name: 'Edit reading' }).click();
-  await page.getByLabel('Description').selectOption({ label: '3 · Moderate concern' });
+  await page.getByLabel('Description').selectOption({ label: '3 · Somewhat bothered' });
   await page.getByRole('button', { name: 'Update reading' }).click();
-  await expect(page.getByRole('button', { name: /^Jul 8, 2026.*Moderate concern/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Jul 8, 2026.*Somewhat bothered/ })).toBeVisible();
   await noOverflow(page);
 });
 
@@ -376,7 +376,7 @@ test('a date with a length for another area says so, and event lines stay off th
   await length.screenshot({ path: info.outputPath('areas.png') });
 });
 
-test('an older journal keeps every reading in reach under its own name', async ({ page }) => {
+test('an older journal keeps every reading in reach under its own name', async ({ page }, info) => {
   await page.goto('./');
   const files = await Promise.all([40, 140].map(async hue => (await syntheticPhoto(page, { hue })).buffer.toString('base64')));
   await page.evaluate(async ({ files, password }) => {
@@ -394,6 +394,17 @@ test('an older journal keeps every reading in reach under its own name', async (
   await page.reload();
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  // Ratings stand on their check-in, with the photo they belong to, and search finds them.
+  await visit(page, 'Journal');
+  const [latest] = await page.locator('.hm-record').all();
+  await expect(latest.getByRole('list', { name: 'Ratings' })).toContainText('Volume Some volume · Front');
+  await latest.getByRole('button', { name: 'Front' }).click();
+  await expect(page.locator('.hm-gallery')).toContainText('Volume: Some volume');
+  await page.locator('.hm-gallery').getByRole('button', { name: 'Close', exact: true }).click();
+  await page.screenshot({ path: info.outputPath('journal-ratings.png'), fullPage: true });
+  await page.locator('summary[aria-label^="Search"]').click();
+  await page.getByLabel('Search journal').fill('volume');
+  await expect(page.locator('#match-count')).toHaveText('2 of 2 check-ins');
   await visit(page, 'Trends');
   // A cut topic that someone follows keeps its card.
   await expect(card(page, 'Scalp oiliness')).toBeVisible();
@@ -405,4 +416,84 @@ test('an older journal keeps every reading in reach under its own name', async (
   await page.locator('.hm-insights-detail').getByRole('button', { name: 'Apparent density · 2 readings' }).click();
   await expect(page.locator('.hm-insights-detail').getByRole('heading', { name: 'Apparent density' })).toBeVisible();
   await noOverflow(page);
+});
+
+test('a long chart opens on its newest reading and says how many dates are out of sight', async ({ page }, info) => {
+  await page.goto('./');
+  const file = (await syntheticPhoto(page, { hue: 40 })).buffer.toString('base64');
+  await page.evaluate(async ({ file, password }) => {
+    const [{ create }, { emptyJournal, uid }] = await Promise.all([import('/vault.mjs'), import('/shared.mjs')]);
+    const journal = emptyJournal();
+    journal.prefs.favorites = ['32', '08', '02'];
+    journal.sessions = Array.from({ length: 14 }, (_, i) => {
+      const photo = () => ({ id: uid(), blob: new Blob([Uint8Array.from(atob(file), char => char.charCodeAt(0))], { type: 'image/jpeg' }) });
+      return { id: uid(), created: i + 1, date: '2026-0' + (3 + Math.floor(i / 4)) + '-' + (i % 4 * 7 + 1 + '').padStart(2, '0'), notes: '',
+        condition: i === 12 ? 'wet' : 'dry', photos: { front: photo(), ...(i < 2 ? { top: photo() } : {}) },
+        observations: [{ metric: '32', view: i ? 'back' : '', value: 30 + i }, ...(i < 2 ? [{ metric: '02', view: 'top', value: i }, { metric: '08', view: 'front', value: i }] : [])] };
+    });
+    (await create(password, journal)).close();
+  }, { file, password });
+  await page.reload();
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await visit(page, 'Trends');
+  const thinning = card(page, 'Thinning');
+  // Two readings long ago must not open as an empty chart.
+  await thinning.scrollIntoViewIfNeeded();
+  await expect(thinning.locator('.tr-bar').first()).toBeInViewport();
+  await expect(thinning.getByText('No photo').first()).toBeVisible();
+  const length = card(page, 'Hair length');
+  if (info.project.name === 'phone') {
+    await expect(length.getByRole('button', { name: /^‹ \d+ dates earlier$/ })).toBeVisible();
+    await expect(length.getByRole('button', { name: 'Latest date' })).toBeDisabled();
+    await length.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath('long.png') });
+    // Turning the phone keeps the newest reading in view.
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect(length.getByRole('button', { name: 'Latest date' })).toBeDisabled();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(length.getByRole('button', { name: 'Latest date' })).toBeDisabled();
+    while (await length.getByRole('button', { name: /earlier$/ }).count()) {
+      await length.getByRole('button', { name: /earlier$/ }).click();
+      await page.waitForTimeout(600);
+    }
+    await expect(length.getByRole('button', { name: 'First date' })).toBeDisabled();
+    await expect(length.getByRole('button', { name: /later ›$/ })).toBeEnabled();
+  } else await page.screenshot({ path: info.outputPath('long.png') });
+  await noOverflow(page);
+  // The general form starts on the area this person measures.
+  await page.getByRole('button', { name: 'Add a reading', exact: true }).click();
+  await expect(page.getByRole('dialog').getByRole('combobox', { name: /^Area/ })).toHaveValue('back');
+});
+
+test('Dry or frizzy hair takes how dry it feels or the frizz a photo shows', async ({ page }, info) => {
+  await openSample(page);
+  await visit(page, 'Trends');
+  await page.getByRole('button', { name: 'Add a reading', exact: true }).click();
+  const form = page.getByRole('dialog');
+  await form.getByLabel('Topic').selectOption({ label: 'Dry or frizzy hair' });
+  await expect(form.getByLabel('Description')).toContainText('Somewhat dry');
+  await form.getByLabel('What do you want to note?').selectOption({ label: 'Frizz in a photo' });
+  await expect(form.getByLabel('Topic').locator('option:checked')).toHaveText('Dry or frizzy hair');
+  await expect(form.getByLabel('Description')).toContainText('Stray hairs in places');
+  await page.screenshot({ path: info.outputPath('frizz.png') });
+  await form.getByLabel('Description').selectOption({ label: '3 · Stray hairs in places' });
+  await form.getByRole('button', { name: 'Save reading' }).click();
+  await expect(page.locator('#toast')).toHaveText(/^Frizz saved for [A-Z][a-z]{2} \d+, \d{4}: Stray hairs in places\.$/);
+  await expect(page.locator('main')).toContainText('Stray hairs in places');
+});
+
+test('wash day is kept as an event, on a day without a photo', async ({ page }) => {
+  await openSample(page);
+  await visit(page, 'Trends');
+  await page.locator('details > summary', { hasText: 'Haircuts and other events' }).click();
+  await page.locator('details', { hasText: 'Haircuts and other events' }).getByRole('button', { name: 'Add event' }).click();
+  const form = page.getByRole('dialog');
+  await expect(form.getByText(/^For wash day, shedding or an itchy scalp/)).toBeVisible();
+  await form.getByLabel('Date', { exact: true }).fill('2026-06-10');
+  await form.getByRole('combobox').selectOption({ label: 'Other event' });
+  await form.getByLabel('Note (optional)').fill('Wash day');
+  await form.getByRole('button', { name: 'Save event' }).click();
+  await visit(page, 'Journal');
+  await expect(page.locator('.hm-event-day')).toContainText(['Wash day']);
 });

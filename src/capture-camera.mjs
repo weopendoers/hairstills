@@ -1,6 +1,6 @@
 import { captureReferences } from "./capture-journal.mjs"
 import { field, selectOptions } from "./capture-fields.mjs"
-import { placementDiagram } from "./capture-guidance.mjs"
+import { showExamples } from "./angle-photos.mjs"
 import { lensError, openLens, permissionDenied, rememberLens, stopTracks } from "./capture-lens.mjs"
 import { PHOTO_QUALITY, prepareCapture } from "./capture-photo.mjs"
 import { button, element } from "./ui.mjs"
@@ -40,10 +40,10 @@ export function createCamera(state, { shotStatus, shotFeedback, recovery, angleS
 
   const liveGuide = element("details", "", "capture-live-guide")
   const liveGuideSummary = element("summary")
-  const liveDiagram = placementDiagram()
+  const liveExamples = element("div", "", "camera-examples")
   const liveDirections = element("p", "", "hint")
   const guideContent = element("div", "", "camera-help")
-  guideContent.append(liveDiagram, liveDirections)
+  guideContent.append(liveExamples, liveDirections)
   liveGuide.append(liveGuideSummary, guideContent)
   const viewfinder = element("dialog", "", "capture-viewfinder")
   viewfinder.setAttribute("aria-label", "Take photos")
@@ -82,11 +82,10 @@ export function createCamera(state, { shotStatus, shotFeedback, recovery, angleS
     flip.disabled = state.busy
   }
 
-  function showGuide(asset, text) {
+  function showGuide(text) {
     liveGuideSummary.textContent = "Guide"
     liveGuideSummary.setAttribute("aria-label", state.name(state.selected) + " guide")
-    liveDiagram.hidden = !asset
-    if (asset) liveDiagram.src = asset
+    showExamples(liveExamples, state.selected)
     liveDirections.textContent = text
   }
 

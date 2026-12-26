@@ -1,6 +1,7 @@
 import { chronologicalSessions } from './compare-selection.mjs'
 import { eventDate, eventNote } from './event-date.mjs'
-import { METRIC_BY_ID, ratingViews, validObservationValue } from './metrics.mjs'
+import { METRIC_BY_ID, changeText, validObservationValue } from './metrics.mjs'
+import { topicName, topicOf } from './topics.mjs'
 
 export const EVENT_NAMES = { cut: 'Haircut', color: 'Color change', routine: 'Routine or product change', other: 'Other event' }
 
@@ -47,8 +48,8 @@ export function insightsData(journal) {
       const definition = METRIC_BY_ID[metric]
       if (!validObservationValue(definition, value) || definition.kind === 'change') continue
       const photo = session.photos[view]
-      if (definition.source === 'photo' && (!ratingViews(definition).includes(view) || !photo)) continue
-      if (view && !ratingViews(definition).includes(view)) continue
+      if (definition.source === 'photo' && (!definition.views.includes(view) || !photo)) continue
+      if (view && !definition.views.includes(view)) continue
       entries.push({
         metric, view, value, ...(measure ? { measure } : {}), session, source: definition.kind === 'length' ? 'Measured' :
           definition.source === 'self' ? 'Self-reported' : 'Manual',
@@ -129,7 +130,18 @@ export function reading(entry, paired = false) {
   if (entry.value === null) return 'Could not assess'
   const metric = METRIC_BY_ID[entry.metric]
   if (metric.kind === 'length') return entry.value.toLocaleString('en', { maximumSignificantDigits: 12 }) + ' cm'
-  return paired ? METRIC_BY_ID['29'].labels[entry.value] : metric.labels[entry.value]
+  return paired ? changeText(entry.metric, entry.value) : metric.labels[entry.value]
+}
+
+// What the person recorded on one check-in, ready to show. `words` also holds the
+// topic an older scale belongs to, so a search for the topic finds it.
+export function recordedReadings(session) {
+  return (session.observations ?? []).filter(({ metric, value }) =>
+    METRIC_BY_ID[metric]?.kind !== 'change' && validObservationValue(METRIC_BY_ID[metric], value)).map(entry => {
+    const name = topicName(entry.metric)
+    return { ...entry, name, text: reading(entry),
+      words: [name, topicOf(entry.metric)?.name, METRIC_BY_ID[entry.metric].name, reading(entry)].join(' ') }
+  })
 }
 
 export function manualDifference(topicId, view, before, after, entries) {
@@ -144,6 +156,14 @@ export function manualDifference(topicId, view, before, after, entries) {
 
 export function contextBetween(events, before, after, types) {
   return events.filter(event => types.includes(event.type) && eventDate(event) >= before && eventDate(event) <= after)
+}
+
+// The area this person measures most often, the latest one if two are equal.
+export function usualLengthView({ sessions }) {
+  const counts = new Map()
+  for (const { observations = [] } of [...sessions].sort((a, b) => b.date.localeCompare(a.date)))
+    for (const { metric, view } of observations) if (metric === '32') counts.set(view, (counts.get(view) ?? 0) + 1)
+  return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? ''
 }
 
 export function latestLengthInterval(entries, events, view) {

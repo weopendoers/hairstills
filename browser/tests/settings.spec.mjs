@@ -246,3 +246,12 @@ test('the sample shows only settings that work there', async ({ page }, info) =>
   await page.getByRole('button', { name: 'Exit sample' }).click();
   await expect(page.getByRole('button', { name: 'Start a journal' })).toBeVisible();
 });
+
+test('setting up a new phone leads to the forgotten password answer', async ({ page }) => {
+  await createJournal(page);
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await open(page, 'Set up a new phone');
+  await page.getByRole('button', { name: 'Forgot it?' }).click();
+  await expect(page.locator('#hs-setting-title')).toHaveText('If something goes wrong');
+  await expect(page.getByText('You forgot your password')).toBeInViewport();
+});

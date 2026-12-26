@@ -472,7 +472,7 @@ export function mountCompare(root, ctx) {
     const content = el('div', 'compare-caption');
     const number = evidence && frame.photo && options.photoNumbers?.[frame.photo.id];
     const prefix = Number.isSafeInteger(number) && number > 0 ? 'P' + number + ' · ' : '';
-    content.append(el('strong', '', prefix + dateLabels.get(id)));
+    content.append(el('strong', usable(frame) && !prefix ? 'compare-dated' : '', prefix + dateLabels.get(id)));
     if (!sharedCondition && conditions[condition]) content.append(el('span', 'hint', conditions[condition]));
     if (frame.photo && frame.session.archivedIds?.includes(frame.photo.id))
       content.append(el('span', 'hint', 'Earlier photo version'));

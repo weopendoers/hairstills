@@ -82,7 +82,7 @@ export async function prepareAI(ctx) {
 }
 
 // Writes run one after another, so the last choice wins. Resolves to false on failure.
-export function saveDefaults(ctx, state) {
+function saveDefaults(ctx, state) {
   const defaults = ctx.privateData?.aiDefaults
   if (ctx.demo || !defaults) return
   const { model, effort } = state
@@ -158,7 +158,7 @@ function policies() {
 
 // Where a model's list price stands among the others. The amounts are in pricing().
 const prices = [...new Set(Object.values(MODELS).map(([, , output]) => output))].sort((a, b) => a - b)
-export function priceLevel(model) {
+function priceLevel(model) {
   const place = prices.indexOf(MODELS[model][2])
   return place === 0 ? 'lowest price' : place === prices.length - 1 ? 'highest price' : place === 1 ? 'low price' : 'medium price'
 }

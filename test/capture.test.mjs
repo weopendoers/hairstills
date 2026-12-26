@@ -1,8 +1,9 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { readFile } from "node:fs/promises"
+import { readFile, readdir } from "node:fs/promises"
 import { captureReferences, commitCapture, saveCaptureDraft } from "../src/capture-journal.mjs"
 import { encodeCaptureJpeg, makePreview, photoEdge } from "../src/capture-photo.mjs"
+import { examplePair } from "../src/angle-photos.mjs"
 import { qualityHintForPixels } from "../src/capture-guidance.mjs"
 import { insightsData } from "../src/insights-data.mjs"
 import { VIEWS, emptyJournal, removeSession, uid } from "../src/shared.mjs"
@@ -298,15 +299,16 @@ test("undoing an interrupted retake clears its provisional history without delet
   assert.deepEqual(journal.sessions[0].history, original.history)
 })
 
-test("each built-in angle has distinct original phone placement and target artwork", async () => {
-  const assets = await Promise.all(Object.keys(VIEWS).map(view =>
-    readFile(new URL("../src/capture-guides/" + view + ".svg", import.meta.url), "utf8")))
-  const placements = assets.map(svg => svg.match(/<path class="aim" d="([^"]+)"/)?.[1])
-  const targets = assets.map(svg => svg.match(/<(?:path|circle|ellipse|rect) class="target" [^>]+/)?.[0])
-  assert.ok(placements.every(Boolean))
-  assert.ok(targets.every(Boolean))
-  assert.equal(new Set(placements).size, Object.keys(VIEWS).length)
-  assert.equal(new Set(targets).size, Object.keys(VIEWS).length)
+test("each built-in angle has its own photo of a woman and of a man, small enough to keep offline", async () => {
+  const names = Object.keys(VIEWS).flatMap(view => [view + "-woman.jpg", view + "-man.jpg"])
+  const folder = new URL("../src/angle-photos/", import.meta.url)
+  // Every file here is published, so nothing else may lie in the folder.
+  assert.deepEqual((await readdir(folder)).filter(name => !name.startsWith(".")).sort(), names.toSorted())
+  const photos = await Promise.all(names.map(name => readFile(new URL(name, folder))))
+  assert.equal(new Set(photos.map(bytes => bytes.toString("base64"))).size, 22)
+  assert.ok(photos.every(bytes => !bytes.includes("Exif")), "no camera or location data")
+  assert.ok(photos.reduce((sum, { length }) => sum + length, 0) < 1_300_000)
+  for (const view of Object.keys(VIEWS)) assert.match(examplePair(view), new RegExp(view + "-woman\\.jpg.*" + view + "-man\\.jpg"))
 })
 
 test("local exposure and focus tips abstain on sharp details and inconclusive flat images", () => {

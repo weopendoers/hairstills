@@ -105,8 +105,6 @@
 }
 
 .capture-discard-confirmation > p { flex: 1 1 100%; }
-/* A second tap on Discard must land on Keep. */
-.capture-discard-confirmation > button:first-of-type { min-width: 10.5rem; }
 
 .capture-choices {
   display: grid;
@@ -322,31 +320,20 @@
 .capture-example {
   aspect-ratio: 4/3;
   border-radius: 14px;
-  background-size: 201% 201%;
-  background-position: var(--guide-position, left top);
+  overflow: hidden;
+  position: relative;
 }
-.capture-example-long { background-image: url("./guide-long.jpg"); }
-.capture-example-short { background-image: url("./guide-short.jpg"); }
-.capture-examples[data-angle="top"] { --guide-position: right top; }
-.capture-examples[data-angle="crown"] { --guide-position: left bottom; }
-.capture-examples[data-angle="back"] { --guide-position: right bottom; }
+.capture-example > img { display: block; width: 100%; height: 100%; object-fit: cover; }
 
 .capture-example > span {
-  display: inline-block;
-  margin: 8px;
+  position: absolute;
+  inset: 8px auto auto 8px;
   padding: 2px 9px;
   color: #fff;
   background: rgb(16 24 20 / .72);
   border-radius: 99px;
   font-size: .8rem;
   font-weight: 600;
-}
-
-.capture-diagram {
-  justify-self: center;
-  display: block;
-  width: min(100%, 286px);
-  height: auto;
 }
 
 .capture-preview,
@@ -506,7 +493,7 @@
 .capture-shot-feedback .capture-actions { justify-content:center; }
 .capture-shot-feedback .capture-actions { gap: 4px; }
 .capture-move {
-  width: 7.6rem;
+  width: 8.6rem;
   color: var(--green);
   background: transparent;
   border-color: transparent;
@@ -529,11 +516,11 @@
 .capture-layout > *,
 .capture-details:has(+ .capture-discard[hidden]) { grid-column: 1 / -1; }
 .capture-layout > .capture-details:not([open]):not(:has(+ .capture-discard[hidden])) { grid-column: 1; }
-.capture-layout > .capture-details:not([open]) + .capture-discard:not([open]) { grid-column: 2; }
+.capture-layout > .capture-details:not([open]) + .capture-discard { grid-column: 2; }
 /* Beside Discard, the line above the notes would stop halfway. */
 .capture-layout > .capture-details:not([open]):not(:has(+ .capture-discard[hidden])) { border-top: 0; }
-.capture-discard { align-self: center; margin-top: 8px; }
-.capture-details:not([open]) + .capture-discard:not([open]) { margin-left: 14px; }
+.capture-discard { position: relative; width: fit-content; align-self: center; margin-top: 8px; }
+.capture-details:not([open]) + .capture-discard { margin-left: 14px; }
 /* An action that asks first. It should not look like another section. */
 .capture-discard > summary {
   width: fit-content;
@@ -551,8 +538,19 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  padding-top: 8px;
+  position: absolute;
+  z-index: 3;
+  bottom: calc(100% + 8px);
+  left: 0;
+  width: min(20rem, calc(100vw - 32px));
+  padding: 14px;
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 8px 28px #16382926;
 }
+.capture-details:not([open]) + .capture-discard > .capture-discard-confirmation { left: auto; right: 0; }
+.capture-discard-below > .capture-discard-confirmation { bottom: auto; top: calc(100% + 8px); }
 
 .capture-import {
   width: min(94%, 520px);
@@ -705,7 +703,6 @@
     height: clamp(145px, 100dvh - 640px - env(safe-area-inset-bottom), 420px);
   }
   .capture-shot.panel:has(.capture-preview:not([hidden])) { gap: 8px; }
-  .capture-instruction .capture-diagram { max-width: 220px; }
 }
 @media (max-width: 350px) {
   .capture-angle-slot button { font-size: .83rem; }
@@ -866,7 +863,10 @@ html:has(.capture-viewfinder[open]) { overflow: hidden; }
 }
 .camera-help { display: flex; gap: 12px; align-items: center; }
 .camera-help p { color: white; }
-.camera-help img { width: 35%; height: auto; border-radius: 7px; }
+.camera-examples { flex: 0 0 58%; }
+.camera-examples .capture-examples { gap: 6px; }
+.camera-examples .capture-example { border-radius: 9px; }
+.camera-examples .capture-example > span { inset: 5px auto auto 5px; padding: 1px 7px; font-size: .7rem; }
 .capture-reference-controls select {
   width: 100%;
   appearance: auto;

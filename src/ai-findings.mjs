@@ -1,9 +1,9 @@
 // Words for AI findings. A new report, its saved text and a saved review all
 // use these, so the same finding never reads two ways.
-import { CHANGE_CODES, directionFor, outcomeCodes } from './ai-observations.mjs'
-import { METRIC_BY_ID } from './metrics.mjs'
+import { CHANGE_CODES, outcomeCodes } from './ai-observations.mjs'
+import { METRIC_BY_ID, changeText } from './metrics.mjs'
 import { element } from './ui.mjs'
-import { resultName, scaleName, topicOf } from './topics.mjs'
+import { resultName, scaleName } from './topics.mjs'
 
 // Starts each line of a report that repeats the person's own measurements.
 export const OWN_LENGTH = 'Hair length you measured · '
@@ -31,9 +31,7 @@ export function describeOutcome(finding, { metric: id }) {
   const metric = METRIC_BY_ID[id]
   if (finding.comparability === 'single') return outcomeCodes(metric)[finding.outcome] + '.'
   if (finding.outcome === 'similar') return 'No clear difference.'
-  const direction = finding.outcome.endsWith('more') ? 'More ' : 'Less '
-  return (finding.outcome.startsWith('possibly_') ? 'Possibly ' + direction.toLowerCase() : direction) +
-    directionFor(id) + ' in the later photo.'
+  return changeText(id, CHANGE_CODES.indexOf(finding.outcome)) + ' in the later photo.'
 }
 
 // The Crown topic on a Crown photo needs its name only once.
@@ -46,19 +44,10 @@ export function findingDetail(finding) {
     ...finding.issues.map(issue => ISSUES[issue])].filter(Boolean).join(' · ')
 }
 
-// Reports saved before the topics were merged can hold two scales of one topic
-// for the same angle. Those keep their own names, so they stay apart.
-function namesFor(checks) {
-  const sharing = ({ metric, view }) => !topicOf(metric) ? 1 : new Set(checks.filter(other => other.view === view &&
-    topicOf(other.metric) === topicOf(metric)).map(other => other.metric)).size
-  return check => sharing(check) > 1 ? METRIC_BY_ID[check.metric].name : resultName(check.metric)
-}
-
 // Two topics can reach the same sentence about the same photos. Say it once.
 // Each row is {check, finding}. A check names its metric, view and photos.
 export function groupFindings(checks, findings) {
   const groups = new Map()
-  const nameOf = namesFor(checks)
   for (const [index, check] of checks.entries()) {
     const finding = findings[index]
     const sentence = describeOutcome(finding, check)
@@ -67,7 +56,7 @@ export function groupFindings(checks, findings) {
     groups.get(key).rows.push({ check, finding })
   }
   return [...groups.values()].map(({ sentence, rows }) => {
-    const name = ({ check }) => nameOf(check)
+    const name = ({ check }) => resultName(check.metric)
     const details = Map.groupBy(rows, ({ finding }) => findingDetail(finding))
     return { sentence, rows, topics: rows.map(name).join(', '),
       scales: rows.map(row => scaleName(row.check.metric, name(row))).filter(Boolean).join(', '),
@@ -79,15 +68,23 @@ export function groupFindings(checks, findings) {
 // The first thing to read. It repeats the findings and adds no judgment.
 export function summarize({ mode, checks }, findings) {
   const groups = { changed: new Set(), same: new Set(), unknown: new Set() }
-  const nameOf = namesFor(checks)
+  // A topic alone would not say if the change is welcome. Each sentence says what there is more or less of.
+  const changes = new Map()
   const kinds = findings.map(({ outcome }) => outcome === ABSTAIN ? 'unknown' : outcome === 'similar' ? 'same' : 'changed')
+  const sentences = findings.map((finding, index) => describeOutcome(finding, checks[index]))
   let limited = false
   for (const [index, check] of checks.entries()) {
     const group = kinds[index]
-    const name = nameOf(check)
+    const name = resultName(check.metric)
     // Angles can disagree about one topic. Say which angle each part is about.
-    const differs = checks.some((other, at) => kinds[at] !== group && nameOf(other) === name)
+    const differs = checks.some((other, at) => kinds[at] !== group && resultName(other.metric) === name)
     groups[group].add(differs && check.viewName ? name + ' (' + check.viewName + ')' : name)
+    if (group === 'changed') {
+      const sentence = sentences[index].slice(0, -1)
+      const apart = checks.some((other, at) => sentences[at] !== sentences[index] && resultName(other.metric) === name)
+      if (!changes.has(sentence)) changes.set(sentence, new Set())
+      changes.get(sentence).add(apart && check.viewName ? findingTitle(check.viewName, name) : name)
+    }
     if (group === 'changed' && findings[index].comparability === 'limited') limited = true
   }
   const names = set => [...set].join(', ')
@@ -96,7 +93,7 @@ export function summarize({ mode, checks }, findings) {
     groups.unknown.size && 'Could not be judged: ' + names(groups.unknown) + '.',
   ].filter(Boolean).join(' ')
   return [
-    groups.changed.size ? 'Possible difference: ' + names(groups.changed) + '.' : groups.same.size ? 'No clear difference found.' : '',
+    changes.size ? [...changes].map(([sentence, topics]) => sentence + ' (' + names(topics) + ').').join(' ') : groups.same.size ? 'No clear difference found.' : '',
     limited && 'Light, styling or camera position may explain it, so this does not show that your hair changed.',
     groups.changed.size && groups.same.size && 'No clear difference: ' + names(groups.same) + '.',
     groups.unknown.size && 'Could not be judged: ' + names(groups.unknown) + '.',

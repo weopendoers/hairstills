@@ -37,7 +37,9 @@ export const securityHeaders = {
   'X-Frame-Options': 'DENY',
 };
 
-const examplePhotos = ['guide-long.jpg', 'guide-short.jpg', 'sample-history.jpg'];
+const examplePhotos = ['guide-long.jpg', 'sample-history.jpg'];
+// One woman and one man for each built-in angle, listed in src/angle-photos.mjs.
+const anglePhoto = /^angle-photos\/[a-z-]+-(?:woman|man)\.jpg$/;
 
 async function sourceFiles(directory, relative = '') {
   const files = [];
@@ -48,7 +50,7 @@ async function sourceFiles(directory, relative = '') {
       files.push(...await sourceFiles(directory, path + '/'));
     } else if (entry.isFile() && Object.hasOwn(contentTypes, extname(path))) {
       // Never include arbitrary local photos in the offline shell.
-      if (extname(path) === '.jpg' && !examplePhotos.includes(path)) continue;
+      if (extname(path) === '.jpg' && !examplePhotos.includes(path) && !anglePhoto.test(path)) continue;
       if (/[\\\r\n]/.test(path)) throw new Error('Unsupported character in an asset path.');
       files.push(path);
     }

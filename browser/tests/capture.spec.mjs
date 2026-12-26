@@ -162,6 +162,17 @@ test('explains a missing photo, keeps length and notes, and edits the saved chec
   // Two quick taps must never discard anything.
   const discard = page.locator('summary', { hasText: 'Discard changes' });
   const confirm = page.getByRole('button', { name: 'Yes, discard changes' });
+  await discard.scrollIntoViewIfNeeded();
+  const before = await discard.boundingBox();
+  await discard.click();
+  await page.waitForTimeout(600);
+  expect((await discard.boundingBox()).y).toBeCloseTo(before.y, 0);
+  const danger = await confirm.boundingBox();
+  const at = { x: before.x + before.width / 2, y: before.y + before.height / 2 };
+  expect(at.x > danger.x && at.x < danger.x + danger.width && at.y > danger.y && at.y < danger.y + danger.height).toBe(false);
+  await expect(confirm).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: test.info().outputPath('discard.png') });
+  await discard.click();
   await discard.dblclick({ delay: 40 });
   await expect(page.getByRole('heading', { name: 'Edit check-in' })).toBeVisible();
   if (!await confirm.isVisible()) await discard.click();
@@ -238,7 +249,7 @@ test('keeps keyboard focus on a photo action when the page is hidden and shown',
 test('dates an older photo beside it and keeps every action clear of the save bar', async ({ page }) => {
   await createJournal(page);
   await visit(page, 'Capture');
-  const examples = page.getByRole('img', { name: 'Front examples with long and short hair' });
+  const examples = page.getByRole('img', { name: 'Front, example photos of a woman and a man' });
   await expect(examples.getByText('Example', { exact: true })).toHaveCount(2);
   await importPhotos(page, [await syntheticPhoto(page)]);
   await expect(page.getByAltText('Front photo')).toBeVisible();
@@ -398,13 +409,118 @@ test('moves a photo added under the wrong angle', async ({ page }) => {
   await expect(records).not.toContainText('Crown');
 });
 
-test('a Front photo alone says calmly that length and notes are enough', async ({ page }, info) => {
+test('a Front photo alone can be rated, noted and measured', async ({ page }) => {
   await createJournal(page);
   await visit(page, 'Capture');
   await importPhotos(page, [await syntheticPhoto(page, { name: 'Front.jpg', width: 450, height: 600 })]);
   await page.getByText('Add length or notes', { exact: true }).click();
-  const note = page.getByText('Length and notes work with any photo.');
-  await expect(note).toBeVisible();
   await expect(page.locator('form :is(select, input, textarea):disabled')).toHaveCount(0);
-  await page.screenshot({ path: info.outputPath('front-only.png'), fullPage: true });
+  await page.getByRole('button', { name: 'Save check-in' }).click();
+  await visit(page, 'Trends');
+  await page.getByRole('button', { name: 'Add a reading · Hairline' }).click();
+  await page.getByLabel('Description').selectOption('1');
+  await page.getByRole('button', { name: 'Save reading' }).click();
+  await expect(page.getByRole('region', { name: 'Hairline', exact: true })).toContainText('Shallow indentation');
+});
+
+test('a new check-in starts on the angle this person uses', async ({ page }) => {
+  await createJournal(page);
+  await visit(page, 'Capture');
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await importPhotos(page, [await syntheticPhoto(page, { name: 'Back.jpg', width: 450, height: 600 })]);
+  await page.getByRole('button', { name: 'Save check-in' }).click();
+  await visit(page, 'Capture');
+  await expect(page.getByRole('button', { name: 'Back', exact: true })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('all eleven angles show the same kind of example, on the page and in the camera', async ({ page }, info) => {
+  const angles = { front: 'Front', top: 'Top', crown: 'Crown', back: 'Back', 'left-side': 'Left side', 'right-side': 'Right side',
+    'left-temple': 'Left temple', 'right-temple': 'Right temple', part: 'Center part', scalp: 'Scalp close-up', ends: 'Hair ends' };
+  await page.goto('./');
+  await page.evaluate(async ({ password, views }) => {
+    const [{ create }, { emptyJournal }] = await Promise.all([import('/vault.mjs'), import('/shared.mjs')]);
+    const journal = emptyJournal();
+    journal.prefs.views = views;
+    (await create(password, journal)).close();
+  }, { password, views: Object.keys(angles) });
+  await page.reload();
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await visit(page, 'Capture');
+  const pair = page.locator('.capture-instruction .capture-examples');
+  const check = async (view, name, first) => {
+    await page.locator('.capture-angle-list').getByRole('button', { name, exact: true }).click();
+    await expect(pair).toHaveAttribute('aria-label', name + ', example photos of a woman and a man');
+    await expect(pair.getByText('Example', { exact: true })).toHaveCount(2);
+    const shown = await pair.locator('.capture-example').evaluateAll(all => Promise.all(all.map(async node => {
+      const image = node.querySelector('img');
+      await image.decode();
+      return [image.src.split('/').at(-1).split('.')[0], node.offsetWidth, node.offsetHeight, getComputedStyle(node).borderRadius];
+    })));
+    expect(shown.map(([file]) => file)).toEqual([view + '-woman', view + '-man']);
+    const [size, other] = shown.map(([, ...rest]) => rest);
+    expect(other).toEqual(size);
+    expect(size[0] / size[1]).toBeCloseTo(4 / 3, 1);
+    if (first) expect(size).toEqual(first);
+    return size;
+  };
+  const widths = info.project.name === 'phone' ? [[390, 844], [320, 640]] : [[1280, 800]];
+  for (const [width, height] of widths) {
+    await page.setViewportSize({ width, height });
+    let first;
+    for (const [view, name] of Object.entries(angles)) {
+      first = await check(view, name, first);
+      await pair.screenshot({ path: info.outputPath(width + '-' + view + '.png') });
+    }
+    await page.screenshot({ path: info.outputPath(width + '-page.png') });
+  }
+  // A refresh of the page keeps the same picture elements, so nothing flickers.
+  await pair.locator('img').first().evaluate(image => { image.dataset.kept = 'yes'; });
+  await page.getByLabel('Date', { exact: true }).fill('2026-01-15');
+  await page.getByLabel('Date', { exact: true }).press('Enter');
+  await expect(pair.locator('img').first()).toHaveAttribute('data-kept', 'yes');
+});
+
+test('the camera guide shows the same example photos', async ({ page }, info) => {
+  await openSample(page);
+  await visit(page, 'Capture');
+  await page.getByRole('button', { name: 'Try camera' }).click();
+  await page.getByText('Guide', { exact: true }).click();
+  const guide = page.getByRole('img', { name: 'Front, example photos of a woman and a man' });
+  await expect(guide.getByText('Example', { exact: true })).toHaveCount(2);
+  await page.screenshot({ path: info.outputPath('camera.png') });
+});
+
+test('Capture and the camera work while the example photos are still loading', async ({ page }) => {
+  let held = 0;
+  // Never answered, like a photo on a dead connection.
+  await page.route('**/angle-photos/**', () => { held += 1; });
+  await openSample(page);
+  await visit(page, 'Capture');
+  await expect.poll(() => held).toBeGreaterThan(0);
+  await page.getByRole('button', { name: 'Try camera' }).click();
+  await page.getByRole('button', { name: 'Take photo', exact: true }).click();
+  await expect(page.getByRole('button', { name: /^Front, photo added/ })).toHaveCount(1);
+  expect(await page.locator('.capture-example img').evaluateAll(all => all.some(image => image.naturalWidth))).toBe(false);
+});
+
+test('Move to… shows its whole name', async ({ page }) => {
+  await openSample(page);
+  await visit(page, 'Capture');
+  await page.getByRole('button', { name: 'Add sample photo' }).click();
+  const move = page.locator('.capture-move');
+  await expect(move).toBeVisible();
+  // Compare with the width the browser itself gives this one choice, arrow included.
+  const [given, needed] = await move.evaluate(select => {
+    const alone = select.cloneNode();
+    alone.append(new Option('Move to…'));
+    select.after(alone);
+    const given = select.offsetWidth;
+    alone.style.width = 'auto';
+    const needed = alone.offsetWidth;
+    alone.remove();
+    return [given, needed];
+  });
+  expect(given).toBeGreaterThanOrEqual(needed);
+  await page.locator('.capture-shot').screenshot({ path: test.info().outputPath('move.png') });
 });
