@@ -1,4 +1,5 @@
-import { angleNames, chronologicalSessions, labels } from './shared.mjs';
+import { isMissing } from './photo-copies.mjs';
+import { angleNames, chronologicalSessions, labels, photoSource, samePhoto } from './shared.mjs';
 
 const dateFormat = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' });
 export const conditions = { dry: 'Dry', damp: 'Damp', wet: 'Wet', unknown: 'Condition unknown' };
@@ -18,7 +19,33 @@ export function sessionLabels(journal) {
 
 export { angleNames, chronologicalSessions };
 
-// Remember the labels and exact immutable image objects behind the rendered
+const allPhotos = journal => journal.sessions.flatMap(session =>
+  [...Object.values(session.photos), ...(session.history ?? []).map(({ photo }) => photo)]);
+
+// A swap for a smaller version gives a photo a new ID. This finds the photo a
+// page still shows, by its source.
+export const isSamePhoto = (now, before) => now?.id === before?.id ||
+  Boolean(now && before) && samePhoto(now, { blob: before.blob, source: photoSource(before) });
+export const currentPhotoId = (journal, photo) => allPhotos(journal).find(item => isSamePhoto(item, photo))?.id;
+
+// Photo sources name evidence photos even after such a swap.
+export const evidenceSources = photos => photos.map(photoSource);
+export function currentEvidence(journal, options) {
+  if (!options.photoIds || !options.photoSources) return options;
+  const now = new Map(allPhotos(journal).map(photo => [photoSource(photo), photo.id]));
+  const ids = new Map(options.photoIds.map((id, index) => [id, now.get(options.photoSources[index]) ?? id]));
+  return { ...options, photoIds: [...ids.values()], ...(options.photoNumbers && {
+    photoNumbers: Object.fromEntries(Object.entries(options.photoNumbers).map(([id, number]) => [ids.get(id) ?? id, number])),
+  }) };
+}
+
+// The content of a report without the photo IDs that a swap renames.
+export function reportContent(journal, report) {
+  const sources = new Map(allPhotos(journal).map(photo => [photo.id, photoSource(photo)]));
+  return JSON.stringify(report, (key, value) => key === 'photoIds' ? value.map(id => sources.get(id) ?? id) : value);
+}
+
+// Remember the labels and exact images behind the rendered
 // selection, including gaps. Evidence snapshots can have earlier source dates.
 export function selectionSource(journal, originals = journal) {
   const viewNames = angleNames(journal);
@@ -27,7 +54,7 @@ export function selectionSource(journal, originals = journal) {
   const rows = new Map(journal.sessions.map(row => [row.id, {
     date: row.date, condition: row.condition, sourceId: row.sourceSessionId ?? row.id,
     photos: new Map(Object.entries(row.photos).map(([view, photo]) => [view, {
-      id: photo.id, blob: photo.blob, preview: !!photo.remote?.preview,
+      source: photoSource(photo), blob: photo.blob, missing: isMissing(photo),
       archived: !!row.archivedIds?.includes(photo.id),
     }])),
   }]));
@@ -49,8 +76,8 @@ export function selectionSource(journal, originals = journal) {
         const before = source.photos.get(view);
         const photo = row.photos[view];
         if (!before || !photo) return !before && !photo;
-        return photo.id === before.id && before.blob instanceof Blob && photo.blob === before.blob &&
-          !!photo.remote?.preview === before.preview && !!row.archivedIds?.includes(photo.id) === before.archived;
+        // A smaller version of the same photo is still the photo on screen.
+        return before.blob instanceof Blob && samePhoto(photo, before) && isMissing(photo) === before.missing && !!row.archivedIds?.includes(photo.id) === before.archived;
       });
     });
   }

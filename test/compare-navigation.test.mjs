@@ -785,7 +785,7 @@ test('manual sync refresh uses the live comparison and its old revision, never t
   jul.change('off');
   apr.checked = true;
   apr.change('on');
-  const view = {page: 'compare', options: ctx.options, revision: 3, snapshot: ctx.snapshot};
+  const view = {page: 'compare', options: ctx.options, news: 3, snapshot: ctx.snapshot};
   const refresh = comparisonReturn(view);
   assert.deepEqual(refresh.sessionIds, ['jan','apr']);
   assert.equal(refresh.revision, 3);

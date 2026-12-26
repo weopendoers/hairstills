@@ -2,6 +2,10 @@
 
 The owner requested a standalone application with familiar Menumoir workflows. The baseline is 9dc6f32. Keep app versions in the 0.x series until the owner declares the formal launch. Existing data identifiers, including internal format revisions, are compatibility contracts.
 
+## Photo swaps no longer interrupt a page · 2026-12-26
+
+After an upload this device swaps a photo for its smaller version under a new ID. Compare, Trends and AI review now [find the photo by its source](../src/compare-selection.mjs), as Chat already did, so an open page keeps working and asks for nothing. A change from another device still asks for a refresh. A [browser test](../browser/tests/drive-bench.spec.mjs) covers all four pages and a second device on the simulated Drive.
+
 ## Clearer choices before a paid review · 2026-12-26
 
 AI review now warns before weak comparisons and offers a better choice, Compare names dates with the same photo, and the review setup is shorter. With two check-ins and one angle at 390 px the setup page went from 2,605 to 910 px. Data formats, request content, consent and cost texts are unchanged. Two crops of one picture are not recognized as the same photo. [Browser tests](../browser/tests/review-setup.spec.mjs) cover both sizes with fictional photos and a mock provider.
@@ -18,7 +22,7 @@ An unsaved paid report returns after a lock or refresh until it is saved or disc
 
 The owner decided that photos go to Drive as [ordinary pictures](drive.md#photos-in-drive), once each, while the journal file and the photos on the device stay encrypted. New journals start that way. Journals with encrypted photos ask once. Other devices follow the choice. The cleanup that rewrote each old version as a compact index is gone, because sync no longer needs the old versions. A plain move to Drive Trash replaces it. Compact indexes written earlier still open. New are checkpoint fields for the answers. No file format changed.
 
-Blind round 6 added a page for [bad moments](settings.md#if-something-goes-wrong), the last backup time while syncing and plainer words. It also confirmed a false request to refresh. After each save the device swaps the uploaded photo for a smaller one, and pages took that for news from another device. Overview, Journal, Settings and Drive sync now take the swap in. Compare, Trends, Chat and AI review still ask.
+Blind round 6 added a page for [bad moments](settings.md#if-something-goes-wrong), the last backup time while syncing and plainer words. It also confirmed a false request to refresh. After each save the device swaps the uploaded photo for a smaller one, and pages took that for news from another device. Overview, Journal, Settings and Drive sync now take the swap in. Compare, Trends, Chat and AI review still asked in 0.17.0.
 
 ## Typed and paid work stays · 2026-12-26
 

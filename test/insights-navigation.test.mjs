@@ -228,7 +228,7 @@ test('monthly review scopes events, observations and missing angles to their ori
     ['compare', { sessionIds, views: [custom, 'crown'] }],
     ['compare', { sessionIds, views: [custom] }],
     ['compare', { sessionIds: ['second'], views: ['crown'] }],
-    ['compare', { sessionIds: ['second'], views: ['crown'], photoIds: ['crown'] }],
+    ['compare', { sessionIds: ['second'], views: ['crown'], photoIds: ['crown'], photoSources: ['crown'] }],
   ])
   click(month(), 'Add event')
   const form = root.querySelector('form')
@@ -281,7 +281,7 @@ test('a monthly finding keeps original report numbers without expanding its evid
   click(root, 'Open in Compare')
   assert.deepEqual(navigation[0], ['compare', {
     sessionIds: ['a', 'b'], views: ['crown'], photoIds: ['a-crown', 'b-crown'],
-    photoNumbers: { 'a-crown': 3, 'b-crown': 4 },
+    photoSources: ['a-crown', 'b-crown'], photoNumbers: { 'a-crown': 3, 'b-crown': 4 },
   }])
   click(root, 'Read saved review')
   click(root, 'Compare source photos')

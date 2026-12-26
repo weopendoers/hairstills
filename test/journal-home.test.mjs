@@ -91,7 +91,7 @@ test('remounting after a sample pin preserves compact layout and hidden notes on
 test('review navigation returns to the filtered journal through Compare without retaining chat or AI options', async()=>{
   const {reviewReturns}=await import('../src/journal-home.mjs')
   const journal={page:'journal',snapshot:()=>({filters:{query:'Apr 9'},focusId:'april',limit:16})}
-  const compare={page:'compare',revision:3,snapshot:()=>({sessionIds:['jan','april'],views:['top']}),returns:reviewReturns(journal,'compare')}
+  const compare={page:'compare',news:3,snapshot:()=>({sessionIds:['jan','april'],views:['top']}),returns:reviewReturns(journal,'compare')}
   assert.equal(compare.returns.journal.limit,16)
   const chat={page:'chat',options:{views:['front'],sessionIds:['jan']},returns:reviewReturns(compare,'chat')}
   assert.deepEqual(chat.returns.compare,{sessionIds:['jan','april'],views:['top'],revision:3})
@@ -108,7 +108,7 @@ test('review navigation returns to the filtered journal through Compare without 
 test('Back restores browsing selections without replaying AI or Chat context',async()=>{
   const {pageReturn}=await import('../src/journal-home.mjs')
   const selection={sessionIds:['one','two'],views:['top']}
-  const view={page:'compare',revision:3,snapshot:()=>selection}
+  const view={page:'compare',news:3,snapshot:()=>selection}
   assert.deepEqual(pageReturn(view),{page:'compare',options:{...selection,revision:3}})
   assert.deepEqual(pageReturn({page:'settings',snapshot:()=>({section:'ai'})}),{page:'settings',options:{section:'ai'}})
   assert.deepEqual(pageReturn({page:'capture',options:{editId:'old',returnToAI:selection}}),

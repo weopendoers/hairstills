@@ -947,8 +947,7 @@ function showPage(page,options,{entry,...how}={}){
   const current=account,signal=controller.signal
   const revision=current.remoteRevision,news=current.newsRevision
   activeView={page,revision,news:current.newsRevision,options,returns,empty:!current.store.get().sessions.length}
-  // Overview and Journal name check-ins, not photo files, so a swap changes nothing for them.
-  const changedHere=()=>['overview','journal'].includes(page)?news!==current.newsRevision:revision!==current.remoteRevision
+  const changedHere=()=>followsSwaps.includes(page)?news!==current.newsRevision:revision!==current.remoteRevision
   // Whatever is refused needs a way out on the page.
   const askRefresh=()=>{if(!signal.aborted&&changedHere()){activeView.asks=true;renderJournalNotice()}}
   const outdated=()=>(askRefresh(),Object.assign(new Error('Refresh this view to load the latest synced check-ins.'),{code:'VIEW_STALE'}))
@@ -981,7 +980,7 @@ function showPage(page,options,{entry,...how}={}){
     changes?.addEventListener('message',recheck,{signal})
     window.addEventListener('focus',recheck,{signal})
   }
-  const ctx={demo:current.demo,signal,options,revision,changedHere,askRefresh,get:current.store.get,
+  const ctx={demo:current.demo,signal,options,revision:followsSwaps.includes(page)?news:revision,changedHere,askRefresh,get:current.store.get,
     counts:current.demo?null:counts,
     assertCurrent,drive:current.drive,sync:current.sync,access:current.access,
     vault:current.vault,settled:current.store.settled,aiSession:current.aiSession,resumeSlot:profile.slot,
@@ -1094,6 +1093,9 @@ function showPage(page,options,{entry,...how}={}){
 }
 // A completed pull should not leave an idle journal showing the previous
 // check-in under a Synced badge. Preserve open controls and reading position.
+// These pages find a photo again after this device swapped it for its smaller
+// version. Only a change from another device asks for a refresh.
+const followsSwaps=['overview','journal','compare','insights','ai']
 function refreshIdleJournal(){
   if(!account||!['overview','journal'].includes(activeView?.page)||activeView.revision===account.remoteRevision||
       stale||document.hidden||beforeLeave||pendingJobs||dialog.open||main.querySelectorAll('dialog[open]').length||updateState.applying||
@@ -1109,8 +1111,7 @@ function refreshIdleJournal(){
 function renderJournalNotice(){
   const notice=byId('journal-change')
   if(!notice||!account||!activeView?.page)return
-  // These pages show the same after a swap. The others hold on to a selection.
-  const quiet=['overview','journal','settings'].includes(activeView.page)&&activeView.news===account.newsRevision&&!activeView.asks
+  const quiet=[...followsSwaps,'settings'].includes(activeView.page)&&activeView.news===account.newsRevision&&!activeView.asks
   const changed=activeView.revision!==account.remoteRevision&&!activeView.follow&&!quiet
   // An empty page has nothing to lose. Show the first check-ins as they arrive.
   if(changed&&!stale&&activeView.empty&&['overview','journal'].includes(activeView.page)&&account.store.get().sessions.length){

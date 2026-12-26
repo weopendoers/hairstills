@@ -2,7 +2,7 @@ import { copyLabel } from './photo-copies.mjs'
 import { METRICS, METRIC_BY_ID, validObservationValue, ratingViews, measuredPercent, validMeasure, GRID_FEATURE, DISTANCE_FEATURE } from './metrics.mjs'
 import { EVENT_FIRST_DAY, EVENT_NOTE_LIMIT, fitsNote, nearestCheckIn, savedEvent } from './event-date.mjs'
 import { evidenceJournal } from './compare.mjs'
-import { openSelection, selectionSource } from './compare-selection.mjs'
+import { currentEvidence, currentPhotoId, evidenceSources, isSamePhoto, openSelection, reportContent, selectionSource } from './compare-selection.mjs'
 import { today, removeHistoryPhoto, uid } from './shared.mjs'
 import { describeOutcome, findingDetail, savedFinding, savedReview } from './ai-findings.mjs'
 import { directionFor, metricApplies } from './ai-observations.mjs'
@@ -207,6 +207,7 @@ export function mountInsights(root, ctx) {
       sessionIds: [...new Set(frames.map(frame => frame.sessionId))],
       views: [...new Set(frames.map(frame => frame.view))],
       photoIds,
+      photoSources: evidenceSources(frames.map(frame => frame.photo)),
     }
     // Keep only the finding's IDs. Its P numbers refer to the whole saved report.
     if (report) selection.photoNumbers = Object.fromEntries(photoIds.map(id => [id, report.photoIds.indexOf(id) + 1]))
@@ -235,7 +236,7 @@ export function mountInsights(root, ctx) {
     const selection = sourceSelection(frames, report)
     const original = evidenceJournal(journal, selection)
     const source = selectionSource(original, journal)
-    const saved = report && JSON.stringify(report)
+    const saved = report && reportContent(journal, report)
     // Both evidence lookups omit missing photos. Never accept the surviving subset.
     const complete = (!report || report.photoIds.every(id => data.photos.has(id))) &&
       frames.every(frame => original.sessions.some(row =>
@@ -244,9 +245,9 @@ export function mountInsights(root, ctx) {
     return button(label, () => {
       if (ctx.signal.aborted) return
       const current = ctx.get()
-      const reviewMatches = !report || current.reports.some(item => item.id === report.id && JSON.stringify(item) === saved)
+      const reviewMatches = !report || current.reports.some(item => item.id === report.id && reportContent(current, item) === saved)
       if (!complete || !reviewMatches ||
-          !source.matches(evidenceJournal(current, selection), original.sessions, selection.views, current)) {
+          !source.matches(evidenceJournal(current, currentEvidence(current, selection)), original.sessions, selection.views, current)) {
         dialog.close()
         ctx.notify('The review or source photos changed. Refresh Trends and check your selection.')
         return
@@ -384,7 +385,7 @@ export function mountInsights(root, ctx) {
       const impact = count ? ' It also deletes ' + count + (count === 1 ? ' saved review' : ' saved reviews') + ' that used it.' : ''
       confirm('Remove earlier photo?', 'This permanently removes this photo from the journal.' + impact,
         'Remove photo', onError => save(next => {
-          if (!removeHistoryPhoto(next, frame.sessionId, frame.photo.id)) throw Error('Earlier photo changed.')
+          if (!removeHistoryPhoto(next, frame.sessionId, currentPhotoId(next, frame.photo))) throw Error('Earlier photo changed.')
         }, 'Earlier photo removed.', 'photo-history', onError))
     }, 'danger'))
     content.append(actions)
@@ -724,7 +725,7 @@ export function mountInsights(root, ctx) {
       return next => {
         const target = next.sessions.find(item => item.id === session.id)
         if (!target || target.date !== session.date || target.condition !== session.condition ||
-            target.photos[chosenView]?.id !== session.photos[chosenView]?.id) throw Error('Check-in changed.')
+            !isSamePhoto(target.photos[chosenView], session.photos[chosenView])) throw Error('Check-in changed.')
         const draft = next.draft?.id === target.id ? next.draft : null
         if (!same(target.observations?.find(matches))) throw Error('Entry changed.')
         if (draft && (draft.date !== target.date || !same(draft.observations?.find(matches)) ||
@@ -813,7 +814,7 @@ export function mountInsights(root, ctx) {
         for (const { session, condition } of chosen) {
           const target = next.sessions.find(({ id }) => id === session.id)
           if (!target || target.date !== session.date || target.condition !== 'unknown' || hasReport(next, target) ||
-              target.photos[angle]?.id !== session.photos[angle]?.id) throw Error('Check-in changed.')
+              !isSamePhoto(target.photos[angle], session.photos[angle])) throw Error('Check-in changed.')
           const draft = next.draft?.id === target.id ? next.draft : null
           if (draft && draft.condition !== 'unknown') throw openCaptureConflict()
           for (const checkIn of draft ? [target, draft] : [target]) checkIn.condition = condition

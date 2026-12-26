@@ -94,6 +94,85 @@ test('a page never asks to be refreshed for a change made here', async ({ page, 
   expect([...bench.google.drives.get('robin.vale@example.com').files.values()].filter(file => /\.jpg$/.test(file.name))).toHaveLength(2);
 });
 
+// Opens a page before the upload ends and reports when this device swapped its photos.
+async function swapped(page) {
+  await expect.poll(() => page.evaluate(() => window.swaps), { timeout: 30_000 }).toBeGreaterThan(0);
+}
+
+test('open pages take in a photo swap silently and still ask for news from another device', async ({ page, bench, browser }) => {
+  test.setTimeout(150_000);
+  page.setDefaultTimeout(15_000);
+  // The app tells other tabs after each change. Count the swaps through that message.
+  await page.addInitScript(() => {
+    window.swaps = 0; window.asked = 0;
+    const send = BroadcastChannel.prototype.postMessage;
+    BroadcastChannel.prototype.postMessage = function (message) {
+      if (message === 'changed' && document.querySelector('#journal-change') && window.saved) window.swaps++;
+      return send.call(this, message);
+    };
+    document.addEventListener('DOMContentLoaded', () => new MutationObserver(() => {
+      const box = document.querySelector('#journal-change');
+      if (box && !box.hidden) window.asked++;
+    }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden'] }));
+  });
+  await signIn(page);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByLabel('Confirm password').fill(password);
+  await page.getByRole('button', { name: 'Create and sync journal' }).click();
+  await expect(page.locator('#global-sync')).toHaveAccessibleName(/No check-ins yet/, { timeout: 20_000 });
+  const add = async (target, hue, date) => {
+    await target.evaluate(() => { window.saved = false; });
+    await visit(target, 'Capture');
+    await importPhotos(target, await syntheticPhoto(target, { hue, width: 1800, height: 2400 }));
+    await target.getByLabel('Date', { exact: true }).fill(date);
+    await target.getByRole('button', { name: /^Save check-in/ }).click();
+    await expect(target).toHaveTitle(/Journal/);
+    await target.evaluate(() => { window.saved = true; window.swaps = 0; });
+  };
+  await add(page, 30, '2026-01-08');
+  await add(page, 90, '2026-03-08');
+  await visit(page, 'Compare');
+  await swapped(page);
+  await page.locator('summary, button').filter({ hasText: /^Dates/ }).first().click();
+  await page.getByRole('combobox', { name: 'Pinned baseline' }).selectOption({ label: 'Mar 8, 2026' });
+  await expect(page.locator('#toast')).not.toContainText('could not be saved');
+  await expect(page.getByRole('combobox', { name: 'Pinned baseline' })).toHaveValue(/.+/);
+
+  await add(page, 150, '2026-05-08');
+  await visit(page, 'Trends');
+  await swapped(page);
+
+  await add(page, 210, '2026-07-08');
+  await visit(page, 'Overview');
+  await page.locator('#review').click();
+  await swapped(page);
+  await page.getByRole('button', { name: 'Prepare photo preview' }).click();
+  await expect(page.getByRole('heading', { name: 'Review photos' })).toBeVisible();
+
+  await add(page, 270, '2026-08-08');
+  await visit(page, 'Chat');
+  await swapped(page);
+  expect(await page.evaluate(() => window.asked)).toBe(0);
+
+  // A second device adds a check-in while Compare is open here.
+  await visit(page, 'Compare');
+  const other = await (await browser.newContext()).newPage();
+  other.setDefaultTimeout(15_000);
+  await other.goto(bench.app + '/');
+  await other.getByRole('button', { name: 'Connect Google Drive' }).click();
+  await other.getByRole('button', { name: 'Robin Vale' }).click();
+  await other.getByLabel('Drive journal password').fill(password);
+  await other.getByRole('button', { name: 'Restore and sync journal' }).click();
+  await expect(other).toHaveTitle(/Overview/, { timeout: 30_000 });
+  await add(other, 330, '2026-09-08');
+  await expect(other.locator('#global-sync')).toHaveAccessibleName(/Synced/, { timeout: 30_000 });
+  await expect(async () => {
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(page.locator('#journal-change')).toBeVisible({ timeout: 3_000 });
+  }).toPass({ timeout: 40_000 });
+  await other.context().close();
+});
+
 test('returns to the app when sign-in is canceled', async ({ page }) => {
   await page.goto('./');
   await page.getByRole('button', { name: 'Connect Google Drive' }).click();

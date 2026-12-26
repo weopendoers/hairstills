@@ -4,7 +4,7 @@ import { previewComparison } from './compare-export.mjs';
 import { alignmentsFor, alignPhoto, showAlignment } from './compare-adjust.mjs';
 import { photoZoom } from './compare-zoom.mjs';
 import { startOfRange } from './insights-data.mjs';
-import { chronologicalSessions, conditions, openSelection, selectionSource, sessionLabels } from './compare-selection.mjs';
+import { chronologicalSessions, conditions, currentEvidence, openSelection, selectionSource, sessionLabels } from './compare-selection.mjs';
 import { comparison, VIEWS } from './shared.mjs';
 
 const dateFormat = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' });
@@ -146,6 +146,7 @@ export function mountCompare(root, ctx) {
     options = last.options;
   }
   const originals = ctx.get();
+  options = currentEvidence(originals, options);
   const journal = evidenceJournal(originals, options);
   const evidence = !!options.photoIds;
   const alignmentFor = alignmentsFor(ctx.vault?.journalId);
@@ -761,14 +762,14 @@ export function mountCompare(root, ctx) {
     const { sessions, views } = selection();
     const plan = comparisonPlan(sessions, views, savedBaseline);
     if (!plan.photoCount || savingBaseline) return;
-    const opening = ctx.get();
     const baselineAtOpen = savedBaseline;
     function isCurrent() {
-      if (ctx.get() !== opening || savedBaseline !== baselineAtOpen ||
-          (!evidence && opening.prefs.baseline !== baselineAtOpen) ||
+      const current = ctx.get();
+      if (savedBaseline !== baselineAtOpen ||
+          (!evidence && current.prefs.baseline !== baselineAtOpen) ||
           sessions.length !== selectedIds.size || !sessions.every(session => selectedIds.has(session.id)) ||
           selection().views.join('/') !== views.join('/')) return false;
-      return source.matches(evidenceJournal(opening, options), sessions, views, opening);
+      return source.matches(evidenceJournal(current, currentEvidence(current, options)), sessions, views, current);
     }
     if (!isCurrent()) {
       ctx.notify('The photos or labels changed. Refresh Compare before exporting.');
