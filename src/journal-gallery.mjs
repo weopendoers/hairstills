@@ -46,7 +46,10 @@ export function showGallery(root, ctx, title, photos, start) {
     const full = find('.gallery-preview button')
     full.hidden = !hasFullInDrive(photo)
     // Say how it went in here. The page's own messages are behind this photo.
-    const notify = message => { find('.gallery-preview p').textContent = message }
+    const notify = message => {
+      find('.gallery-preview p').textContent = message
+      preview.hidden = false
+    }
     full.onclick = full.hidden ? null : () => getFullPhoto({ ...ctx, notify }, photo, full, life.signal)
   }
   function show(i) {

@@ -169,6 +169,8 @@ export async function linkPhotos(journal, api, { signal, upload, measure = photo
     // Another device already saved its smaller version after a yes.
     const wanted = restore.includes(photoId) || (held && belongs(links.get(smallerId(photoId)), item.session, item.view))
     if (left.includes(photoId) || (!lost && !wanted)) repairs.push({ ...item, kind: 'keep', asks: true })
+    // Its smaller version is already a photo of this journal. Nothing to add.
+    else if (!held && named.has(smallerId(photoId))) repairs.push({ ...item, kind: 'keep' })
     else if (photo.remote) repairs.push({ ...item, kind: held ? 'release' : 'smaller' })
     else if (upload) await store(item)
     else repairs.push({ ...item, kind: 'upload' })
@@ -298,7 +300,12 @@ export async function smallerLocalCopy(journal, links, api, edge, signal, encode
     if (row.sha256 !== await digest(photo.blob)) throw changed()
     const preview = await encode(photo.blob, edge)
     if (preview.size >= photo.blob.size || await measure(preview) !== edge) continue
-    await verifiedJpeg(api, row, measure)
+    // Keep the full photo here when Drive cannot show that it has one.
+    try { await verifiedJpeg(api, row, measure) }
+    catch (error) {
+      if (unavailable(error)) continue
+      throw error
+    }
     signal.throwIfAborted()
     const id = crypto.randomUUID()
     ids.set(photo.id, id)
