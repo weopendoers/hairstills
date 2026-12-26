@@ -53,7 +53,8 @@ body:has(.chat-composing) { height:100dvh; }
 .chat-setup h2 { font-size:1.05rem; }
 .chat-setup p, .chat-welcome > p { font-size:.93rem; }
 .chat-setup p { color:var(--ink); }
-.chat-notice:not(:empty) { margin-top:8px; font-size:.93rem; max-height:20dvh; overflow:auto; }
+/* Never let a full page squeeze this to nothing. */
+.chat-notice:not(:empty) { flex:none; margin-top:8px; font-size:.93rem; max-height:20dvh; overflow:auto; }
 
 .chat-compose {
   margin-top:8px; padding:8px 12px; background:var(--white);

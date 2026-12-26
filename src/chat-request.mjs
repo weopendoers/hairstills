@@ -1,6 +1,6 @@
 import { reviewNames } from './ai-selection.mjs'
 import { eventDate, eventNote } from './event-date.mjs'
-import { newestFirst, VIEWS } from './shared.mjs'
+import { newestFirst, photoSource, samePhoto, VIEWS } from './shared.mjs'
 import { dateText } from './trends.mjs'
 import { MAX_JPEG_CHARS, PHOTO_URL, sessionTitles } from './ai-photos.mjs'
 import { EFFORTS, MODELS } from './ai-provider.mjs'
@@ -24,7 +24,8 @@ export function photoChoices(journal) {
       const title = current ? titles.get(session.id) : dateText(date) + ' · from ' + titles.get(session.id)
       const viewName = names[view] + (current ? '' : ' · Earlier ' + version) +
         (photo.remote?.preview ? ' · Local preview' : '')
-      return { sessionId: session.id, id: photo.id, view, date, title, viewName, current, blob: photo.blob }
+      return { sessionId: session.id, id: photo.id, view, date, title, viewName, current, blob: photo.blob,
+        source: photoSource(photo), remote: photo.remote }
     }
     const history = (session.history ?? []).map(({ view, date, photo }) => choice(view, date, photo, false))
     return [...Object.entries(session.photos).map(([view, photo]) => choice(view, session.date, photo, true)),
@@ -32,20 +33,25 @@ export function photoChoices(journal) {
   })
 }
 
-const photoFields = ['sessionId', 'view', 'date', 'title', 'viewName', 'current', 'blob']
+const sameFields = ['sessionId', 'view', 'date', 'current']
+const angleOf = photo => photo.viewName.replace(' · Local preview', '')
 
-// Split a selection into versions that are still exactly as chosen and the rest.
+// Split a selection into photos still in the journal, as they are now, and the rest.
 export function currentPhotos(journal, selected) {
-  const choices = new Map(selected.length ? photoChoices(journal).map(photo => [photo.id, photo]) : [])
-  const same = item => {
-    const photo = choices.get(item.id)
-    return !!photo && photoFields.every(key => photo[key] === item[key])
+  const choices = new Map(selected.length ? photoChoices(journal).map(photo => [photo.source, photo]) : [])
+  const kept = [], changed = []
+  for (const item of selected) {
+    const photo = choices.get(item.source)
+    if (photo && samePhoto(photo, item) && sameFields.every(key => photo[key] === item[key])) kept.push(photo)
+    else changed.push(item)
   }
-  return { kept: selected.filter(same), changed: selected.filter(item => !same(item)) }
+  return { kept, changed }
 }
 
 export function checkPhotos(journal, selected) {
-  if (currentPhotos(journal, selected).changed.length) throw Error('A selected photo changed. Choose the photos again.')
+  const { kept, changed } = currentPhotos(journal, selected)
+  if (changed.length || kept.some((photo, i) => photo.title !== selected[i].title || angleOf(photo) !== angleOf(selected[i])))
+    throw Error('A selected photo changed. Choose the photos again.')
 }
 
 // Keep each angle whole across dates where possible, since a pair is more

@@ -468,11 +468,20 @@ export function mountCompare(root, ctx) {
     return content;
   }
 
+  // The caption scrolls away before a tall photo does. This one stays with it.
+  function dateOn(frame) {
+    const date = el('span', 'compare-date', dateLabels.get(frame.session.id));
+    date.setAttribute('aria-hidden', 'true');
+    return date;
+  }
+
   function photoCard(frame, view, baseline, usedUrls, sharedCondition) {
     const figure = el('figure', 'compare-card');
     const label = el('figcaption');
     label.append(caption(frame, frame.session === baseline, sharedCondition));
-    figure.append(label, picture(frame, view, usedUrls));
+    const shown = picture(frame, view, usedUrls);
+    if (usable(frame)) shown.append(dateOn(frame));
+    figure.append(label, shown);
     return figure;
   }
 
@@ -549,7 +558,7 @@ export function mountCompare(root, ctx) {
         const divider = el('span', 'compare-split-divider');
         divider.dataset.divider = '';
         divider.setAttribute('aria-hidden', 'true');
-        stage.append(divider);
+        stage.append(divider, dateOn(base), dateOn(other));
         figure.append(label, stage);
         shown = figure;
       } else {

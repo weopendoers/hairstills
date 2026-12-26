@@ -2,6 +2,9 @@ export const APP_VERSION = '0.13.5'
 
 export const RELEASE_NOTES = [
   'Refreshing the page keeps your journal open and Google Drive connected. Closing the page still locks it.',
+  'Chat and AI review keep working while Google Drive backs up your photos.',
+  'A hair length noted in Capture now says where you measured, so it joins the right chart.',
+  'Dates stay visible on compared photos, report photos open large, and events stand at their own day in the journal.',
   'Photos you lined up in Compare stay lined up after you free up space.',
   'AI reports start with a short summary and name real dates. Saved reviews show which dates they compare.',
   'Chat can use the hair lengths, haircuts and product changes you recorded, and no longer cuts the ends off back photos.',

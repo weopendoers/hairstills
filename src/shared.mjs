@@ -14,6 +14,11 @@ export const AREAS = Object.freeze({
   scalp: 'Skin up close', ends: 'Tips of the hair'
 })
 export const STANDARD_VIEWS = Object.freeze(['front','top','crown','back'])
+// A backup can swap a photo for a smaller copy with a new ID. Its source tells
+// that it is still the same photo.
+export const photoSource = photo => photo.remote?.sourceId ?? photo.id
+export const samePhoto = (photo, before) => photo.blob === before.blob || photo.remote
+  ? photoSource(photo) === before.source : false
 // Restored labels can repeat or even match a picker action. Keep the saved
 // labels and IDs intact. Number customs by journal order, as in Compare.
 export function angleNames(journal) {

@@ -166,6 +166,12 @@ test('AI review records a missing hair condition, keeps its photos and saves a r
   await page.getByRole('button', { name: 'Back to finding' }).click();
   await expect(source).toBeFocused();
   await expect(source).toBeInViewport();
+  // A small photo opens large, and closing returns to the report.
+  await page.getByRole('button', { name: /^Enlarge / }).first().click();
+  await expect(page.getByRole('dialog').getByRole('img')).toBeVisible();
+  await page.screenshot({ path: info.outputPath('report-photo.png') });
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByRole('heading', { name: 'AI review report' })).toBeAttached();
   // Leaving without saving must not lose an answer that cost money.
   await visit(page, 'Trends');
   await visit(page, 'Overview');

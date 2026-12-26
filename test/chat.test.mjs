@@ -1068,3 +1068,36 @@ test('the sample plays labelled examples and never offers to answer a typed ques
   assert.doesNotMatch(visible(root), /Example reply/)
   assert.deepEqual([calls, saves()], [0, 0])
 })
+
+test('a photo that a backup swapped for a smaller copy stays in the chat and can be sent', async t => {
+  let calls = 0
+  const { root, journal } = mount(t, { fetchMock: async () => { calls++; return reply() } })
+  const swap = (id, source) => {
+    journal().sessions[0].photos.crown = { id, blob: new Blob([id], { type: 'image/jpeg' }),
+      remote: { fileId: 'FILE', sha256: 'HASH', sourceId: source, preview: true } }
+  }
+  choosePhotos(root, 'Mar 12, 2026 (check-in 1) · Crown')
+  const [before] = attached(root)
+  swap('SMALLER', 'PRIVATE-NEW')
+  review(root)
+  await tick()
+  // Another backup finishes while the review is open.
+  swap('SMALLER-AGAIN', 'PRIVATE-NEW')
+  authorize(root)
+  await tick()
+  await tick()
+  assert.equal(calls, 1)
+  assert.doesNotMatch(visible(root), /removed|Nothing sent/)
+  assert.deepEqual(attached(root), [before + ' · Local preview'])
+})
+
+test('a journal that really changed during review says so', async t => {
+  const { root, journal } = mount(t)
+  choosePhotos(root, 'Earlier 1')
+  review(root)
+  await tick()
+  journal().sessions[0].history = []
+  authorize(root)
+  await tick()
+  assert.match(visible(root), /Nothing sent\. Your journal changed while this was open/)
+})

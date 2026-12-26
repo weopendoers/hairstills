@@ -144,3 +144,11 @@ test('a pasted visit on April 1 never selects April 11 or 21, and date bounds st
     assert.deepEqual(filterCheckIns(j.sessions,angleNames(j),{query,titles}).map(row=>row.id),['1-1','1-2'])
   }
 })
+
+test('a chosen photo is still the same after a backup makes a smaller copy',async()=>{
+  const {bindSelection}=await import('../src/ai-selection.mjs')
+  const j=example(), options={sessionIds:['2'],views:['crown']}
+  bindSelection(j,options)
+  j.sessions[2].photos.crown={id:'small',blob:new Blob(['s']),remote:{sourceId:'shot2',preview:true}}
+  assert.deepEqual(bindSelection(j,options).photoIds,['small'])
+})

@@ -1058,3 +1058,37 @@ test('a report opens with a summary that never calls a limited comparison a real
   const same = summarize(plan, plan.checks.map(() => finding('similar', 'matched')))
   assert.equal(same, 'No clear difference found.')
 })
+
+test('a paid report survives a backup that renames its photos, and links to the new ones', async t => {
+  let current
+  const { root, journal } = mountFixture(t, {
+    options: { sessionIds: ['JAN'], views: ['crown'] },
+    fetchMock: async (_, options) => {
+      const { photos } = current().sessions.find(row => row.id === 'JAN')
+      photos.crown = { id: 'SMALLER_COPY', blob: new Blob(['small'], { type: 'image/jpeg' }),
+        remote: { fileId: 'FILE', sha256: 'HASH', sourceId: photos.crown.id, preview: true } }
+      const { checks } = JSON.parse(JSON.parse(options.body).input[0].content[0].text)
+      return Response.json(envelope({ findings: checks.map(({ ref, evidence }) => ({
+        check: ref, evidence, outcome: 'level_0', comparability: 'single', uncertainty: 'low', issues: [] })) }))
+    },
+  })
+  current = journal
+  await preview(root)
+  enterKey(root)
+  withText(root, 'button', 'Send for analysis').click()
+  await tick()
+  withText(root, 'button', 'Save report').click()
+  await tick()
+  const [report] = journal().reports
+  assert.deepEqual(report.photoIds, ['SMALLER_COPY'])
+  assert.ok(report.findings.every(finding => finding.photoIds.join() === 'SMALLER_COPY'))
+})
+
+test('a report counts limited findings as assessed and only abstentions as gaps', () => {
+  const journal = journalFixture()
+  const plan = planAnalysis(journal, { sessionIds: ['JAN', 'JUL'], views: ['crown'], metrics: ['01', '02'] })
+  const status = outcome => metricCoverage(journal, plan, plan.checks.map(() => ({ outcome, comparability: 'limited' })))
+    .filter(row => ['01', '02'].includes(row.metric.id)).map(row => row.status)
+  assert.deepEqual(status('possibly_more'), ['available', 'available'])
+  assert.deepEqual(status('cannot_assess'), ['gap', 'gap'])
+})

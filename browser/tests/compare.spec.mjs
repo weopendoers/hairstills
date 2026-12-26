@@ -64,6 +64,18 @@ async function openPair(page, mode) {
   if (mode) await page.getByLabel('View mode').selectOption(mode);
 }
 
+test('each photo keeps its date on it, on its own side', async ({ page }, info) => {
+  for (const mode of ['', 'split']) {
+    await openPair(page, mode);
+    const dates = page.locator(mode ? '.compare-split-stage' : '.compare-pair').first().locator('.compare-date');
+    await expect(dates).toHaveCount(2);
+    const [left, right] = await dates.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().left));
+    expect(right).toBeGreaterThan(left);
+    await dates.first().scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath(`dates-${mode || 'pair'}.png`) });
+  }
+});
+
 test('the split divider follows a finger or mouse on the photo and the keyboard slider', async ({ page }, info) => {
   await openPair(page, 'split');
   const stage = page.locator('.compare-split-stage').first();

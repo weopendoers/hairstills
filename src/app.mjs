@@ -849,7 +849,7 @@ function showPage(page,options){
         throw error
       }
       guard.throwIfAborted()
-      if(changedHere()&&['ai','chat','settings','drive'].includes(page))throw outdated()
+      if(changedHere()&&['settings','drive'].includes(page))throw outdated()
       return
     }
   }
@@ -900,6 +900,8 @@ function showPage(page,options){
       }
       go(destination,options)
     },
+    // A page that can take in synced changes by itself needs no notice.
+    onJournalChange:fn=>{if(!signal.aborted)activeView.follow=fn},
     beforeLeave:fn=>{
       if(!signal.aborted)beforeLeave=fn
       return ()=>{if(beforeLeave===fn)beforeLeave=null}
@@ -908,7 +910,7 @@ function showPage(page,options){
       const finish=beginTask()
       try {
         await current.store.update(next=>{
-          if(changedHere()&&['overview','journal','compare','insights','ai','chat','settings','drive'].includes(page))throw outdated()
+          if(changedHere()&&['overview','journal','compare','insights','settings','drive'].includes(page))throw outdated()
           return mutator(next)
         },finishOnNavigation?undefined:signal)
         if(account===current&&!current.demo){
@@ -968,7 +970,8 @@ function refreshIdleJournal(){
 function renderJournalNotice(){
   const notice=byId('journal-change')
   if(!notice||!account||!activeView?.page)return
-  const changed=activeView.revision!==account.remoteRevision
+  const changed=activeView.revision!==account.remoteRevision&&!activeView.follow
+  if(!stale)activeView.follow?.()
   notice.hidden=!stale&&!changed
   if(notice.hidden)return
   const description=notice.firstElementChild
@@ -1048,7 +1051,29 @@ function mountJournal(root,ctx){
     journalReminder(root,ctx,sessions[0].date,today)
   }
   if(resume)byId('discard').onclick=()=>message('Discard draft?','<p>Unsaved changes and draft photos will be lost. Your saved check-ins will stay.</p>','Discard',()=>change(next=>{next.draft=null},'Draft discarded.'))
+  // An event noted for a day without a check-in stands between its neighbors,
+  // not inside the check-in that happens to store it. A search keeps it with its match.
+  const eventText=(event,day)=>'<strong>'+esc(EVENT_NAMES[event.type]+(day?' · '+dateText(day):''))+'</strong>'+
+    (eventNote(event)?'<span class="hm-text">'+esc(eventNote(event))+'</span>':'')
+  const between={above:new Map(),below:new Map()}
+  for(const s of sessions)for(const event of s.events??[]){
+    const day=eventDate(event,s)
+    if(sessions.some(row=>row.date===day))continue
+    const earlier=sessions.find(row=>row.date<day)
+    const [side,id]=earlier?['above',earlier.id]:['below',sessions.at(-1).id]
+    between[side].set(id,[...(between[side].get(id)??[]),{event,day}].sort((a,b)=>b.day.localeCompare(a.day)))
+  }
+  function addEvents(list=[]){
+    for(const {event,day} of list){
+      const row=document.createElement('p')
+      row.className='hm-event hm-event-day'
+      row.innerHTML=eventText(event,day)
+      byId('records').append(row)
+    }
+  }
   function add(s){
+    const all=matches.length===sessions.length
+    if(all)addEvents(between.above.get(s.id))
     const el=document.createElement('article')
     el.className='stack hm-record'
     const pinned=s.id===j.prefs.baseline
@@ -1062,9 +1087,9 @@ function mountJournal(root,ctx){
     const title=esc(titles.get(s.id))
     const receipt=savedId===s.id?'<span class="hm-tag" role="status">'+(ctx.demo?'Sample saved':'Saved in this browser')+'</span>':''
     const events=(s.events??[]).map(event=>{
-      const day=eventDate(event,s),note=eventNote(event)
-      return '<p class="hm-event"><strong>'+esc(EVENT_NAMES[event.type]+(day===s.date?'':' · '+dateText(day)))+'</strong>'+
-        (note?'<span class="hm-text">'+esc(note)+'</span>':'')+'</p>'
+      const day=eventDate(event,s)
+      if(all&&!sessions.some(row=>row.date===day))return ''
+      return '<p class="hm-event">'+eventText(event,day===s.date?'':day)+'</p>'
     }).join('')
     const length=s.observations?.find(item=>item.metric==='32'&&item.view==='')?.value
     const areas=(s.observations??[]).filter(item=>item.metric==='32'&&item.view)
@@ -1123,6 +1148,7 @@ function mountJournal(root,ctx){
     }
     el.querySelectorAll('[data-action]').forEach(b=>b.onclick=actions[b.dataset.action])
     byId('records').append(el)
+    if(all)addEvents(between.below.get(s.id))
     if(ctx.options.focusId===s.id){
       delete ctx.options.focusId
       queueMicrotask(()=>{
@@ -1149,7 +1175,7 @@ function mountJournal(root,ctx){
     matches.slice(limit,limit+8).forEach(add)
     limit+=8
     more.hidden=limit>=matches.length
-    const heading=byId('records').children[first]?.querySelector('h2')
+    const heading=byId('records').querySelectorAll('.hm-record')[first]?.querySelector('h2')
     if(heading){heading.tabIndex=-1;heading.focus()}
   }
   if(sessions.length){

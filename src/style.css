@@ -276,5 +276,6 @@ dialog.drive-destination{width:min(92vw,440px);max-height:90dvh;padding:clamp(18
 }
 .hm-history:not(.hm-compact) .hm-thumb:only-child { grid-column:1 / -1; width:100%; }
 .hm-event { border-left:3px solid #adc5ac; padding-left:10px; }
+.hm-event-day { margin:0 4px; }
 .hm-event strong { color:var(--green); font-size:.92rem; }
 .hm-event .hm-text { display:block; margin-top:2px; }

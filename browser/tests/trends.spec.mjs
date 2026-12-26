@@ -200,7 +200,7 @@ test('Part width can be rated on a Top photo, and reopens after a lock', async (
   await expect(page.locator('main')).toContainText('Narrow scalp line');
 });
 
-test('an event keeps the day it happened on the chart, in the journal and in Capture', async ({ page }) => {
+test('an event keeps the day it happened on the chart, in the journal and in Capture', async ({ page }, info) => {
   await createJournal(page);
   const dates = await page.evaluate(() => [40, 20].map(days => {
     const date = new Date(Date.now() - days * 86400000);
@@ -249,6 +249,10 @@ test('an event keeps the day it happened on the chart, in the journal and in Cap
 
   await visit(page, 'Journal');
   await expect(page.locator('.hm-event')).toHaveText('Routine or product change · ' + dates[1].text + 'New shampoo');
+  // It stands on its own between the two check-ins around it.
+  expect(await page.locator('#records > *').evaluateAll(rows => rows.map(row => row.tagName))).toEqual(['ARTICLE', 'P', 'ARTICLE']);
+  await noOverflow(page);
+  await page.screenshot({ path: info.outputPath('journal-event.png'), fullPage: true });
 
   // A corrected check-in date leaves the event where it was.
   await page.getByLabel(/^Check-in options/).last().click();

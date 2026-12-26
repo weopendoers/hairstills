@@ -6,9 +6,10 @@ import { button, checkbox, element, panel, selectField } from './ai-ui.mjs'
 import { isCurrent, reviewControls, saveDefaults, sessionFor, trackRequest } from './ai-settings.mjs'
 export { OPENAI_ENDPOINT } from './ai-provider.mjs'
 export { redactionGeometry } from './ai-photos.mjs'
-import { VIEWS, newestFirst, today, uid } from './shared.mjs'
+import { photoSource, samePhoto, VIEWS, newestFirst, today, uid } from './shared.mjs'
 import { clarificationQuestions, comparisonBlocker, followUpPlan, requestAnswers, resolvedPairMoisture } from './ai-clarifications.mjs'
 import { PHOTO_TOKENS, costLimit, textTokens } from './chat-request.mjs'
+import { showGallery } from './journal-gallery.mjs'
 import { METRIC_BY_ID } from './metrics.mjs'
 import { CHANGE_CODES, PHOTO_METRICS, directionFor, metricApplies, metricCoverage, outcomeCodes, requestObservation } from './ai-observations.mjs'
 
@@ -62,7 +63,7 @@ export function planAnalysis(journal, { sessionIds, views, metrics, baselineId }
     const available = new Map()
     for (const [index, session] of sessions.entries()) {
       const photo = Object.hasOwn(session.photos, view) ? session.photos[view] : undefined
-      slots.push({ sessionId: session.id, view, photoId: photo?.id ?? null })
+      slots.push({ sessionId: session.id, view, photoId: photo?.id ?? null, source: photo ? photoSource(photo) : null })
       if (photo) available.set(session.id, photo)
       else {
         const isBaseline = mode === 'comparison' && session.id === baselineId
@@ -83,7 +84,7 @@ export function planAnalysis(journal, { sessionIds, views, metrics, baselineId }
     const evidence = dates.filter(date => available.has(date.id)).map(date => {
       const photo = available.get(date.id)
       const item = {
-        ref: 'p' + (photos.length + 1), id: photo.id, blob: photo.blob,
+        ref: 'p' + (photos.length + 1), id: photo.id, blob: photo.blob, source: photoSource(photo),
         view, sessionId: date.id, title: date.title, date: date.date, condition: date.condition,
         angle: Object.hasOwn(VIEWS, view) ? view : 'custom', viewName: viewNames[view],
       }
@@ -128,13 +129,21 @@ function ensureCurrent(journal, plan) {
   const sessions = new Map(journal.sessions.map(session => [session.id, session]))
   const names = reviewNames(journal)
   const titles = sessionTitles(journal.sessions)
-  if (plan.photos.some(photo => names[photo.view] !== photo.viewName ||
-    sessions.get(photo.sessionId)?.photos[photo.view]?.blob !== photo.blob) || plan.dates.some(date => {
+  const now = ({ sessionId, view }) => sessions.get(sessionId)?.photos[view]
+  if (plan.photos.some(photo => names[photo.view] !== photo.viewName || !now(photo) || !samePhoto(now(photo), photo)) || plan.dates.some(date => {
     const current = sessions.get(date.id)
     return current?.date !== date.date || current.condition !== date.condition || titles.get(date.id) !== date.title
-  }) || plan.slots.some(({ sessionId, view, photoId }) =>
-    (sessions.get(sessionId)?.photos[view]?.id ?? null) !== photoId))
+  }) || plan.slots.some(slot => (now(slot) ? photoSource(now(slot)) : null) !== slot.source))
     throw new SelectionChanged('A selected check-in or photo changed. Review the current selection again.')
+  // The same photo can have a new ID after a backup. Reports must link to that one.
+  for (const photo of plan.photos) photo.id = now(photo).id
+  for (const slot of plan.slots) slot.photoId = now(slot)?.id ?? null
+}
+
+// A report made before a backup names the photos by the IDs they had then.
+function relink(report, plan) {
+  const ids = new Map(report.photoIds.map((id, i) => [id, plan.photos[i].id]))
+  for (const item of [report, ...report.findings]) item.photoIds = item.photoIds.map(id => ids.get(id) ?? id)
 }
 
 function schemaObject(properties) {
@@ -1153,6 +1162,7 @@ export function mountAI(root, ctx) {
     const evidence = panel('Supporting photos')
     const grid = element('div', '', 'ai-grid')
     const figures = new Map()
+    const gallery = []
     let origin
     for (const photo of plan.photos) {
       const figure = element('figure', '', 'ai-photo')
@@ -1162,7 +1172,11 @@ export function mountAI(root, ctx) {
       const image = element('img')
       image.src = copies.get(photo.ref)
       image.alt = photo.viewName + ' · ' + photo.title
-      frame.append(image)
+      const position = gallery.push({ url: image.src, name: image.alt }) - 1
+      const enlarge = button('', () => showGallery(page, ctx, title, gallery, position), 'ai-enlarge')
+      enlarge.setAttribute('aria-label', 'Enlarge ' + image.alt)
+      enlarge.append(image)
+      frame.append(enlarge)
       const back = button('Back to finding', () => origin?.focus())
       back.hidden = true
       figure.append(frame, element('figcaption', photoCaption(photo)), back)
@@ -1225,6 +1239,7 @@ export function mountAI(root, ctx) {
           await ctx.update(journal => {
             if (!active || !isCurrent(ctx, session)) throw Error('This review closed.')
             ensureCurrent(journal, plan)
+            relink(report, plan)
             if (report.text.length > 12_000) throw Error('Report too long.')
             if (!journal.reports.some(item => item.id === report.id)) journal.reports.push(report)
           })

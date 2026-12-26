@@ -1,5 +1,5 @@
 import { METRICS, METRIC_BY_ID, validObservationValue } from "./metrics.mjs"
-import { today } from "./shared.mjs"
+import { VIEWS, newestFirst, today } from "./shared.mjs"
 import { dayCheckIn, detailConflicts, joinCheckIns } from "./capture-day.mjs"
 import { createEventEditor } from "./capture-events.mjs"
 import { field, selectOptions } from "./capture-fields.mjs"
@@ -59,28 +59,52 @@ export function createCaptureForm(state, page) {
   length.min = "0"
   length.step = "any"
   length.inputMode = "decimal"
-  length.value = String(draft.observations?.find(item => item.metric === LENGTH_METRIC && item.view === "")?.value ?? "")
+  // Lengths compare only within one area, so start with the one used last.
+  const lengthOf = view => draft.observations?.find(item => item.metric === LENGTH_METRIC && item.view === view)?.value
+  const areas = ["", ...METRIC_BY_ID[LENGTH_METRIC].views]
+  const lastArea = newestFirst(ctx.get()).flatMap(session => session.observations ?? [])
+    .find(item => item.metric === LENGTH_METRIC && areas.includes(item.view))?.view ?? ""
+  const area = selectOptions(areas.map(view => [view, view ? VIEWS[view] : "Overall"]))
+  area.value = [lastArea, ...areas].find(view => lengthOf(view) !== undefined) ?? lastArea
+  let measured = area.value
+  length.value = String(lengthOf(measured) ?? "")
+  const keepLength = () => setObservation(LENGTH_METRIC, length.value === "" ? null : Number(length.value), measured)
   length.addEventListener("input", () => {
-    if (length.validity.valid) setObservation(LENGTH_METRIC, length.value === "" ? null : Number(length.value))
+    if (length.validity.valid) keepLength()
     else refresh()
   })
-  const lengthHint = element("small", "Measure the same section the same way each time.")
+  // Choosing an area files this reading there, unless that area already has one.
+  area.addEventListener("change", () => {
+    const other = lengthOf(area.value)
+    if (other === undefined && length.validity.valid) {
+      setObservation(LENGTH_METRIC, null, measured)
+      measured = area.value
+      keepLength()
+    } else {
+      measured = area.value
+      length.value = String(other ?? "")
+      refresh()
+    }
+  })
+  const lengthHint = element("small", "Measure the same section the same way each time. Trends compares lengths of the same area.")
   lengthHint.id = "capture-length-hint"
   length.setAttribute("aria-describedby", lengthHint.id)
   const lengthField = field("Hair length in cm (optional)", length)
+  const areaField = field("Measured at", area)
   lengthField.append(lengthHint)
   const notesField = field("Notes (optional)", notes)
   notesField.classList.add("capture-notes")
   detailsBody.append(
     field("Hair condition", condition),
     lengthField,
+    areaField,
     notesField
   )
   const optional = element("details", "", "capture-optional")
   const optionalFields = element("div", "", "capture-optional-fields")
-  function setObservation(metric, value) {
-    const observations = (draft.observations ?? []).filter(item => item.metric !== metric || item.view !== "")
-    if (validObservationValue(METRIC_BY_ID[metric], value)) observations.push({ metric, view: "", value })
+  function setObservation(metric, value, view = "") {
+    const observations = (draft.observations ?? []).filter(item => item.metric !== metric || item.view !== view)
+    if (validObservationValue(METRIC_BY_ID[metric], value)) observations.push({ metric, view, value })
     if (observations.length) draft.observations = observations
     else delete draft.observations
     page.updateDraft({ delayed: true })

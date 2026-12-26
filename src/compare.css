@@ -318,6 +318,20 @@ figcaption.compare-pair > .compare-caption:last-child {
     scale(var(--compare-scale, 1));
 }
 
+.compare-date {
+  position: absolute;
+  inset-block-end: .4rem;
+  inset-inline-start: .4rem;
+  z-index: 1;
+  padding: .1rem .45rem;
+  border-radius: .5rem;
+  background: #1e2b26c4;
+  color: #fff;
+  font-size: .75rem;
+  pointer-events: none;
+}
+.compare-date + .compare-date { inset-inline: auto .4rem; }
+
 .compare-missing {
   min-inline-size: 0;
   padding: .45rem;

@@ -94,8 +94,7 @@ export function metricCoverage(journal, plan, findings) {
         }
       }
       const usable = rows.filter(({ check, finding }) =>
-        !comparisonBlocker(plan, check) && (!finding || finding.outcome !== 'cannot_assess' &&
-          (plan.mode === 'baseline' || finding.comparability === 'matched'))).length
+        !comparisonBlocker(plan, check) && (!finding || finding.outcome !== 'cannot_assess')).length
       const hasSavedEvidence = !findings && rows.some(({ check }) => hasClarifiedEvidence(check))
       return {
         metric, status: usable || hasSavedEvidence ? 'available' : 'gap',

@@ -337,6 +337,26 @@ export function mountChat(root, ctx) {
     compose('question')
   }
 
+  // Sync can change the journal while a question waits. Follow each photo and
+  // say so only when one is really gone.
+  function followPhotos() {
+    const before = chat.photos
+    const { kept, changed } = currentPhotos(ctx.get(), before)
+    for (const photo of kept) {
+      const old = before.find(item => item.source === photo.source).id
+      if (old === photo.id) continue
+      for (const map of [chat.refs, settings.framing]) {
+        if (map?.has(old) && !map.has(photo.id)) map.set(photo.id, map.get(old))
+      }
+    }
+    chat.photos = kept
+    if (changed.length) {
+      chat.notice = [chat.notice, count(changed.length, 'photo') + ' changed in your journal and ' +
+        (changed.length === 1 ? 'was' : 'were') + ' removed. Tap Photos to choose again.'].filter(Boolean).join(' ')
+    }
+    return changed.length
+  }
+
   function compose(focus) {
     review?.close()
     review = null
@@ -345,12 +365,7 @@ export function mountChat(root, ctx) {
       page.replaceChildren(element('p', 'Your account changed. Reopen Chat.'))
       return
     }
-    const { kept, changed } = currentPhotos(ctx.get(), chat.photos)
-    if (changed.length) {
-      chat.photos = kept
-      chat.notice = [chat.notice, count(changed.length, 'photo') + ' changed in your journal and ' +
-        (changed.length === 1 ? 'was' : 'were') + ' removed. Tap Photos to choose again.'].filter(Boolean).join(' ')
-    }
+    followPhotos()
     page.className = 'chat-page chat-composing' + (chat.turns.length ? ' chat-started' : '')
 
     const thread = element('div', '', 'chat-thread')
@@ -507,7 +522,7 @@ export function mountChat(root, ctx) {
       if (rejectKey()) return
       if (input.value.length > MAX_QUESTION) return showNotice('Shorten your question to ' + MAX_QUESTION.toLocaleString('en-US') + ' characters.')
       chat.draft = input.value
-      if (currentPhotos(ctx.get(), chat.photos).changed.length) return compose('question')
+      if (followPhotos()) return compose('question')
       send(approval)
     }
     function rejectKey() {
@@ -533,9 +548,10 @@ export function mountChat(root, ctx) {
     function earlierPhotos() {
       const used = chat.turns.findLast(turn => turn.photos.length)?.photos
       if (!used || chat.refs.size) return null
-      const names = used.map(text => text.replace(/^P\d+ · /, ''))
-      const found = photoChoices(ctx.get()).filter(photo => names.includes(described(photo)))
-      return { found: found.sort((a, b) => names.indexOf(described(a)) - names.indexOf(described(b))) }
+      const plain = text => text.replace(/^P\d+ · /, '').replace(' · Local preview', '')
+      const names = used.map(plain)
+      const place = photo => names.indexOf(plain(described(photo)))
+      return { found: photoChoices(ctx.get()).filter(photo => place(photo) >= 0).sort((a, b) => place(a) - place(b)) }
     }
     const attach = button('', () => {
       chat.photos = earlierPhotos().found
@@ -617,12 +633,12 @@ export function mountChat(root, ctx) {
         const photos = photoChoices(ctx.get())
         status()
         list.replaceChildren(...photos.map(photo => {
-          const field = checkbox(photo.viewName, chat.photos.some(item => item.id === photo.id), checked => {
+          const field = checkbox(photo.viewName, chat.photos.some(item => item.source === photo.source), checked => {
             if (checked && chat.photos.length >= MAX_IMAGES) {
               field.input.checked = false
               return status(MAX_IMAGES + ' photos is the limit. Uncheck one first.')
             }
-            chat.photos = checked ? [...chat.photos, photo] : chat.photos.filter(item => item.id !== photo.id)
+            chat.photos = checked ? [...chat.photos, photo] : chat.photos.filter(item => item.source !== photo.source)
             status()
             refresh()
           })
@@ -796,6 +812,11 @@ export function mountChat(root, ctx) {
   document.addEventListener('keydown', escape, { signal })
   receive(ctx.options)
   compose()
+  ctx.onJournalChange?.(() => {
+    if (!view || !current()) return
+    if (followPhotos()) view.showNotice()
+    view.refresh()
+  })
   return cleanup
 }
 

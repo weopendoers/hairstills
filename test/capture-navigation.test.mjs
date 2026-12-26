@@ -2107,3 +2107,20 @@ test("moving a saved photo drops its readings and moving it back restores both",
   assert.deepEqual(returned.photos, original.photos)
   assert.deepEqual(returned.observations, original.observations)
 })
+
+test("a length starts at the area measured last and moves with its area", async context => {
+  const journal = emptyJournal()
+  journal.sessions.push({ ...checkIn(), observations: [{ metric: "32", view: "back", value: 30 }] })
+  const app = fixture(context, journal)
+  const area = app.root.querySelectorAll("label").find(label => label.firstElementChild.textContent === "Measured at").querySelector("select")
+  const length = app.root.querySelectorAll("input").find(input => input.type === "number")
+  assert.equal(area.value, "back")
+  length.value = "31.5"
+  length.dispatchEvent(new Event("input"))
+  area.value = "ends"
+  area.dispatchEvent(new Event("change"))
+  const leaving = app.leave()
+  app.updates[0].commit()
+  assert.equal(await leaving, true)
+  assert.deepEqual(app.journal().draft.observations, [{ metric: "32", view: "ends", value: 31.5 }])
+})

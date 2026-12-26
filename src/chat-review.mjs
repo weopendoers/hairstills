@@ -9,6 +9,8 @@ import { VIEWS } from './shared.mjs'
 import { dateText } from './trends.mjs'
 import { MAX_OUTPUT, checkInDetails, checkPhotos, costLimit, estimateCost, eventDetails, photoCost, prepareChat } from './chat-request.mjs'
 
+class JournalChanged extends Error {}
+
 const count = (n, noun) => n + ' ' + noun + (n === 1 ? '' : 's')
 
 // The words sent with the photos. Show each field as it leaves the device.
@@ -160,9 +162,9 @@ export function openReview({ page, ctx, session, settings, request, framing, app
     const timeout = setTimeout(() => { if (!stage.dispatched) cancel('Nothing sent. The check took too long. Try again.') }, 30_000)
     function verify() {
       if (!open || document.hidden || !isCurrent(ctx, session) || !controls.current() || stage.prepared !== prepared) throw Error()
-      checkPhotos(ctx.get(), photos)
-      if (checkIns.length && JSON.stringify(checkInDetails(ctx.get(), photos)) !== JSON.stringify(checkIns)) throw Error()
-      if (events.length && JSON.stringify(eventDetails(ctx.get(), photos)) !== JSON.stringify(events)) throw Error()
+      try { checkPhotos(ctx.get(), photos) } catch { throw new JournalChanged() }
+      if (checkIns.length && JSON.stringify(checkInDetails(ctx.get(), photos)) !== JSON.stringify(checkIns)) throw new JournalChanged()
+      if (events.length && JSON.stringify(eventDetails(ctx.get(), photos)) !== JSON.stringify(events)) throw new JournalChanged()
     }
     try {
       await ctx.assertCurrent()
@@ -190,6 +192,7 @@ export function openReview({ page, ctx, session, settings, request, framing, app
     } catch (error) {
       if (stage.dispatched) return run.onError(error)
       if (!open) return
+      if (error instanceof JournalChanged) return cancel('Nothing sent. Your journal changed while this was open. Check the photos and details, then send again.')
       if (!(error instanceof ReviewError)) return cancel('Nothing sent. Check your key, account and photos, then try again.')
       stage.reveal?.()
       stage.waiting = images.inert = false

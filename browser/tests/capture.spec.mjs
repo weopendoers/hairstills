@@ -120,7 +120,7 @@ test('keeps an own angle, its order and photographed angles', async ({ page }) =
   await expect(page.locator('#records img')).toHaveCount(2);
 });
 
-test('explains a missing photo, keeps length and notes, and edits the saved check-in', async ({ page }) => {
+test('explains a missing photo, keeps length and notes, and edits the saved check-in', async ({ page }, info) => {
   await createJournal(page);
   await visit(page, 'Capture');
   const save = page.getByRole('button', { name: 'Save check-in' });
@@ -146,6 +146,8 @@ test('explains a missing photo, keeps length and notes, and edits the saved chec
   await expect(page.getByText('Check the hair length. 2,800 cm')).toBeInViewport({ ratio: 1 });
   await expect(page).toHaveTitle('Hair Stills · Capture');
   await length.fill('12.5');
+  await page.getByLabel('Measured at').selectOption('Back');
+  await page.screenshot({ path: info.outputPath('length.png') });
   await save.click();
   await expect(page.locator('#records img')).toHaveCount(1);
 
@@ -155,6 +157,7 @@ test('explains a missing photo, keeps length and notes, and edits the saved chec
   await expect(page.getByAltText('Front photo')).toBeVisible();
   await page.locator('.capture-details > summary').click();
   await expect(page.getByLabel('Hair length in cm')).toHaveValue('12.5');
+  await expect(page.getByLabel('Measured at')).toHaveValue('back');
   await page.getByLabel('Date', { exact: true }).fill('2026-01-05');
   // Two quick taps must never discard anything.
   const discard = page.locator('summary', { hasText: 'Discard changes' });
