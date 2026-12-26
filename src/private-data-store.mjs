@@ -18,12 +18,28 @@ export const limits = Object.freeze([0, 5, 20, 50])
 const validAction = action => typeof action === 'string' && Object.hasOwn(actions, action)
 const textOnly = value => typeof value === 'string' && value.length <= 32000 && value.trim().length > 0 &&
   !/(?:data\s*:\s*(?:image\/|[^,\s]*;base64,)|blob:(?:https?:|null\/)|[A-Za-z0-9+/]{256,})/i.test(value)
-const validRow = (kind, row) => validTime(row.at) && (kind === 'activity'
-  ? validAction(row.action) && Object.keys(row).length === 2
-  : uuid(row.id) && textOnly(row.question) && textOnly(row.answer) && Object.keys(row).length === 4)
+// Earlier versions saved single exchanges under "chats" and reject a record of
+// any other shape. Keep reading those. Conversations live under their own key.
+export const turnStates = Object.freeze(['done', 'cut', 'stopped', 'failed'])
+// Why a reply failed, when known. Never provider text.
+export const failReasons = Object.freeze(['key', 'access', 'limit', 'offline', 'quiet'])
+const maxTurns = 200, maxListBytes = 20 * 1024 * 1024
+const validTurn = turn => uuid(turn?.id) && validTime(turn.at) && turnStates.includes(turn.status) &&
+  textOnly(turn.question) && (turn.answer === '' ? turn.status !== 'done' : textOnly(turn.answer)) &&
+  Array.isArray(turn.photos) && turn.photos.length <= 8 && turn.photos.every(text => textOnly(text) && text.length <= 400) &&
+  (Object.keys(turn).length === 6 || (Object.keys(turn).length === 7 && turn.status === 'failed' && failReasons.includes(turn.reason)))
+const validTurns = turns => Array.isArray(turns) && turns.length > 0 && turns.length <= maxTurns && turns.every(validTurn) &&
+  new Set(turns.map(turn => turn.id)).size === turns.length
+const rowChecks = {
+  activity: row => validAction(row.action) && Object.keys(row).length === 2,
+  chats: row => uuid(row.id) && textOnly(row.question) && textOnly(row.answer) && Object.keys(row).length === 4,
+  conversations: row => uuid(row.id) && validTurns(row.turns) && Object.keys(row).length === 3,
+}
+const validRow = (kind, row) => validTime(row?.at) && rowChecks[kind](row)
 
 function validState(kind, state) {
   return uuid(state.generation) && Array.isArray(state.rows) &&
+    (kind !== 'conversations' || state.temporary === undefined || typeof state.temporary === 'boolean') &&
     (kind === 'activity' ? typeof state.enabled === 'boolean' && state.rows.length <= 50
       : limits.includes(state.limit) && state.rows.length <= state.limit &&
         new Set(state.rows.map(row => row.id)).size === state.rows.length) &&
@@ -75,7 +91,7 @@ export function createPrivateData(vault, signal) {
   try {
     channel = new BroadcastChannel(name)
     channel.onmessage = ({ data }) => {
-      if (data === 'activity' || data === 'chats' || data === 'ai-key' || data === 'ai-usage') events.dispatchEvent(new Event(data))
+      if (data === 'activity' || data === 'chats' || data === 'conversations' || data === 'ai-key' || data === 'ai-usage') events.dispatchEvent(new Event(data))
     }
   } catch { /* Cross-tab notifications are optional. Transactions guard every write. */ }
   signal.addEventListener('abort', () => {
@@ -159,7 +175,7 @@ export function createPrivateData(vault, signal) {
         const revision = crypto.randomUUID()
         const blob = await vault.sealPrivate(kind + '/' + revision, value)
         await compare(kind, expected, 'readwrite', store => store.put({ revision, blob }, kind))
-        if (kind !== 'ai-defaults') {
+        if (!['ai-defaults', 'chat-settings'].includes(kind)) {
           try { channel?.postMessage(kind) } catch { /* Dispatch checks the revision too. */ }
         }
         return revision
@@ -188,7 +204,7 @@ export function createPrivateData(vault, signal) {
     check()
     if (raw === undefined) return { revision: null, generation: null, rows: [], ...(kind === 'activity' ? { enabled: false } : { limit: 0 }) }
     try {
-      if (!uuid(raw.revision) || !(raw.blob instanceof Blob) || raw.blob.size > 20 * 1024 * 1024) throw unavailable()
+      if (!uuid(raw.revision) || !(raw.blob instanceof Blob) || raw.blob.size > maxListBytes) throw unavailable()
       const state = await vault.openPrivate(kind + '/' + raw.revision, raw.blob)
       check()
       if (!validState(kind, state)) throw unavailable()
@@ -197,7 +213,7 @@ export function createPrivateData(vault, signal) {
       return { ...state, revision: raw.revision }
     } catch {
       check()
-      throw Object.assign(unavailable(), { code: 'DAMAGED', revision: raw?.revision })
+      throw Object.assign(unavailable(), { code: 'DAMAGED', kind, revision: raw?.revision })
     }
   }
 
@@ -206,6 +222,7 @@ export function createPrivateData(vault, signal) {
     const revision = crypto.randomUUID()
     const blob = await vault.sealPrivate(kind + '/' + revision, state)
     check()
+    if (blob.size > maxListBytes) throw unavailable()
     await compare(kind, before, 'readwrite', store => store.put({ revision, blob }, kind))
     check()
     remember(kind, state)
@@ -231,11 +248,14 @@ export function createPrivateData(vault, signal) {
     await write(kind, state)
   }
 
-  async function append(kind, generation, row) {
+  // Build the row from the latest list, so a retry merges with other writers.
+  async function append(kind, generation, build) {
     for (let attempt = 0; attempt < 5; attempt++) {
       const state = await read(kind)
       const limit = kind === 'activity' ? (state.enabled ? 50 : 0) : state.limit
       if (!limit || state.generation !== generation) return false
+      const row = build(state.rows)
+      if (!row) return false
       // Equal minutes use reverse commit order without storing finer times.
       const index = state.rows.findIndex(item => item.at <= row.at)
       if (index < 0 && state.rows.length >= limit) return false
@@ -265,7 +285,7 @@ export function createPrivateData(vault, signal) {
     const generation = consent.activity
     if (!generation) return read('activity').then(() => false, missedActivity)
     const row = { action, at: minute() }
-    const job = tail.then(() => append('activity', generation, row))
+    const job = tail.then(() => append('activity', generation, () => row))
     tail = job.catch(missedActivity)
     return tail
   }
@@ -273,6 +293,20 @@ export function createPrivateData(vault, signal) {
   // Usage is a running record, so concurrent tabs merge instead of asking for
   // a review. A write that fails is reported and never delays the request.
   const usageRecord = privateSetting('ai-usage', 64 * 1024)
+  // Released versions reject a usage entry with any other field, so the most an
+  // unfinished request can cost has its own record, keyed by entry ID.
+  const limitRecord = privateSetting('usage-limits')
+  async function readLimits() {
+    const { revision, value } = await limitRecord.read()
+    return { revision, limits: new Map(Object.entries(value ?? {}).filter(([, limit]) => count(limit))) }
+  }
+  async function saveLimit(id, limit) {
+    const { rows } = await readUsage()
+    const { revision, limits } = await readLimits()
+    const kept = rows.filter(row => row.cost === undefined && limits.has(row.id)).map(row => [row.id, limits.get(row.id)])
+    await limitRecord.save(revision, Object.fromEntries([[id, limit], ...kept]))
+    events.dispatchEvent(new Event('ai-usage'))
+  }
   const damagedUsage = revision => Object.assign(unavailable(), { code: 'DAMAGED', revision })
   let usageTail = Promise.resolve(), usageMissed = false
   async function readUsage() {
@@ -305,7 +339,7 @@ export function createPrivateData(vault, signal) {
   }
   const usage = {
     // Record the attempt first. A lock or lost reply then leaves an unknown cost.
-    begin(feature, model) {
+    begin(feature, model, limit) {
       const row = { id: crypto.randomUUID(), at: minute(), feature, model }
       if (!validEntry(row)) return void queueUsage(() => { throw unavailable() })
       const month = usageMonth(row.at)
@@ -318,6 +352,8 @@ export function createPrivateData(vault, signal) {
         }
         total.requests++
       })
+      // Without it, the entry only says that the cost is unknown.
+      if (count(limit)) usageTail = usageTail.then(() => saveLimit(row.id, limit)).catch(() => {})
       return row.id
     },
     // Cost is in millionths of a US dollar.
@@ -337,45 +373,103 @@ export function createPrivateData(vault, signal) {
     },
     settled: () => usageTail,
     watch: (listener, signal) => events.addEventListener('ai-usage', listener, { signal }),
-    read: async () => ({ ...await readUsage(), missed: usageMissed }),
+    async read() {
+      const saved = await readUsage()
+      const { limits } = await readLimits().catch(() => ({ limits: new Map() }))
+      return { ...saved, missed: usageMissed,
+        rows: saved.rows.map(row => row.cost === undefined && limits.has(row.id) ? { ...row, limit: limits.get(row.id) } : row) }
+    },
     async clear(revision) {
       check()
       await usageRecord.save(revision, null)
+      await limitRecord.read().then(saved => saved.revision && limitRecord.save(saved.revision, null)).catch(() => {})
       usageMissed = false
       events.dispatchEvent(new Event('ai-usage'))
     },
   }
 
-  async function beginChat({ temporary } = {}) {
-    if (temporary !== false) return null
-    const generation = consent.chats
-    const at = minute()
-    const state = await read('chats')
+  // Returns a function that saves the conversation as it grows, or null without
+  // consent. A change of consent or any deletion in another tab ends its use.
+  // Pass known once it was saved, so a later deletion is never undone.
+  async function beginChat({ temporary, id, known = false } = {}) {
+    if (temporary !== false || !uuid(id)) return null
+    const generation = consent.conversations
+    const state = await read('conversations')
     check()
     if (!generation || !state.limit || state.generation !== generation) return null
-    let used = false
-    return async ({ question, answer, temporary = false } = {}) => {
-      check()
-      if (used || temporary !== false || !textOnly(question) || !textOnly(answer)) return false
-      used = true
-      return append('chats', generation, { id: crypto.randomUUID(), at, question, answer })
+    known ||= state.rows.some(row => row.id === id)
+    let saving = Promise.resolve()
+    return ({ turns, removed = [] }) => {
+      const copy = turns.map(({ id, at, status, question, answer, photos, reason }) =>
+        ({ id, at, status, question, answer, photos: [...photos], ...(reason ? { reason } : {}) }))
+      const drop = new Set(removed)
+      const job = saving.then(async () => {
+        check()
+        if (!validTurns(copy)) return false
+        const saved = await append('conversations', generation, rows => {
+          const index = rows.findIndex(row => row.id === id)
+          // Deleted or pushed out by newer chats. Never bring it back.
+          if (known && index < 0) return null
+          const [before] = index < 0 ? [] : rows.splice(index, 1)
+          const latest = new Map(copy.map(turn => [turn.id, turn]))
+          const merged = (before?.turns ?? []).filter(turn => !drop.has(turn.id)).map(turn => latest.get(turn.id) ?? turn)
+          const present = new Set(merged.map(turn => turn.id))
+          merged.push(...copy.filter(turn => !present.has(turn.id)))
+          return merged.length > maxTurns ? null : { id, at: minute(), turns: merged }
+        })
+        known ||= saved
+        return saved
+      })
+      saving = job.catch(() => {})
+      return job
     }
   }
 
-  async function exportHistory(revision, deliver) {
-    const state = await read('chats')
-    if (state.revision !== revision || !state.rows.length) throw changed()
-    const file = new Blob([JSON.stringify({ format: 'hair-stills-chat-v1', exchanges: state.rows.map(
-      ({ at, question, answer }) => ({ at: new Date(at).toISOString(), question, answer }),
-    ) }, null, 2)], { type: 'application/json' })
+  // One list for the page. A conversation continued from an older saved
+  // exchange keeps its ID and replaces it here.
+  const revisions = (...values) => values.some(Boolean) ? values.map(value => value ?? '').join('/') : null
+  const revisionParts = value => (value ?? '/').split('/').map(part => part || null)
+  async function history() {
+    const { revision, limit, temporary = false, rows } = await list('conversations')
+    const older = await list('chats')
+    const ids = new Set(rows.map(row => row.id))
+    return { revision: revisions(revision, older.revision), limit, temporary,
+      rows: [...rows, ...older.rows.filter(row => !ids.has(row.id)).map(({ id, at, question, answer }) => ({
+        id, at, older: true, turns: [{ id, at, status: 'done', question, answer, photos: [] }],
+      }))].sort((a, b) => b.at - a.at) }
+  }
+  // Change each stored list only when needed. Deletions finish the older list
+  // first, so an interruption can never reveal an exchange again.
+  async function changeHistory(revision, { conversations, chats }) {
+    const [current, older] = revisionParts(revision)
+    const latest = await list('chats')
+    if (latest.revision !== older) throw changed()
+    if ((await list('conversations')).revision !== current) throw changed()
+    if (chats && latest.rows.length) await change('chats', older, chats)
+    if (conversations) await change('conversations', current, conversations)
+  }
+
+  async function exportHistory(revision, deliver, id) {
+    const state = await history()
+    const rows = id === undefined ? state.rows : state.rows.filter(row => row.id === id)
+    if (state.revision !== revision || !rows.length) throw changed()
+    const time = at => new Date(at).toISOString()
+    const file = new Blob([JSON.stringify({ format: 'hair-stills-chat-v2', conversations: rows.map(({ at, turns }) => ({
+      updated: time(at), messages: turns.map(({ at, status, question, answer, photos }) => ({
+        at: time(at), question, answer, ...(status === 'done' ? {} : { status }), ...(photos.length ? { photos } : {}),
+      })),
+    })) }, null, 2)], { type: 'application/json' })
     // Deliver synchronously during the final read so a queued deletion cannot
     // commit between checking the snapshot and starting the download.
-    await compare('chats', revision, 'readonly', () => { deliver(file) })
+    const [current, older] = revisionParts(revision)
+    await compare('chats', older, 'readonly')
+    await compare('conversations', current, 'readonly', () => { deliver(file) })
   }
 
   return {
     signal, events, record, beginChat, exportHistory,
     aiDefaults: privateSetting('ai-defaults'),
+    chatSettings: privateSetting('chat-settings', 64 * 1024),
     aiKey: privateSetting('ai-key'),
     usage,
     async dispatchWithKey(revision, start) {
@@ -395,24 +489,38 @@ export function createPrivateData(vault, signal) {
       return request
     },
     activity: async () => ({ ...await list('activity'), missed }),
-    history: () => list('chats'),
+    history,
     setActivity: (enabled, revision) => change('activity', revision, state => {
       if (typeof enabled !== 'boolean') throw unavailable()
       state.enabled = enabled
     }),
     clearActivity: revision => change('activity', revision, state => { state.rows = [] }),
-    setHistoryLimit: (limit, revision) => change('chats', revision, state => {
-      if (!limits.includes(limit)) throw unavailable()
-      state.limit = limit
-      state.rows = state.rows.slice(0, limit)
+    // Turning history off deletes everything, including older saved exchanges.
+    setHistoryLimit: (limit, revision) => changeHistory(revision, {
+      conversations: state => {
+        if (!limits.includes(limit)) throw unavailable()
+        state.limit = limit
+        state.temporary = false
+        state.rows = state.rows.slice(0, limit)
+      },
+      chats: limit === 0 && (state => { state.rows = [] }),
     }),
-    deleteChat: (id, revision) => change('chats', revision, state => {
-      if (!state.rows.some(row => row.id === id)) throw changed()
-      state.rows = state.rows.filter(row => row.id !== id)
+    // Whether new chats start temporary while saved chats stay.
+    setNewChats: ({ temporary }, revision) => changeHistory(revision, { conversations: state => {
+      if (typeof temporary !== 'boolean') throw unavailable()
+      state.temporary = temporary
+    } }),
+    async deleteChat(id, revision) {
+      const remove = state => { state.rows = state.rows.filter(row => row.id !== id) }
+      const [saved, older] = [await list('conversations'), await list('chats')].map(({ rows }) => rows.some(row => row.id === id))
+      if (!saved && !older) throw changed()
+      await changeHistory(revision, { conversations: saved && remove, chats: older && remove })
+    },
+    clearHistory: revision => changeHistory(revision, {
+      conversations: state => { state.rows = [] }, chats: state => { state.rows = [] },
     }),
-    clearHistory: revision => change('chats', revision, state => { state.rows = [] }),
     async resetDamaged(kind, revision) {
-      if (!['activity', 'chats'].includes(kind)) throw unavailable()
+      if (!['activity', 'chats', 'conversations'].includes(kind)) throw unavailable()
       try {
         await read(kind)
       } catch (error) {

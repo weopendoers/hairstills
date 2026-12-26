@@ -84,17 +84,14 @@ function beginTask(){
   let finished=false
   return ()=>{if(!finished){finished=true;pendingJobs--;updates.refreshBlock()}}
 }
-const navNames={overview:'Overview',journal:'Journal',capture:'Capture',compare:'Compare',insights:'Trends'}
-// Chat is being rebuilt. Its page, buttons and send reviews stay out of this
-// release. Chats saved earlier remain in Settings.
-const CHAT=false
+const navNames={overview:'Overview',journal:'Journal',capture:'Capture',compare:'Compare',insights:'Trends',chat:'Chat'}
 const updates=createAppUpdates({
   workers:navigator.serviceWorker,
   blocked:()=>updateBlock({
     page:activeView?.page,
     draft:!!account?.store.get().draft,
     saving:pendingJobs>0||settingsBusy(account?.vault),
-    chatDraft:!!account?.aiSession.readAI?.().chat?.draft,
+    chatDraft:(chat=>!!(chat?.draft||chat?.temporary!==false&&chat?.turns?.length))(account?.aiSession.readAI?.().chat),
     activeTask:activeView?.page==='settings'&&Array.from(main.querySelectorAll('input')).some(input=>
       (input.type==='file'&&input.files?.length)||(input.type==='password'&&input.value)),
     signingIn:loginBusy||activeView?.prompt?.busy||['google','create'].includes(activeView?.gate),
@@ -866,7 +863,7 @@ function showPage(page,options){
     beginTask,sessionNotice:text=>{if(account===current)notify(text)},
     privateData:current.privateData,
     openBackupImport:root=>mountBackupImport(root,ctx),
-    chat:CHAT,closeSettings:()=>{if(back&&!signal.aborted)go(back.page,back.options)},
+    closeSettings:()=>{if(back&&!signal.aborted)go(back.page,back.options)},
     checkUpdate:()=>updates.check({manual:true}),updateNow:updates.updateNow,whatsNew,
     getUpdates:()=>updateState,refreshUpdates:()=>{
       updates.refreshBlock()

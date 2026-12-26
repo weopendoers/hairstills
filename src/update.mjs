@@ -1,11 +1,10 @@
-export const APP_VERSION = '0.12.0'
+export const APP_VERSION = '0.13.0'
 
 export const RELEASE_NOTES = [
-  'Save or share a picture of your comparison, with your zoom and alignment. Alignment now stays when your journal locks.',
-  'Add a missed angle to the same day’s check-in, and move a photo that you saved under the wrong angle.',
-  'Record a haircut or a new product on the day it happened, even without a photo that day.',
-  'New and changed passwords now need at least 15 characters, and Hair Stills can suggest one. Your current password keeps working.',
-  'Chat is being rebuilt and returns in a later update. Chats you saved earlier stay in Settings → Chat history.',
+  'Chat is back as a real conversation. Ask follow-up questions, stop a reply, and choose whether to save chats on this device.',
+  'Before a question goes to OpenAI, check its photos, the earlier messages it includes and its cost limit.',
+  'AI review tells you early when a check-in needs its hair condition, so you no longer find out after several steps.',
+  'Clearer words and dates: “Routine or product change” for events, readable dates in AI pages and Cancel beside each choice.',
 ]
 
 const CHECK_INTERVAL = 60 * 60 * 1000
@@ -13,7 +12,7 @@ const ACTIVATION_TIMEOUT = 12_000
 
 export function updateBlock({ page, draft, saving, signingIn, dialogOpen, syncing, demo, entering, chatDraft, chatBusy, activeTask }) {
   if (chatBusy) return 'Wait for the chat reply or stop the request before updating.'
-  if (chatDraft) return 'Finish your chat draft before updating.'
+  if (chatDraft) return 'Send or clear your question, and save or close your temporary chat, before updating.'
   if (page === 'chat') return 'Finish your chat and return to Journal or Settings.'
   if (activeTask) return 'Finish the current task before updating.'
   if (saving) return 'Wait for the current save or backup to finish.'

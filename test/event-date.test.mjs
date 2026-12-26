@@ -7,7 +7,7 @@ import { readableFile } from '../src/portability.mjs'
 import { angleNames, emptyJournal, removeSession } from '../src/shared.mjs'
 import { metricCoverage } from '../src/ai-observations.mjs'
 import { planAnalysis, prepareRequest } from '../src/ai.mjs'
-import { photoChoices, prepareChat } from '../src/chat-request.mjs'
+import { checkInDetails, photoChoices, prepareChat } from '../src/chat-request.mjs'
 import { mergeJournals } from '../src/journal-sync-merge.mjs'
 import { chartSeries, windowData } from '../src/trends.mjs'
 import { validate } from '../src/vault.mjs'
@@ -179,7 +179,7 @@ test('the stored form stays out of readable files, AI requests and coverage', as
   const [model, effort] = ['gpt-6.1-terra', 'medium']
   const request = prepareRequest(plan, new Map(plan.photos.map(({ ref }) => [ref, image])), model, effort)
   const photos = photoChoices(journal).map((photo, i) => ({ ...photo, ref: 'P' + (i + 1) }))
-  const chat = prepareChat('What changed?', [], photos, new Map(photos.map(({ ref }) => [ref, image])), { model, effort })
+  const chat = prepareChat({ question: 'What changed?', earlier: [], photos, checkIns: checkInDetails(journal, photos) }, new Map(photos.map(({ ref }) => [ref, image])), { model, effort })
   // Neither sends events at all.
   assert.doesNotMatch(JSON.stringify([request, chat]), /\u2060|shampoo|2026-02-01/)
   const status = date => {

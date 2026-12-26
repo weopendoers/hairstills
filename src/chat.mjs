@@ -1,38 +1,58 @@
-import { ReviewError, rememberReview, reviewChoice, sendDirect } from './ai-review.mjs'
+import { reviewChoice } from './ai-review.mjs'
 import { bindSelection } from './ai-selection.mjs'
-import { button, checkbox, element, panel } from './ai-ui.mjs'
-import { photoCaption, photoReview } from './ai-photos.mjs'
-import { MODELS, OPENAI_ENDPOINT, postOpenAI, ProviderError, usageSummary } from './ai-provider.mjs'
-import { isCurrent, modelFields, reviewControls, sessionFor, trackRequest } from './ai-settings.mjs'
+import { button, checkbox, element, selectField } from './ai-ui.mjs'
+import { photoCaption } from './ai-photos.mjs'
+import { EFFORTS, MODELS, usageSummary } from './ai-provider.mjs'
+import { isCurrent, modelFields, sessionFor } from './ai-settings.mjs'
+import { answerNodes, safetyNotes } from './chat-answer.mjs'
 import {
-  MAX_IMAGES, MAX_OUTPUT, MAX_PRIOR, MAX_QUESTION, checkPhotos, photoChoices, prepareChat, readChat,
+  DEFAULT_EARLIER, EARLIER, MAX_IMAGES, MAX_OUTPUT, MAX_QUESTION, checkInDetails, costLimit, currentPhotos, earlierTurns,
+  estimateCost, fitPhotos, photoChoices,
 } from './chat-request.mjs'
+import { openReview } from './chat-review.mjs'
+import { sampleTurns } from './chat-sample.mjs'
+import { mountPrivateData } from './private-data.mjs'
 
-// A handoff applies to one visit. Refreshing the route must not reattach photos.
+// Navigation options apply once. Refreshing the route must not repeat them.
 const consumed = new WeakSet()
-const emptyChat = () => ({ draft: '', turns: [], notice: '' })
+const DEFAULT_LIMIT = 20
 const count = (n, noun) => n + ' ' + noun + (n === 1 ? '' : 's')
+const described = photo => photo.title + ' · ' + photo.viewName
+const minute = () => Math.floor(Date.now() / 60000) * 60000
+
+const emptyChat = (draft = '') => ({
+  id: crypto.randomUUID(), draft, turns: [], notice: '', photos: [], refs: new Map(), lastRef: 0,
+  details: false, temporary: undefined, stored: false, removed: [], saver: null, run: null,
+})
 
 const icons = {
   history: 'M5 4h14q3 0 3 3v10q0 3-3 3H5q-3 0-3-3V7q0-3 3-3ZM9 4v16',
   plus: 'M12 5v14M5 12h14',
   context: 'M3 6h18M7 12h10M10 18h4',
   photo: 'M20 12v6q0 2-2 2H6q-2 0-2-2V6q0-2 2-2h7M4 17l5-5 4 4 3-3 4 4M18 3v6m-3-3h6M10 8a1 1 0 1 1-2 0 1 1 0 1 1 2 0',
-  private: 'M2 12h20M5 12l2.7-8 4.3 1 4.3-1 2.7 8M9.5 17.5q2.5-2 5 0M3 17.5a3.2 3.2 0 1 0 6.4 0 3.2 3.2 0 1 0-6.4 0m11.6 0a3.2 3.2 0 1 0 6.4 0 3.2 3.2 0 1 0-6.4 0',
-  review: 'M12 20V4M5 11l7-7 7 7',
+  send: 'M12 20V4M5 11l7-7 7 7',
+  stop: 'M7 7h10v10H7Z',
 }
 
-function tool(name, label, action, style = 'quiet chat-icon') {
+// Only static paths enter the SVG. Journal and message text always use textContent.
+function icon(name) {
+  const node = element('span', '', 'chat-symbol')
+  node.innerHTML = '<svg class="hm-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="' + icons[name] + '"/></svg>'
+  return node
+}
+
+function tool(name, text, action, style = 'chat-tool') {
   const control = button('', action, style)
-  control.setAttribute('aria-label', label)
-  control.title = label
-  if (name !== 'review') control.setAttribute('aria-haspopup', 'dialog')
-  // Only static paths enter the SVG. Journal and message text always use textContent.
-  control.innerHTML = '<svg class="hm-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="' + icons[name] + '"/></svg>'
+  control.append(icon(name), element('span', text))
   return control
 }
 
-function sheet(title, done = 'Close') {
+function label(control, text) {
+  control.title = text
+  control.setAttribute('aria-label', text)
+}
+
+function sheet(title, done = 'Done') {
   const dialog = element('dialog', '', 'chat-sheet')
   dialog.setAttribute('aria-label', title)
   const head = element('div', '', 'hm-heading')
@@ -41,517 +61,781 @@ function sheet(title, done = 'Close') {
   return dialog
 }
 
-function exchange(turn) {
-  const item = element('article', '', 'chat-exchange')
-  item.append(element('p', turn.question, 'chat-question'))
-  if (turn.sources.length) item.append(element('p', turn.sources.join('\n'), 'hint chat-text'))
-  item.append(element('h3', turn.demo ? 'Sample reply' : 'Hair Stills · OpenAI'),
-    element('p', turn.answer, 'chat-text'), element('p', turn.usage, 'hint'))
-  return item
+function costText(usage) {
+  const [tokens, cost] = usage.split(' · estimated ')
+  return cost ? 'Cost about ' + cost.replace(' USD', '') + ' · ' + tokens : usage
+}
+
+// How each photo was trimmed for Chat. A tighter crop is a privacy choice, so it
+// applies in every chat and after a lock. Untouched photos are left out.
+const CROP = [['top', 0], ['bottom', 25], ['left', 0], ['right', 0]]
+const MAX_CROPS = 200
+const savedCrops = framing => [...framing].map(([id, { values }]) => [id, CROP.map(([edge]) => values[edge])])
+  .filter(([, crop]) => crop.some((value, i) => value !== CROP[i][1])).slice(-MAX_CROPS)
+function restoreCrops(framing, crops) {
+  for (const [id, crop] of Array.isArray(crops) ? crops : []) {
+    if (framing.has(id) || !CROP.every((_, i) => Number.isInteger(crop?.[i]) && crop[i] >= 0 && crop[i] <= 45)) continue
+    framing.set(id, { mode: 'crop', values: Object.fromEntries(CROP.map(([edge], i) => [edge, crop[i]])) })
+  }
+}
+
+const outcomes = {
+  waiting: 'Waiting for a reply…',
+  stopped: 'Stopped. This question won’t go along with your next one. OpenAI may still charge for it.',
+  cut: 'This reply reached the length limit, so the end is missing.',
+}
+const failures = {
+  key: 'OpenAI rejected the key. Check it in Settings → AI → Provider & model.',
+  access: 'OpenAI denied access. Choose another model, or check what your OpenAI project may use.',
+  limit: 'OpenAI reached a rate or quota limit. Check your OpenAI usage and billing before trying again.',
+  offline: 'No reply arrived. Check your connection before trying again.',
+  quiet: 'Nothing arrived for 3 minutes, so Chat stopped waiting.',
+}
+// The same words appear at once and after reopening a saved chat.
+const outcomeText = ({ status, reason }) => status === 'failed'
+  ? (failures[reason] ?? 'No complete reply arrived.') + ' OpenAI may still charge for this question.' : outcomes[status] ?? ''
+
+// One question and its reply. update() redraws the reply while it streams.
+function exchange(turn, askAgain) {
+  const node = element('article', '', 'chat-exchange')
+  node.tabIndex = -1
+  const notes = element('div', '', 'chat-notes')
+  const answer = element('div', '', 'chat-answer')
+  const outcome = element('p', '', 'hint chat-outcome')
+  const again = button('Edit and ask again', () => askAgain?.(turn), 'chat-again')
+  const usage = element('p', '', 'hint chat-usage')
+  node.append(element('p', turn.question, 'chat-question'))
+  if (turn.photos.length) node.append(element('p', turn.photos.join('\n'), 'hint chat-text chat-sources'))
+  node.append(element('h3', turn.demo ? 'Example reply' : 'Reply from OpenAI'), notes, answer, outcome, again, usage)
+  function update() {
+    notes.replaceChildren(...safetyNotes(turn.question, turn.answer).map(text => element('p', text, 'chat-caution')))
+    answer.replaceChildren(...answerNodes(turn.answer))
+    const waiting = turn.status === 'waiting'
+    outcome.textContent = waiting ? (turn.answer ? 'Writing…' : outcomes.waiting) : outcomeText(turn)
+    outcome.hidden = !outcome.textContent
+    again.hidden = !askAgain || !['stopped', 'failed'].includes(turn.status)
+    usage.textContent = turn.usage ? costText(turn.usage) : ''
+    usage.hidden = !usage.textContent
+  }
+  update()
+  return { node, update }
 }
 
 export function mountChat(root, ctx) {
   if (ctx.signal?.aborted) return () => {}
+  if (ctx.demo) return mountSample(root, ctx)
   const session = sessionFor(ctx)
   let chat = session.chat ??= emptyChat()
   const page = element('div', '', 'stack chat-page')
   root.append(page)
-  const selected = new Set()
-  const previous = new Set()
-  const framing = new Map()
-  const settings = { model: session.model, effort: session.effort }
+  // Context choices are kept for this journal. A model chosen there gives way
+  // when the default changes.
+  const defaults = session.model + '/' + session.effort
+  if (session.chatSettings?.defaults !== defaults) session.chatSettings = {
+    defaults, model: session.model, effort: session.effort, earlier: session.chatSettings?.earlier ?? DEFAULT_EARLIER,
+    framing: session.chatSettings?.framing ?? new Map(),
+  }
+  const settings = session.chatSettings
+  const data = ctx.privateData?.history ? ctx.privateData : null
+  const chosen = () => ({ defaults, model: settings.model, effort: settings.effort, earlier: settings.earlier,
+    crops: savedCrops(settings.framing) })
+  if (!settings.loaded) {
+    const before = settings.saved = JSON.stringify(chosen())
+    if (!data?.chatSettings) settings.loaded = true
+    else void data.chatSettings.read().then(({ value }) => {
+      if (!value) return
+      const unchanged = before === JSON.stringify(chosen())
+      restoreCrops(settings.framing, value.crops)
+      if (!unchanged) return
+      if (EARLIER.includes(value.earlier)) settings.earlier = value.earlier
+      if (value.defaults === defaults && Object.hasOwn(MODELS, value.model) && EFFORTS.includes(value.effort))
+        Object.assign(settings, { model: value.model, effort: value.effort })
+      settings.saved = JSON.stringify(chosen())
+    }).catch(() => {}).then(() => {
+      settings.loaded = true
+      keepSettings()
+      view?.refresh()
+    })
+  }
+  function keepSettings() {
+    const value = chosen()
+    if (!settings.loaded || !data?.chatSettings || settings.saved === JSON.stringify(value)) return
+    settings.saved = JSON.stringify(value)
+    void data.chatSettings.read().then(({ revision }) => data.chatSettings.save(revision, value)).catch(() => {})
+  }
+  const urls = new Map()
+  // The list of saved chats: undefined until read, null if it cannot be read.
+  let history
   let active = true
-  let review
-  const current = () => active && isCurrent(ctx, session) && session.chat === chat
+  let review = null
+  let view = null
+  const current = () => active && isCurrent(ctx, session)
 
-  let incoming
-  let blocked = ''
-  const options = ctx.options
-  if (options && !consumed.has(options) && ('sessionIds' in options || 'views' in options || 'photoIds' in options)) {
+  function photoURL(photo) {
+    if (!urls.has(photo.id)) urls.set(photo.id, URL.createObjectURL(photo.blob))
+    return urls.get(photo.id)
+  }
+  function refFor(photo) {
+    if (!chat.refs.has(photo.id)) {
+      // In a reopened chat, a photo keeps the label its earlier messages use.
+      const used = new Set(chat.refs.values())
+      const before = chat.turns.flatMap(turn => turn.photos).findLast(text => text.replace(/^P\d+ · /, '') === described(photo))?.split(' ')[0]
+      chat.refs.set(photo.id, before && !used.has(before) ? before : 'P' + ++chat.lastRef)
+    }
+    return chat.refs.get(photo.id)
+  }
+  function attached() {
+    // Until the first question, number the photos by date.
+    if (!chat.turns.length) {
+      chat.photos.sort((a, b) => a.date.localeCompare(b.date))
+      chat.refs.clear()
+      chat.lastRef = 0
+    }
+    return chat.photos.map(photo => ({ ...photo, ref: refFor(photo) }))
+  }
+
+  // A follow-up makes no sense to a model that gets nothing from before it.
+  function unseenNote(earlier) {
+    if (earlier.length || !chat.turns.length) return ''
+    return 'The AI will not see anything from earlier in this chat, so it won’t know what words like “that one” refer to. ' +
+      (!settings.earlier && earlierTurns(chat.turns, 1).length ? 'To send earlier messages, cancel and change this in Context.' :
+        'Stopped and failed questions are never sent again.')
+  }
+
+  // Everything a send would include. The composer estimate and review share it.
+  function buildRequest(question) {
+    const photos = attached()
+    const earlier = earlierTurns(chat.turns, settings.earlier)
+    return { question, photos, earlier, unseen: unseenNote(earlier),
+      checkIns: chat.details ? checkInDetails(ctx.get(), photos) : [] }
+  }
+
+  // Saving. Each chat follows the list's current consent through one saver.
+  let reading
+  async function loadHistory() {
+    if (!data) return null
+    try { return await data.history() } catch (error) { return error.code === 'CHANGED' ? loadHistory() : null }
+  }
+  // Overlapping reads all settle on the result of the newest one.
+  function readHistory() {
+    const job = loadHistory().then(state => job === reading ? history = state : reading)
+    return reading = job
+  }
+  async function syncHistory() {
+    const checked = chat
+    // A chat saved during this read may be missing from it.
+    const { stored } = checked
+    const state = await readHistory()
+    if (!active || chat !== checked) return
+    chat.saver = null
+    if (chat.temporary === undefined) chat.temporary = !state?.limit || !!state.temporary
+    else if (stored && chat.stored && state && !state.rows.some(row => row.id === chat.id)) {
+      chat.stored = false
+      chat.temporary = true
+      chat.notice = 'This chat was deleted from your saved chats. What you see here clears when you lock or reload.'
+      view?.showNotice()
+    } else if (!chat.temporary && state && !state.limit) chat.temporary = true
+    view?.refresh()
+  }
+  const ready = syncHistory()
+
+  function persist(target) {
+    if (target.temporary !== false || !data || !target.turns.length) return Promise.resolve(false)
+    const turns = target.turns.map(turn => ({ ...turn, status: turn.status === 'waiting' ? 'stopped' : turn.status }))
+    const removed = target.removed
+    target.saver ??= data.beginChat({ temporary: false, id: target.id, known: target.stored })
+    const end = ctx.beginTask?.()
+    return target.saver.then(save => save ? save({ turns, removed }) : false).catch(() => false).then(saved => {
+      if (saved) target.stored = true
+      else if (!data.signal?.aborted && target.temporary === false && session.chat === target)
+        (ctx.sessionNotice ?? ctx.notify)?.('Could not save this chat. Check History before you lock.')
+      return saved
+    }).finally(() => end?.())
+  }
+
+  function adopt(next) {
+    chat = session.chat = next
+    page.scrollTop = 0
+    compose('question')
+    if (chat.temporary === undefined && history !== undefined) {
+      chat.temporary = !history?.limit || !!history.temporary
+      view?.refresh()
+    }
+  }
+
+  function openSaved(id) {
+    const row = history?.rows.find(item => item.id === id)
+    if (!row) return false
+    const next = emptyChat(chat.draft)
+    // Photos picked for a chat that never began come along, like its draft.
+    if (!chat.turns.length) next.photos = chat.photos
+    next.id = row.id
+    next.turns = row.turns.map(turn => ({ ...turn, photos: [...turn.photos] }))
+    next.temporary = !history.limit
+    next.stored = !row.older
+    // Replies may mention P1 or P2. Give new photos the numbers after those.
+    next.lastRef = Math.max(0, ...row.turns.flatMap(turn => turn.photos).map(text => Number(/^P(\d+) /.exec(text)?.[1] ?? 0)))
+    adopt(next)
+    return true
+  }
+
+  // Attach a selection from Compare or Trends, or open a chat from Settings.
+  function receive(options) {
+    if (!options || consumed.has(options)) return
+    if (options.chatId) {
+      consumed.add(options)
+      if (chat.id === options.chatId) return
+      if (chat.run) return void (chat.notice = 'Stop the current reply before opening another chat.')
+      void ready.then(() => {
+        if (!current()) return
+        leaveChat(() => {
+          if (!openSaved(options.chatId)) {
+            chat.notice = 'That saved chat is no longer available.'
+            view?.showNotice()
+          }
+        })
+      })
+      return
+    }
+    if (!('sessionIds' in options || 'views' in options || 'photoIds' in options)) return
+    consumed.add(options)
     try {
       const journal = ctx.get()
       const selection = bindSelection(journal, options)
-      if (selection.photoIds.length > MAX_IMAGES)
-        throw Error('This selection has ' + selection.photoIds.length + ' photos. Choose up to ' + MAX_IMAGES + ' for Chat.')
       const available = new Map(photoChoices(journal).filter(item => item.current).map(item => [item.id, item]))
-      for (const id of selection.photoIds) selected.add(available.get(id))
-      incoming = selection
-    } catch (error) {
-      blocked = error.message + ' No context added.'
+      const { kept, left } = fitPhotos(selection.photoIds.map(id => available.get(id)))
+      const replaced = chat.photos.filter(photo => !kept.some(item => item.id === photo.id)).length
+      chat.photos = kept
+      chat.notice = [
+        left.length && 'You picked ' + selection.photoIds.length + ' photos and Chat takes ' + MAX_IMAGES + ' at a time. Left out: ' +
+          [...Map.groupBy(left, photo => photo.viewName)].map(([name, group]) => name + (group.length > 1 ? ' (' + group.length + ' dates)' : ' ' + group[0].title)).join(', ') +
+          '. Tap Photos to change this.',
+        replaced && count(replaced, 'photo') + ' from before ' + (replaced === 1 ? 'was' : 'were') + ' replaced.',
+        selection.gaps.length && 'No photo: ' + selection.gaps.join(', ') + '.',
+      ].filter(Boolean).join(' ')
+    } catch {
+      chat.notice = 'Those photos changed, so none were added. Tap Photos to choose again.'
     }
   }
 
-  function resetContext() {
-    if (options && (incoming || blocked)) consumed.add(options)
-    incoming = undefined
-    blocked = ''
-    selected.clear()
-    previous.clear()
-    framing.clear()
+  let guard
+  // Opening another chat drops an unsaved one, so ask first.
+  function leaveChat(next) {
+    if (chat.temporary === false || !chat.turns.length) return next()
+    guard(next)
   }
 
-  function closeReview() {
-    if (!review) return
-    review.controller.abort()
-    review.controls.dispose()
-    review.copies.clear()
-    review.prepared = null
-    review = null
+  function askAgain(turn) {
+    if (chat.run) return
+    // Keep a partial reply in the conversation. Otherwise the question moves back.
+    if (!turn.answer.trim()) {
+      chat.turns = chat.turns.filter(item => item !== turn)
+      chat.removed.push(turn.id)
+    }
+    chat.draft = [turn.question, chat.draft].filter(text => text.trim()).join('\n\n')
+    compose('question')
   }
 
   function compose(focus) {
-    closeReview()
+    review?.close()
+    review = null
+    view = null
     if (!current()) {
-      resetContext()
       page.replaceChildren(element('p', 'Your account changed. Reopen Chat.'))
       return
     }
-    try {
-      const journal = ctx.get()
-      incoming?.check(journal)
-      checkPhotos(journal, [...selected])
-    } catch {
-      resetContext()
-      blocked = 'The photo selection changed. Choose your context again.'
+    const { kept, changed } = currentPhotos(ctx.get(), chat.photos)
+    if (changed.length) {
+      chat.photos = kept
+      chat.notice = [chat.notice, count(changed.length, 'photo') + ' changed in your journal and ' +
+        (changed.length === 1 ? 'was' : 'were') + ' removed. Tap Photos to choose again.'].filter(Boolean).join(' ')
     }
-    page.className = 'chat-page chat-composing'
-    const conversation = element('div', '', 'chat-thread')
-    conversation.setAttribute('aria-label', 'Conversation')
-    conversation.setAttribute('role', 'region')
-    if (chat.turns.length) {
-      conversation.tabIndex = 0
-      for (const turn of chat.turns) conversation.append(exchange(turn))
-    } else {
+    page.className = 'chat-page chat-composing' + (chat.turns.length ? ' chat-started' : '')
+
+    const thread = element('div', '', 'chat-thread')
+    thread.setAttribute('aria-label', 'Conversation')
+    thread.setAttribute('role', 'region')
+    thread.tabIndex = 0
+    const items = new Map()
+    for (const turn of chat.turns) {
+      const item = exchange(turn, askAgain)
+      items.set(turn, item)
+      thread.append(item.node)
+    }
+    const setup = element('section', '', 'chat-setup')
+    const setupCost = element('p')
+    if (!chat.turns.length) {
       const welcome = element('div', '', 'chat-welcome')
       const illustration = element('img')
       illustration.src = './chat-camera.png'
       illustration.alt = ''
-      welcome.append(illustration, element('h1', 'What’s on your mind?'))
-      conversation.append(welcome)
+      setup.append(element('h2', 'You need an OpenAI key to chat'),
+        element('p', 'A key is like a password. It lets Hair Stills use your own OpenAI account to answer you.'), setupCost,
+        button('Add a key', () => ctx.go('settings', { section: 'ai' }), 'primary'))
+      welcome.append(illustration, element('h1', 'Ask about your hair photos'),
+        element('p', 'An AI model from OpenAI answers. It can be wrong, and it can’t diagnose or recommend treatment.'), setup)
+      thread.append(welcome)
     }
 
-    const header = element('div', '', 'hm-heading chat-head')
-    const history = sheet('Chat history')
-    history.append(element('p', ctx.demo
-      ? 'Sample messages stay here until you start a new chat or exit the sample.'
-      : 'This chat is temporary. Starting a new chat or locking the journal clears it. Find saved text in Settings → AI → Chat history.', 'hint'))
-    chat.turns.forEach((turn, index) => {
-      const answer = conversation.children[index]
-      answer.tabIndex = -1
-      history.append(button(turn.question, () => {
-        history.close()
-        answer.focus()
-      }, 'quiet chat-jump'))
+    const historySheet = sheet('History', 'Close')
+    const saved = element('div')
+    let closeSaved
+    historySheet.append(saved)
+    historySheet.addEventListener('close', () => {
+      closeSaved?.()
+      closeSaved = null
+      saved.replaceChildren()
     })
-    const restart = sheet('Start a new chat?', 'Cancel')
-    restart.append(element('p', 'This clears your temporary messages, draft and selected context. Saved text stays in this browser.'),
-      button('Start new chat', () => {
-        if (!current() || !page.contains(restart)) return
-        restart.close()
-        chat = session.chat = emptyChat()
-        resetContext()
-        compose('question')
-      }, 'danger'))
-    const fresh = tool('plus', 'New chat', () => {
-      if (!current()) return
-      if (input.value || chat.turns.length || selected.size || incoming || blocked || chat.notice) restart.showModal()
-      else input.focus()
-    }, 'chat-new')
-    fresh.append(element('span', 'New chat'))
-    header.append(tool('history', 'Chat history', () => history.showModal()), fresh)
+    const openHistory = tool('history', 'History', () => {
+      closeSaved = mountPrivateData(saved, { ...ctx, openChat(id) {
+        historySheet.close()
+        if (id === chat.id) return
+        leaveChat(() => {
+          void readHistory().then(() => {
+            if (current() && !openSaved(id)) {
+              chat.notice = 'That saved chat is no longer available.'
+              view?.showNotice()
+            }
+          })
+        })
+      } }, 'chats')
+      historySheet.showModal()
+    })
+    const restart = sheet('This chat isn’t saved', 'Cancel')
+    let proceed
+    const keep = button('Save it, then continue', async () => {
+      restart.close()
+      if (await setTemporary(false)) proceed()
+    }, 'primary')
+    const drop = button('Continue without saving', () => {
+      restart.close()
+      proceed()
+    }, 'danger')
+    restart.append(element('p', 'If you continue, its messages are cleared for good.'), keep, drop)
+    guard = next => {
+      proceed = next
+      keep.hidden = !history
+      restart.showModal()
+    }
+    const fresh = tool('plus', 'New chat', () => leaveChat(() => adopt(emptyChat(chat.draft))))
+    const header = element('div', '', 'hm-heading chat-head')
+    header.append(openHistory, fresh)
+
+    // On keeps this chat out of storage and off saves it. New chats start the
+    // way it was last set, so nothing is saved after someone chose temporary.
+    const temporary = checkbox('Temporary chat', true, value => { void setTemporary(value) })
+    temporary.input.className = 'hs-switch'
+    temporary.input.setAttribute('role', 'switch')
+    temporary.label.className = 'chat-temporary'
+    const temporaryNote = element('p', '', 'hint')
+    temporaryNote.id = 'chat-temporary-note'
+    temporary.input.setAttribute('aria-describedby', temporaryNote.id)
+    const mode = element('div', '', 'chat-mode')
+    mode.append(temporary.label, temporaryNote)
+
+    async function setTemporary(value) {
+      const target = chat
+      if (!data || !history) return false
+      temporary.input.disabled = true
+      try {
+        await ctx.assertCurrent()
+        if (value) {
+          if (target.stored) {
+            if (!confirm('Make this chat temporary? Its saved copy is deleted from this device. Downloaded copies will remain.')) return false
+            target.temporary = true
+            target.stored = false
+            const { revision, rows } = await data.history()
+            if (rows.some(row => row.id === target.id)) await data.deleteChat(target.id, revision)
+          }
+          target.temporary = true
+          target.saver = null
+          const { revision, limit, temporary } = await data.history()
+          if (limit && !temporary) await data.setNewChats({ temporary: true }, revision)
+          return true
+        }
+        const { revision, limit, temporary: before } = await data.history()
+        const first = !limit
+        if (first) await data.setHistoryLimit(DEFAULT_LIMIT, revision)
+        else if (before) await data.setNewChats({ temporary: false }, revision)
+        target.temporary = false
+        target.saver = null
+        if (target.turns.length && !await persist(target)) return false
+        if (first || before) {
+          target.notice = 'Saved. New chats are saved too, up to the latest ' + (limit || DEFAULT_LIMIT) + ', until you turn Temporary on again.'
+          view?.showNotice()
+        }
+        return true
+      } catch {
+        target.notice = 'Could not change this. Check browser storage and try again.'
+        view?.showNotice()
+        return false
+      } finally {
+        await readHistory()
+        view?.refresh()
+      }
+    }
 
     const composer = element('section', '', 'chat-compose')
+    composer.setAttribute('aria-label', 'Write a question')
+    const strip = element('div', '', 'chat-strip')
+    const stripNote = element('p', '', 'hint chat-strip-note')
     const input = element('textarea')
-    Object.assign(input, { rows: 2, value: chat.draft, maxLength: MAX_QUESTION, autocomplete: 'off', spellcheck: false,
-      placeholder: 'Ask about your photos…' })
+    Object.assign(input, { rows: 2, value: chat.draft, maxLength: MAX_QUESTION, autocomplete: 'off', placeholder: 'Ask about your photos…' })
     input.setAttribute('aria-label', 'Your question')
-    const choices = sheet('Context', 'Done')
-    const summary = button('', () => choices.showModal(), 'quiet chat-summary')
-    const chosen = element('ul', '', 'ai-list hint chat-selection')
-    const status = element('p', [blocked, chat.notice].filter(Boolean).join(' '), 'ai-status')
-    status.setAttribute('role', 'status')
-    const limitNotice = element('p', '', 'ai-status')
-    limitNotice.setAttribute('role', 'status')
+    const notice = element('p', '', 'ai-status chat-notice')
+    notice.setAttribute('role', 'status')
+    // Reads out the result of a reply without repeating every streamed word.
+    const live = element('p', '', 'chat-live')
+    live.setAttribute('role', 'status')
+    const action = button('', () => chat.run ? chat.run.stop() : submit(direct()), 'primary chat-send')
+    const preview = button('Preview', () => submit(), 'quiet')
+    const addKey = button('Add a key', () => ctx.go('settings', { section: 'ai' }), 'quiet')
+    const costs = element('p', '', 'hint chat-costs')
+    function direct() {
+      const choice = reviewChoice(ctx, chat.photos.length ? 'photos' : 'text')
+      // Never send directly before the choices made earlier are known.
+      return settings.loaded && choice.skip && session.key && !session.stale ? choice : null
+    }
+    function showNotice(text = chat.notice) {
+      notice.textContent = chat.notice = text
+    }
+    function submit(approval) {
+      if (chat.run || !page.contains(action)) return
+      if (!current()) return compose()
+      if (!input.value.trim()) return input.focus()
+      if (rejectKey()) return
+      if (input.value.length > MAX_QUESTION) return showNotice('Shorten your question to ' + MAX_QUESTION.toLocaleString('en-US') + ' characters.')
+      chat.draft = input.value
+      if (currentPhotos(ctx.get(), chat.photos).changed.length) return compose('question')
+      send(approval)
+    }
     function rejectKey() {
       if (!/sk-[a-zA-Z0-9_-]{20,}/.test(input.value)) return false
       input.value = chat.draft = ''
-      status.textContent = 'A project key was removed. Enter it only in the key field.'
-      next.disabled = true
+      showNotice('That looked like an OpenAI key, so it was removed. Add it in Settings → AI → Provider & model.')
+      refresh()
       return true
     }
-    let direct
-    const next = tool('review', 'Review before sending', () => submit(direct), 'primary chat-icon chat-review')
-    const preview = button('Preview', () => submit(), 'quiet')
-    const destination = element('span')
-    const contextLink = button('Context', () => choices.showModal(), 'quiet')
-    function submit(approval) {
-      if (!page.contains(next) || blocked) return
-      if (!current()) return compose()
-      if (!input.value.trim()) { input.focus(); return }
-      if (rejectKey()) return
-      chat.draft = input.value
-      const photos = [...selected].map((photo, index) => ({ ...photo, ref: 'p' + (index + 1) }))
-      try {
-        const journal = ctx.get()
-        incoming?.check(journal)
-        checkPhotos(journal, photos)
-      } catch {
-        resetContext()
-        blocked = 'A photo changed. Select your context again.'
-        compose('question')
-        return
-      }
-      openReview(chat.draft, chat.turns.filter(turn => previous.has(turn)), photos, approval)
-    }
-    const reset = button('Remove context', () => {
-      resetContext()
-      compose('question')
-    }, 'quiet')
-    function showSelection() {
-      const choice = reviewChoice(ctx, selected.size ? 'photos' : 'text')
-      direct = choice.skip && session.key && !session.stale ? choice : null
-      next.title = direct ? 'Send to OpenAI' : 'Review before sending'
-      next.setAttribute('aria-label', next.title)
-      destination.textContent = ctx.demo ? 'Offline sample. Nothing is sent.' : direct
-        ? 'Sends to OpenAI · Fees may apply.' : 'Chat goes to OpenAI.'
-      preview.hidden = !direct
-      contextLink.hidden = !!direct
-
-      summary.hidden = !selected.size && !previous.size
-      summary.textContent = count(selected.size, 'photo') + ' · ' + count(previous.size, 'exchange')
-      reset.textContent = blocked ? 'Choose new context' : 'Remove context'
-      reset.hidden = !blocked && summary.hidden
-      if (incoming) {
-        chosen.replaceChildren(...[...selected].map(item => element('li', item.title + ' · ' + item.viewName)),
-          ...incoming.gaps.map(gap => element('li', 'Missing · ' + gap)))
-      }
-    }
     input.addEventListener('input', () => {
-      if (!current() || !page.contains(input) || rejectKey()) return
+      if (!page.contains(input) || rejectKey()) return
       chat.draft = input.value
-      next.disabled = !!blocked || !input.value.trim()
+      if (chat.notice && !chat.run) showNotice('')
+      refresh()
     })
-    choices.append(element('p', 'Only the photos and earlier text you select will accompany your question.', 'hint'))
-    function option(text, item, set, limit) {
-      const field = checkbox(text, set.has(item), checked => {
-        limitNotice.textContent = ''
-        if (checked && set.size >= limit) {
-          field.input.checked = false
-          limitNotice.textContent = 'Choose up to ' + limit + (set === selected ? ' photos.' : ' earlier exchanges.')
-          return
-        }
-        if (checked) set.add(item)
-        else set.delete(item)
-        showSelection()
-      })
-      return field.label
-    }
-    if (chat.turns.length) {
-      choices.append(element('h3', 'Earlier exchanges'), element('p',
-        'Choose up to three. Each includes your question and reply text only. The text may mention earlier photos.', 'hint'))
-      const list = element('div', '', 'chat-list')
-      for (const [index, turn] of chat.turns.entries())
-        list.append(option((index + 1) + ' · ' + turn.question, turn, previous, MAX_PRIOR))
-      choices.append(list)
-    }
-    const photoTitle = element('h3', 'Journal photos')
-    photoTitle.tabIndex = -1
-    choices.append(photoTitle, element('p', 'Choose up to eight versions. You can adjust each crop before sending.', 'hint'))
-    const list = element('div', '', 'ai-choices chat-list')
-    const photos = photoChoices(ctx.get())
-    for (const photo of photos) {
-      const item = [...selected].find(chosen => chosen.id === photo.id) ?? photo
-      list.append(option(item.title + ' · ' + item.viewName, item, selected, MAX_IMAGES))
-    }
-    if (!photos.length) list.append(element('p', 'No saved check-ins. You can ask without photos.', 'hint'))
-    choices.append(list, limitNotice)
 
+    const picker = photoPicker()
+    const context = contextSheet()
     const controls = element('div', '', 'chat-controls')
-    const context = tool('context', 'Context', () => choices.showModal())
-    const add = tool('photo', 'Choose journal photos', () => {
-      choices.showModal()
-      photoTitle.focus()
-    })
-    context.disabled = add.disabled = !!blocked
-    controls.append(context, add)
-    const dialogs = [history, restart, choices]
-    if (!ctx.demo) {
-      const model = sheet('Chat model', 'Done')
-      const change = button('', () => model.showModal(), 'chat-model')
-      change.setAttribute('aria-haspopup', 'dialog')
-      function labelModel() {
-        change.textContent = MODELS[settings.model][0]
-        change.title = 'Model and reasoning · ' + settings.effort
-      }
-      labelModel()
-      model.append(modelFields(settings, labelModel), element('p', 'Applies until you leave Chat. Your defaults stay unchanged.', 'hint'))
-      const privacy = sheet('Temporary chat')
-      privacy.append(element('p', 'Your messages stay in memory until you start a new chat, lock or reload.'),
-        element('p', 'To keep an exchange, turn on Settings → AI → Chat history, then select Save during review. Only text is saved.'),
-        element('p', 'OpenAI may retain requests under its API policies.'))
-      controls.append(change, tool('private', 'Temporary chat', () => privacy.showModal()))
-      dialogs.push(model, privacy)
+    controls.append(tool('photo', 'Photos', picker.open), tool('context', 'Context', context.open), action)
+    // Reopening a chat restores only its text. Offer the photos its latest
+    // question used, unless the person removed them during this visit.
+    function earlierPhotos() {
+      const used = chat.turns.findLast(turn => turn.photos.length)?.photos
+      if (!used || chat.refs.size) return null
+      const names = used.map(text => text.replace(/^P\d+ · /, ''))
+      const found = photoChoices(ctx.get()).filter(photo => names.includes(described(photo)))
+      return { found: found.sort((a, b) => names.indexOf(described(a)) - names.indexOf(described(b))) }
     }
-    controls.append(next)
-    const attachments = element('div', '', 'hm-heading chat-attachments')
-    attachments.append(summary, reset)
-    composer.append(attachments, chosen, input, controls)
+    const attach = button('', () => {
+      chat.photos = earlierPhotos().found
+      refresh()
+      input.focus()
+    }, 'chat-attach')
+    composer.append(strip, stripNote, attach, input, controls)
     const footer = element('div', '', 'chat-note')
-    footer.append(destination)
-    if (!blocked) footer.append(preview, contextLink)
-    page.replaceChildren(header, conversation, status, composer, footer, ...dialogs)
-    showSelection()
-    next.disabled = !!blocked || !input.value.trim()
-    if (focus === 'answer') conversation.children[chat.turns.length - 1].focus()
-    else {
-      if (chat.turns.length) conversation.scrollTop = conversation.scrollHeight
-      if (focus === 'question') input.focus()
-    }
-  }
-
-  function openReview(question, prior, photos, approval) {
-    page.className = 'stack chat-page'
-    const stage = review = { controller: new AbortController(), prepared: null, waiting: false }
-    const live = () => active && review === stage
-    const title = element('h1', ctx.demo ? 'Review sample' : 'Review before sending')
-    title.tabIndex = -1
-    const context = panel('Your question')
-    context.append(element('p', question, 'chat-question'))
-    if (prior.length) {
-      context.append(element('h3', 'Earlier text included'))
-      for (const turn of prior) context.append(element('p', turn.question, 'chat-question'), element('p', turn.answer, 'chat-text'))
-    } else context.append(element('p', 'No earlier messages.', 'hint'))
-    const images = panel('Cropped copies', 'Check for faces and identifying details. Adjust the edges to keep only the area you want to share. The original stays in your journal.')
-    const grid = element('div', '', 'ai-grid')
-    images.append(grid)
-    const status = stage.status = element('p', '', 'ai-status')
-    status.setAttribute('role', 'status')
-    const details = element('details', '', 'ai-details')
-    const protocol = element('pre')
-    details.append(element('summary', 'Exact request text and format'), protocol)
-    const outgoing = panel('Send directly to OpenAI', [
-      'Your question',
-      prior.length ? count(prior.length, 'earlier exchange') + ' (text only)' : 'No earlier messages',
-      photos.length ? count(photos.length, 'JPEG crop') + ' with dates and angles. Custom names become temporary codes.' : 'No photos',
-    ].join(' · '))
-    const retry = checkbox('I agree to another request and any additional API charges.', false, refreshAction)
-    retry.label.hidden = true
-    const controls = stage.controls = reviewControls(ctx, settings, MAX_OUTPUT, refresh, () => {
-      retry.input.checked = false
-      refreshAction()
-    })
-    outgoing.append(controls.node, details, element('p', 'Sending authorizes one request and any API charges. Stopping may still incur a charge.'))
-    let keep = false
-    if (ctx.privateData && !ctx.demo) {
-      const choice = checkbox('Save this question and answer as encrypted text on this browser. No photos.', false,
-        checked => { keep = checked })
-      ctx.privateData.history().then(state => {
-        if (live() && !stage.waiting && state.limit) outgoing.append(choice.label)
-      }).catch(() => {})
-      stage.saveChoice = choice.input
-    }
-    const choice = reviewChoice(ctx, photos.length ? 'photos' : 'text')
-    const remember = rememberReview(outgoing, choice, (photos.length
-      ? 'Send selected crops and text directly to OpenAI. Use Preview to adjust crops.'
-      : 'Send your question and any selected text directly to OpenAI.') + (session.key ? '' : ' Direct send requires a session or saved key.'))
-    const send = button(ctx.demo ? 'View sample reply' : 'Send to OpenAI', () => dispatch(), 'primary')
-    const back = button('Cancel', () => { if (live()) cancel() })
-    const actions = element('div', '', 'row ai-actions')
-    actions.append(back, send)
-    const preparePhoto = photoReview(stage, live, refresh)
-    for (const photo of photos) grid.append(preparePhoto(photo, framing, undefined, true))
-    page.replaceChildren(title, element('p', 'Photo tips cannot diagnose conditions or recommend treatment.', 'hint'), context)
-    if (photos.length) page.append(images)
-    if (!ctx.demo) page.append(outgoing)
-    page.append(status, stage.photoIssue)
-    if (!ctx.demo) page.append(retry.label)
-    page.append(actions)
-    refresh()
-    if (approval?.current()) void sendDirect(page, stage, live, () => dispatch(approval), () => { if (live()) cancel() })
-    else title.focus()
+    footer.append(costs, preview, addKey)
 
     function refresh() {
-      if (!live()) return
-      retry.input.checked = false
-      stage.prepared = null
-      send.disabled = true
-      if (stage.copies.size !== photos.length) {
-        protocol.textContent = 'Waiting for your crops.'
-        return
-      }
-      if (!ctx.demo) {
-        try { stage.prepared = prepareChat(question, prior, photos, stage.copies, settings) } catch {
-          status.textContent = 'Check your question, settings and photos.'
-          return
-        }
-        protocol.textContent = OPENAI_ENDPOINT + '\n' + stage.prepared.preview
-      }
-      refreshAction()
+      if (view?.refresh !== refresh) return
+      const running = !!chat.run
+      const kind = chat.photos.length
+      const sending = direct()
+      action.replaceChildren(icon(running ? 'stop' : 'send'))
+      label(action, running ? 'Stop' : sending ? 'Send to OpenAI' : 'Review before sending')
+      action.disabled = !running && !input.value.trim()
+      openHistory.disabled = fresh.disabled = running
+      openHistory.title = fresh.title = running ? 'Stop the reply first' : ''
+      // Keep its place while typing and during a reply, so the send button stays put.
+      preview.hidden = !sending
+      preview.disabled = running || !input.value.trim()
+      const request = buildRequest(input.value)
+      const limit = costLimit(estimateCost(request, settings.model))
+      setup.hidden = !!session.key || kind > 0
+      // With photos attached the card would push them away.
+      addKey.hidden = !!session.key || !setup.hidden && !chat.turns.length
+      setupCost.textContent = 'OpenAI charges your account for each question. Each costs ' + limit + ' with ' + MODELS[settings.model][0] +
+        '. Photos and long chats add a little. The rest of Hair Stills works without a key.'
+      costs.textContent = (sending ? 'Goes straight to OpenAI. ' + (request.unseen && !running ? 'The AI won’t see earlier messages. ' : '') : 'You check everything before it goes to OpenAI. ') +
+        'This question costs ' + limit + '.' + (session.key ? '' : ' Needs an OpenAI key.')
+      strip.hidden = !kind
+      const before = kind || running ? null : earlierPhotos()
+      stripNote.hidden = !kind && !before
+      stripNote.classList.toggle('chat-missing', !!before)
+      attach.hidden = !before?.found.length
+      strip.replaceChildren(...attached().map(photo => {
+        const item = element('figure')
+        const image = element('img')
+        image.src = photoURL(photo)
+        image.alt = ''
+        const remove = button('×', () => {
+          chat.photos = chat.photos.filter(row => row.id !== photo.id)
+          showNotice('')
+          refresh()
+          ;(strip.children[0]?.children[2] ?? input).focus()
+        }, 'chat-remove')
+        remove.disabled = running
+        label(remove, 'Remove ' + photoCaption(photo))
+        const caption = element('figcaption')
+        caption.append(element('span', photo.ref + ' · ' + photo.viewName), element('span', photo.title, 'chat-taken'))
+        item.append(image, caption, remove)
+        return item
+      }))
+      stripNote.textContent = !before ? 'Cropped copies go with every question until you remove them.' :
+        'No photos attached. The photos from earlier in this chat won’t go with your next question.'
+      attach.textContent = before?.found.length === 1 ? 'Attach that photo again' : 'Attach those ' + before?.found.length + ' photos again'
+      temporary.input.checked = chat.temporary !== false
+      temporary.input.disabled = !data || !history
+      temporaryNote.textContent = history === undefined ? 'Checking saved chats…' :
+        !history ? 'This browser could not open saved chats, so this chat is temporary.' :
+        chat.temporary === false ? 'Saved on this device as you go. Text only, encrypted.' :
+        'Clears when you lock or reload. Turn off to keep it.'
     }
 
-    document.addEventListener('visibilitychange', () => {
-      if (!live() || stage.dispatched) return
-      if (document.hidden) {
-        if (stage.waiting) return cancel()
-        controls.clear()
-        retry.input.checked = false
+    function photoPicker() {
+      const dialog = sheet('Photos')
+      const note = element('p', '', 'hint')
+      const list = element('div', '', 'chat-photos')
+      dialog.append(element('p', 'Choose up to ' + MAX_IMAGES + '. You can crop each copy before it is sent.', 'hint'), note, list)
+      function status(text) {
+        note.textContent = text || chat.photos.length + ' of ' + MAX_IMAGES + ' chosen'
       }
-      refreshAction()
-    }, { signal: stage.controller.signal })
-
-    function refreshAction() {
-      const needsConfirmation = !retry.label.hidden && !retry.input.checked
-      send.disabled = !!document.hidden || stage.waiting || stage.copies.size !== photos.length ||
-        (!ctx.demo && (!stage.prepared || !controls.ready() || needsConfirmation))
+      note.setAttribute('role', 'status')
+      return { dialog, open() {
+        const photos = photoChoices(ctx.get())
+        status()
+        list.replaceChildren(...photos.map(photo => {
+          const field = checkbox(photo.viewName, chat.photos.some(item => item.id === photo.id), checked => {
+            if (checked && chat.photos.length >= MAX_IMAGES) {
+              field.input.checked = false
+              return status(MAX_IMAGES + ' photos is the limit. Uncheck one first.')
+            }
+            chat.photos = checked ? [...chat.photos, photo] : chat.photos.filter(item => item.id !== photo.id)
+            status()
+            refresh()
+          })
+          field.input.setAttribute('aria-label', photo.title + ' · ' + photo.viewName)
+          const image = element('img')
+          image.loading = 'lazy'
+          image.alt = ''
+          image.src = photoURL(photo)
+          field.caption.append(element('small', photo.title))
+          field.label.append(image)
+          return field.label
+        }))
+        if (!photos.length) list.append(element('p', 'No photos in your journal yet. Add some in Capture, or ask without photos.', 'hint'))
+        dialog.showModal()
+      } }
     }
 
-    function finish(answer, usage) {
-      chat.turns.push({ question, answer, usage, sources: photos.map(photoCaption), demo: ctx.demo })
-      chat.notice = chat.draft = ''
-      resetContext()
-      compose('answer')
-    }
-
-    async function dispatch(direct) {
-      if (!live() || send.disabled || stage.waiting) return
-      if (document.hidden) return cancel()
-      if (!current() || !controls.current()) return cancel('Your settings or account changed. Reopen Chat.')
-      if (ctx.demo) {
-        try {
-          incoming?.check(ctx.get())
-          checkPhotos(ctx.get(), photos)
-        } catch { return cancel('A selected photo changed. Choose the versions again.') }
-        finish('Try repeating the same angle in soft light. Center the area and match the camera distance and head tilt.', 'Fictional example · No API request')
-        return
-      }
-      if (!controls.ready() || !stage.prepared) return
-      const skip = remember?.checked
-      if (remember) remember.disabled = true
-      if (stage.saveChoice) stage.saveChoice.disabled = true
-      const saveText = keep ? ctx.privateData.beginChat({ temporary: false }).catch(() => null) : null
-      const prepared = stage.prepared
-      const model = settings.model
-      const key = controls.take()
-      const timeout = AbortSignal.timeout(100_000)
-      const signal = AbortSignal.any([stage.controller.signal, timeout])
-      // The journal checks and a stalled transport may not observe an abort.
-      function timedOut() {
-        if (live()) cancel(stage.dispatched
-          ? 'The request timed out. Check OpenAI usage before trying again.'
-          : 'Nothing sent. The selection check timed out. Review your draft and try again.')
-      }
-      timeout.addEventListener('abort', timedOut, { once: true, signal: stage.controller.signal })
-      retry.input.checked = false
-      retry.label.hidden = true
-      stage.waiting = send.disabled = images.inert = true
-      controls.disable(true)
-      back.textContent = 'Stop waiting'
-      back.focus()
-      status.textContent = 'Checking your selection…'
-      function verify() {
-        signal.throwIfAborted()
-        if (!live() || !current() || !controls.current() || stage.prepared !== prepared) throw Error()
-        const journal = ctx.get()
-        incoming?.check(journal)
-        checkPhotos(journal, photos)
-      }
-      try {
-        await ctx.assertCurrent()
-        signal.throwIfAborted()
-        let complete
-        const reply = await controls.dispatch(() => {
-          verify()
-          if (document.hidden) throw Error()
-          direct?.check()
-          if (skip) choice.remember()
-          status.textContent = 'Waiting for OpenAI…'
-          complete = trackRequest(ctx, 'Chat', model)
-          stage.dispatched = true
-          return postOpenAI(prepared, key, signal)
+    function contextSheet() {
+      const dialog = sheet('Context')
+      const body = element('div', '', 'stack')
+      dialog.append(body)
+      return { dialog, open() {
+        const answered = chat.turns.filter(turn => turn.answer).length
+        const { label: earlier } = selectField('Earlier messages to send', EARLIER.map(n => [String(n), n ? 'Latest ' + count(n, 'question') + ' and repl' + (n === 1 ? 'y' : 'ies') : 'None']),
+          String(settings.earlier), value => {
+            settings.earlier = Number(value)
+            keepSettings()
+            refresh()
+          })
+        const details = checkbox('Send check-in details', chat.details, value => {
+          chat.details = value
+          refresh()
         })
-        const usage = usageSummary(reply?.usage, model, MAX_OUTPUT)
-        if (live() && current() && controls.current()) complete(usage)
-        verify()
-        await ctx.assertCurrent()
-        verify()
-        const answer = readChat(reply, photos)
-        finish(answer, usage || 'Usage unavailable. Check OpenAI billing.')
-        const completed = saveText && ctx.beginTask?.()
-        if (saveText) void saveText.then(async save => {
-          // A completed exchange belongs to this unlock, even if the user
-          // immediately visits another tab in the app. Never cross accounts.
-          const owned = () => !ctx.privateData.signal?.aborted && ctx.aiSession?.readAI?.() === session &&
-            session.account === ctx.drive?.connection?.accountId
-          if (!owned()) return
-          const report = ctx.sessionNotice ?? ctx.notify
-          try {
-            const stored = save && await save({ question, answer })
-            if (owned()) report(stored ? 'Text saved in this browser. Manage it in Settings → AI → Chat history.' : 'Reply received. Text was not saved.')
-          } catch {
-            if (owned()) report('Reply received. Could not save text.')
-          }
-        }).finally(completed)
-      } catch (error) {
-        if (!live()) return
-        if ((error instanceof ProviderError || error instanceof ReviewError) && current() && controls.current()) {
-          // Keep the exact reviewed selection. A fresh tap is required for every request.
-          stage.reveal?.()
-          stage.waiting = stage.dispatched = images.inert = false
-          if (remember) {
-            remember.checked = false
-            remember.disabled = false
-            remember.parentNode.hidden = skip && !(error instanceof ReviewError)
-          }
-          controls.disable(false)
-          if (stage.saveChoice) {
-            keep = stage.saveChoice.checked = false
-            stage.saveChoice.disabled = false
-          }
-          back.textContent = 'Cancel'
-          status.textContent = stage.failure = (error instanceof ReviewError ? 'Nothing sent. ' : '') + error.message
-          if (error.keyRejected) controls.changeKey()
-          // With a retained key a second tap could immediately repeat a paid request.
-          retry.label.hidden = error instanceof ReviewError || !controls.ready()
-          refreshAction()
-          if (!retry.label.hidden) retry.input.focus()
-          else if (controls.ready()) send.focus()
-          else controls.focus()
-          return
-        }
-        cancel(stage.dispatched
-          ? 'No usable reply. Check OpenAI usage before sending again.'
-          : 'Nothing sent. Check your AI settings, account and photo selection.')
-      } finally {
-        timeout.removeEventListener('abort', timedOut)
-      }
+        details.caption.append(element('small', 'Hair condition, hair length and your notes from the check-ins of the photos you attach.', 'hint'))
+        body.replaceChildren(element('p', 'What goes to OpenAI with your question, besides the photos you attach. The review shows all of it.', 'hint'),
+          earlier, element('p', answered ? count(answered, 'reply').replace('replys', 'replies') + ' in this chat so far. Follow-up questions need earlier messages to make sense.'
+            : 'Follow-up questions need earlier messages to make sense.', 'hint'),
+          details.label, element('h3', 'Model for Chat'), modelFields(settings, () => {
+            keepSettings()
+            refresh()
+          }),
+          element('p', 'Kept for Chat on this device, like the number of earlier messages. Settings has the default model for all AI features.', 'hint'))
+        dialog.showModal()
+      } }
     }
+
+    view = { refresh, showNotice, items, thread, live }
+    page.replaceChildren(header, mode, thread, notice, live, composer, footer, historySheet, restart, picker.dialog, context.dialog)
+    refresh()
+    showNotice()
+    // Focusing the field would raise a phone keyboard over the reply.
+    if (focus === 'reply') items.get(chat.turns.at(-1)).node.focus({ preventScroll: true })
+    else if (focus === 'question') input.focus()
+    if (chat.turns.length) thread.scrollTop = thread.scrollHeight
   }
 
-  function cancel(message) {
-    if (!review) return
-    chat.notice = message ?? (review.dispatched
-      ? 'Stopped waiting. Check OpenAI usage before sending again.' : review.failure ?? 'Nothing sent. Your draft is here.')
-    compose('question')
+  function send(approval) {
+    const target = chat
+    const request = buildRequest(target.draft)
+    const controller = new AbortController()
+    const turn = { id: crypto.randomUUID(), at: minute(), status: 'waiting', question: request.question, answer: '',
+      photos: request.photos.map(photoCaption), usage: '' }
+    // A reply belongs to the unlocked journal, so it can finish while the
+    // person looks at another page. Locking or switching accounts ends it.
+    const owned = () => !data?.signal?.aborted && ctx.aiSession?.readAI?.() === session && session.account === ctx.drive?.connection?.accountId
+    let end, quiet
+    // Reasoning can take a while before the first word.
+    function watch() {
+      clearTimeout(quiet)
+      quiet = setTimeout(() => {
+        controller.abort()
+        settle('failed', 'quiet')
+      }, 180_000)
+    }
+    function settle(status, reason) {
+      if (target.run !== run) return
+      target.run = null
+      clearTimeout(quiet)
+      end?.()
+      data?.signal?.removeEventListener('abort', lock)
+      if (!owned()) return
+      turn.status = status
+      if (reason) turn.reason = reason
+      void persist(target)
+      session.chatView?.(target, turn, true)
+    }
+    const lock = () => {
+      controller.abort()
+      settle('stopped')
+    }
+    const run = {
+      signal: controller.signal,
+      stop() {
+        controller.abort()
+        settle('stopped')
+      },
+      onText(text) {
+        if (target.run !== run || !owned()) return
+        watch()
+        turn.answer = text
+        session.chatView?.(target, turn)
+      },
+      onUsage(usage, model, complete) {
+        turn.usage = usageSummary(usage, model, MAX_OUTPUT)
+        if (owned()) complete(turn.usage)
+      },
+      onDone({ cut }) { settle(cut ? 'cut' : 'done') },
+      onError(error) {
+        settle('failed', error.reason)
+      },
+    }
+    review = openReview({
+      page, ctx, session, settings, request, framing: settings.framing, approval, saves: target.temporary === false, run,
+      onCancel(message) {
+        review = null
+        keepSettings()
+        target.notice = message
+        if (active) compose('question')
+      },
+      onStart() {
+        review = null
+        keepSettings()
+        target.run = run
+        target.turns.push(turn)
+        target.draft = target.notice = ''
+        watch()
+        end = ctx.beginTask?.()
+        data?.signal?.addEventListener('abort', lock, { once: true })
+        // Keep the question even if the journal locks before a reply.
+        void persist(target)
+        if (active) compose('reply')
+      },
+    })
+    view = null
+    page.className = 'stack chat-page'
   }
+
+  // The latest mounted view draws replies, including one that began earlier.
+  const draw = session.chatView = (target, turn, finished) => {
+    if (!active || target !== chat || !view) return
+    const { thread, items } = view
+    const near = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 80
+    const item = items.get(turn)
+    item?.update()
+    // Follow the reply until its question reaches the top, so it reads from the start.
+    if (near && item) thread.scrollTop = Math.min(thread.scrollHeight, item.node.offsetTop - thread.offsetTop - 5)
+    if (!finished) return
+    view.live.textContent = turn.status === 'done' ? 'Reply finished.' : outcomeText(turn)
+    view.refresh()
+  }
+
   function escape(event) {
     if (event.key === 'Escape' && review) {
       event.preventDefault()
-      cancel()
+      review.cancel()
     }
   }
   function cleanup() {
     if (!active) return
     active = false
-    if (review?.dispatched) chat.notice = 'Request interrupted. Check OpenAI usage before sending again.'
-    else if (review?.failure) chat.notice = review.failure
-    closeReview()
-    resetContext()
-    document.removeEventListener('keydown', escape)
+    review?.close()
+    if (session.chatView === draw) delete session.chatView
+    listening.abort()
+    for (const url of urls.values()) URL.revokeObjectURL(url)
+    page.remove()
+  }
+  const listening = new AbortController()
+  const { signal } = listening
+  ctx.signal?.addEventListener('abort', cleanup, { signal })
+  for (const name of ['conversations', 'chats']) data?.events?.addEventListener(name, syncHistory, { signal })
+  document.addEventListener('keydown', escape, { signal })
+  receive(ctx.options)
+  compose()
+  return cleanup
+}
+
+// The sample has no provider. It plays a fixed conversation instead of
+// pretending to answer whatever someone types.
+function mountSample(root, ctx) {
+  const page = element('div', '', 'chat-page chat-composing')
+  root.append(page)
+  let shown = 0
+  function draw() {
+    const thread = element('div', '', 'chat-thread')
+    thread.setAttribute('role', 'region')
+    thread.setAttribute('aria-label', 'Example conversation')
+    thread.tabIndex = 0
+    for (const turn of sampleTurns.slice(0, shown)) thread.append(exchange({ ...turn, status: 'done', demo: true }).node)
+    if (!shown) {
+      const welcome = element('div', '', 'chat-welcome')
+      const illustration = element('img')
+      illustration.src = './chat-camera.png'
+      illustration.alt = ''
+      welcome.append(illustration, element('h1', 'See how Chat works'),
+        element('p', 'In your own journal you can ask anything about your photos. This example shows a conversation written in advance. Nothing is sent.'))
+      thread.append(welcome)
+    }
+    const next = sampleTurns[shown]
+    const actions = element('div', '', 'chat-example')
+    actions.append(element('p', next ? (shown ? 'Follow up' : 'Tap a question to see an example reply') : 'That’s the whole example.', 'hint'),
+      button(next ? next.question : 'Start over', () => {
+        shown = next ? shown + 1 : 0
+        draw()
+      }, next ? 'primary' : ''))
+    page.replaceChildren(thread, actions, element('p',
+      'In your own journal, Chat needs an OpenAI key. It works like a password for your OpenAI account, which OpenAI charges for each question.', 'hint chat-example-note'))
+    if (!shown) return
+    const last = thread.children[shown - 1]
+    last.focus({ preventScroll: true })
+    thread.scrollTop = last.offsetTop - thread.offsetTop
+  }
+  function cleanup() {
     ctx.signal?.removeEventListener('abort', cleanup)
     page.remove()
   }
   ctx.signal?.addEventListener('abort', cleanup, { once: true })
-  document.addEventListener('keydown', escape)
-  compose()
+  draw()
   return cleanup
 }

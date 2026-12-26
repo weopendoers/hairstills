@@ -353,7 +353,7 @@ function backupDetails(root, ctx, signal, summaries) {
   root.append(block('Encrypted backup', node('p', describe(counts)),
     ...(counts.photos ? [] : [node('p', 'There are no photos in your journal yet, so this copy would not contain any.', 'problem')]),
     hint('Keep this file somewhere else too, such as another device, a USB drive or a cloud folder. With the file and your password you can open your journal again if this device is lost.'),
-    hint('Includes earlier photos, drafts, notes and saved reviews at the quality available here. Keep the original password separately.'),
+    hint('Includes earlier photos, drafts, notes and saved reviews at the quality available here. Saved chats are not included. Download them under Chat history. Keep the original password separately.'),
     ...(counts.previews ? [node('p', ctx.sync?.read().readable ? 'This download includes smaller photo copies. For full photos without drafts, choose Download full Drive backup in Drive sync.' : 'Some photos here are smaller copies. To back up the full photos, download them from Drive sync first.', 'problem')] : []),
     encrypted, progress,
     disclosure('Verify a downloaded backup', hint('Choose a file from this journal. Verification checks its contents locally without replacing anything.'), picker),
@@ -386,11 +386,11 @@ function privacyDetails(root, ctx, signal) {
   policy.rel = 'noopener noreferrer'
   root.append(node('p', 'Only you, unless you share a copy. These are all the places your photos and notes can be.'),
     block('This device', node('p', 'Anyone who can unlock this journal, or who picks up the device while it is open.'),
-      hint('Photos, earlier versions, notes and drafts are encrypted here with your password.')),
+      hint('Photos, earlier versions, notes, drafts and any chats you save are encrypted here with your password. Saved chats stay on this device.')),
     google,
     block('Files you save', node('p', 'Anyone who has the file.'),
       hint('Exported photos, JSON and CSV open without a password. An encrypted backup needs yours.')),
-    block('OpenAI', node('p', ctx.chat === false ? 'Only what you send for an AI review.' : 'Only what you send from Chat or for an AI review.'),
+    block('OpenAI', node('p', 'Only what you send from Chat or for an AI review.'),
       hint('Nothing goes there unless you add a key and send. OpenAI may keep requests under its own policies.')),
     block('OpenDoers', node('p', 'We never receive your photos, notes or password.'),
       hint('The hosting service receives normal web requests when you load or update the app.'), signIn),
@@ -578,16 +578,15 @@ function reminderDetails(root, ctx, signal, summaries) {
 }
 
 const reviewContents = {
-  text: 'Your question and any earlier text you select.',
-  photos: 'Your question, any earlier text you select and the photos you choose.',
+  text: 'Your question and the earlier messages you allow.',
+  photos: 'Your question, the earlier messages you allow and the photos you choose, with their dates and angles. Hair condition, length and notes only if you turn that on.',
   analysis: 'The photos you choose, their dates and what to look for.',
 }
 
-const reviewIds = ctx => Object.keys(reviewGroups).filter(id => ctx.chat !== false || id === 'analysis')
+const reviewIds = Object.keys(reviewGroups)
 function reviewSummary(ctx) {
-  const ids = reviewIds(ctx)
-  const skipped = ids.filter(id => reviewChoice(ctx, id).skip).length
-  return !skipped ? 'Ask first' : skipped === ids.length ? 'Off' : 'Custom'
+  const skipped = reviewIds.filter(id => reviewChoice(ctx, id).skip).length
+  return !skipped ? 'Ask first' : skipped === reviewIds.length ? 'Off' : 'Custom'
 }
 
 // The choice in a review dialog writes the same record. A change here only
@@ -596,7 +595,7 @@ function reviewDetails(root, ctx, signal, summaries) {
   const message = status('review-status')
   const list = group('hs-setting-list')
   function render() {
-    list.replaceChildren(...reviewIds(ctx).map(id => {
+    list.replaceChildren(...reviewIds.map(id => {
       const choice = reviewChoice(ctx, id)
       const name = choice.label
       const input = node('input', '', 'hs-switch', 'review-' + id)
@@ -808,7 +807,6 @@ export function mountSettings(root, ctx) {
     } else if (id === 'privacy') {
       privacyDetails(content, ctx, detail)
     } else if (id === 'activity' || id === 'chats') {
-      if (id === 'chats' && ctx.chat === false) content.append(node('p', 'Chat is being rebuilt and returns in a later update. Chats you saved earlier are still here.'))
       cleanup = mountPrivateData(content, ctx, id)
     } else if (id === 'access') {
       cleanup = accessDetails(content, ctx)

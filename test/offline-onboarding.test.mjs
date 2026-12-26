@@ -212,7 +212,7 @@ test('configured onboarding offers Google first, with local, sample and backup r
   assert.equal(app.get('global-sync-label').textContent,'Pending')
   assert.equal(app.get('storage-mode'),undefined)
   const shell=app.get('bar').markup
-  assert.doesNotMatch(shell,/data-page="chat"/)
+  assert.match(shell,/data-page="chat"/)
   assert.equal(app.get('credits').hidden,true)
 })
 

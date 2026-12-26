@@ -104,9 +104,22 @@ async function setup(t) {
   return { db, tab, first: tab(), second: tab(), stored: () => [...db.databases.values()][0] }
 }
 
-const exchange = n => ({ question: 'Fictional question ' + n, answer: 'Fictional answer ' + n })
-const start = data => data.beginChat({ temporary: false })
-const save = async (data, n) => (await start(data))(exchange(n))
+const turn = (n, extra) => ({ id: crypto.randomUUID(), at: Math.floor(Date.now() / 60000) * 60000, status: 'done',
+  question: 'Fictional question ' + n, answer: 'Fictional answer ' + n, photos: [], ...extra })
+const chat = (...numbers) => ({ turns: numbers.map(n => turn(n)) })
+const start = (data, options) => data.beginChat({ temporary: false, id: crypto.randomUUID(), ...options })
+const save = async (data, n) => (await start(data))(chat(n))
+const answers = rows => rows.map(row => row.turns.map(turn => Number(turn.answer.split(' ').at(-1))).join())
+// The record an earlier version keeps: single exchanges under their own key.
+async function saveOlder({ stored }, data, numbers, limit = 20) {
+  await data.history()
+  const revision = crypto.randomUUID()
+  const rows = numbers.map(n => ({ id: crypto.randomUUID(), at: n * 60000, question: 'Fictional question ' + n, answer: 'Fictional answer ' + n }))
+    .sort((a, b) => b.at - a.at)
+  const blob = await data.vault.sealPrivate('chats/' + revision, { generation: crypto.randomUUID(), limit, rows })
+  stored().set('chats', { revision, blob })
+  return rows
+}
 
 function pause(vault, method) {
   const original = vault[method]
@@ -121,7 +134,8 @@ function pause(vault, method) {
 
 test('opt-in is independent, journal-specific and off by default, with no persistent rows', async t => {
   const { first, tab, db, stored } = await setup(t)
-  assert.equal(await first.beginChat({ temporary: true }), null)
+  const id = crypto.randomUUID()
+  assert.equal(await first.beginChat({ temporary: true, id }), null)
   assert.equal(await first.beginChat(), null)
   assert.equal(await first.record('unknown'), false)
   assert.equal(db.databases.size, 0)
@@ -131,8 +145,9 @@ test('opt-in is independent, journal-specific and off by default, with no persis
   await first.setActivity(true, null)
   assert.equal(await start(first), null)
   await first.setHistoryLimit(5, null)
-  assert.equal(await first.beginChat({ temporary: true }), null)
-  assert.equal(await first.beginChat({ temporary: 0 }), null)
+  assert.equal(await first.beginChat({ temporary: true, id }), null)
+  assert.equal(await first.beginChat({ temporary: 0, id }), null)
+  assert.equal(await first.beginChat({ temporary: false }), null)
   assert.equal(await save(first, 1), true)
   assert.equal(await tab('other').record('unlock'), false)
   assert.equal(await start(tab('other')), null)
@@ -199,30 +214,126 @@ test('competing appends merge while consent holds, without overwriting other ent
   block.resume()
   assert.deepEqual(await Promise.all(pending), [true, true])
   assert.deepEqual((await first.activity()).rows.map(row => row.action).sort(), ['backup', 'sync'])
-  assert.deepEqual((await second.history()).rows.map(row => row.answer).sort(), [exchange(1).answer, exchange(2).answer])
+  assert.deepEqual(answers((await second.history()).rows).sort(), ['1', '2'])
 })
 
-test('only completed text persists, and readable exports contain no extra context, images, IDs or settings', async t => {
+test('only text persists, and readable exports contain no extra context, images, IDs or settings', async t => {
   const { first, stored } = await setup(t)
   await first.setHistoryLimit(5, null)
   const submit = await start(first)
   for (const question of [null, [], ' ', new Blob(['image']), 'data:image/jpeg;base64,ABC', 'a'.repeat(32001)]) {
-    assert.equal(await submit({ question, answer: 'Example' }), false)
+    assert.equal(await submit({ turns: [turn(1, { question })] }), false)
   }
-  assert.equal(await submit({ question: 'Example', answer: 'blob:https://example.invalid/photo' }), false)
-  assert.equal(await submit({ ...exchange(1), photos: [new Blob(['photo'])], key: 'omitted', context: 'omitted' }), true)
-  assert.equal(await submit(exchange(2)), false)
+  for (const extra of [{ answer: 'blob:https://example.invalid/photo' }, { answer: '' }, { status: 'waiting' }, { at: 1 },
+    { photos: [new Blob(['photo'])] }, { photos: Array(9).fill('P1') },
+    { reason: 'offline' }, { status: 'failed', answer: '', reason: 'PRIVATE provider text' }]) assert.equal(await submit({ turns: [turn(1, extra)] }), false)
+  assert.equal(await submit({ turns: [] }), false)
+  const kept = [turn(1, { photos: ['P1 · 2026-01-05 · Crown'] }), turn(2, { status: 'stopped', answer: '' }), turn(3, { status: 'failed', answer: '', reason: 'offline' })]
+  assert.equal(await submit({ turns: kept.map(item => ({ ...item, usage: 'omitted', key: 'omitted', problem: 'omitted' })) }), true)
   const { revision, rows } = await first.history()
-  assert.equal(rows.length, 1)
-  assert.deepEqual(rows[0], { id: rows[0].id, at: rows[0].at, ...exchange(1) })
-  const value = stored().get('chats')
+  assert.deepEqual(rows, [{ id: rows[0].id, at: rows[0].at, turns: kept }])
+  assert.deepEqual([...stored().keys()], ['conversations'])
+  const value = stored().get('conversations')
   assert.deepEqual(Object.keys(value), ['revision', 'blob'])
   assert.doesNotMatch(await value.blob.text(), /Fictional|omitted|question/)
   let download
   await first.exportHistory(revision, blob => { download = blob })
   assert.equal(download.type, 'application/json')
-  assert.deepEqual(JSON.parse(await download.text()), { format: 'hair-stills-chat-v1',
-    exchanges: [{ at: new Date(rows[0].at).toISOString(), ...exchange(1) }] })
+  const time = at => new Date(at).toISOString()
+  assert.deepEqual(JSON.parse(await download.text()), { format: 'hair-stills-chat-v2', conversations: [{ updated: time(rows[0].at), messages: [
+    { at: time(kept[0].at), question: 'Fictional question 1', answer: 'Fictional answer 1', photos: ['P1 · 2026-01-05 · Crown'] },
+    { at: time(kept[1].at), question: 'Fictional question 2', answer: '', status: 'stopped' },
+    { at: time(kept[2].at), question: 'Fictional question 3', answer: '', status: 'failed' },
+  ] }] })
+})
+
+test('a conversation grows in place, merges with another tab and drops only a question asked again', async t => {
+  const { first, second } = await setup(t)
+  await first.setHistoryLimit(5, null)
+  const id = crypto.randomUUID()
+  const [one, two, three] = [turn(1, { status: 'stopped', answer: '' }), turn(2), turn(3)]
+  const here = await start(first, { id })
+  assert.equal(await here({ turns: [one] }), true)
+  assert.equal(await here({ turns: [{ ...one, status: 'done', answer: 'Fictional answer 1' }] }), true)
+  await second.history()
+  const there = await start(second, { id, known: true })
+  assert.equal(await there({ turns: [two] }), true)
+  assert.equal(await here({ turns: [three] }), true)
+  assert.deepEqual(answers((await first.history()).rows), ['1,2,3'])
+  // Asking a failed question again replaces its earlier row.
+  assert.equal(await here({ turns: [three], removed: [one.id] }), true)
+  assert.deepEqual(answers((await second.history()).rows), ['2,3'])
+})
+
+test('a deleted or dropped conversation never comes back', async t => {
+  const { first, second } = await setup(t)
+  await first.setHistoryLimit(5, null)
+  const id = crypto.randomUUID()
+  const submit = await start(first, { id })
+  await submit(chat(1))
+  const { revision } = await second.history()
+  await second.deleteChat(id, revision)
+  assert.equal(await submit(chat(1, 2)), false)
+  await first.history()
+  assert.equal(await submit(chat(1, 2)), false)
+  assert.equal(await (await start(first, { id, known: true }))(chat(1, 2)), false)
+  assert.deepEqual((await first.history()).rows, [])
+  const dropped = crypto.randomUUID()
+  const old = await start(first, { id: dropped })
+  await old(chat(1))
+  for (let n = 2; n <= 6; n++) await save(first, n)
+  assert.equal(await old(chat(1, 7)), false)
+  assert.deepEqual(answers((await first.history()).rows), ['6', '5', '4', '3', '2'])
+})
+
+test('single exchanges from an earlier version open, continue, export and delete, and their record keeps its shape', async t => {
+  const context = await setup(t)
+  const { first, second, stored } = context
+  const [newest, oldest] = await saveOlder(context, first, [1, 2])
+  const before = stored().get('chats')
+  let state = await first.history()
+  // Saving whole conversations is a new choice. The earlier one is not reused.
+  assert.equal(state.limit, 0)
+  assert.equal(await start(first), null)
+  assert.deepEqual(answers(state.rows), ['2', '1'])
+  assert.deepEqual(state.rows[0], { id: newest.id, at: newest.at, older: true, turns: [
+    { id: newest.id, at: newest.at, status: 'done', question: newest.question, answer: newest.answer, photos: [] }] })
+  await first.setHistoryLimit(5, state.revision)
+  state = await first.history()
+  const [row] = state.rows
+  assert.equal(await (await start(first, { id: row.id }))({ turns: [...row.turns, turn(3)] }), true)
+  state = await second.history()
+  assert.deepEqual(answers(state.rows), ['2,3', '1'])
+  assert.deepEqual(state.rows.map(item => !!item.older), [false, true])
+  // An earlier version can still read exactly what it wrote.
+  assert.equal(stored().get('chats'), before)
+  let file
+  await second.exportHistory(state.revision, blob => { file = blob }, oldest.id)
+  assert.equal(JSON.parse(await file.text()).conversations.length, 1)
+  assert.match(await file.text(), /Fictional question 1/)
+  await second.deleteChat(newest.id, state.revision)
+  state = await second.history()
+  assert.deepEqual(answers(state.rows), ['1'])
+  await second.setHistoryLimit(0, state.revision)
+  assert.deepEqual((await first.history()).rows, [])
+  const record = stored().get('chats')
+  const { limit, rows } = await first.vault.openPrivate('chats/' + record.revision, record.blob)
+  assert.deepEqual([limit, rows], [20, []])
+})
+
+test('starting new chats as temporary keeps saved ones and still allows saving a chosen one', async t => {
+  const { first, second, stored, tab } = await setup(t)
+  await first.setHistoryLimit(5, null)
+  await save(first, 1)
+  await first.setNewChats({ temporary: true }, (await first.history()).revision)
+  let state = await second.history()
+  assert.deepEqual([state.temporary, state.limit, answers(state.rows)], [true, 5, ['1']])
+  assert.equal(await save(first, 2), true)
+  assert.equal((await second.history()).temporary, true)
+  await assert.rejects(first.setNewChats({ temporary: 1 }, (await first.history()).revision))
+  await first.setHistoryLimit(20, (await first.history()).revision)
+  assert.equal((await tab().history()).temporary, false)
+  assert.deepEqual([...stored().keys()], ['conversations'])
 })
 
 test('retention trims oldest first, clear and opt-out invalidate even unsaved replies', async t => {
@@ -234,15 +345,15 @@ test('retention trims oldest first, clear and opt-out invalidate even unsaved re
   await first.history()
   await save(first, 6)
   const { rows, revision } = await first.history()
-  assert.deepEqual(rows.map(row => row.answer), [6, 5, 4, 3, 2].map(n => exchange(n).answer))
+  assert.deepEqual(answers(rows), ['6', '5', '4', '3', '2'])
   const late = await start(first)
   await second.clearHistory(revision)
-  assert.equal(await late(exchange(7)), false)
+  assert.equal(await late(chat(7)), false)
   const later = await start(first)
   await second.setHistoryLimit(0, (await second.history()).revision)
   assert.equal(await start(first), null)
   await second.setHistoryLimit(5, (await second.history()).revision)
-  assert.equal(await later(exchange(8)), false)
+  assert.equal(await later(chat(8)), false)
   assert.deepEqual((await second.history()).rows, [])
 })
 
@@ -264,7 +375,7 @@ for (const reverse of [false, true]) test('concurrent deletes keep the control a
   await b.deleteChat(target.id, revision)
   block.resume()
   await Promise.all([download, deletion, staleList].map(job => assert.rejects(job, { code: 'CHANGED' })))
-  assert.equal(await queued(exchange(2)), false)
+  assert.equal(await queued(chat(2)), false)
   assert.deepEqual(delivered, [])
   const latest = await tab().history()
   assert.deepEqual(latest.rows, [control])
@@ -303,7 +414,7 @@ test('lock stops active transactions, delayed decryptions and submissions', asyn
   first.lock()
   block.resume()
   await assert.rejects(reading, { name: 'AbortError' })
-  await assert.rejects(delayed(exchange(1)), { name: 'AbortError' })
+  await assert.rejects(delayed(chat(1)), { name: 'AbortError' })
   assert.equal(await first.record('ai'), false)
   await second.activity()
   db.beforeCommit = second.lock
@@ -332,10 +443,12 @@ test('write failure leaves prior state intact, authenticated slots prevent swapp
   assert.equal(await first.record('export'), false)
   db.fail = false
   assert.deepEqual(await second.history(), original)
-  stored().set('chats', stored().get('activity'))
-  await assert.rejects(first.history(), { code: 'DAMAGED' })
-  await assert.rejects(first.resetDamaged('chats', original.revision))
-  await first.resetDamaged('chats', stored().get('chats').revision)
+  for (const kind of ['conversations', 'chats']) {
+    stored().set(kind, stored().get('activity'))
+    await assert.rejects(first.history(), { code: 'DAMAGED', kind })
+    await assert.rejects(first.resetDamaged(kind, original.revision))
+    await first.resetDamaged(kind, stored().get(kind).revision)
+  }
   assert.equal(await start(second), null)
   await second.activity()
   assert.equal(await second.record('export'), true)
@@ -405,36 +518,58 @@ test('settings support consent, cancellation, readable exports, confirmed deleti
   assert.equal((await second.activity()).enabled, true)
   await ui.limit(5)
   const submit = await start(first)
-  assert.equal(await submit({ ...exchange(0), temporary: true }), false)
-  await submit({ question: '<img src="fictional">', answer: 'A fictional reply' })
-  await t.waitFor(() => assert.ok(root.find('A fictional reply')))
+  await submit({ turns: [turn(0, { question: '<img src="fictional">' })] })
+  await t.waitFor(() => assert.ok(root.find('<img src="fictional">')))
   assert.ok(!root.find('img'))
   await ui.limit(0)
   assert.equal(root.find('select').value, '5')
   assert.equal((await first.history()).rows.length, 1)
-  await root.click('Download readable JSON')
+  await root.click('Download all chats')
   assert.deepEqual(ui.files, [])
   assert.match(ui.prompts.at(-1), /unencrypted/)
   ui.accept = true
   const schedule = setTimeout
   replace(t, 'setTimeout', (callback, ms, ...args) => ms === 30000 ? undefined : schedule(callback, ms, ...args))
-  await root.click('Download readable JSON')
+  await root.click('Download all chats')
   assert.deepEqual(ui.files, ['Hair-Stills-chat.json'])
   await t.waitFor(() => assert.ok(root.text().includes('Chat download requested')))
   await root.click('Stop recording')
   await root.click('Clear activity')
   assert.equal((await second.activity()).rows.length, 0)
-  await root.click('Delete exchange')
+  await root.click('Delete')
   assert.equal((await second.history()).rows.length, 0)
   await save(first, 3)
-  await t.waitFor(() => assert.ok(root.find('Clear chat history')))
-  await root.click('Clear chat history')
+  await t.waitFor(() => assert.ok(root.find('Delete all chats')))
+  await root.click('Delete all chats')
   assert.equal((await second.history()).limit, 5)
   await ui.limit(0)
   assert.equal(await start(second), null)
   first.lock()
   assert.equal(root.children.length, 0)
   assert.deepEqual(ui.revoked, ['blob:fixture'])
+})
+
+test('the saved list opens a chat, downloads one alone and says which came from an earlier version', async t => {
+  const context = await setup(t)
+  const { first } = context
+  await first.setHistoryLimit(5, null)
+  await saveOlder(context, first, [1])
+  await save(first, 2)
+  const opened = [], texts = []
+  const ui = page(t, { ...first, exportHistory: (revision, deliver, id) => first.exportHistory(revision, file => { texts.push(file.text()); deliver(file) }, id) },
+    false, { go: (...args) => opened.push(args) })
+  replace(t, 'setTimeout', Object.assign((callback, ms, ...args) => ms === 30000 ? undefined : setImmediate(callback, ...args)))
+  const { root } = ui
+  await t.waitFor(() => assert.ok(root.find('Fictional question 2')))
+  assert.match(root.text(), /1 question · saved by an earlier version/)
+  await root.find('Fictional question 1').parent.onclick()
+  const [, older] = (await first.history()).rows
+  assert.deepEqual(opened, [['chat', { chatId: older.id }]])
+  ui.accept = true
+  await root.click('Download')
+  assert.match(ui.prompts.at(-1), /unencrypted/)
+  assert.match(await texts[0], /Fictional question 2/)
+  assert.doesNotMatch(await texts[0], /Fictional question 1/)
 })
 
 test('failed settings writes stay off, stale controls cannot download and unmount suppresses delayed views', async t => {
@@ -450,9 +585,9 @@ test('failed settings writes stay off, stale controls cannot download and unmoun
   db.fail = false
   await ui.limit(5)
   await save(first, 7)
-  await t.waitFor(() => assert.ok(root.find('Download readable JSON')))
+  await t.waitFor(() => assert.ok(root.find('Download all chats')))
   await second.clearHistory((await second.history()).revision)
-  await root.click('Download readable JSON')
+  await root.click('Download all chats')
   assert.deepEqual(ui.files, [])
   assert.match(root.text(), /list changed/)
   assert.doesNotMatch(root.text(), /Fictional question/)
@@ -476,7 +611,7 @@ test('an unexpected database close lets the next stop and clear reopen storage',
   db.disconnect()
   await first.setActivity(false, activity.revision)
   await first.clearHistory(history.revision)
-  assert.equal(await pending(exchange(2)), false)
+  assert.equal(await pending(chat(2)), false)
   const reopened = tab()
   assert.equal((await reopened.activity()).enabled, false)
   assert.deepEqual((await reopened.history()).rows, [])
@@ -516,10 +651,10 @@ test('returning to unchanged lists preserves edits, expanded text and failed sto
   await slow.waiting
   await second.clearHistory((await second.history()).revision)
   slow.resume()
-  await t.waitFor(() => assert.ok(root.find('No saved exchanges.') || root.find('Try again')))
-  assert.ok(root.find('No saved exchanges.'))
+  await t.waitFor(() => assert.ok(root.find('No saved chats yet.') || root.find('Try again')))
+  assert.ok(root.find('No saved chats yet.'))
   assert.equal(root.find('select').value, '5')
-  assert.doesNotMatch(root.text(), /Fictional answer/)
+  assert.doesNotMatch(root.text(), /Fictional question/)
 })
 
 test('focus after a transient read error restores the actual choice', async t => {
@@ -564,8 +699,8 @@ test('leaving cancels a pending readable download even when the journal stays op
   const context = { assertCurrent: () => gate.promise, sessionNotice: text => notices.push(text) }
   const ui = page(t, first, false, context)
   ui.accept = true
-  await t.waitFor(() => assert.ok(ui.root.find('Download readable JSON')))
-  const download = ui.root.click('Download readable JSON')
+  await t.waitFor(() => assert.ok(ui.root.find('Download all chats')))
+  const download = ui.root.click('Download all chats')
   ui.closePanel()
   gate.resolve()
   await download
@@ -585,22 +720,22 @@ for (const lock of [false, true]) test('leaving during a confirmed clear respect
     sessionNotice: text => notices.push(text),
   })
   ui.accept = true
-  await t.waitFor(() => assert.ok(ui.root.find('Clear chat history')))
-  const clearing = ui.root.click('Clear chat history')
+  await t.waitFor(() => assert.ok(ui.root.find('Delete all chats')))
+  const clearing = ui.root.click('Delete all chats')
   ui.closePanel()
   if (lock) first.lock()
   gate.resolve()
   await clearing
   if (lock) {
     assert.deepEqual(notices, [])
-    await assert.rejects(pending(exchange(2)), { name: 'AbortError' })
+    await assert.rejects(pending(chat(2)), { name: 'AbortError' })
   } else {
-    assert.match(notices[0], /Chat history cleared/)
-    assert.equal(await pending(exchange(2)), false)
+    assert.match(notices[0], /Saved chats deleted/)
+    assert.equal(await pending(chat(2)), false)
   }
   const { limit, rows } = await second.history()
   assert.equal(limit, 5)
-  assert.deepEqual(rows.map(row => row.question), lock ? [exchange(1).question] : [])
+  assert.deepEqual(answers(rows), lock ? ['1'] : [])
 })
 
 test('demo never opens private storage', async t => {
@@ -660,7 +795,7 @@ test('same journal in different local profiles has independent preferences, reco
   assert.equal((await b.activity()).enabled, false)
   assert.equal((await b.history()).limit, 0)
   const [source, other] = [...db.databases.values()]
-  other.set('chats', source.get('chats'))
+  other.set('conversations', source.get('conversations'))
   await assert.rejects(b.history(), { code: 'DAMAGED' })
   a.vault.storageId = 'profile-b'
   await assert.rejects(a.history(), { name: 'AbortError' })
@@ -678,7 +813,7 @@ test('retention uses event minutes across delayed commits, with most recent comm
   const block = pause(first.vault, 'sealPrivate')
   const slow = first.record('backup')
   const oldChat = await start(first)
-  const late = oldChat(exchange(1))
+  const late = oldChat(chat(1))
   await block.waiting
   for (let n = 2; n <= 51; n++) {
     now = n * 60000
@@ -689,16 +824,17 @@ test('retention uses event minutes across delayed commits, with most recent comm
   const saved = await Promise.all([slow, late])
   const rows = (await second.activity()).rows
   assert.deepEqual(rows.map(row => row.at / 60000), Array.from({ length: 50 }, (_, i) => 51 - i))
-  assert.deepEqual((await second.history()).rows.map(row => row.at / 60000), [6, 5, 4, 3, 2])
-  assert.deepEqual(saved, [false, false])
+  // A chat counts from its latest save. An activity entry keeps its event minute.
+  assert.deepEqual((await second.history()).rows.map(row => row.at / 60000), [51, 6, 5, 4, 3])
+  assert.deepEqual(saved, [false, true])
   await first.record('export')
   assert.deepEqual((await second.activity()).rows.slice(0, 2).map(row => row.action), ['export', 'sync'])
   const prior = await start(first)
   now += 60000
   await save(second, 53)
-  assert.equal(await prior(exchange(52)), true)
+  assert.equal(await prior(chat(52)), true)
   assert.equal(await save(first, 54), true)
-  assert.deepEqual((await second.history()).rows.map(row => row.answer), [54, 53, 52, 6, 5].map(n => exchange(n).answer))
+  assert.deepEqual(answers((await second.history()).rows), ['54', '52', '53', '1', '6'])
 })
 
 test('an open tab cannot use a new consent generation without observing it before dispatch', async t => {
@@ -927,6 +1063,33 @@ test('unsaved or damaged usage is reported instead of shown as zero', async t =>
   assert.equal(stored().get('ai-usage').revision, row.revision)
   await second.usage.clear(row.revision)
   assert.deepEqual((await second.usage.read()).months, [])
+})
+
+test('an unknown cost shows its limit only when every one is known, in a record of its own', async t => {
+  const { first, tab, stored } = await setup(t)
+  const ctx = { aiSession: {}, privateData: first, demo: false }
+  trackRequest(ctx, 'Chat', 'gpt-6-luna', 0.0021)
+  trackRequest(ctx, 'Chat', 'gpt-6.2-sol', 0.0455)
+  trackRequest(ctx, 'Chat', 'gpt-6-luna', 0.003)(spent(400, 50, '0.0012'))
+  await first.usage.settled()
+  const shown = (root, pattern) => all(root, node => pattern.test(node.textContent)).length
+  const { root } = mountScreen(t, mountAIUsage, ctx)
+  await t.waitFor(() => assert.equal(shown(root, /^3 requests · about \$0\.0012 plus 2 with unknown cost, up to about \$0\.0476$/), 2))
+  assert.equal(shown(root, /GPT 6\.2 Sol · Cost unknown, up to about \$0\.0455$/), 1)
+  assert.ok(stored().has('usage-limits'))
+  // One request without a limit makes the total unknown again.
+  trackRequest(ctx, 'Analysis', 'gpt-6.2-sol')
+  await first.usage.settled()
+  await t.waitFor(() => assert.equal(shown(root, /plus 3 with unknown cost$/), 2))
+  first.lock()
+  const next = tab()
+  const saved = await next.usage.read()
+  assert.deepEqual(saved.rows.map(row => row.limit), [undefined, undefined, 45500, 2100])
+  await next.usage.clear(saved.revision)
+  assert.equal((await tab().usage.read()).rows.length, 0)
+  const session = { aiSession: {}, demo: false }
+  trackRequest(session, 'Chat', 'gpt-6-luna', 0.0021)
+  assert.equal(shown(mountScreen(t, mountAIUsage, session).root, /Cost unknown, up to about \$0\.0021\. Check OpenAI billing\.$/), 1)
 })
 
 test('Usage & cost shows saved totals, says when a cost is unknown and clears after confirmation', async t => {

@@ -82,10 +82,11 @@ export class ProviderError extends Error {
     }[status]
     super(message || 'OpenAI could not complete the request. Check model access and API usage before trying again.')
     this.keyRejected = status === 401
+    this.reason = { 401: 'key', 403: 'access', 429: 'limit', offline: 'offline' }[status]
   }
 }
 
-export async function postOpenAI(prepared, key, signal, request = fetch) {
+async function send(prepared, key, signal, request) {
   if (!KEY_PATTERN.test(key)) throw Error('Enter a dedicated OpenAI project key.')
   signal?.throwIfAborted()
   let response
@@ -101,6 +102,11 @@ export async function postOpenAI(prepared, key, signal, request = fetch) {
   }
   signal?.throwIfAborted()
   if (!response.ok) throw new ProviderError(response.status)
+  return response
+}
+
+export async function postOpenAI(prepared, key, signal, request = fetch) {
+  const response = await send(prepared, key, signal, request)
   let reply
   try { reply = await response.json() } catch {
     signal?.throwIfAborted()
@@ -109,3 +115,84 @@ export async function postOpenAI(prepared, key, signal, request = fetch) {
   signal?.throwIfAborted()
   return reply
 }
+
+const MAX_REPLY = 40_000
+const interrupted = () => new ReplyError('The reply stopped before it was finished. OpenAI may still charge for it.')
+
+// Server-sent events. A blank line ends an event, which can span data lines.
+async function* readEvents(body, signal) {
+  const reader = body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = '', data = []
+  try {
+    for (;;) {
+      const { value, done } = await reader.read()
+      signal?.throwIfAborted()
+      buffer += decoder.decode(value, { stream: !done })
+      if (buffer.length > 2_000_000) throw interrupted()
+      const lines = buffer.split('\n')
+      buffer = done ? '' : lines.pop()
+      if (done) lines.push('')
+      for (const raw of lines) {
+        const line = raw.replace(/\r$/, '')
+        if (line.startsWith('data:')) data.push(line.slice(5).trimStart())
+        else if (!line && data.length) {
+          const source = data.join('\n')
+          data = []
+          if (source !== '[DONE]') yield JSON.parse(source)
+        }
+      }
+      if (done) return
+    }
+  } finally {
+    await reader.cancel().catch(() => {})
+  }
+}
+
+const isCommentary = item => item?.phase === 'commentary'
+
+// Text stays provisional until the response completes. onText gets everything
+// so far, onUsage the counts of a finished, cut off or failed response.
+export async function streamOpenAI(prepared, key, signal, { onText, onUsage }, request = fetch) {
+  const response = await send(prepared, key, signal, request)
+  if (!response.body) throw interrupted()
+  const hidden = new Set()
+  let text = ''
+  function show(value) {
+    if (value.length > MAX_REPLY) throw interrupted()
+    if (value === text) return
+    text = value
+    onText(text)
+  }
+  try {
+    for await (const event of readEvents(response.body, signal)) {
+      const { type } = event ?? {}
+      if (type === 'response.output_item.added') {
+        if (isCommentary(event.item)) hidden.add(event.item.id)
+      } else if (type === 'response.output_text.delta' || type === 'response.refusal.delta') {
+        if (typeof event.delta === 'string' && !hidden.has(event.item_id)) show(text + event.delta)
+      } else if (['response.completed', 'response.incomplete', 'response.failed'].includes(type)) {
+        if (event.response?.usage) onUsage(event.response.usage)
+        if (type === 'response.failed') throw failure(event.response?.error)
+        const parts = (Array.isArray(event.response?.output) ? event.response.output : [])
+          .filter(item => item?.type === 'message' && !isCommentary(item) && Array.isArray(item.content))
+          .flatMap(item => item.content.map(part => part?.type === 'output_text' ? part.text : part?.type === 'refusal' ? part.refusal : ''))
+        const final = parts.filter(part => typeof part === 'string' && part).join('\n\n')
+        if (final) show(final)
+        if (type === 'response.incomplete') {
+          if (event.response?.incomplete_details?.reason === 'max_output_tokens' && text.trim()) return { text, cut: true }
+          throw interrupted()
+        }
+        if (!text.trim()) throw interrupted()
+        return { text, cut: false }
+      } else if (type === 'error') throw failure(event)
+    }
+  } catch (error) {
+    signal?.throwIfAborted()
+    // Parsing and transport details stay out of the page.
+    throw error instanceof ProviderError || error instanceof ReplyError ? error : interrupted()
+  }
+  throw interrupted()
+}
+
+const failure = error => ['rate_limit_exceeded', 'insufficient_quota'].includes(error?.code) ? new ProviderError(429) : interrupted()

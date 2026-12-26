@@ -278,8 +278,7 @@ export function mountCompare(root, ctx) {
   const chat = button('Ask in chat');
   const scope = el('p');
   const actions = el('div', 'row');
-  actions.append(ai);
-  if (ctx.chat !== false) actions.append(chat);
+  actions.append(ai, chat);
   const reviewButton = evidence ? null : tool('review', 'Review', scope, actions,
     el('p', 'hint', 'An AI review uses only the photos its topics need. You can preview what to share before sending. It does not use your zoom or alignment.'));
 
