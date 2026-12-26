@@ -1087,6 +1087,14 @@ function journalCloud({ call, find, fileURL, signal, directoryResolver }) {
     }
   }
 
+  // Journals saved by an earlier app version have no such note yet.
+  async function noteLatest(record) {
+    const folders = "trashed = false and appProperties has { key='hair-stills' and value='" + FOLDER_MARKERS.get('Journals') + "' }";
+    for (const folder of await find(folders, BASE_FIELDS, journalError)) {
+      if (folder.appProperties?.[LATEST + record.journalId] !== record.id + '.' + record.created) await markLatest(folder.id, record);
+    }
+  }
+
   // What the folder and Drive Trash still know about versions that the
   // normal list does not show.
   async function lostJournals() {
@@ -1154,5 +1162,5 @@ function journalCloud({ call, find, fileURL, signal, directoryResolver }) {
     if (file?.appProperties?.version !== version) throw journalError();
   }
 
-  return { listDeletions, noteDeletion, lostJournals, listJournals, discoverJournals, journalFile, downloadJournal, reserveJournalId, publishJournal, trashOriginal };
+  return { listDeletions, noteDeletion, lostJournals, noteLatest, listJournals, discoverJournals, journalFile, downloadJournal, reserveJournalId, publishJournal, trashOriginal };
 }

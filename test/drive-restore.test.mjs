@@ -37,6 +37,7 @@ async function settle(...items) {
 }
 const head = async item => (await item.persistence.read()).head;
 
+const folder = (cloud, name) => [...cloud.folders.values()].find(item => item.name === name);
 const look = async cloud => { const api = cloud.api(); return findLost(api, await discoverVersions(api)); };
 async function history() {
   const { cloud, first } = await setup(session('01', 'one'));
@@ -106,4 +107,21 @@ test('an empty journal is never called synced, and a stopped backup says so', as
   const [label, detail] = syncBadge(engine.read());
   assert.equal(label, 'Not backed up');
   assert.match(detail, /safe on this device.* Last backup: \w+ \d+, \d{4}/);
+});
+
+test('a journal saved by an earlier app version gets its note without a new upload', async () => {
+  const { cloud, first, head } = await history();
+  const journals = folder(cloud, 'Journals'), key = 'latest-' + first.vault.journalId;
+  assert.ok(journals.appProperties[key].startsWith(head.id + '.'));
+  delete journals.appProperties[key];
+  const { noted, ...earlier } = await first.persistence.read();
+  await first.persistence.write(await first.persistence.read(), { ...earlier, noted: undefined });
+  const uploads = cloud.puts.length;
+  await first.sync();
+  assert.ok(journals.appProperties[key].startsWith(head.id + '.'));
+  assert.equal(cloud.puts.length, uploads);
+  const requests = cloud.requests.length;
+  await first.sync();
+  assert.ok(!cloud.requests.slice(requests).some(item => item.method === 'PATCH'));
+  first.vault.close();
 });

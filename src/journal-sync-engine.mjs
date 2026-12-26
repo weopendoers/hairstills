@@ -72,6 +72,11 @@ async function reconcile({
       await api.noteDeletion?.(journalId, state.emptied, verifySettings);
       await save({ emptied: null });
     }
+    const newest = graph?.files.get(state.head);
+    if (newest && state.noted !== state.head) {
+      await api.noteLatest?.(newest);
+      await save({ noted: state.head });
+    }
     if (state.notices?.some(item => item.waiting)) {
       await save({ notices: state.notices.map(({ waiting, ...item }) => item) });
     }

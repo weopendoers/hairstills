@@ -327,7 +327,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
       // The next step comes first, above pausing and other choices.
       if(!fromPhotos)journal.before?.(content)
       const intro=panel('Connect your Drive')
-      intro.append(el('p','Connect to sync your encrypted journal or manage readable photo copies.'),
+      intro.append(el('p',sync?.read().enabled?'Connect Google Drive again to back up this journal. Your photos are safe on this device.':'Connect to sync your encrypted journal or manage readable photo copies.'),
         hint('Google opens in this tab. Unlock this journal again after choosing your account. Only files used with Hair Stills are accessible.'))
       const remember=el('input')
       remember.type='checkbox'
@@ -822,7 +822,7 @@ function mountJournalControls(root,ctx,run,cloud){
   const local=hint('')
   details.append(el('summary','Use readable photos to save space'),hint(readableNotice),local,
     hint('Matching JPEGs are reused. Update other devices before syncing. Older backups stay until you review them.'),optIn)
-  let reviewedAccount,plan
+  let reviewedAccount,plan,wasEnabled
   const preview=el('div','','stack')
   const progress=hint('')
   progress.setAttribute('role','status')
@@ -858,10 +858,12 @@ function mountJournalControls(root,ctx,run,cloud){
   managed.append(hint('Download the last synced version with full photos. Drafts stay here. Review downloads older versions and photos without changing Drive. Use Wi-Fi for large journals.'),
     full,cleanup,progress,preview)
   readable.append(details,managed)
-  root.append(el('h2','Journal sync'),connected,
+  // How it is going comes first. The rest is there for those who ask.
+  const about=el('details')
+  about.append(el('summary','What is saved in Drive'),
     hint('Sync saved check-ins, photos, preferences and reports. Drafts stay here. Changes to a draft’s source wait until you finish or discard it. You need your password to open the journal again.'),
-    mode,
-    status,review,storage,mergeBox,readable,check,folder.label,actions,mergeHelp)
+    mode)
+  root.append(el('h2','Journal sync'),connected,status,review,check,folder.label,actions,storage,mergeBox,about,readable,mergeHelp)
   actions.append(enable,retry,backup,pause)
 
   async function download(pending){
@@ -909,6 +911,9 @@ function mountJournalControls(root,ctx,run,cloud){
     if(status.textContent!==summary)status.textContent=summary
     merge?.update(!enabled&&!!drive.connection&&result.kind!=='loading')
     refreshChoice()
+    // Before the first upload, everything about it stays in view.
+    if(enabled!==wasEnabled)about.open=!enabled
+    wasEnabled=enabled
     retry.hidden=!enabled||!drive.connection
     retry.disabled=syncing
     backup.hidden=!['error','trashed'].includes(result.kind)
@@ -1211,6 +1216,8 @@ export function mountGoogleStart(root,{
       const next=initialCheckpoint(account.accountId,selected?.id??null,
         selected?vault.revision:null, selected?await journalFingerprint(vault.journal,vault.journalId):null)
       if([...pictures(vault.journal)].some(({photo})=>isMissing(photo)))next.notices=addNotice([],{kind:'missing'})
+      // An empty copy is no success for someone who expected photos.
+      if(selected&&!vault.journal.sessions.length)next.notices=addNotice(next.notices,{kind:'empty'})
       if(linked||selected?.linked)next.readable=true
       if(publisherId)next.publisherId=publisherId
       await saved.write(await saved.read(),next,pending)

@@ -27,3 +27,8 @@ test('every page says when the newest changes are not backed up, but not for a s
   // The Drive sync page explains it itself.
   assert.equal(notice({ ...error, stuck: true }, { review: null }), null);
 });
+
+test('restoring an empty copy says where the check-ins may be', () => {
+  const [text] = notice({ notices: [{ kind: 'empty' }] });
+  assert.match(text, /no check-ins.*other device.*Google account/);
+});
