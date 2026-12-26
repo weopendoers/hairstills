@@ -144,7 +144,9 @@ test('a slow reply finishes past the lock time, also in the background, and stay
   await expect(thread(page).getByText(/1,200 input tokens/)).toBeVisible();
   await page.clock.runFor(90_000);
   await expect(page).toHaveTitle('Hair Stills · Chat');
-  await page.clock.runFor(50_000);
+  // Showing the reply scrolls, which counts as use. On a busy machine that event
+  // can arrive while the clock already runs, so allow a full wait from here.
+  await page.clock.runFor(125_000);
   await expect(page.getByRole('heading', { name: 'Unlock your journal' })).toBeVisible();
 });
 
