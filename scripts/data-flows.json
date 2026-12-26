@@ -77,7 +77,7 @@
     "browser key hair-stills-reload": "When you refresh, this tab holds the secret that opens them for up to 30 seconds and deletes it on first use."
   },
   "review": {
-    "version": "0.21.1",
+    "version": "1.0.0",
     "note": "Deleting a check-in can move its pictures in Drive to Trash, and a whole journal can be deleted here and in Drive. The app moves only files it created and marked for that journal. The deletion note in My Drive can carry one more property, whole. This browser stores identifiers of photos that wait for Trash, and after a deletion without a connection the time, the account identifier and identifiers of the journal and its photos until the person finishes. No new kind of data, recipient or permission."
   }
 }

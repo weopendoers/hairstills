@@ -1,6 +1,6 @@
 # Hair Stills
 
-An OpenDoers photo journal for revisiting the same angles over time. This local-first PWA is at version **0.21.1**. Keep this repository private. The static client is delivered to visitors, who each create their own journal.
+An OpenDoers photo journal for revisiting the same angles over time. This local-first PWA is at version **1.0.0**. Keep this repository private. The static client is delivered to visitors, who each create their own journal.
 
 See the [development and verification tracker](docs/progress.md) for planned work, independent review and remaining checks.
 

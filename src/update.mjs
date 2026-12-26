@@ -1,4 +1,4 @@
-export const APP_VERSION = '0.21.1'
+export const APP_VERSION = '1.0.0'
 
 export const RELEASE_NOTES = [
   'After you take a photo, you now see it before the camera moves on. Look closer, then choose “Use photo” or “Retake”. Your photo is kept even if a call comes in or the journal locks. A new journal starts with Front and Top, the two angles that are easiest to take by yourself. The others are under “Choose angles”, and existing journals keep their own.',
