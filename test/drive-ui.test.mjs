@@ -211,7 +211,9 @@ test('Google onboarding creates or restores a linked journal with consent in the
         assert.equal(id, vault.journalId);
         return { read: async () => null, write: async (_, value) => { optIn = value; } };
       },
-      async createVault(password, journal, connected) {
+      offerCounts: () => true,
+      async createVault(password, journal, connected, skipCounts) {
+        assert.equal(skipCounts, true);
         assert.equal(connected, account);
         assert.deepEqual(journal, emptyJournal());
         assert.ok(fresh);
@@ -233,6 +235,9 @@ test('Google onboarding creates or restores a linked journal with consent in the
     assert.match(text(root), /fictional@example\.invalid/);
     assert.match(text(root), /turns on encrypted sync/);
     assert.ok(button(root, fresh ? 'Create and sync journal' : 'Restore and sync journal'));
+    const skip = walk(root).find(field => field.id === 'skip-counts');
+    assert.equal(Boolean(skip), fresh);
+    if (skip) skip.checked = true;
     for (const input of walk(root).filter(element => element.type === 'password')) input.value = 'fictional password';
     walk(root).find(element => element.tagName === 'form').onsubmit({ preventDefault() {} });
     assert.deepEqual(await done, [vault, account]);

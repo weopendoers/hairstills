@@ -33,10 +33,10 @@ function element(tag) {
 
 const walk = node => [node, ...(node.children ?? []).flatMap(walk)]
 
-function setup(onReady) {
+function setup(onReady, offerCounts = false) {
   const root = element('div')
   const controller = new AbortController()
-  const cleanup = mountPassword(root, { signal: controller.signal, onReady })
+  const cleanup = mountPassword(root, { signal: controller.signal, onReady, offerCounts })
   const [form] = root.children
   const [status, button] = form.children.slice(-2)
   const [first, second] = walk(form).filter(node => node.tag === 'input')
@@ -566,4 +566,18 @@ test('cancel, unexpected errors and leaving during verification clear fields and
   assert.equal(attempts, 2)
   assert.equal(ui.tasks(), 0)
   assert.doesNotMatch(ui.status.textContent, /updated/)
+})
+
+test('the first journal offers skipping counts, and later password forms omit the option', async () => {
+  const choices = []
+  for (const value of [true, false, undefined]) {
+    const ui = setup((_, skip) => choices.push(skip), value !== undefined)
+    const box = ui.byId('skip-counts')
+    assert.equal(Boolean(box), value !== undefined)
+    if (box) box.checked = value
+    ui.type(ui.first, 'fictional setup password')
+    ui.type(ui.second, 'fictional setup password')
+    await ui.submit()
+  }
+  assert.deepEqual(choices, [true, false, undefined])
 })

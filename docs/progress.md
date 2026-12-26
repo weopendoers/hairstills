@@ -2,6 +2,12 @@
 
 The owner requested a standalone application with familiar Menumoir workflows. The baseline is 9dc6f32. Keep app versions in the 0.x series until the owner declares the formal launch. Existing data identifiers, including internal format revisions, are compatibility contracts.
 
+## Basic usage counts and return visits · 0.15.0
+
+Starting from `6efbaf0`, separate the browser’s [usage counts](settings.md#privacy-and-deletion) choice from permission for return visits. Only first-time creation on an eligible device offers a regional default. Earlier journals without a grant stay off because the previous app removed the setting on withdrawal. Restoring a backup does not start counts. The same-origin policy check receives no journal fields. Basic counts keep no local activity markers. Return measurement requires permission. The refusal survives reload and takes priority over pending requests and older grants. Journal storage and Drive access are unchanged.
+
+Synthetic checks cover browser-only and Drive setup, delayed policy checks, failed withdrawal, pausing, revocation across tabs and reopening. Review the [disclosure](../src/privacy.html#usage-counts), the separate Worker deployment and browser checks before rollout. Use the latest client for withdrawal since the earlier app only knows the original control.
+
 ## Optional usage counts · 0.14.0
 
 Starting from `4c58d92`, added a browser-wide choice in **Settings → Who can see your data**. Sharing starts off. Only an unlocked personal journal at the official address can send generic labels to the same-origin collector. A confirmed check-in save, a failed local write and a baseline pinned in Compare produce separate labels. Drafts and camera actions stay outside the counts. See the [privacy policy](../src/privacy.html#usage-counts) for retention and withdrawal.

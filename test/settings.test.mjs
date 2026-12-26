@@ -292,52 +292,134 @@ test('every setting has one home in four groups without links between sections',
   assert.doesNotMatch(plain(root), /Privacy center/)
 })
 
-test('usage counts start off and can be withdrawn even after browser tracking protection changes', t => {
-  const items = new Map(), requests = []
+function counter({ existing = true, items = new Map(), policy, changed } = {}) {
+  const requests = []
   const w = Object.assign(new EventTarget(), {
-    navigator: {}, AbortSignal, location: new URL('https://hairstills.weopendoers.org/#fictional'),
+    navigator: {}, AbortSignal, location: new URL('https://hairstills.weopendoers.org/'),
     document: Object.assign(new EventTarget(), { visibilityState: 'visible', referrer: '' }),
     localStorage: { getItem: k => items.get(k) ?? null, setItem: (k, v) => items.set(k, v), removeItem: k => items.delete(k) },
-    fetch: (url, options) => { requests.push({ url, ...options }); throw Error('Unavailable') },
+    fetch: async (url, options) => {
+      requests.push({ url, ...options })
+      if (options.method === 'GET') return policy
+      throw Error('Unavailable')
+    },
+    unlocked: true,
   })
-  let unlocked = true
-  const counts = createCounts({ product: 'hairstills', allowed: () => unlocked }, w)
+  const counts = createCounts({ product: 'hairstills', allowed: () => w.unlocked, existing: () => existing, changed }, w)
+  return { items, requests, counts, w }
+}
+
+const change = (input, checked) => { input.checked = checked; input.onchange() }
+
+test('basic counts require a choice on upgrade and never store activity until return visits are enabled', t => {
+  const { items, requests, w, counts } = counter()
   counts.start()
   const { byId, root } = page(t, { section: 'privacy', counts })
-  const input = byId('counts-enabled')
-  assert.match(plain(root), /Cloudflare.*90 days.*180 days.*Share usage counts/)
-  assert.equal(input.attributes['aria-describedby'], 'counts-scope counts-retention counts-status')
+  const basic = byId('counts-basic'), returns = byId('counts-enabled')
+  assert.match(plain(root), /Cloudflare.*90 days.*Basic usage counts.*180 days.*Return visits/)
+  assert.equal(basic.attributes['aria-describedby'], 'counts-scope counts-retention counts-status')
+  assert.equal(returns.attributes['aria-describedby'], 'counts-returns counts-retention counts-status')
   counts.record('workflow_complete')
-  assert.deepEqual([input.checked, items.size, requests.length], [false, 0, 0])
-  input.checked = true
-  input.onchange()
+  assert.deepEqual([basic.checked, returns.disabled, items.size, requests.length], [false, true, 0, 0])
+  change(basic, true)
+  assert(!returns.disabled && !returns.checked)
   counts.start()
   counts.record('workflow_complete')
-  assert(input.checked)
-  assert.deepEqual(requests.map(r => r.body.split(' ')[0]), ['page_view', 'workflow_complete'])
+  assert.deepEqual(requests.map(r => r.body), ['page_view via_direct', 'workflow_complete'])
   assert.equal(requests[0].url, 'https://hairstills.weopendoers.org/_od/count')
   assert.equal(requests[0].credentials, 'omit')
   assert.equal(requests[0].referrerPolicy, 'no-referrer')
-  assert.equal(requests[0].headers['X-OD-Count'], '1')
-  assert.deepEqual([...items.keys()].sort(), ['od.counts.days.v1', 'od.counts.v1'])
+  assert.equal(requests[0].headers['X-OD-Count'], '2-basic')
+  assert.deepEqual([...items], [['od.basic.v2', 'on']])
+  change(returns, true)
+  counts.record('feature_used')
+  assert.equal(requests[2].headers['X-OD-Count'], '2-return')
+  assert.match(requests[2].body, /feature_used .*first_seen .*adopted/)
+  assert.deepEqual([...items.keys()].sort(), ['od.basic.v2', 'od.counts.days.v1', 'od.counts.v1'])
   assert.doesNotMatch(JSON.stringify([requests, ...items]), /fictional/)
-  unlocked = false
+  change(returns, false)
+  assert(basic.checked && !returns.checked)
+  assert.deepEqual([...items], [['od.basic.v2', 'on']])
+  change(returns, true)
+  w.unlocked = false
   counts.record('workflow_complete')
-  unlocked = true
+  w.unlocked = true
   w.navigator.doNotTrack = '1'
   counts.record('workflow_complete')
   const remove = w.localStorage.removeItem
   w.localStorage.removeItem = () => { throw Error('Storage unavailable') }
-  input.checked = false
-  input.onchange()
-  assert(input.checked && !input.disabled)
+  change(basic, false)
+  assert(basic.checked && !basic.disabled)
   assert.match(byId('counts-status').textContent, /paused.*turn this off again/)
   w.localStorage.removeItem = remove
-  input.checked = false
-  input.onchange()
-  assert(!input.checked && input.disabled)
-  assert.equal(items.size, 0)
-  assert.equal(requests.length, 2)
+  change(basic, false)
+  assert(!basic.checked && basic.disabled && !returns.checked && returns.disabled)
+  assert.deepEqual([...items], [['od.basic.off.v2', '1']])
+  assert.equal(requests.length, 3)
+})
+
+test('new journals check the regional default, allowing refusal while the check is pending', async t => {
+  let resolve
+  const policy = new Promise(done => { resolve = done })
+  const { items, requests, counts } = counter({ existing: false, policy })
+  counts.start()
+  const { byId } = page(t, { section: 'privacy', counts })
+  assert(byId('counts-basic').disabled && !byId('counts-decline').hidden)
+  assert.match(byId('counts-status').textContent, /Checking/)
+  byId('counts-decline').click()
+  assert(byId('counts-decline').hidden)
+  resolve({ status: 204 })
+  await new Promise(setImmediate)
+  assert.deepEqual(requests.map(r => r.method), ['GET'])
+  assert.deepEqual([...items], [['od.basic.off.v2', '1']])
+  const reopened = counter({ items })
+  reopened.counts.start()
+  reopened.counts.record('workflow_complete')
+  assert.equal(reopened.requests.length, 0)
+})
+
+test('a new profile can skip before startup and qualified visits store only a basic setting', async () => {
+  const skipped = counter({ existing: false })
+  skipped.counts.clear()
+  skipped.counts.start()
+  assert.equal(skipped.requests.length, 0)
+  assert.deepEqual([...skipped.items], [['od.basic.off.v2', '1']])
+  for (const status of [204, 403, 503]) {
+    const { items, requests, counts, w } = counter({ existing: false, policy: { status } })
+    assert(counts.canDefault())
+    counts.start()
+    await new Promise(setImmediate)
+    assert.equal(requests[0].headers['X-OD-Count'], 'policy')
+    counts.record('feature_used')
+    assert.deepEqual(requests.slice(1).map(r => r.body), status === 204 ? ['page_view via_direct', 'feature_used'] : [])
+    assert.deepEqual([...items], [['od.basic.v2', 'auto']])
+    w.location.hash = '#fictional'
+    counts.record('feature_used')
+    assert.equal(requests.length, status === 204 ? 3 : 1)
+  }
+})
+
+test('a pending return event cannot resume after withdrawal in another tab', () => {
+  const first = counter(), second = counter({ items: first.items })
+  first.counts.start()
+  second.counts.start()
+  first.counts.setBasic(true)
+  first.counts.setEnabled(true)
+  second.counts.record('workflow_complete')
+  assert.match(second.requests[0].body, /activated/)
+  let release
+  second.w.navigator.locks = { request: async (_, work) => { release = work } }
+  second.counts.record('feature_used')
+  first.counts.setBasic(false)
+  release()
+  assert.deepEqual([...first.items], [['od.basic.off.v2', '1']])
+  assert.equal(second.requests.length, 1)
+  for (const { items } of [first, second]) {
+    const reopened = counter({ items })
+    reopened.counts.start()
+    reopened.counts.record('feature_used')
+    assert.equal(reopened.requests.length, 0)
+  }
 })
 
 test('deletion requires a second action and cancel is safe', async t => {
@@ -675,4 +757,21 @@ test('each review switch shares its record with the review dialog, explains the 
   flip('photos', true)
   assert.equal(values.size, 0)
   assert.match(plain(link('Review before sending')), /Ask first/)
+})
+
+test('paused return measurement stays visible and can be withdrawn without re-enabling counts', async t => {
+  const items = new Map([['od.basic.v2', 'auto'], ['od.counts.v1', JSON.stringify({ yes: true, since: Date.now() })]])
+  const { counts, requests } = counter({ items, policy: { status: 403 } })
+  counts.start()
+  await new Promise(setImmediate)
+  const { byId } = page(t, { section: 'privacy', counts })
+  const returns = byId('counts-enabled')
+  assert(!byId('counts-basic').checked && returns.checked && !returns.disabled)
+  assert.match(byId('counts-status').textContent, /Return visits paused/)
+  change(returns, false)
+  assert(!returns.checked && returns.disabled)
+  assert.deepEqual([...items], [['od.basic.v2', 'auto']])
+  byId('counts-decline').click()
+  assert.deepEqual([...items], [['od.basic.off.v2', '1']])
+  assert.deepEqual(requests.map(r => r.method), ['GET'])
 })

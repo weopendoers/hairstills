@@ -392,36 +392,55 @@ function deviceDetails(root, ctx, signal) {
 }
 
 function usageCounts(counts, signal) {
-  const scope = hint('Help OpenDoers improve Hair Stills by counting visits, returns, how you arrived, installs, successful or failed saves and use of the Compare baseline. No photos, notes, URLs or account IDs are sent.')
+  const scope = hint('Help OpenDoers count visits, referral sources, device and browser types, successful or failed saves and pinned baselines in Compare. No photos, notes, URLs or account IDs are sent.')
   scope.id = 'counts-scope'
-  const retention = hint('Cloudflare handles requests and sees your IP address. OpenDoers keeps daily totals for 90 days. For 180 days this browser remembers your choice and activity times across all Hair Stills journals here. Turn this off to stop sharing and clear those local details.')
+  const retention = hint('Cloudflare sees your IP address. OpenDoers keeps daily totals for 90 days. Basic counts can start on for new journals in parts of the US. Turn them off to stop both counts for all Hair Stills journals in this browser.')
   retention.id = 'counts-retention'
-  const input = node('input', '', 'hs-switch', 'counts-enabled')
-  input.type = 'checkbox'
-  input.setAttribute('role', 'switch')
+  const details = hint('With basic counts on, you can also count return visits, sessions, first use and installs. This saves activity times and markers here for up to 180 days. Turn this off to clear them.')
+  details.id = 'counts-returns'
   const message = status('counts-status')
-  input.setAttribute('aria-describedby', 'counts-scope counts-retention counts-status')
-  const label = node('label', '', 'hs-review-row')
-  label.append(node('strong', 'Share usage counts'), input)
+  function control(title, id, description, save) {
+    const input = node('input', '', 'hs-switch', id)
+    input.type = 'checkbox'
+    input.setAttribute('role', 'switch')
+    input.setAttribute('aria-describedby', description + ' counts-retention counts-status')
+    const label = node('label', '', 'hs-review-row')
+    label.append(node('strong', title), input)
+    input.onchange = () => {
+      if (signal.aborted) return
+      const on = input.checked
+      const saved = save(on)
+      refresh()
+      if (on && !saved) message.textContent = 'Could not turn on sharing. Check browser storage and privacy settings.'
+    }
+    return { input, label }
+  }
+  const basic = control('Basic usage counts', 'counts-basic', 'counts-scope', counts.setBasic)
+  const returns = control('Return visits', 'counts-enabled', 'counts-returns', counts.setEnabled)
+  const decline = button('Keep counts off', () => {
+    if (signal.aborted) return
+    counts.clear()
+    refresh()
+  }, '', 'counts-decline')
   function refresh() {
-    input.checked = counts.optedIn()
+    basic.input.checked = counts.basic()
+    returns.input.checked = counts.optedIn()
     const available = !counts.clearFailed() && counts.canEnable()
-    input.disabled = !input.checked && !available
+    decline.hidden = !counts.canDecline()
+    const checking = counts.pending() && available && !decline.hidden
+    basic.input.disabled = checking || !basic.input.checked && !available
+    returns.input.disabled = !returns.input.checked && (!basic.input.checked || !available)
     message.textContent = counts.clearFailed() ? 'Sharing paused here. Check browser storage and turn this off again.' :
-      available ? (input.checked ? 'On in this browser.' : 'Off') :
-      input.checked ? 'Paused here. You can still turn off sharing for this browser.' :
+      checking ? 'Checking whether basic counts apply here…' :
+      returns.input.checked && !basic.input.checked ? 'Return visits paused here. You can still turn them off.' :
+      !basic.input.checked && decline.hidden ? 'Off in this browser.' :
+      available ? '' : basic.input.checked ? 'Paused here. You can still turn off sharing for this browser.' :
       'Sharing is unavailable on this page or with your browser settings.'
   }
-  input.onchange = () => {
-    if (signal.aborted) return
-    const on = input.checked
-    const saved = counts.setEnabled(on)
-    refresh()
-    if (on && !saved) message.textContent = 'Could not turn on sharing. Check browser storage and privacy settings.'
-  }
   globalThis.addEventListener?.('storage', refresh, { signal })
+  globalThis.addEventListener?.('counts-update', refresh, { signal })
   refresh()
-  return block('Usage counts', scope, retention, label, message)
+  return block('Usage counts', scope, retention, basic.label, details, returns.label, message, decline)
 }
 
 function privacyDetails(root, ctx, signal) {
@@ -492,7 +511,8 @@ function deleteDetails(root, ctx, signal, summaries) {
           await deleteReviewed({ ...ctx, signal }, snapshot, scope)
           if (all) ctx.counts?.clear()
           const text = receipt(ctx.vault, 'deletion', (all ? 'Entries' : 'Saved reviews') +
-            ' deleted here.' + (drive ? ' Check sync status for other devices.' : ''))
+            ' deleted here.' + (drive ? ' Check sync status for other devices.' : '') +
+            (all && ctx.counts?.clearFailed?.() ? ' Sharing paused here. Check browser storage and turn off Basic usage counts again.' : ''))
           if (signal.aborted) return
           result.textContent = text
           summaries()
