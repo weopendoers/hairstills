@@ -207,12 +207,12 @@ test('AI review records a missing hair condition, keeps its photos and saves a r
   const saved = page.getByRole('button', { name: /Saved .* · 2 photos/ });
   await expect(saved).toContainText('Saved ' + day);
   await expect(saved.locator('strong')).toContainText(' → ');
-  // The cheaper model is remembered for the next review.
+  // A model chosen for one review does not change the next.
   await visit(page, 'Overview');
   await page.locator('#review').click();
   await expect(page.getByText('You have a report that is not saved')).toHaveCount(0);
   await page.getByRole('button', { name: 'Prepare photo preview' }).click();
-  await expect(page.getByRole('combobox', { name: /^Model/ })).toHaveValue('gpt-6-luna');
+  await expect(page.getByRole('combobox', { name: /^Model/ })).toHaveValue('gpt-6.2-sol');
   await visit(page, 'Journal');
   await expect(page.locator('#records')).toContainText('Dry hair');
 });
