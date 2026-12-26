@@ -7,7 +7,7 @@ The owner requested a standalone application with familiar Menumoir workflows. T
 The owner asked that chat history leaves Settings and that clear repeats go. No stored format changed.
 
 - **Saved chats** are only in **History** in Chat. The list comes first. Keeping 5, 20 or 50, turning saving off, and downloading or deleting all are under **Options**. An old address of the Settings page opens the Settings list.
-- **Removed repeats.** The link from Settings into one chat, **Customize** on Overview (Trends has it), the sync state shown twice in Drive sync & storage and once more in Who can see your data, the sentence that repeated the lock time above its own field, and a second sentence about OpenAI charges in AI key & model. The sentence about a journal that never locks stays.
+- **Removed repeats.** The link from Settings into one chat, **Customize** on Overview (Trends has it), the state of a running sync shown twice in Drive sync & storage and once more in Who can see your data, the sentence that repeated the lock time above its own field, and a second sentence about OpenAI charges in AI key & model. The sentence about a journal that never locks stays.
 - **One name.** The page title of photo exports is **Export photos**, like its heading. The privacy text on the first screen names **AI key & model** instead of a page that no longer exists.
 
 ## The Drive folder sets itself up · 2026-12-26

@@ -422,3 +422,21 @@ test('a pretend device acts only through visible names', async ({ bench }, info)
     expect(await device.run(['tap', 'Privacy & data'])).toContain('- Close');
   } finally { await device.stop(); }
 });
+
+test('Settings says once how sync is going, and still says when it is paused', async ({ page }) => {
+  await signIn(page);
+  await startJournal(page);
+  await expect(page.getByRole('button', { name: /^Drive sync · (Synced|No check-ins yet)/ })).toBeVisible({ timeout: 20_000 });
+  const panel = page.locator('#hs-setting-detail');
+  const open = async () => {
+    await visit(page, 'Settings');
+    await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Drive sync & storage' }).click();
+  };
+  await open();
+  await expect(panel.getByText(/No check-ins yet/).filter({ visible: true })).toHaveCount(1);
+  await panel.getByRole('button', { name: 'Manage Drive sync' }).click();
+  await page.getByRole('button', { name: 'Pause journal sync' }).click();
+  await expect(page.getByText('Journal sync paused on this browser.')).toBeVisible();
+  await open();
+  await expect(panel.getByText('Drive sync paused')).toBeVisible();
+});

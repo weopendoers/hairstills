@@ -219,8 +219,8 @@ function storageDetails(root, ctx, signal) {
     }
     mode.textContent = storageMode(ctx)
     const syncs = usesDrive(ctx)
-    // With Google Drive, the status below says the same in full.
-    mode.hidden = !syncs || google
+    // While sync is on, the status below says the same in full.
+    mode.hidden = !syncs || google && ctx.sync.read().enabled
     copies.hidden = !syncs
     limitBlock.hidden = !syncs || ctx.sync.read().readable
     if (!google) return
@@ -563,13 +563,14 @@ function usageCounts(counts, signal) {
 }
 
 function privacyDetails(root, ctx, signal) {
-  const mode = node('p', 'Off. No journal copy is syncing.', '', 'privacy-drive'), drive = hint('')
+  const mode = node('p', '', '', 'privacy-drive'), drive = hint('')
   const google = block('Google Drive', mode, drive, hint('Older Drive versions can still hold entries you deleted.'))
   const signIn = hint('If you connect Google Drive, our sign-in service handles the connection, not your journal.')
   function refresh() {
     const { enabled, paused, readable } = ctx.sync?.read() ?? {}
     google.hidden = signIn.hidden = !usesDrive(ctx)
-    mode.hidden = enabled || paused
+    mode.hidden = !!enabled
+    mode.textContent = paused ? 'Paused. Copies already in Google Drive stay there.' : 'Off. No journal copy is syncing.'
     drive.textContent = readable ?
       'Your photos are ordinary pictures in your Google Drive. Google and anyone with access to those files can see current and earlier photos. Your notes and measurements are encrypted.' :
       'With sync on, Google stores encrypted copies it cannot open. It can see file sizes, identifiers and upload times.'
