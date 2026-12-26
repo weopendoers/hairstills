@@ -1,47 +1,45 @@
 import { comparisonBlocker, matchingMoisture } from './ai-clarifications.mjs'
 import { contextBetween, insightsData } from './insights-data.mjs'
-import { METRIC_BY_ID } from './metrics.mjs'
+import { METRIC_BY_ID, comparedFeature } from './metrics.mjs'
 import { TOPICS, reviewScale } from './topics.mjs'
 import { VIEWS } from './shared.mjs'
 
 export const CHANGE_CODES = ['less', 'possibly_less', 'similar', 'possibly_more', 'more']
 
-// Pair directions also apply to metrics whose single-photo labels are unordered.
-const interpretation = {
-  '01': ['apparent fullness', 'Judge qualitative fullness in the visible region.'],
-  '02': ['visible scalp', 'Account for glare, clumping and hair–scalp contrast.'],
-  '03': ['visible coverage', 'Judge how continuously hair covers the comparable region.'],
-  '04': ['part width', 'Use the same deliberate part. Abstain if the part changes or is hidden.'],
-  '05': ['extent of sparse-looking areas', 'Judge only the visibly sparse region within the shared frame.'],
-  '06': ['volume', 'Compare hair silhouette and lift with similar length and styling.'],
-  '07': ['setback of the visible frontal edge', 'Match framing, head tilt and hair tension. Single-photo categories describe shape only.'],
-  '08': ['temple indentation', 'Keep left and right separate. Match head tilt and hair tension.'],
-  '09': ['difference between the two sides', 'Use a straight-on view with both sides visible.'],
-  '10': ['visible crown coverage', 'Distinguish the natural whorl from exposure beyond the whorl.'],
-  '11': ['extent of sparse-looking areas', 'Describe the visible distribution without assigning a cause.'],
-  '13': ['apparent strand thickness', 'Abstain when individual strands are unresolved. Estimate no physical diameter.'],
-  '14': ['surface roughness', 'Describe the visible surface independently of strand thickness or curl.'],
-  '15': ['lightness of the visible color', 'Compare lightness under similar lighting and white balance. Abstain from direction for hue-only changes.'],
-  '16': ['visible gray or white strands', 'Use the same area under similar light. Avoid estimating a whole-head percentage.'],
-  '17': ['shine', 'Match light direction and exposure. Reflections alone cannot establish strength or health.'],
-  '18': ['visible frizz', 'Judge strands outside the main silhouette in similarly positioned hair.'],
-  '19': ['visible split tips', 'Require sharp, clearly resolved hair tips.'],
-  '20': ['visible snapped or frayed ends', 'Require sharp close-up evidence. Short strands alone are insufficient.'],
-  '22': ['visible rough or frayed areas', 'Require sharp close-up evidence. Do not infer strength or cause.'],
-  '24': ['visible scalp redness', 'Require visible scalp and account for lighting or color cast.'],
-  '27': ['visible scales or flakes', 'Require a sharp scalp close-up. Describe only visible flakes or scales.'],
-  '28': ['extent of other visible features', 'Only describe visible features such as bumps or crusts without identifying a cause.'],
+const guidanceFor = {
+  '01': 'Judge qualitative fullness in the visible region.',
+  '02': 'Account for glare, clumping and hair–scalp contrast.',
+  '03': 'Judge how continuously hair covers the comparable region.',
+  '04': 'Use the same deliberate part. Abstain if the part changes or is hidden.',
+  '05': 'Judge only the visibly sparse region within the shared frame.',
+  '06': 'Compare hair silhouette and lift with similar length and styling.',
+  '07': 'Match framing, head tilt and hair tension. Single-photo categories describe shape only.',
+  '08': 'Keep left and right separate. Match head tilt and hair tension.',
+  '09': 'Use a straight-on view with both sides visible.',
+  '10': 'Distinguish the natural whorl from exposure beyond the whorl.',
+  '11': 'Describe the visible distribution without assigning a cause.',
+  '13': 'Abstain when individual strands are unresolved. Estimate no physical diameter.',
+  '14': 'Describe the visible surface independently of strand thickness or curl.',
+  '15': 'Compare lightness under similar lighting and white balance. Abstain from direction for hue-only changes.',
+  '16': 'Use the same area under similar light. Avoid estimating a whole-head percentage.',
+  '17': 'Match light direction and exposure. Reflections alone cannot establish strength or health.',
+  '18': 'Judge strands outside the main silhouette in similarly positioned hair.',
+  '19': 'Require sharp, clearly resolved hair tips.',
+  '20': 'Require sharp close-up evidence. Short strands alone are insufficient.',
+  '22': 'Require sharp close-up evidence. Do not infer strength or cause.',
+  '24': 'Require visible scalp and account for lighting or color cast.',
+  '27': 'Require a sharp scalp close-up. Describe only visible flakes or scales.',
+  '28': 'Only describe visible features such as bumps or crusts without identifying a cause.',
 }
 
-export const directionFor = id => interpretation[id][0]
 export const outcomeCodes = metric => Object.fromEntries(metric.labels.map((label, index) => ['level_' + index, label]))
 
 export function requestObservation(id, mode) {
   const metric = METRIC_BY_ID[id]
-  const [direction, guidance] = interpretation[id]
+  const guidance = guidanceFor[id]
   return mode === 'baseline'
     ? { name: metric.name, kind: metric.kind, outcomes: outcomeCodes(metric), guidance }
-    : { name: metric.name, direction, guidance }
+    : { name: metric.name, direction: comparedFeature(id), guidance }
 }
 
 // Saved comparisons whose hair conditions the person clarified.

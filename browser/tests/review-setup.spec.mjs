@@ -154,3 +154,36 @@ test('a review folds models and prices, keeps the cost by the send button, and s
   await page.getByText(/^What this report could assess/).click();
   await expect(page.getByText(/^Exact scales in this report: .*Frontal hairline/)).toBeVisible();
 });
+
+test('less coverage is never shown as less thinning, from the report to Trends', async ({ page }, info) => {
+  await journal(page, [
+    { date: '2026-07-05', photos: { back: 20 } },
+    { date: '2026-07-25', photos: { back: 200 } },
+  ]);
+  await page.route('https://api.openai.com/**', route => {
+    const reply = reviewReply(route.request().postDataJSON());
+    const content = reply.output[0].content[0];
+    const { findings } = JSON.parse(content.text);
+    content.text = JSON.stringify({ findings: findings.map(item => ({ ...item, outcome: 'possibly_less' })) });
+    return route.fulfill({ json: reply, headers: { 'Access-Control-Allow-Origin': '*' } });
+  });
+  await page.locator('#review').click();
+  await prepare(page).click();
+  await page.getByLabel(/project key/i).fill('sk-test-0123456789abcdefghijklmnop');
+  await page.getByRole('button', { name: 'Send for analysis' }).click();
+  await expect(page.locator('.ai-summary')).toHaveText('Possibly less visible coverage in the later photo (Thinning).');
+  await page.screenshot({ path: info.outputPath('report.png'), fullPage: true });
+  await page.getByRole('button', { name: 'Save report' }).click();
+  await expect(page.getByText('Saved to Trends.')).toBeVisible();
+  await visit(page, 'Trends');
+  await expect(page.getByRole('region', { name: 'Coverage', exact: true })).toContainText('Possibly less visible coverage');
+  await page.locator('summary', { hasText: 'Month by month' }).click();
+  await page.getByText('Readings and comparisons (1)').click();
+  await expect(page.locator('.hm-insights-month').getByText('Possibly less visible coverage', { exact: true })).toBeVisible();
+  await expect(page.getByText(/Thinning · Possibly/)).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('trends.png'), fullPage: true });
+  await visit(page, 'Overview');
+  await expect(page.locator('.reading-list')).toContainText('Possibly less visible coverage');
+  await page.locator('.reading-list').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('overview.png'), fullPage: true });
+});

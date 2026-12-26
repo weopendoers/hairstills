@@ -1,6 +1,6 @@
 import { chronologicalSessions } from './compare-selection.mjs'
 import { eventDate, eventNote } from './event-date.mjs'
-import { METRIC_BY_ID, ratingViews, validObservationValue } from './metrics.mjs'
+import { METRIC_BY_ID, changeText, ratingViews, validObservationValue } from './metrics.mjs'
 
 export const EVENT_NAMES = { cut: 'Haircut', color: 'Color change', routine: 'Routine or product change', other: 'Other event' }
 
@@ -129,7 +129,7 @@ export function reading(entry, paired = false) {
   if (entry.value === null) return 'Could not assess'
   const metric = METRIC_BY_ID[entry.metric]
   if (metric.kind === 'length') return entry.value.toLocaleString('en', { maximumSignificantDigits: 12 }) + ' cm'
-  return paired ? METRIC_BY_ID['29'].labels[entry.value] : metric.labels[entry.value]
+  return paired ? changeText(entry.metric, entry.value) : metric.labels[entry.value]
 }
 
 export function manualDifference(topicId, view, before, after, entries) {

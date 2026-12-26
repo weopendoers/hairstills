@@ -1,7 +1,6 @@
 import { eventDate, eventNote } from './event-date.mjs'
 import { VIEWS, labels, sorted } from './shared.mjs'
-import { METRIC_BY_ID, ratingViews, measuredPercent, DISTANCE_FEATURE, GRID_FEATURE } from './metrics.mjs'
-import { directionFor } from './ai-observations.mjs'
+import { METRIC_BY_ID, comparedFeature, ratingViews, measuredPercent, DISTANCE_FEATURE, GRID_FEATURE } from './metrics.mjs'
 
 export function readingFields({ metric, value, measure }, paired = false) {
   const definition = METRIC_BY_ID[metric]
@@ -17,7 +16,7 @@ export function readingFields({ metric, value, measure }, paired = false) {
     unit: scale.kind === 'length' ? 'cm' : scale.kind,
     label: value === null ? 'Could not assess' : scale.labels[value] ?? '',
     // The topic and the compared property can point in opposite directions.
-    ...(paired && definition.source === 'photo' ? { direction: directionFor(metric) } : {}),
+    ...(paired && definition.source === 'photo' ? { direction: comparedFeature(metric) } : {}),
   }
 }
 

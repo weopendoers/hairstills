@@ -1,4 +1,4 @@
-import { METRIC_BY_ID, GRID_FEATURE, DISTANCE_FEATURE } from './metrics.mjs'
+import { METRIC_BY_ID, comparedFeature, GRID_FEATURE, DISTANCE_FEATURE } from './metrics.mjs'
 import { chartSeries, conditions, chartSummary, changeLabel, dateText, number, pairedLabel, readingLabel } from './trends.mjs'
 import { EVENT_NAMES, reading } from './insights-data.mjs'
 import { topicName } from './topics.mjs'
@@ -320,8 +320,9 @@ export function explain(series) {
   if (kind === 'length') return 'Measure the same section each time. Cuts and styling can affect length.'
   if (series.unit) return 'Each bar shows the difference between two of your readings, in ' +
     (series.unit === 'pp' ? 'percentage points.' : 'steps on a scale of 1 to 5.') +
+    ' A bar above the line means more ' + comparedFeature(series.points[0].entry.metric) + '.' +
     (id === '33' ? ' It compares the nearest dates on either side of the routine change. Timing alone cannot establish cause.' : '')
-  if (kind === 'change') return 'Each bar compares two photos. −2 less, −1 possibly less, 0 similar, +1 possibly more, +2 more. Only matched pairs with adequate evidence receive scores.'
+  if (kind === 'change') return 'Each bar compares ' + comparedFeature(series.points[0].entry.metric) + ' in two photos. −2 less, −1 possibly less, 0 similar, +1 possibly more, +2 more. Only matched pairs with adequate evidence receive scores.'
   if (kind === 'category') return 'How often you chose each description. Select one to see its dates.'
   return 'A scale from 1 to 5. ' + METRIC_BY_ID[id].labels.map((label, i) => (i + 1) + ' · ' + label).join(' / ')
 }

@@ -81,7 +81,7 @@ test('matching moisture clarification resolves only the exact saved pair and ena
   assert.equal(reading(insightsData(journal).changes[0], true), 'Could not assess')
   saved.clarifiedCondition = 'dry'
   data = insightsData(journal)
-  assert.equal(reading(data.changes[0], true), 'More')
+  assert.equal(reading(data.changes[0], true), 'More visible crown coverage')
   assert.equal(coverage('10'), 'available')
   assert.deepEqual(data.changes[0].frames.map(frame => frame.condition), ['dry', 'dry'])
   assert.equal(data.changes[0].clarifiedCondition, 'dry')
@@ -91,12 +91,12 @@ test('matching moisture clarification resolves only the exact saved pair and ena
 
   // Clarification also applies when both conditions were unrecorded and the user confirmed both.
   first.condition = 'unknown'
-  assert.equal(reading(insightsData(journal).changes[0], true), 'More')
+  assert.equal(reading(insightsData(journal).changes[0], true), 'More visible crown coverage')
   saved.value = 3
   saved.comparability = 'limited'
   saved.uncertainty = 'moderate'
   saved.issues = ['framing']
-  assert.equal(reading(insightsData(journal).changes[0], true), 'Possibly more')
+  assert.equal(reading(insightsData(journal).changes[0], true), 'Possibly more visible crown coverage')
   saved.value = null
   saved.comparability = 'unusable'
   saved.uncertainty = 'high'

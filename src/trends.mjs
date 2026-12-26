@@ -1,7 +1,6 @@
-import { METRICS, METRIC_BY_ID, measuredPercent, GRID_FEATURE, DISTANCE_FEATURE } from './metrics.mjs'
+import { METRICS, METRIC_BY_ID, comparedFeature, measuredPercent, GRID_FEATURE, DISTANCE_FEATURE } from './metrics.mjs'
 import { insightsData, reading, startOfRange } from './insights-data.mjs'
-import { directionFor } from './ai-observations.mjs'
-import { resultName, topicName } from './topics.mjs'
+import { chartName, topicName } from './topics.mjs'
 
 export const HISTORY_INPUTS = {
   '29': ['01', '02', '03', '04', '05', '06', '10'],
@@ -129,11 +128,11 @@ function betweenRatings({ unit, metric, before, after }, value) {
 // Name a comparison by what changed. A bare "More" would not say more of what.
 export function pairedLabel(entry, value) {
   if (entry.unit) return topicName(entry.metric) + ' · ' + betweenRatings(entry, value)
-  return comparedFeature(entry) + ' · ' + reading(entry, true)
+  return reading(entry, true)
 }
 
-const comparedFeature = entry => !entry.unit && METRIC_BY_ID[entry.metric].source === 'photo'
-  ? capital(directionFor(entry.metric)) : topicName(entry.metric)
+const featureName = entry => !entry.unit && METRIC_BY_ID[entry.metric].source === 'photo'
+  ? capital(comparedFeature(entry.metric)) : topicName(entry.metric)
 
 // Describe a series only by what sets it apart from the others in its menu.
 // A single series needs no more than its method.
@@ -165,7 +164,7 @@ export function chartSeries(data, id) {
     const key = JSON.stringify([view, mode, report?.model, condition, topic.id, event?.session.id, event?.index])
     if (!series.has(key)) {
       const about = {
-        topic: paired ? comparedFeature(entry) : '',
+        topic: paired ? featureName(entry) : '',
         method: kind === 'percent' || entry.unit === 'pp' ? GRID_FEATURE[topic.id] ? 'Dot count' : 'Size ratio' :
           entry.unit ? 'My ratings' : paired ? 'AI comparison' : report ? 'AI estimate' :
           kind === 'length' ? 'My measurements' : 'My ratings',
@@ -207,7 +206,7 @@ export function chartSeries(data, id) {
 
 // A chart holds one scale. One that only an AI review filled in goes by its topic.
 const seriesName = ({ id, points }) =>
-  points.length && points.every(({ entry }) => entry.report) ? resultName(id) : topicName(id)
+  points.length && points.every(({ entry }) => entry.report) ? chartName(id) : topicName(id)
 
 export function chartSummary(series) {
   const { id, view, kind, source, condition, event } = series
@@ -230,7 +229,8 @@ export function chartSummary(series) {
   }
   if (kind === 'change') {
     summary.latest = entry.unit ? betweenRatings(entry, value) : reading(entry, true)
-    summary.meaning = comparedFeature(entry)
+    // The words for a compared pair already say what changed.
+    summary.meaning = entry.unit || entry.value === 2 ? featureName(entry) : ''
     summary.dates = entry.frames.map(frame => frame.date)
     summary.around = event?.date
     return summary

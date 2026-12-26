@@ -83,6 +83,50 @@ export const METRICS = Object.freeze([
 ])
 
 export const METRIC_BY_ID = Object.freeze(Object.fromEntries(METRICS.map(item => [item.id, item])))
+// What "more" and "less" count when two photos are compared. The name of a scale
+// or topic can point the other way: more visible coverage is less thinning. So a
+// change is always written with these words and never as a bare "More" or "Less".
+const compared = {
+  '01': 'apparent fullness',
+  '02': 'visible scalp',
+  '03': 'visible coverage',
+  '04': 'part width',
+  '05': 'extent of sparse-looking areas',
+  '06': 'volume',
+  '07': 'setback of the visible frontal edge',
+  '08': 'temple indentation',
+  '09': 'difference between the two sides',
+  '10': 'visible crown coverage',
+  '11': 'extent of sparse-looking areas',
+  '12': 'curl',
+  '13': 'apparent strand thickness',
+  '14': 'surface roughness',
+  '15': 'lightness of the visible color',
+  '16': 'visible gray or white strands',
+  '17': 'shine',
+  '18': 'visible frizz',
+  '19': 'visible split tips',
+  '20': 'visible snapped or frayed ends',
+  '21': 'hair dryness',
+  '22': 'visible rough or frayed areas',
+  '23': 'dandruff concern',
+  '24': 'visible scalp redness',
+  '25': 'scalp oiliness',
+  '26': 'scalp dryness',
+  '27': 'visible scales or flakes',
+  '28': 'extent of other visible features',
+  '29': 'visible coverage',
+  '30': 'hairline indentation',
+  '31': 'visible gray or white strands',
+  '32': 'hair length',
+  '33': 'visible change',
+}
+export const comparedFeature = id => compared[id]
+export function changeText(id, value) {
+  const label = changeLabels[value]
+  return value === 2 ? label : label + ' ' + compared[id]
+}
+
 export const metricApplies = (metric, view) => metric.views.includes(view) || view.startsWith('custom-')
 
 export function validObservationValue(metric, value) {

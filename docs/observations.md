@@ -28,6 +28,10 @@ These are no longer offered: 06 Volume, 12 Curl pattern, 13 Apparent strand thic
 
 In a first session, describe visible features only. Reserve words like "receding" for a comparison with usable prior evidence. Present the photo alongside every observation.
 
+## More or less of what
+
+A topic can point the other way than one of its scales: more visible coverage is less thinning. Never write “more” or “less” next to a topic name alone. `changeText` in [metrics.mjs](../src/metrics.mjs) adds what is counted, and a new scale or topic needs a row in [directions.test.mjs](../test/directions.test.mjs).
+
 ## Words people see
 
 The app uses one everyday word for each idea. The stored field names in parentheses stay the same.

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { mountInsights } from '../src/insights.mjs'
 import { isTopic, topicName, topicOf } from '../src/topics.mjs'
-import { METRICS } from '../src/metrics.mjs'
+import { METRICS, METRIC_BY_ID, comparedFeature } from '../src/metrics.mjs'
 import { emptyJournal, today } from '../src/shared.mjs'
 
 class Element extends EventTarget {
@@ -169,7 +169,7 @@ test('Trends shows custom-angle findings and discloses the moisture clarificatio
   openCard(root, 'Crown')
   choose(root, 'Angle', custom)
   assert.ok(labeled(root, 'span', 'Broad scalp exposure'))
-  const change = labeled(root, 'span', 'More')
+  const change = labeled(root, 'span', 'More visible crown coverage')
   assert.ok(change)
   change.parentElement.dispatchEvent(new Event('click'))
   assert.ok(labeled(root, 'p', 'You answered for this review · Dry hair'))
@@ -271,7 +271,7 @@ function findingJournal() {
 
 function openFinding(root) {
   const month = root.querySelector('.hm-insights-month')
-  labeled(month, 'strong', 'Crown · No clear difference').parentElement.dispatchEvent(new Event('click'))
+  labeled(month, 'strong', 'No clear difference').parentElement.dispatchEvent(new Event('click'))
 }
 
 test('a monthly finding keeps original report numbers without expanding its evidence subset', t => {
@@ -987,11 +987,50 @@ test('an AI finding goes by its topic, and names the exact scale once opened', t
   const card = find(root, item => item['aria-label'] === 'Hairline · Frontal hairline')[0]
   assert.ok(labeled(card, 'h2', 'Hairline'))
   assert.equal(find(root, item => item['aria-label'] === 'Add a reading · Hairline').length, 0, 'no second Hairline to start')
-  labeled(root.querySelector('.hm-insights-month'), 'strong', 'Hairline · No clear difference').parentElement.dispatchEvent(new Event('click'))
+  find(root.querySelector('.hm-insights-month'), item => item.tag === 'small' && item.textContent.startsWith('Hairline · '))[0].parentElement.dispatchEvent(new Event('click'))
   assert.ok(labeled(root.querySelector('dialog'), 'h2', 'Hairline'))
   assert.ok(labeled(root.querySelector('dialog'), 'p', 'Scale · Frontal hairline'))
   click(root, 'Read saved review')
   assert.ok(labeled(root.querySelector('dialog'), 'h3', 'Front · Hairline'))
   assert.ok(labeled(root.querySelector('dialog'), 'p', 'Scale · Frontal hairline'))
   assert.deepEqual(journal.reports, before)
+})
+
+test('Trends never shows a bare more or less, or one next to a name that points the other way', t => {
+  for (const metric of METRICS.filter(({ source }) => source === 'photo')) {
+    for (const value of [0, 1, 3, 4]) {
+      const journal = findingJournal()
+      const [view] = metric.views
+      for (const session of journal.sessions) session.photos = { [view]: { id: session.id + '-photo', blob: new Blob(['fictional'], { type: 'image/jpeg' }) } }
+      const photoIds = ['a-photo', 'b-photo']
+      const finding = { ...journal.reports[0].findings[0], metric: metric.id, view, value, photoIds }
+      journal.reports[0] = { ...journal.reports[0], photoIds, findings: [finding] }
+      const { root } = mountFixture(t, journal)
+      const words = ['Less', 'Possibly less', '', 'Possibly more', 'More'][value] + ' ' + comparedFeature(metric.id)
+      const row = labeled(root.querySelector('.hm-insights-month'), 'strong', words)
+      assert.ok(row, metric.id + ' ' + words)
+      const opened = [root]
+      row.parentElement.dispatchEvent(new Event('click'))
+      assert.ok(labeled(root.querySelector('dialog'), 'strong', words + ' in the later photo.'))
+      click(root, 'Read saved review')
+      for (const node of opened.flatMap(item => find(item, () => true))) {
+        for (const text of [node.textContent, node['aria-label']].filter(Boolean)) {
+          // The legend of a chart and the names of folds are not readings.
+          if (text.startsWith('Each bar') || text.startsWith('More topics')) continue
+          assert.doesNotMatch(text, /^(possibly )?(less|more)$/i, metric.id)
+          assert.doesNotMatch(text, / · (possibly )?(less|more)$/i, metric.id)
+          if (topicOf(metric.id)) assert.doesNotMatch(text, new RegExp(topicOf(metric.id).name + ' · (possibly )?(less|more)', 'i'))
+        }
+      }
+    }
+  }
+})
+
+test('a chart of coverage is never called Thinning', t => {
+  const journal = findingJournal()
+  journal.reports[0].findings = [{ ...journal.reports[0].findings[0], metric: '03', value: 1 }]
+  const { root } = mountFixture(t, journal)
+  const card = find(root, item => item['aria-label'] === METRIC_BY_ID['03'].name && item.tag === 'section')[0]
+  assert.ok(labeled(card, 'h2', 'Coverage'))
+  assert.ok(labeled(card, 'strong', 'Possibly less visible coverage'))
 })

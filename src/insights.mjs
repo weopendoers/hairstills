@@ -1,12 +1,11 @@
 import { copyLabel } from './photo-copies.mjs'
-import { TOPICS, isTopic, resultName, reviewScales, scaleName, topicName, topicOf } from './topics.mjs'
+import { TOPICS, chartName, isTopic, resultName, reviewScales, scaleName, topicName, topicOf } from './topics.mjs'
 import { METRICS, METRIC_BY_ID, metricApplies, validObservationValue, ratingViews, measuredPercent, validMeasure, GRID_FEATURE, DISTANCE_FEATURE } from './metrics.mjs'
 import { EVENT_FIRST_DAY, EVENT_NOTE_LIMIT, fitsNote, nearestCheckIn, savedEvent } from './event-date.mjs'
 import { evidenceJournal } from './compare.mjs'
 import { currentEvidence, currentPhotoId, evidenceSources, isSamePhoto, openSelection, reportContent, selectionSource } from './compare-selection.mjs'
 import { today, removeHistoryPhoto, uid } from './shared.mjs'
 import { describeOutcome, findingDetail, findingTitle, ownLength, savedFinding, savedReview } from './ai-findings.mjs'
-import { directionFor } from './ai-observations.mjs'
 import {
   EVENT_NAMES, contextBetween, insightsData,
   latestLengthInterval, manualDifference, monthlyReview, reading,
@@ -1071,11 +1070,10 @@ export function mountInsights(root, ctx) {
       const title = node('span', pointCaption(entry), 'hm-insights-point-date')
       const description = node('span', labels.get(entry) ?? reading(entry, paired), 'hm-insights-point-value')
       const condition = !paired && topic.source === 'photo' && entry.frames[0] ? ' · ' + conditions[entry.frames[0].condition] : ''
-      const direction = paired && !entry.unit && topic.source === 'photo' && hasValue(entry) ? ' · ' + directionFor(topic.id) : ''
       const clarification = entry.clarifiedCondition ? ' · ' + conditions[entry.clarifiedCondition] + ' (your answer)' : ''
       const measurement = entry.measure && !entry.unit ? ' · ' + measuredPercent(entry.metric, entry.measure) + '%' : ''
       const quality = paired && entry.comparability === 'limited' ? ' · Limited comparison' : ''
-      const source = node('span', (entry.unit === 'pp' ? GRID_FEATURE[entry.metric] ? 'My dot count' : 'My size ratio' : readingSource(entry)) + measurement + condition + direction + clarification + quality, 'hm-insights-point-source')
+      const source = node('span', (entry.unit === 'pp' ? GRID_FEATURE[entry.metric] ? 'My dot count' : 'My size ratio' : readingSource(entry)) + measurement + condition + clarification + quality, 'hm-insights-point-source')
       const tile = button('', () => showEntry(entry), 'hm-insights-point')
       tile.append(title, description, source)
       if (hasValue(entry) && !paired && (metric.kind === 'ordinal' || metric.kind === 'length')) {
@@ -1367,8 +1365,10 @@ export function mountInsights(root, ctx) {
       observations.firstChild.dataset.insightsFocus = 'month-observations'
       observations.append(list([...entries, ...changes].sort((a, b) => b.session.date.localeCompare(a.session.date)).map(item => {
         const link = button('', () => showEntry(item), 'hm-insights-link')
-        link.append(node('strong', entryName(item) + ' · ' + reading(item, item.frames.length === 2)),
-          node('small', pointCaption(item) + ' · ' + viewName(item.view) + ' · ' + readingSource(item)))
+        // For a change the topic comes second, so "less" is never read as less of the topic.
+        const paired = item.frames.length === 2
+        link.append(node('strong', (paired ? '' : entryName(item) + ' · ') + reading(item, paired)),
+          node('small', (paired ? entryName(item) + ' · ' : '') + pointCaption(item) + ' · ' + viewName(item.view) + ' · ' + readingSource(item)))
         return link
       })))
       section.append(observations)
@@ -1560,7 +1560,7 @@ export function mountInsights(root, ctx) {
     const charted = ids.filter(id => hasChart(range, id))
     const elsewhere = ids.filter(id => !charted.includes(id) && hasChart(data, id))
     // An AI review can start a topic on its other scale. Its card already carries the name.
-    const started = new Set([...charted, ...elsewhere].filter(id => resultName(id) !== topicName(id)).map(id => topicOf(id).id))
+    const started = new Set([...charted, ...elsewhere].filter(id => chartName(id) !== topicName(id)).map(id => topicOf(id).id))
     const unstarted = ids.filter(id => !hasChart(data, id) && !started.has(id))
 
     const title = node('div', undefined, 'tr-title')

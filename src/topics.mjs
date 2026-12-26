@@ -31,6 +31,10 @@ export const topicName = id => byId.get(id)?.name ?? METRIC_BY_ID[id].name
 // An AI review can use a second scale of a topic for some angles. Its result is
 // about the same thing, so it goes by the name of the topic.
 export const resultName = id => byScale.get(id)?.review.includes(id) ? byScale.get(id).name : topicName(id)
+// A chart shows levels and bars under its title. High levels of these scales mean
+// the opposite of their topic, so a chart of one keeps the name of the scale.
+const AGAINST_TOPIC = ['01', '03', '17']
+export const chartName = id => AGAINST_TOPIC.includes(id) ? topicName(id) : resultName(id)
 // What a scale is called in the catalog, when the name shown is another one.
 export const scaleName = (id, shown = topicName(id)) => shown === METRIC_BY_ID[id].name ? '' : METRIC_BY_ID[id].name
 

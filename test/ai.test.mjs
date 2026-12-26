@@ -687,7 +687,7 @@ test('a saved dry clarification keeps the same finding in the report, Insights a
   assert.equal(report.findings[0].clarifiedCondition, 'dry')
   assert.equal(report.findings[0].value, 4)
   const insights = insightsData(journal())
-  assert.equal(reading(insights.changes[0], true), 'More')
+  assert.equal(reading(insights.changes[0], true), 'More visible crown coverage')
   assert.deepEqual(insights.changes[0].frames.map(frame => frame.condition), ['dry', 'dry'])
   assert.equal(insights.photos.get(report.findings[0].photoIds[1]).condition, 'unknown')
   assert.equal(journal().sessions.find(session => session.id === ids.get('JUL')).condition, 'unknown')
@@ -1029,7 +1029,7 @@ test('a report opens with a summary that never calls a limited comparison a real
   const plan = { mode: 'comparison', checks: ['02', '06', '08'].map(metric => ({ metric })) }
   const finding = (outcome, comparability) => ({ outcome, comparability })
   const text = summarize(plan, [finding('possibly_more', 'limited'), finding('similar', 'matched'), finding('cannot_assess', 'unusable')])
-  assert.match(text, /^Possible difference: [^.]+\. Light, styling or camera position may explain it/)
+  assert.match(text, /^Possibly more visible scalp in the later photo \(Thinning\)\. Light, styling or camera position may explain it/)
   assert.match(text, /No clear difference: [^.]+\./)
   assert.match(text, /Could not be judged: [^.]+\.$/)
   const same = summarize(plan, plan.checks.map(() => finding('similar', 'matched')))
@@ -1085,7 +1085,7 @@ test('two topics with the same sentence about the same photos share one finding'
   assert.equal(shared[0].details.length, 1)
 
   const report = makeReport(plan, findings, model, 'low', '')
-  assert.equal(report.text.match(/Possibly less extent of sparse-looking areas/g).length, 1)
+  assert.equal(report.text.match(/^Possibly less extent of sparse-looking areas/gm).length, 1)
   assert.ok(report.text.includes(both))
   assert.equal(report.findings.length, plan.checks.length, 'each topic is still saved on its own')
 
@@ -1290,7 +1290,7 @@ test('new results use topic names, name the angle when angles disagree, and keep
   assert.ok(report.text.includes('Back · Thinning\n'))
   assert.deepEqual(report.findings.map(({ metric }) => metric), ['07', '08', '03'], 'stored scales stay as they are')
   assert.equal(summarize(plan, findings),
-    'Possible difference: Hairline (Front). No clear difference: Hairline (Left temple), Thinning.')
+    'Less setback of the visible frontal edge in the later photo (Front · Hairline). No clear difference: Hairline (Left temple), Thinning.')
   const names = Object.fromEntries(views.map(([, view, name]) => [view, name]))
   assert.equal(savedReview(report, view => names[view]).summary, summarize(plan, findings))
 
