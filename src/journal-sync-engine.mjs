@@ -1,9 +1,10 @@
 import { adoptPhotos, downloadVersion, fetchPicture, installPictures, latestPhotos, resolveIndex, localize, linkPhotos, localEdge, onlyPicturesDiffer, pictures, repairLinks, smallerLocalCopy, unavailable } from './linked-photos.mjs';
 import { JOURNAL_LIMIT, OLDER_LIMIT, sha256 } from './cloud.mjs';
 import { commonBase, describeGraph, journalGraph, replacementIds, replacedVersions, replacementLimit, shortId, takeoverGraph } from './journal-graph.mjs';
+import { fileKey, photoKeys, trashFiles } from './drive-erase.mjs';
 import { equivalent, mergeJournals, normalized, unordered } from './journal-sync-merge.mjs';
 import { JournalSyncError, addNotice, withSyncSettings } from './journal-sync-state.mjs';
-import { fullId, isAbsent, isMissing, missingId, missingPicture, photoIdentity, smallerId } from './photo-copies.mjs';
+import { driveIds, fullId, isAbsent, isMissing, missingId, missingPicture, photoIdentity, smallerId } from './photo-copies.mjs';
 import { cloneJournal, removeSession } from './shared.mjs';
 
 export { describeGraph, journalGraph, mergeJournals };
@@ -128,6 +129,8 @@ async function reconcile({
     if (state.notices?.some(item => item.waiting)) {
       await save({ notices: state.notices.map(({ waiting, ...item }) => item) });
     }
+    // The version that no longer has these photos is safe in Drive by now.
+    await clearPhotos();
     if (state.readable && !store.get().draft) {
       const revision = vault.revision;
       const source = store.get();
@@ -153,6 +156,47 @@ async function reconcile({
       }
     }
     return { kind: 'synced', at: state.lastSynced, draft: Boolean(store.get().draft) };
+  }
+  // The photos of the last common version that this device no longer has. The
+  // comparison covers every way to delete: a check-in, an earlier photo, all.
+  // A photo that stays in another check-in or in its history is not deleted.
+  async function deletedPhotos() {
+    if (!state.base || !vault.openPrivate) return [];
+    const before = photoKeys(await vault.openPrivate('sync-base', state.base.content));
+    const now = photoKeys(local()), spared = new Set(state.spared);
+    const listed = new Set((state.trash ?? []).map(({ key }) => key));
+    const keys = [...before].filter(key => !now.has(key) && !spared.has(key.split(' ')[0]) && !listed.has(key));
+    if (!keys.length) return [];
+    // Drive can list a new file late, so remember which file it is.
+    const files = await savedPhotos('sessionId');
+    return keys.map(key => ({ key, files: files.get(key) ?? [] }));
+  }
+  // What vanished here because another device deleted it. That device asked its
+  // person about the pictures in Drive, so this one leaves them alone.
+  const spare = next => {
+    const after = photoKeys(next), gone = [...photoKeys(local())].filter(key => !after.has(key)).map(key => key.split(' ')[0]);
+    return gone.length ? { spared: [...new Set([...(state.spared ?? []), ...gone])] } : {};
+  };
+  async function clearPhotos() {
+    if (!state.trash?.length || !api.photoFiles) return;
+    const revision = vault.revision, draft = store.get().draft;
+    const used = photoKeys(local()), open = draft ? photoKeys({ sessions: [draft] }) : new Set();
+    const ids = new Set([...used].map(key => key.split(' ')[0]));
+    // Keep a photo that is in use again, and wait for an open draft.
+    const wanted = state.trash.filter(({ key }) => !ids.has(key.split(' ')[0]));
+    const now = wanted.filter(({ key }) => !open.has(key));
+    let refused = [];
+    if (now.length) {
+      progress('Moving deleted photos to Drive Trash…');
+      const keys = new Set(now.map(({ key }) => key));
+      const files = (await api.photoFiles(now.flatMap(item => item.files))).filter(file => keys.has(fileKey(file)));
+      refused = await trashFiles(api, files, async () => {
+        await verify();
+        if (vault.revision !== revision) throw localEdit();
+      });
+    }
+    await save({ trash: wanted.filter(item => !now.includes(item)),
+      ...(refused.length ? { notices: addNotice(state.notices, { kind: 'refused', photos: refused.map(({ photoId }) => photoId) }) } : {}) });
   }
   async function verifySettings() {
     signal.throwIfAborted();
@@ -266,6 +310,8 @@ async function reconcile({
     if (store.get().draft) throw new JournalSyncError('DRAFT', 'Finish or discard your draft to continue syncing.');
     const next = await repairLinks(source, repairs, api, measure);
     await verify();
+    // A file that someone replaced in Drive is theirs now. Leave it there.
+    await save(spare(next));
     await store.update(value => {
       signal.throwIfAborted();
       if (vault.revision !== revision || value.draft) throw localEdit();
@@ -292,6 +338,7 @@ async function reconcile({
     for (const { id } of removed) removeSession(next, id);
     await verify();
     if (removed.length) {
+      await save(spare(next));
       await store.update(value => {
         signal.throwIfAborted();
         if (vault.revision !== revision || value.draft) throw localEdit();
@@ -304,13 +351,30 @@ async function reconcile({
     return true;
   }
   // Which photos the last version of this device found in Drive, by photo ID.
-  async function savedPhotos() {
+  async function savedPhotos(by) {
     const record = graph.files.get(state.head);
     if (!record?.linked) return new Map();
-    return new Map((await vault.indexRows(await api.downloadJournal(record))).map(row => [row.photoId, row.fileId]));
+    const rows = await vault.indexRows(await api.downloadJournal(record)), files = new Map();
+    if (!by) return new Map(rows.map(row => [row.photoId, row.fileId]));
+    for (const row of rows) files.set(fileKey(row), [...files.get(fileKey(row)) ?? [], row.fileId]);
+    return files;
+  }
+  // Photos that a newer version from another device no longer has. Their files
+  // are gone on purpose, so they must neither come back nor raise a question.
+  async function droppedPhotos() {
+    const dropped = new Set();
+    if (!state.base || state.base.head !== state.head || !vault.openPrivate) return dropped;
+    let before;
+    for (const head of graph.heads) {
+      if (head.id === state.head || !follows(head)) continue;
+      before ??= [...photoKeys(await vault.openPrivate('sync-base', state.base.content))].map(key => key.split(' ')[0]);
+      const after = new Set([...photoKeys(await read(head))].map(key => key.split(' ')[0]));
+      for (const id of before) if (!after.has(id)) dropped.add(id);
+    }
+    return dropped;
   }
   function deletions() {
-    return { saved: savedPhotos, restore: state.restore, left: state.left,
+    return { saved: () => savedPhotos(), restore: state.restore, left: state.left,
       lostFolder: Boolean(state.notices?.some(({ kind, waiting }) => kind === 'folder' && waiting)),
       onLost: ids => save({ restore: [...new Set([...(state.restore ?? []), ...ids])] }) };
   }
@@ -382,10 +446,10 @@ async function reconcile({
     const locks = globalThis.navigator?.locks;
     if (!locks) throw new JournalSyncError('SYNC_LOCK', 'A browser with coordinated uploads is required.');
     progress('Checking readable Drive photos…');
-    const repairs = [];
+    const repairs = [], dropped = await droppedPhotos();
     links = await locks.request('hair-stills-photo-export-google', {signal}, async () => {
       await guard();
-      return linkPhotos(source, api, {signal, measure, repairs, ...deletions(), upload: items =>
+      return linkPhotos(source, api, {signal, measure, repairs, dropped, ...deletions(), upload: items =>
         api.upload(items, guard, (count, total) => progress('Saved ' + count + ' of ' + total + ' photos…'),
           undefined, reservePhoto, journalId)});
     });
@@ -438,6 +502,8 @@ async function reconcile({
       }
     }
     if (vault.revision !== revision) throw localEdit();
+    const deleted = await deletedPhotos();
+    if (vault.revision !== revision) throw localEdit();
     const id = await api.reserveJournalId();
     const { parents, older } = placeAfter(base);
     const record = { id, journalId, revision: snapshot.revision, parents, older, size: blob.size, sha256: await sha256(blob) };
@@ -448,7 +514,8 @@ async function reconcile({
     replacementIds(record);
     await verify();
     if (vault.revision !== revision) throw localEdit();
-    await save({ pending: { record, blob, fingerprint, localRevision: revision, dispatched: false,
+    await save({ ...(deleted.length ? { trash: [...(state.trash ?? []), ...deleted] } : {}),
+      pending: { record, blob, fingerprint, localRevision: revision, dispatched: false,
       ...(rotating() ? {passwordChange:vault.passwordChange.id} : {}) } });
     await publishPending();
   }
@@ -514,7 +581,7 @@ async function reconcile({
     const journal = normalized(local());
     const content = await vault.sealPrivate('sync-base', journal);
     if (vault.revision !== revision) return;
-    await save({ seen: [...graph.ancestors(head)].slice(1, 1 + 3 * OLDER_LIMIT), base: { head, content }, count: journal.sessions.length });
+    await save({ seen: [...graph.ancestors(head)].slice(1, 1 + 3 * OLDER_LIMIT), base: { head, content }, spared: [], count: journal.sessions.length });
   }
   async function recall(other) {
     return adoptPhotos(await vault.openPrivate('sync-base', state.base.content), local(), other);
@@ -562,7 +629,7 @@ async function reconcile({
   async function install(next, expected, lineage, own) {
     const fingerprint = await journalFingerprint(next, journalId);
     const marker = crypto.randomUUID();
-    await save({ applying: { marker, lineage, fingerprint } });
+    await save({ applying: { marker, lineage, fingerprint }, ...(own ? {} : spare(next)) });
     await verify();
     await store.update(value => {
       signal.throwIfAborted();
@@ -600,8 +667,17 @@ async function reconcile({
     onInventory({ count: graph.files.size, bytes, old: { count: old.length, bytes: old.reduce((total, file) => total + file.size, 0) } });
     return graph;
   }
-  if (!rotating() && !checkRemote && store.get().draft && !state.pending && !state.mergeParents && !state.superseded?.length &&
+  if (!rotating() && !checkRemote && store.get().draft && !state.pending && !state.trash?.length && !state.mergeParents && !state.superseded?.length &&
       (!canUpload() || state.fingerprint === await journalFingerprint(local(), journalId))) return { kind: 'draft' };
+  // Someone deleted this whole journal on another device. Read that first, so
+  // nothing is written there again. The copy here waits for the person.
+  const [erased] = await api.listErased?.(journalId) ?? [];
+  if (erased) {
+    await verifySettings();
+    if (!state.erased) await save({ erased: { at: erased.at } });
+    return { kind: 'erased', at: erased.at };
+  }
+  if (state.erased) await save({ erased: null });
   // Find the folder in Drive, or make it if there is none.
   if (api.checkFolder) {
     progress('Checking your Drive folder…');

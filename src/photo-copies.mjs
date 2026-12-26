@@ -19,6 +19,13 @@ export const missingId = id => {
   return variant(smaller ? id.slice(0, -1) + (parseInt(id.at(-1), 16) ^ 8).toString(16) : id, MISSING)
 }
 export const fullId = id => variant(id, '4')
+// The names of one photo's JPEGs in Drive: the full one and a smaller version.
+export const driveIds = photo => {
+  const id = photoIdentity(photo)
+  // A missing photo no longer says which of the two it was.
+  const names = id[VERSION] === MISSING ? [id, id.slice(0, -1) + (parseInt(id.at(-1), 16) ^ 8).toString(16)] : [id]
+  return names.map(fullId)
+}
 export const absentId = id => variant(id, isSmallerId(id) ? ABSENT_SMALLER : ABSENT)
 export const photoIdentity = photo => photo.remote?.sourceId ?? photo.id
 export const isSmallerId = id => id[VERSION] === SMALLER

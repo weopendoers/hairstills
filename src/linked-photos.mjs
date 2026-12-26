@@ -3,7 +3,7 @@ import { expandDriveIndex } from './vault.mjs'
 import { makePreview, photoEdge } from './capture-photo.mjs'
 import { cloneJournal, newestFirst } from './shared.mjs'
 import { JournalSyncError } from './journal-sync-state.mjs'
-import { absentPhoto, fullId, isAbsent, isMissing, isSmallerId, missingId, missingPicture, photoIdentity as source, smallerId } from './photo-copies.mjs'
+import { absentPhoto, driveIds, fullId, isAbsent, isMissing, isSmallerId, missingId, missingPicture, photoIdentity as source, smallerId } from './photo-copies.mjs'
 import { VIEWS } from './shared.mjs'
 
 const changed = () => new JournalSyncError('PHOTO_CHANGED',
@@ -70,12 +70,14 @@ const lateList = () => new JournalSyncError('PHOTO_LIST',
 // With them comes what this device knows about deleted files: saved reads which
 // photos the last version found in Drive, restore and left list the photos that
 // come back or stay deleted, lostFolder says that a new folder replaced the old
-// one, and onLost records photos that come back without a question.
-export async function linkPhotos(journal, api, { signal, upload, measure = photoEdge, repairs, saved, restore = [], left = [], lostFolder = false, onLost } = {}) {
+// one, and onLost records photos that come back without a question. dropped
+// names photos that a newer version of this journal no longer has.
+export async function linkPhotos(journal, api, { signal, upload, measure = photoEdge, repairs, saved, restore = [], left = [], lostFolder = false, dropped = new Set(), onLost } = {}) {
   const preferred = new Set([...pictures(journal)].map(({photo}) => photo.remote?.fileId))
   // A check-in can hold a photo and its smaller version. They stay two photos.
   const named = new Set([...pictures(journal)].map(({ photo }) => source(photo)))
   const fullRow = photoId => isSmallerId(photoId) && !named.has(fullId(photoId)) ? links.get(fullId(photoId)) : undefined
+  const isDropped = photo => driveIds(photo).some(id => dropped.has(id))
   const blocked = new Set()
   const rows = await api.list(preferred, blocked)
   const links = new Map(rows.map(row => [row.photoId, row]))
@@ -97,6 +99,11 @@ export async function linkPhotos(journal, api, { signal, upload, measure = photo
     if (blocked.has(photoId.toLowerCase())) throw repairs ? sharedPhoto(photoName(journal, view, date)) : changed()
     if (row && !belongs(row, session, view)) throw changed()
     const { remote } = photo
+    // Another device deleted its check-in, so the file is gone for a reason.
+    if (!row && repairs && isDropped(photo)) {
+      repairs.push({ kind: 'keep', photo, session, view, date })
+      continue
+    }
     if (remote && isAbsent(photo)) {
       // Nothing to compare or to upload here. Only follow the file in Drive.
       const full = fullRow(photoId)

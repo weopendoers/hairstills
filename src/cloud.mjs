@@ -91,6 +91,8 @@ function privateOwned(file) {
   return file?.ownedByMe === true && file.shared === false && file.trashed === false;
 }
 
+const ownFile = file => file?.ownedByMe === true && fileId(file.id);
+
 function belongsTo(file, parent) {
   return Array.isArray(file.parents) && file.parents.length === 1 && fileId(file.parents[0]) &&
     (parent === 'root' || file.parents[0] === parent);
@@ -210,6 +212,7 @@ async function requestFailure(response) {
     reason === 'insufficientFilePermissions' || reason === 'appNotAuthorizedToFile')) {
     failure.filePermission = true;
   }
+  if (reasons.some(reason => /LimitExceeded$/.test(reason))) failure.limited = true;
   return failure;
 }
 
@@ -250,9 +253,10 @@ export function createCloud(token, signal, request = fetch) {
     }
   }
 
+  // trashed is null for files in both places.
   async function find(query, fields, invalid = invalidResponse, trashed = false) {
     const params = new URLSearchParams({
-      q: 'trashed = ' + trashed + ' and (' + query + ')',
+      q: trashed === null ? query : 'trashed = ' + trashed + ' and (' + query + ')',
       fields: 'nextPageToken,incompleteSearch,files(' + fields + ')',
       corpora: 'user',
       spaces: 'drive',
@@ -548,22 +552,24 @@ export function createCloud(token, signal, request = fetch) {
   }
 
   // What Drive says about one photo, for a device that has not fetched it yet.
-  async function photoRow({ fileId: id, sha256, sourceId }) {
-    const file = await photoFile(id);
-    const row = file && file.trashed !== true ? verifiedPhoto(file) : null;
+  // fromTrash also accepts a photo in Trash, where it can still be read.
+  async function photoRow({ fileId: id, sha256, sourceId, fromTrash }) {
+    const file = readable(await photoFile(id), fromTrash);
+    const row = file ? verifiedPhoto(file) : null;
     if (row?.sha256 !== sha256 || row.photoId !== sourceId) {
       throw new CloudError('MISSING_PHOTO', 'The full photo is no longer in Google Drive.');
     }
-    return row;
+    return fromTrash ? { ...row, fromTrash } : row;
   }
+  const readable = (file, fromTrash) => file?.trashed !== true ? file : fromTrash ? { ...file, trashed: false } : null;
 
   async function verifyFile(item) {
     if (!validPhoto(item) || !fileId(item.fileId) || !validSize(item.size) || !validHash(item.sha256)) {
       throw invalidResponse();
     }
     const selected = { ...item };
-    const file = await photoFile(selected.fileId);
-    if (!file || file.trashed === true) {
+    const file = readable(await photoFile(selected.fileId), selected.fromTrash);
+    if (!file) {
       throw new CloudError('MISSING_PHOTO', 'The full photo is no longer in Google Drive. This device still has a smaller version.');
     }
     const current = verifiedPhoto(file);
@@ -578,6 +584,36 @@ export function createCloud(token, signal, request = fetch) {
     // Keep this guard synchronous with dispatch after the metadata round trip.
     checkBeforeMedia();
     return call(fileURL(selected.fileId, { alt: 'media' }), {}, (response, deadline) => readMedia(response, selected, deadline, JPEG, message => new CloudError('INVALID_JPEG', message)));
+  }
+
+  // Every JPEG this app saved in the account, from all journals. The journal
+  // itself is not named in a JPEG, so the caller has to know its photo ID.
+  // ids are files that the list may not show yet.
+  async function photoFiles(ids = []) {
+    const mine = file => ownFile(file) && file.trashed !== true && file.mimeType === JPEG &&
+      markOf(file) === PHOTO_MARKER && uuid(file.appProperties.photoId);
+    const files = new Map((await find(PHOTO_QUERY, PHOTO_FIELDS)).filter(mine).map(file => [file.id, file]));
+    for (const id of ids) {
+      const file = !files.has(id) && await photoFile(id);
+      if (file && mine(file)) files.set(id, file);
+    }
+    return [...files.values()].map(({ id, appProperties: { photoId, sessionId } }) => ({ id, photoId, sessionId }));
+  }
+
+  // Google keeps a file in Trash for up to 30 days, so this can be undone.
+  // Returns false if Google refuses it for this one file.
+  async function trashFile(file, verify) {
+    await verify();
+    try {
+      const result = await call(fileURL(file.id, { fields: 'id,trashed' }), {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }),
+      }, response => response.status === 404 ? null : response.json(), [404]);
+      if (result && (result.id !== file.id || result.trashed !== true)) throw invalidResponse();
+      return true;
+    } catch (error) {
+      if (error.status === 403 && !error.limited) return false;
+      throw error;
+    }
   }
 
   async function upload(items, verify, progress = noProgress, confirmed = noProgress, reservePhoto, journalId) {
@@ -700,7 +736,7 @@ export function createCloud(token, signal, request = fetch) {
     }
   }
 
-  return { list, upload, download, verifyFile, photoExists, photoRow, photoFolderId, checkFolder, claimSetup, putBack, ...journalCloud({ call, find, fileURL, signal, destination, readFolder }) };
+  return { list, upload, download, verifyFile, photoExists, photoRow, photoFiles, trashFile, photoFolderId, checkFolder, claimSetup, putBack, ...journalCloud({ call, find, fileURL, signal, destination, readFolder }) };
 }
 
 const JOURNAL = 'application/octet-stream';
@@ -1093,8 +1129,9 @@ function journalCloud({ call, find, fileURL, signal, destination, readFolder }) 
     if (!JOURNAL_ID.test(journalId)) throw journalError();
     const files = [...await find(noteQuery(journalId), BASE_FIELDS, journalError),
       ...await find(noteQuery(journalId), BASE_FIELDS, journalError, true)];
+    // The note about a whole journal says more. listErased reads that one.
     return files.filter(file => file.ownedByMe === true && file.appProperties?.journalId === journalId &&
-      fileId(file.appProperties.version)).map(file => file.appProperties.version);
+      !file.appProperties.whole && fileId(file.appProperties.version)).map(file => file.appProperties.version);
   }
   async function noteDeletion(journalId, version, verify) {
     if (!fileId(version) || (await listDeletions(journalId)).includes(version)) return;
@@ -1108,5 +1145,77 @@ function journalCloud({ call, find, fileURL, signal, destination, readFolder }) 
     if (file?.appProperties?.version !== version) throw journalError();
   }
 
-  return { listDeletions, noteDeletion, lostJournals, noteLatest, listJournals, discoverJournals, journalFile, downloadJournal, reserveJournalId, publishJournal, trashVersion };
+  // The same kind of note says that a whole journal was deleted on purpose.
+  // Every device reads it before it writes anything. App versions up to 0.21
+  // know only the first kind. They read it as an emptied journal and do not put
+  // their check-ins back, because version names a file they have never seen.
+  // A note in Trash counts too, so nobody has to keep it in sight.
+  async function listErased(journalId) {
+    if (journalId !== undefined && !JOURNAL_ID.test(journalId)) throw journalError();
+    const query = journalId === undefined ? "appProperties has { key='hair-stills' and value='" + DELETION_MARKER +
+      "' } and appProperties has { key='whole' and value='yes' }" : noteQuery(journalId);
+    return (await find(query, BASE_FIELDS + ',createdTime', journalError, null)).filter(file => ownFile(file) &&
+      file.appProperties?.['hair-stills'] === DELETION_MARKER && file.appProperties.whole === 'yes' &&
+      JOURNAL_ID.test(file.appProperties.journalId) && (journalId === undefined || file.appProperties.journalId === journalId))
+      .map(file => ({ id: file.id, journalId: file.appProperties.journalId, at: Date.parse(file.createdTime) || null, trashed: file.trashed === true }))
+      .sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
+  }
+  async function noteErased(journalId, verify) {
+    // Google removes a note in Trash after a while. Make sure that one stays.
+    if ((await listErased(journalId)).some(({ trashed }) => !trashed)) return;
+    const id = await reserveFileId(call);
+    const text = 'A Hair Stills journal was deleted here on purpose.\n' +
+      'This note tells your other devices, so that they do not save it here again.\n' +
+      'It holds no photos or notes. Delete it when no other device has the journal any more.\n';
+    await verify();
+    const file = await call(UPLOAD + '?' + new URLSearchParams({ uploadType: 'multipart', fields: BASE_FIELDS }),
+      multipart({ id, name: 'Hair Stills journal deleted.txt', parents: ['root'], mimeType: 'text/plain',
+        appProperties: { 'hair-stills': DELETION_MARKER, journalId, version: id, whole: 'yes' } }, new Blob([text], { type: 'text/plain' })));
+    if (file?.id !== id || file.appProperties?.whole !== 'yes') throw journalError();
+  }
+  // Someone who kept a copy saves the journal in Drive again.
+  async function forgetErased(journalId) {
+    for (const { id } of await listErased(journalId)) {
+      const result = await call(fileURL(id, { fields: 'id,appProperties' }), {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ trashed: true, appProperties: { 'hair-stills': 'journal-returned-v1', whole: null } }),
+      });
+      if (result?.id !== id || result.appProperties?.whole) throw journalError();
+    }
+  }
+
+  // Everything of one journal that the app can tell by its mark: its versions,
+  // damaged ones included, and the plain notes about earlier deletions.
+  async function journalFiles(journalId) {
+    if (!JOURNAL_ID.test(journalId)) throw journalError();
+    const query = [markerQuery, "appProperties has { key='journalId' and value='" + journalId + "' }"].join(' and ');
+    const mine = file => ownFile(file) && file.appProperties?.journalId === journalId;
+    const versions = (await find(query, JOURNAL_FIELDS, journalError)).filter(file => mine(file) &&
+      file.mimeType === JOURNAL && file.appProperties['hair-stills'] === JOURNAL_MARKER);
+    const notes = (await find(noteQuery(journalId), BASE_FIELDS, journalError)).filter(file => mine(file) &&
+      file.appProperties['hair-stills'] === DELETION_MARKER && !file.appProperties.whole);
+    return { versions, notes };
+  }
+  // The record of one version, or null if its details are damaged.
+  function versionRecord(file) {
+    try { return descriptor(file); }
+    catch (error) {
+      if (error.code !== 'JOURNAL_REMOTE') throw error;
+      return null;
+    }
+  }
+  // Without this, a new device would report a newer copy as missing.
+  async function forgetLatest(journalId, verify) {
+    const key = LATEST + journalId;
+    const folders = "appProperties has { key='hair-stills' and value='" + FOLDER_MARKERS.get('Journals') + "' }";
+    for (const folder of await find(folders, BASE_FIELDS, journalError)) {
+      if (!ownFile(folder) || folder.appProperties?.[key] === undefined) continue;
+      await verify();
+      await call(fileURL(folder.id, { fields: 'id' }), {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ appProperties: { [key]: null } }),
+      });
+    }
+  }
+
+  return { listErased, noteErased, forgetErased, journalFiles, versionRecord, forgetLatest, listDeletions, noteDeletion, lostJournals, noteLatest, listJournals, discoverJournals, journalFile, downloadJournal, reserveJournalId, publishJournal, trashVersion };
 }

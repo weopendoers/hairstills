@@ -12,7 +12,7 @@ export function mockDrive({ initial = [], pageSize = 1000 } = {}) {
       ownedByMe: true, shared: false, trashed: false });
   }
   const state = {
-    calls: [], writes: [], events: [], failAuth: false, loseUploadReply: false, nextId: 0, hidden: new Set(),
+    calls: [], writes: [], events: [], failAuth: false, loseUploadReply: false, nextId: 0, hidden: new Set(), refuseTrash: new Set(),
   };
   const verify = async () => { state.events.push('verify'); };
 
@@ -68,13 +68,17 @@ export function mockDrive({ initial = [], pageSize = 1000 } = {}) {
     }
     // The empty folders of a first setup and their name hold nothing from the journal.
     const setup = typeof options.body === 'string' && ['OpenDoers', 'Hair Stills'].includes(JSON.parse(options.body).name);
-    if (!setup) assert.equal(state.events.at(-2), 'verify', 'each Drive write follows explicit verification');
+    // Several files move to Trash at once, so their checks and requests mix.
+    const trashes = method === 'PATCH' && options.body === '{"trashed":true}';
+    if (trashes) assert.ok(state.events.filter(event => event === 'verify').length >= state.writes.length);
+    else if (!setup) assert.equal(state.events.at(-2), 'verify', 'each Drive write follows explicit verification');
 
     if (method === 'PATCH') {
       assert.ok(current);
       const body = JSON.parse(options.body);
-      assert.ok(['appProperties', 'name'].includes(Object.keys(body).join()));
+      assert.ok(['appProperties', 'name', 'trashed'].includes(Object.keys(body).join()));
       state.writes.push({ method, body });
+      if (body.trashed && state.refuseTrash.has(fileId)) return new Response('', { status: 403 });
       Object.assign(current, body);
       return Response.json(record(current));
     }
