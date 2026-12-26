@@ -8,6 +8,7 @@ export { OPENAI_ENDPOINT } from './ai-provider.mjs'
 export { redactionGeometry } from './ai-photos.mjs'
 import { VIEWS, newestFirst, today, uid } from './shared.mjs'
 import { clarificationQuestions, comparisonBlocker, followUpPlan, requestAnswers, resolvedPairMoisture } from './ai-clarifications.mjs'
+import { PHOTO_TOKENS, costLimit, textTokens } from './chat-request.mjs'
 import { METRIC_BY_ID } from './metrics.mjs'
 import { CHANGE_CODES, PHOTO_METRICS, directionFor, metricApplies, metricCoverage, outcomeCodes, requestObservation } from './ai-observations.mjs'
 
@@ -257,6 +258,14 @@ export function readAnalysis(reply, plan, prepared) {
   return plan.checks.map(check => accepted.get(check.ref))
 }
 
+// The most one request should cost. Each label sent beside a photo is a few tokens.
+export function requestCost({ model, contextText, schema, maxOutput }, photos) {
+  const text = instructions + contextText + JSON.stringify(schema)
+  const input = Math.ceil(textTokens(text)) + photos * (PHOTO_TOKENS + 10)
+  const [, inputRate, outputRate] = MODELS[model]
+  return (input * inputRate + maxOutput * outputRate) / 1_000_000
+}
+
 export async function requestAnalysis(prepared, plan, key, signal, request = fetch, onUsage) {
   const reply = await postOpenAI(prepared, key, signal, request)
   const usage = usageSummary(reply?.usage, prepared.model, prepared.maxOutput)
@@ -268,16 +277,45 @@ function describeOutcome(finding, check) {
   if (finding.outcome === abstain) return 'Cannot assess from these photos.'
   const metric = METRIC_BY_ID[check.metric]
   if (finding.comparability === 'single') return outcomeCodes(metric)[finding.outcome] + '.'
-  if (finding.outcome === 'similar') return 'No clear difference in ' + directionFor(check.metric) + '.'
+  if (finding.outcome === 'similar') return 'No clear difference in ' + METRIC_BY_ID[check.metric].name.toLowerCase() + '.'
   const direction = finding.outcome.endsWith('more') ? 'More ' : 'Less '
   return (finding.outcome.startsWith('possibly_') ? 'Possibly ' + direction.toLowerCase() : direction) +
     directionFor(check.metric) + ' in the later photo.'
 }
 
 function findingDetail(finding) {
-  const comparisons = { matched: 'Usable comparison', limited: 'Limited comparison', unusable: 'Cannot compare' }
-  return [comparisons[finding.comparability], 'Uncertainty ' + finding.uncertainty,
+  const comparisons = { matched: 'Photos comparable', limited: 'Photos only partly comparable', unusable: 'Photos not comparable' }
+  const certainty = { low: 'Fairly certain', moderate: 'Not certain', high: 'Very uncertain' }
+  return [comparisons[finding.comparability], certainty[finding.uncertainty],
     ...finding.issues.map(issue => ISSUES[issue])].filter(Boolean).join(' · ')
+}
+
+// Findings name the dates people know. Photo labels appear only with the photos.
+function evidenceDates(plan, finding) {
+  return finding.evidence.map(ref => plan.photos.find(photo => photo.ref === ref).title).join(' → ')
+}
+
+// The first thing to read. It repeats the findings and adds no judgment.
+export function summarize(plan, findings) {
+  const groups = { changed: new Set(), same: new Set(), unknown: new Set() }
+  let limited = false
+  for (const [index, check] of plan.checks.entries()) {
+    const { outcome, comparability } = findings[index]
+    const group = outcome === abstain ? 'unknown' : outcome === 'similar' ? 'same' : 'changed'
+    groups[group].add(METRIC_BY_ID[check.metric].name)
+    if (group === 'changed' && comparability === 'limited') limited = true
+  }
+  const names = set => [...set].join(', ')
+  if (plan.mode === 'baseline') return [
+    groups.changed.size && 'Described: ' + names(groups.changed) + '.',
+    groups.unknown.size && 'Could not be judged: ' + names(groups.unknown) + '.',
+  ].filter(Boolean).join(' ')
+  return [
+    groups.changed.size ? 'Possible difference: ' + names(groups.changed) + '.' : groups.same.size ? 'No clear difference found.' : '',
+    limited && 'Light, styling or camera position may explain it, so this does not show that your hair changed.',
+    groups.changed.size && groups.same.size && 'No clear difference: ' + names(groups.same) + '.',
+    groups.unknown.size && 'Could not be judged: ' + names(groups.unknown) + '.',
+  ].filter(Boolean).join(' ')
 }
 
 export function makeReport(plan, findings, model, effort, usage) {
@@ -285,6 +323,7 @@ export function makeReport(plan, findings, model, effort, usage) {
   const lines = [
     (plan.mode === 'baseline' ? 'AI appearance baseline' : 'AI appearance comparison') +
       ' · OpenAI ' + MODELS[model][0] + ' · ' + effort + ' reasoning',
+    'In short · ' + summarize(plan, findings),
     'Use the photos to judge each AI estimate.',
   ]
   for (const { question, photo, answer } of requestAnswers(plan)) {
@@ -296,7 +335,7 @@ export function makeReport(plan, findings, model, effort, usage) {
     const finding = findings[index]
     return ['', check.viewName + ' · ' + METRIC_BY_ID[check.metric].name,
       describeOutcome(finding, check),
-      finding.evidence.map(ref => ref.toUpperCase()).join(' → ') + ' · ' + findingDetail(finding)].join('\n')
+      evidenceDates(plan, finding) + ' · ' + findingDetail(finding)].join('\n')
   })
   const footer = ['', 'Supporting photos', ...plan.photos.map(photoCaption)]
   if (plan.missing.length || plan.skipped.length) footer.push('Selection gaps · ' +
@@ -305,7 +344,7 @@ export function makeReport(plan, findings, model, effort, usage) {
   const complete = [...lines, ...rows, ...footer].join('\n')
   const compact = plan.checks.map((check, index) => {
     const finding = findings[index]
-    return finding.evidence.map(ref => ref.toUpperCase()).join(' → ') + ' · ' +
+    return evidenceDates(plan, finding) + ' · ' +
       METRIC_BY_ID[check.metric].name + ' · ' + describeOutcome(finding, check)
   })
   const text = complete.length <= 12_000 ? complete : [...lines, '', ...compact, ...footer].join('\n')
@@ -876,6 +915,7 @@ export function mountAI(root, ctx) {
     }, 'primary')
     const cancel = button('Stop waiting', () => review.attempt?.abort())
     cancel.hidden = true
+    const total = element('p', '', 'hint ai-total')
     actions.append(back, send, cancel)
 
     if (!ctx.demo && !onlyLimits) document.addEventListener('visibilitychange', () => {
@@ -900,6 +940,7 @@ export function mountAI(root, ctx) {
       if (!ctx.demo && !onlyLimits) {
         review.prepared = review.copies.size === plan.photos.length ? prepareRequest(plan, review.copies, model, effort) : null
         protocol.textContent = review.prepared ? previewText(review.prepared) : 'Waiting for the prepared JPEGs.'
+        total.textContent = review.prepared ? 'Costs ' + costLimit(requestCost(review.prepared, plan.photos.length)) + ' with ' + MODELS[model][0] + ' on your OpenAI account.' : ''
       }
       refreshAction()
     }
@@ -1021,7 +1062,7 @@ export function mountAI(root, ctx) {
     if (!ctx.demo && !onlyLimits) page.append(outgoing)
     if (!ctx.demo && onlyLimits) page.append(element('p',
       'These photos have comparison limits you can review on this device. OpenAI will not receive a request.', 'hint'))
-    page.append(status, review.photoIssue, actions, coveragePanel(plan))
+    page.append(status, review.photoIssue, ...(ctx.demo || onlyLimits ? [] : [total]), actions, coveragePanel(plan))
     refreshReview(false)
     if (approval?.current() && !onlyLimits) void sendDirect(page, review, current, () => sendAnalysis(approval), () => {
       if (!current()) return
@@ -1126,6 +1167,7 @@ export function mountAI(root, ctx) {
     }
     evidence.append(grid)
     const results = panel(local ? 'What could not be compared' : 'Findings')
+    if (!local) results.append(element('p', summarize(plan, findings), 'ai-summary'))
     const navigation = []
     const clarifications = []
     for (const [index, check] of plan.checks.entries()) {
@@ -1133,9 +1175,9 @@ export function mountAI(root, ctx) {
       const item = element('article', '', 'ai-finding')
       item.append(element('h3', check.viewName + ' · ' + METRIC_BY_ID[check.metric].name),
         element('p', describeOutcome(finding, check)),
-        element('p', finding.evidence.map(ref => ref.toUpperCase()).join(' → ') + ' · ' + findingDetail(finding), 'hint'))
+        element('p', evidenceDates(plan, finding) + ' · ' + findingDetail(finding), 'hint'))
       const sources = element('div', '', 'row ai-finding-sources')
-      for (const ref of finding.evidence) sources.append(button('View ' + ref.toUpperCase(), () => figures.get(ref).focus()))
+      for (const ref of finding.evidence) sources.append(button('View ' + plan.photos.find(photo => photo.ref === ref).title, () => figures.get(ref).focus()))
       item.append(sources)
       if (finding.issues.length) {
         const guide = retakeGuide(plan, check, [check.metric], finding.issues, !demo && !local)

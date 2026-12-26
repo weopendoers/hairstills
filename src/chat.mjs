@@ -567,7 +567,7 @@ export function mountChat(root, ctx) {
       setupCost.textContent = 'OpenAI charges your account for each question. Each costs ' + limit + ' with ' + MODELS[settings.model][0] +
         '. Photos and long chats add a little. The rest of Hair Stills works without a key.'
       costs.textContent = (sending ? 'Goes straight to OpenAI. ' + (request.unseen && !running ? 'The AI won’t see earlier messages. ' : '') : 'You check everything before it goes to OpenAI. ') +
-        'This question costs ' + limit + '.' + (session.key ? '' : ' Needs an OpenAI key.')
+        'This question costs ' + limit + ' with ' + MODELS[settings.model][0] + '.' + (session.key ? '' : ' Needs an OpenAI key.')
       strip.hidden = !kind
       const before = kind || running ? null : earlierPhotos()
       stripNote.hidden = !kind && !before
@@ -591,9 +591,11 @@ export function mountChat(root, ctx) {
         item.append(image, caption, remove)
         return item
       }))
-      stripNote.textContent = !before ? 'Cropped copies go with every question until you remove them.' :
+      stripNote.textContent = !before ? 'Cropped copies go with every question until you remove them.' +
+        (kind && !chat.details && (checkInDetails(ctx.get(), attached()).some(row => row.lengthCm !== undefined || row.lengthsCm || row.notes) || eventDetails(ctx.get(), attached()).length)
+          ? ' Your recorded lengths, notes and events stay here. Tap Context to include them.' : '') :
         'No photos attached. The photos from earlier in this chat won’t go with your next question.'
-      attach.textContent = before?.found.length === 1 ? 'Attach that photo again' : 'Attach those ' + before?.found.length + ' photos again'
+      attach.textContent = before?.found.length === 1 ? 'Attach that photo again' : 'Attach those ' + (before?.found.length ?? 0) + ' photos again'
       temporary.input.checked = chat.temporary !== false
       temporary.input.disabled = !data || !history
       temporaryNote.textContent = history === undefined ? 'Checking saved chats…' :

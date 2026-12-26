@@ -458,7 +458,7 @@ export function mountCompare(root, ctx) {
     if (frame.photo && frame.session.archivedIds?.includes(frame.photo.id))
       content.append(el('span', 'hint', 'Earlier photo version'));
     if (frame.photo?.remote?.preview) {
-      const hd = button('Preview · Get HD');
+      const hd = button('Smaller copy · Get full photo');
       hd.addEventListener('click', () => ctx.go('sync', {fileId: frame.photo.remote.fileId}));
       content.append(hd);
     }

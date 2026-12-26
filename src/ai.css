@@ -123,3 +123,6 @@
 .ai-clarifications .ai-actions { margin-top: 8px; }
 
 .ai-check small { display: block; margin-top: 4px; }
+
+.ai-summary { font-weight: 600; line-height: 1.5; }
+.ai-total { margin: 0; }

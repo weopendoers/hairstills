@@ -1,6 +1,8 @@
-export const APP_VERSION = '0.13.2'
+export const APP_VERSION = '0.13.3'
 
 export const RELEASE_NOTES = [
+  'AI reports start with a short summary and name real dates. Saved reviews show which dates they compare.',
+  'Chat can use the hair lengths, haircuts and product changes you recorded, and no longer cuts the ends off back photos.',
   'Setting up Google Drive is one step shorter: Hair Stills creates its private OpenDoers folder for you.',
   'Chat is back as a real conversation. Ask follow-up questions, stop a reply, and choose whether to save chats on this device.',
   'Before a question goes to OpenAI, check its photos, the earlier messages it includes and its cost limit.',

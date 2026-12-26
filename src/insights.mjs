@@ -312,10 +312,19 @@ export function mountInsights(root, ctx) {
     popup(title, content)
   }
 
+  // Names a saved review by what it compared, since several can share a day.
+  function reportTitle(report) {
+    const frames = evidenceFor(report)
+    const dates = [...new Set(frames.map(frame => frame.date))].sort()
+    if (!dates.length) return 'Review saved ' + createdLabel(report.created)
+    return (dates.length > 1 ? dateText(dates[0]) + ' → ' + dateText(dates.at(-1)) : dateText(dates[0])) +
+      ' · ' + [...new Set(frames.map(frame => viewName(frame.view)))].join(', ')
+  }
+
   function showReport(report) {
     const content = node('div', undefined, 'stack')
     const frames = evidenceFor(report)
-    content.append(node('p', createdLabel(report.created) + (report.model ? ' · ' + report.model : ''), 'hint'))
+    content.append(node('p', reportTitle(report)), node('p', 'Saved ' + createdLabel(report.created) + (report.model ? ' · ' + report.model : ''), 'hint'))
     if (frames.some(frame => frame.archived)) {
       content.append(node('p', 'This review uses earlier photo versions. Their original dates and conditions are shown with the source photos.'))
     }
@@ -1412,8 +1421,8 @@ export function mountInsights(root, ctx) {
     events.append(button('Add event', () => editEvent(null)))
     if (data.reports.length) reports.append(list(data.reports.map(report => {
       const link = button('', () => showReport(report), 'hm-insights-link')
-      link.append(node('strong', 'Review saved ' + createdLabel(report.created)),
-        node('small', report.photoIds.length + (report.photoIds.length === 1 ? ' photo' : ' photos') +
+      link.append(node('strong', reportTitle(report)),
+        node('small', 'Saved ' + createdLabel(report.created) + ' · ' + report.photoIds.length + (report.photoIds.length === 1 ? ' photo' : ' photos') +
           (evidenceFor(report).some(frame => frame.archived) ? ' · Earlier photo versions' : '')))
       return link
     })))

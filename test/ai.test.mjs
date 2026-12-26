@@ -4,7 +4,7 @@ import { sessionFor, clearAISession, mountAIUsage, mountAISettings } from '../sr
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  OPENAI_ENDPOINT, makeReport, mountAI, planAnalysis, prepareRequest, readAnalysis, redactionGeometry, requestAnalysis, retakeOptions,
+  OPENAI_ENDPOINT, makeReport, mountAI, planAnalysis, prepareRequest, readAnalysis, redactionGeometry, requestAnalysis, retakeOptions, summarize,
 } from '../src/ai.mjs'
 import { emptyJournal, VIEWS } from '../src/shared.mjs'
 import { comparisonBlocker, followUpPlan } from '../src/ai-clarifications.mjs'
@@ -1046,4 +1046,15 @@ test('stopping direct analysis during JPEG preparation prevents any late send', 
   await tick()
   assert.equal(calls, 0)
   assert.ok(withText(root, 'button', 'Prepare photo preview'))
+})
+
+test('a report opens with a summary that never calls a limited comparison a real change', () => {
+  const plan = { mode: 'comparison', checks: ['02', '06', '08'].map(metric => ({ metric })) }
+  const finding = (outcome, comparability) => ({ outcome, comparability })
+  const text = summarize(plan, [finding('possibly_more', 'limited'), finding('similar', 'matched'), finding('cannot_assess', 'unusable')])
+  assert.match(text, /^Possible difference: [^.]+\. Light, styling or camera position may explain it/)
+  assert.match(text, /No clear difference: [^.]+\./)
+  assert.match(text, /Could not be judged: [^.]+\.$/)
+  const same = summarize(plan, plan.checks.map(() => finding('similar', 'matched')))
+  assert.equal(same, 'No clear difference found.')
 })

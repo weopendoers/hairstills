@@ -110,7 +110,7 @@ test.describe('far from UTC', () => {
   // Midnight in these two zones never falls together with midnight in UTC.
   const timezoneId = new Date().getUTCHours() < 12 ? 'Pacific/Honolulu' : 'Pacific/Kiritimati';
   test.use({ timezoneId });
-test('AI review records a missing hair condition, keeps its photos and saves a report', async ({ page }) => {
+test('AI review records a missing hair condition, keeps its photos and saves a report', async ({ page }, info) => {
   await createJournal(page);
   for (const [date, hue] of [['2026-01-08', 30], ['2026-07-08', 200]]) {
     await visit(page, 'Capture');
@@ -153,8 +153,13 @@ test('AI review records a missing hair condition, keeps its photos and saves a r
   await page.getByRole('button', { name: 'Prepare photo preview' }).click();
   await page.getByLabel(/project key/i).fill('sk-test-0123456789abcdefghijklmnop');
   await page.getByRole('combobox', { name: /^Model/ }).selectOption('gpt-6-luna');
+  await expect(page.getByText(/^Costs .* with GPT 6 Luna on your OpenAI account/)).toBeVisible();
   await page.getByRole('button', { name: 'Send for analysis' }).click();
   await expect(page.getByRole('heading', { name: 'AI review report' })).toBeVisible();
+  await expect(page.locator('.ai-summary')).not.toBeEmpty();
+  await expect(page.locator('.ai-finding').first()).toContainText(' → ');
+  await expect(page.locator('.ai-finding').first()).not.toContainText('P1');
+  await page.screenshot({ path: info.outputPath('report.png') });
   // Leaving without saving must not lose an answer that cost money.
   await visit(page, 'Trends');
   await visit(page, 'Overview');
@@ -166,7 +171,9 @@ test('AI review records a missing hair condition, keeps its photos and saves a r
   const day = await page.evaluate(() => new Date().toLocaleDateString('en-US', { dateStyle: 'medium' }));
   await visit(page, 'Trends');
   await page.getByText('Saved AI reviews (1)').click();
-  await expect(page.getByText('Review saved ' + day)).toBeVisible();
+  const saved = page.getByRole('button', { name: /Saved .* · 2 photos/ });
+  await expect(saved).toContainText('Saved ' + day);
+  await expect(saved.locator('strong')).toContainText(' → ');
   // The cheaper model is remembered for the next review.
   await visit(page, 'Overview');
   await page.locator('#review').click();

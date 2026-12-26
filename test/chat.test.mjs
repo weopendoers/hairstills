@@ -346,7 +346,7 @@ test('the review names each model’s relative cost and what the photos add', as
   assert.ok(names.includes('GPT 6.1 Terra · 10× the lowest cost'))
   assert.ok(names.includes('GPT 6.3 Astra · 80× the lowest cost'))
   assert.match(visible(root), /The photo can add up to about \$0\.003 to the cost\./)
-  assert.match(visible(root), /Costs up to about \$0\.04\d on your OpenAI account/)
+  assert.match(visible(root), /Costs up to about \$0\.04\d with GPT 6\.2 Sol on your OpenAI account/)
 })
 
 test('the stream reader joins split frames, hides commentary, trusts the finished text and reports a cut reply', async () => {

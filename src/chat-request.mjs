@@ -171,11 +171,11 @@ export function prepareChat({ question, earlier = [], photos = [], checkIns = []
 // OpenAI counts image tokens in 32-pixel patches times 1.2 for the models
 // listed at https://developers.openai.com/api/docs/guides/images-vision.
 // Copies are at most 1,024 pixels a side, so this is the largest one can cost.
-const PHOTO_TOKENS = Math.ceil(32 * 32 * 1.2)
+export const PHOTO_TOKENS = Math.ceil(32 * 32 * 1.2)
 
 // Plain English averages more than three characters a token. Other scripts and
 // symbols can take one for each character.
-const textTokens = text => text.length / 3 + (text.match(/[^\x00-\x7f]/g)?.length ?? 0) * 2 / 3
+export const textTokens = text => text.length / 3 + (text.match(/[^\x00-\x7f]/g)?.length ?? 0) * 2 / 3
 
 export function estimateCost({ question = '', earlier = [], photos = [], checkIns = [], events = [] }, model) {
   const text = [instructions, question, JSON.stringify(checkIns), JSON.stringify(events), ...earlier.flatMap(turn => [turn.question, turn.answer])]

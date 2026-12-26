@@ -1,7 +1,7 @@
 import { ReviewError, rememberReview, reviewChoice, sendDirect } from './ai-review.mjs'
 import { button, checkbox, element, panel } from './ai-ui.mjs'
 import { photoReview } from './ai-photos.mjs'
-import { OPENAI_ENDPOINT, streamOpenAI } from './ai-provider.mjs'
+import { MODELS, OPENAI_ENDPOINT, streamOpenAI } from './ai-provider.mjs'
 import { isCurrent, reviewControls, trackRequest } from './ai-settings.mjs'
 import { answerNodes } from './chat-answer.mjs'
 import { EVENT_NAMES } from './insights-data.mjs'
@@ -139,7 +139,7 @@ export function openReview({ page, ctx, session, settings, request, framing, app
   function refreshAction() {
     send.disabled = !!document.hidden || stage.waiting || stage.copies.size !== photos.length ||
       !stage.prepared || !controls.ready()
-    if (stage.prepared) cost.textContent = 'Costs ' + costLimit(estimateCost(request, settings.model)) + ' on your OpenAI account.' +
+    if (stage.prepared) cost.textContent = 'Costs ' + costLimit(estimateCost(request, settings.model)) + ' with ' + MODELS[settings.model][0] + ' on your OpenAI account.' +
       (stage.waiting || controls.ready() ? '' : ' Enter an OpenAI key above to send.')
   }
 
