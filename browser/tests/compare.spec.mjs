@@ -258,6 +258,8 @@ test('a saved picture has the pixels, zoom and alignment on screen', async ({ pa
   expect(whole.width).toBe(2 * 1080 + 24 + 64);
   const region = i => ({ x: 32 + i * 1104, y: whole.height - 32 - height, width: 1080, height });
   const screens = [];
+  // The date shown on each photo is not part of the photo.
+  await page.addStyleTag({ content: '.compare-date { visibility: hidden }' });
   for (const i of [0, 1]) {
     screens.push(await colors(page, await frames.nth(i).screenshot()));
     expect(difference(await colors(page, zoomed.bytes, region(i)), screens[i])).toBeLessThan(4);
@@ -279,7 +281,7 @@ test('a split picture keeps the divider where it is', async ({ page }) => {
   await page.getByRole('button', { name: /^Save picture of/ }).first().click();
   const { bytes } = await savedBytes(page, 'Save picture');
   await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
-  await page.addStyleTag({ content: '.compare-split-divider { visibility: hidden } .compare-split-stage { border-radius: 0 !important }' });
+  await page.addStyleTag({ content: '.compare-split-divider, .compare-date { visibility: hidden } .compare-split-stage { border-radius: 0 !important }' });
   await stage.evaluate(node => node.scrollIntoView({ block: 'center' }));
   const box = await stage.boundingBox();
   const height = Math.round(1440 * box.height / box.width);
