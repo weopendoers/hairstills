@@ -28,8 +28,11 @@ export const isTopic = id => byId.has(id)
 export const topicOf = id => byScale.get(id)
 // An older scale keeps the name it was recorded under.
 export const topicName = id => byId.get(id)?.name ?? METRIC_BY_ID[id].name
-// What a scale is called in the catalog, when the topic goes by another name.
-export const scaleName = id => topicName(id) === METRIC_BY_ID[id].name ? '' : METRIC_BY_ID[id].name
+// An AI review can use a second scale of a topic for some angles. Its result is
+// about the same thing, so it goes by the name of the topic.
+export const resultName = id => byScale.get(id)?.review.includes(id) ? byScale.get(id).name : topicName(id)
+// What a scale is called in the catalog, when the name shown is another one.
+export const scaleName = (id, shown = topicName(id)) => shown === METRIC_BY_ID[id].name ? '' : METRIC_BY_ID[id].name
 
 export const REVIEW_METRICS = Object.freeze(METRICS.filter(({ id }) => TOPICS.some(item => item.review.includes(id))))
 // Each topic uses one scale per angle, so one photo is never rated twice for it.

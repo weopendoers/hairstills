@@ -89,7 +89,7 @@ test('says what Chat needs and costs first, then answers a question and a follow
   await page.screenshot({ path: info.outputPath('photos.png') });
   await page.getByRole('dialog', { name: 'Photos' }).getByRole('button', { name: 'Done' }).click();
   await expect(page.getByRole('button', { name: /^Remove P1/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Context' })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'What to share' })).toHaveCount(1);
   await expect(page.getByRole('button', { name: 'Photos', exact: true })).toHaveCount(1);
 
   await input(page).fill('Why does my part look wider?');
@@ -103,7 +103,7 @@ test('says what Chat needs and costs first, then answers a question and a follow
   expect(requests).toHaveLength(0);
   await send.click();
   await expect(thread(page).getByText(/I can’t tell the cause from photos/)).toBeVisible();
-  await expect(thread(page).getByText(/Cost about \$0\.\d{4} · 1,200 input tokens/)).toBeVisible();
+  await expect(thread(page).getByText(/^Cost about \$0\.\d{4}$/)).toBeVisible();
   await expect(thread(page).locator('li')).toHaveCount(3);
   await page.screenshot({ path: info.outputPath('answer.png') });
 
@@ -141,7 +141,7 @@ test('a slow reply finishes past the lock time, also in the background, and stay
   });
   await page.clock.runFor(150_000);
   await page.evaluate(() => window.mock.release());
-  await expect(thread(page).getByText(/1,200 input tokens/)).toBeVisible();
+  await expect(thread(page).getByText(/^Cost about/)).toBeVisible();
   await page.clock.runFor(90_000);
   await expect(page).toHaveTitle('Hair Stills · Chat');
   // Showing the reply scrolls, which counts as use. On a busy machine that event
@@ -305,7 +305,7 @@ test('attaches what fits from a large comparison and says what was left out', as
   await page.getByRole('button', { name: /^Dates/ }).click();
   for (const box of await page.getByRole('checkbox', { name: /Check-in \d/ }).all()) await box.check();
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: /^Review/ }).first().click();
+  await page.getByRole('button', { name: 'Ask AI', exact: true }).first().click();
   await page.getByRole('button', { name: 'Ask in chat' }).click();
   await expect(page).toHaveTitle('Hair Stills · Chat');
   await expect(page.getByRole('button', { name: /^Remove P/ })).toHaveCount(8);
@@ -362,9 +362,9 @@ test('a length and an event noted in Trends reach Chat, and a back photo keeps i
   await page.getByRole('button', { name: 'Photos', exact: true }).click();
   await page.getByRole('dialog', { name: 'Photos' }).getByRole('checkbox', { name: /Back/ }).check();
   await page.getByRole('dialog', { name: 'Photos' }).getByRole('button', { name: 'Done' }).click();
-  await page.getByRole('button', { name: 'Context', exact: true }).click();
-  await page.getByRole('dialog', { name: 'Context' }).getByLabel(/Send check-in details/).check();
-  await page.getByRole('dialog', { name: 'Context' }).getByRole('button', { name: /Done|Close/ }).first().click();
+  await page.getByRole('button', { name: 'What to share', exact: true }).click();
+  await page.getByRole('dialog', { name: 'What to share' }).getByLabel(/Send check-in details/).check();
+  await page.getByRole('dialog', { name: 'What to share' }).getByRole('button', { name: /Done|Close/ }).first().click();
   await input(page).fill('Is it longer?');
   await page.getByRole('button', { name: 'Review before sending' }).click();
   await expect(page.getByText(/35 cm long · Back/)).toBeVisible();
@@ -755,4 +755,31 @@ test('long titles and many chats fit the drawer, and its chats still open and de
   await expect(history(page)).toBeHidden();
   await page.getByRole('button', { name: 'Continue without saving' }).click();
   await expect(thread(page).getByText(/^Question number/)).toBeVisible();
+});
+
+test('a phone leaves room to read an answer with two photos attached, and still says what it costs', async ({ page }, info) => {
+  test.skip(info.project.name !== 'phone', 'phone layout');
+  await mockProvider(page, () => 'The later crown photo shows a little more scalp near the whorl. '.repeat(12));
+  await createJournal(page);
+  await savePhotos(page, ['Front', 'Crown']);
+  await addKey(page);
+  await expect(page.getByText(/Clears when you lock or reload/)).toBeInViewport();
+  await page.getByRole('button', { name: 'Photos', exact: true }).click();
+  const picker = page.getByRole('dialog', { name: 'Photos' });
+  for (const box of await picker.getByRole('checkbox').all()) await box.check();
+  await picker.getByRole('button', { name: 'Done' }).click();
+  await ask(page, 'What changed at the crown?');
+  await expect(thread(page).getByText(/^Cost about/)).toBeAttached();
+  for (const [width, height, room] of [[390, 844, 440], [320, 568, 160]]) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(async () => (await thread(page).boundingBox()).height).toBeGreaterThan(room);
+    await noOverflow(page);
+    for (const control of [page.getByRole('button', { name: 'History' }), page.getByRole('button', { name: 'New chat' }),
+      temporary(page), page.getByRole('button', { name: 'What to share' }), page.getByRole('button', { name: /^Remove P?.*Front/ }),
+      page.getByText(/You check it first\. Costs up to about \$[\d.]+ \(GPT 6\.2 Sol\)\./)]) await expect(control).toBeInViewport();
+    for (const name of ['History', 'New chat', 'Photos', 'What to share']) {
+      const box = await page.getByRole('button', { name, exact: true }).boundingBox();
+      expect(Math.min(box.width, box.height), name).toBeGreaterThanOrEqual(43.5);
+    }
+  }
 });

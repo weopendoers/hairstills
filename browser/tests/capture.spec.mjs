@@ -397,3 +397,14 @@ test('moves a photo added under the wrong angle', async ({ page }) => {
   await expect(records).toContainText('Top');
   await expect(records).not.toContainText('Crown');
 });
+
+test('a Front photo alone says calmly that length and notes are enough', async ({ page }, info) => {
+  await createJournal(page);
+  await visit(page, 'Capture');
+  await importPhotos(page, [await syntheticPhoto(page, { name: 'Front.jpg', width: 450, height: 600 })]);
+  await page.getByText('Add length or notes', { exact: true }).click();
+  const note = page.getByText('Length and notes work with any photo.');
+  await expect(note).toBeVisible();
+  await expect(page.locator('form :is(select, input, textarea):disabled')).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('front-only.png'), fullPage: true });
+});

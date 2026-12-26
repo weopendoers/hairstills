@@ -542,7 +542,7 @@ test("a targeted capture opens the requested angle and returns to AI with the ne
   }])
 })
 
-test("the retake notice explains manual observation removal and undo restores the exact reading", async context => {
+test("the retake notice explains which readings go and undo restores the exact reading", async context => {
   const journal = emptyJournal()
   const original = checkIn()
   original.observations = [
@@ -553,7 +553,7 @@ test("the retake notice explains manual observation removal and undo restores th
   const app = fixture(context, journal, true, { editId: original.id, view: "top" })
   mockLibraryCodec(context, app, async () => ({ width: 720, height: 540, close() {} }))
 
-  const notice = app.root.querySelectorAll("p").find(node => node.textContent.includes("clears its manual observations"))
+  const notice = app.root.querySelectorAll("p").find(node => node.textContent.includes("clears its readings"))
   assert.equal(notice?.hidden, false)
   app.button("Add sample photo").click()
   await tick()
@@ -563,7 +563,7 @@ test("the retake notice explains manual observation removal and undo restores th
   assert.notEqual(persisted.draft.photos.top.id, original.photos.top.id)
   assert.deepEqual(persisted.draft.observations, [original.observations[1]])
   assert.deepEqual(persisted.sessions[0].observations, original.observations)
-  assert.ok(app.root.querySelectorAll("p").some(node => node.textContent.includes("clears 1 manual observation")))
+  assert.ok(app.root.querySelectorAll("p").some(node => node.textContent.includes("clears 1 reading")))
 
   app.button("Undo").click()
   app.updates[1].commit()
@@ -1586,7 +1586,7 @@ test("a failed flip preview restores the lens once and keeps the selected refere
   app.button("Take photo").click()
   await tick()
   const options = selectField(app, "Reference photo", "1")
-  assert.match(options.children[1].textContent, /Pinned baseline/)
+  assert.match(options.children[1].textContent, /Your starting photo/)
   app.button("Flip").click()
   await tick()
   assert.deepEqual(requests, ["environment", "user", "environment"])

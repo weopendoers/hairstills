@@ -360,7 +360,7 @@ function backupDetails(root, ctx, signal, summaries) {
     disclosure('Verify a downloaded backup', hint('Choose a file from this journal. Verification checks its contents locally without replacing anything.'), picker),
     verified, added),
   block('Readable copies', node('p', 'Anyone with these files can read them. Choose a private destination.'),
-    disclosure('Export readable data', hint('Choose CSV to open the list in a spreadsheet, or JSON for other software. Both include all saved dates, observations, events, review findings and photo references. They omit images, drafts and settings. They cannot restore your journal.'),
+    disclosure('Export readable data', hint('Choose CSV to open the list in a spreadsheet, or JSON for other software. Both include all saved dates, readings, events, review findings and photo references. They omit images, drafts and settings. They cannot restore your journal.'),
       include, row(json, csv), readable),
     photoExport(ctx, 'Export photos')))
   return extension(added, ctx.openBackupImport)
@@ -386,7 +386,7 @@ function deviceDetails(root, ctx, signal) {
   if (ctx.sync) root.append(block('With Google Drive', drive))
   root.append(block('With a backup file', steps('On this device, download an encrypted backup under Backups & export.',
     'Send the file to the new phone or computer.',
-    'Open Hair Stills there, choose Restore a local backup and enter the password you use now.')),
+    'Open Hair Stills there, choose Open a backup file and enter the password you use now.')),
   block('What does not move', node('p', 'Saved chats stay on this device. You can download them under Chat history.'),
     node('p', 'An unfinished check-in stays here too, unless you use a backup file.')),
   hint('Keep Hair Stills on this device until you have seen your photos and notes on the new one.'))
@@ -407,7 +407,7 @@ function helpDetails(root, ctx, signal) {
     parts.push(block('Your phone is lost, or its browser data was cleared',
       ...enabled ? [node('p', 'Open Hair Stills on another device and choose Connect Google Drive. Pick the same Google account and enter your journal password. Everything up to the last backup comes back.'),
         node('p', 'Saved chats and an unfinished check-in were only on the lost device.')] :
-        [node('p', 'This journal is not in Google Drive. Without a backup file, it is lost together with this device. With a backup file, open Hair Stills on another device and choose Restore a local backup.')],
+        [node('p', 'This journal is not in Google Drive. Without a backup file, it is lost together with this device. With a backup file, open Hair Stills on another device and choose Open a backup file.')],
       node('p', 'Someone who finds the phone needs your journal password, or your phone’s own unlock if you set up Face ID or a passkey.')))
     parts.push(block('You forgot your password',
       node('p', 'Nobody can reset it or recover it, including Google and OpenDoers. Without it, this journal cannot be opened.'),
@@ -427,7 +427,7 @@ function helpDetails(root, ctx, signal) {
 }
 
 function usageCounts(counts, signal) {
-  const scope = hint('Help OpenDoers count visits, referral sources, device and browser types, successful or failed saves and pinned baselines in Compare. No photos, notes, URLs or account IDs are sent.')
+  const scope = hint('Help OpenDoers count visits, referral sources, device and browser types, successful or failed saves and starting photos chosen in Compare. No photos, notes, URLs or account IDs are sent.')
   scope.id = 'counts-scope'
   const retention = hint('Cloudflare sees your IP address. OpenDoers keeps daily totals for 90 days. Basic counts can start on for new journals in parts of the US. Turn them off to stop both counts for all Hair Stills journals in this browser.')
   retention.id = 'counts-retention'
@@ -564,8 +564,8 @@ function deleteDetails(root, ctx, signal, summaries, stepBack) {
         result.focus()
       }, 'danger')
       confirmation.replaceChildren(node('strong', all ? 'Delete every entry in this journal?' : 'Delete every saved review?'),
-        node('p', all ? 'This removes check-ins, all photo versions, notes, events, observations, reviews and any draft. Usage counts turn off for this browser. Your other settings, custom angles and journal access remain.' :
-          'Your photos, check-ins, observations and draft will stay.'),
+        node('p', all ? 'This removes check-ins, all photo versions, notes, events, readings, reviews and any draft. Usage counts turn off for this browser. Your other settings, custom angles and journal access remain.' :
+          'Your photos, check-ins, readings and draft will stay.'),
         node('p', 'You cannot undo this. ' + (drive ? 'Your other devices delete them too. A small note in your Google Drive makes sure they do not come back. Older Drive versions remain. ' : '') +
           'Backups, exported files and anything sent to OpenAI remain.'),
         row(cancel, accept))
@@ -694,7 +694,7 @@ function reminderDetails(root, ctx, signal, summaries) {
 
 const reviewContents = {
   text: 'Your question and the earlier messages you allow.',
-  photos: 'Your question, the earlier messages you allow and the photos you choose, with their dates and angles. Hair condition, length and notes only if you turn that on.',
+  photos: 'Your question, the earlier messages you allow and the photos you choose, with their dates and angles. Dry or wet hair, length and notes only if you turn that on.',
   analysis: 'The photos you choose, their dates and what to look for.',
 }
 
@@ -785,7 +785,7 @@ const sections = [
   ['Access & privacy', 'access', 'Journal access'],
   ['Access & privacy', 'privacy', 'Who can see your data'],
   ['Access & privacy', 'activity', 'Activity log'],
-  ['AI', 'ai', 'Provider & model'],
+  ['AI', 'ai', 'AI key & model'],
   ['AI', 'review', 'Review before sending'],
   ['AI', 'usage', 'Usage & cost'],
   ['AI', 'chats', 'Chat history'],

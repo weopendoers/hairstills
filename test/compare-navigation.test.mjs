@@ -98,7 +98,7 @@ test('photos start with tools collapsed and shortcuts preserve a later pin', t =
   assert.equal(journal.prefs.baseline, 'jul');
   root.button('Dates · 2').click();
   root.button('6 months ago').click();
-  root.button('Review').click();
+  root.button('Ask AI').click();
   assert.deepEqual(navigation, []);
   root.button('AI review').click();
   root.button('Ask in chat').click();
@@ -229,7 +229,7 @@ test('alignment survives a lock by photo ID and is forgotten on log out, page cl
 test('saved evidence has no history shortcuts or review actions and uses the archived source', t => {
   const { root } = fixture(t, { sessionIds: ids, views: [custom], photoIds: ['archived', 'jul-custom'] });
   assert.equal(root.button('Previous'), undefined);
-  assert.equal(root.button('Review'), undefined);
+  assert.equal(root.button('Ask AI'), undefined);
   assert.equal(root.button('Ask in chat'), undefined);
   assert.equal(root.querySelectorAll('img').length, 2);
   assert.ok(root.querySelectorAll('img').some(img => img.alt.endsWith('Dec 23, 2025')));
@@ -261,7 +261,7 @@ test('changing the baseline saves only an explicit pin and updates the AI refere
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(journal.prefs.baseline, 'jan');
   assert.deepEqual(labels, [['feature_used']]);
-  root.button('Review').click();
+  root.button('Ask AI').click();
   root.button('AI review').click();
   assert.deepEqual(navigation, [['ai', { sessionIds: ids, views: [custom], baselineId: 'jan' }]]);
 });
@@ -397,7 +397,7 @@ test('the page without photos keeps the gap, pin and no identifiers', async t =>
   assert.deepEqual(downloads, []);
   assert.equal(savePage(report).textContent, 'Save page without photos');
   assert.deepEqual(report.querySelectorAll('figcaption').map(node => node.textContent), [
-    'Jan 8, 2026 · Dry', 'Apr 9, 2026 · Wet · No photo', 'Jul 8, 2026 · Baseline · Dry',
+    'Jan 8, 2026 · Dry', 'Apr 9, 2026 · Wet · No photo', 'Jul 8, 2026 · Starting photo · Dry',
   ]);
   const preview = report.one('article').outerHTML;
   savePage(report).click();
@@ -425,7 +425,7 @@ test('the page re-encodes only cited versions, with original report numbers and 
   await flush();
   const html = await blobs.get(downloads[0]).text();
   assert.match(html, /Dec 23, 2025 · Damp · P3 · Earlier photo version/);
-  assert.match(html, /Jul 8, 2026 · Baseline · Dry · P4/);
+  assert.match(html, /Jul 8, 2026 · Starting photo · Dry · P4/);
   assert.doesNotMatch(html, /Jan 8|Apr 9|archived|jul-custom|Crown/);
   for (const copy of copies) assert.ok(html.includes(copy));
 });
@@ -507,7 +507,7 @@ for (const [name, change] of [
   test('Compare rejects a ' + name + ' before AI, chat and export', t => {
     const { root, journal, notices, navigation } = fixture(t);
     change(journal);
-    root.button('Review').click();
+    root.button('Ask AI').click();
     root.button('AI review').click();
     root.button('Ask in chat').click();
     root.button('Share').click();
@@ -521,7 +521,7 @@ for (const [name, change] of [
 test('an unselected replacement leaves selected photos and labels available', t => {
   const { root, journal, navigation } = fixture(t);
   journal.sessions[0].photos.crown.blob = photo('replacement').blob;
-  root.button('Review').click();
+  root.button('Ask AI').click();
   root.button('Ask in chat').click();
   assert.deepEqual(navigation, [['chat', { sessionIds: ids, views: [custom] }]]);
 });
@@ -691,7 +691,7 @@ test('same-day archived versions stay distinguishable in the picker, split, prev
   setPhotos(report, false);
   await flush();
   assert.deepEqual(root.one('article').querySelectorAll('figcaption').map(n => n.textContent), [
-    labels[0] + ' · Damp · Earlier photo version', labels[1] + ' · Baseline · Damp · Earlier photo version',
+    labels[0] + ' · Damp · Earlier photo version', labels[1] + ' · Starting photo · Damp · Earlier photo version',
   ]);
   savePage(report).click();
   await flush();
@@ -806,7 +806,7 @@ test('manual sync refresh uses the live comparison and its old revision, never t
   const release = mountCompare(root, ctx);
   assert.ok(root.button('Dates · 0'));
   assert.ok(root.button('Share').disabled);
-  assert.ok(root.button('Review').disabled);
+  assert.ok(root.button('Ask AI').disabled);
   assert.equal(root.one('img'), undefined);
   release();
   const evidence = {photoIds:['archived'],sessionIds:['jan']};

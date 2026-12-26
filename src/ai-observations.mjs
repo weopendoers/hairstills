@@ -71,9 +71,9 @@ export function topicCoverage(journal, plan, findings) {
         !comparisonBlocker(plan, check) && (!finding || finding.outcome !== 'cannot_assess')).length
       if (usable) return result('available', usable + ' of ' + rows.length + (findings ? ' assessed' : ' photo checks ready'))
       if (!findings && rows.some(({ check }) => hasClarifiedEvidence(check)))
-        return result('available', 'A saved review clarified the matching hair conditions for this pair.')
+        return result('available', 'A saved review says hair was equally dry or wet in this pair.')
       return result('gap', rows.some(({ check }) => comparisonBlocker(plan, check) === 'unclear')
-        ? 'Both hair conditions need to be known and match.' : 'A matching photo or more consistent conditions may help.')
+        ? 'Hair needs to be equally dry or wet in both photos.' : 'A matching photo or more similar light and styling may help.')
     }
     if (id === '32') {
       return lengthChanges(journal, sessions).length ? result('available', 'Measured on two dates.')

@@ -61,10 +61,10 @@ test('an angle or hair condition that cannot be compared gets a better choice', 
   await date('Apr 8, 2026').check();
   await date('Jul 8, 2026').check();
   await date('Jan 8, 2026').uncheck();
-  await expect(page.getByRole('heading', { name: 'Hair conditions differ' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Hair was not equally dry' })).toBeVisible();
   await page.screenshot({ path: info.outputPath('conditions.png'), fullPage: true });
   await page.getByRole('button', { name: 'Use Jan 8, 2026 instead of Apr 8, 2026' }).click();
-  await expect(page.getByRole('heading', { name: 'Hair conditions differ' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Hair was not equally dry' })).toHaveCount(0);
   await page.getByRole('checkbox', { name: /^Crown ·/ }).check();
   await expect(page.getByText('Crown cannot be compared. It has no photo on Jul 8, 2026.')).toBeVisible();
   await page.getByRole('button', { name: 'Leave out Crown' }).click();
@@ -127,4 +127,30 @@ test('questions about several findings appear once in the report', async ({ page
   await page.screenshot({ path: info.outputPath('questions.png'), fullPage: true });
   await page.getByRole('button', { name: 'Prepare follow-up preview' }).click();
   await expect(page.getByText('Is the area sharp enough to inspect in the preview? Area looks sharp')).toBeVisible();
+});
+
+test('a review folds models and prices, keeps the cost by the send button, and shows its photos in pairs', async ({ page }) => {
+  await journal(page, [
+    { date: '2026-01-08', photos: { front: 20, crown: 40 } },
+    { date: '2026-07-08', photos: { front: 90, crown: 150 } },
+  ]);
+  await page.route('https://api.openai.com/**', route =>
+    route.fulfill({ json: reviewReply(route.request().postDataJSON()), headers: { 'Access-Control-Allow-Origin': '*' } }));
+  await page.locator('#review').click();
+  await page.locator('.ai-fold').nth(1).locator('summary').first().click();
+  await page.getByRole('checkbox', { name: /^Crown ·/ }).check();
+  await prepare(page).click();
+  await page.getByLabel(/project key/i).fill('sk-test-0123456789abcdefghijklmnop');
+  await expect(page.getByText(/^Costs up to about \$[\d.]+ with GPT 6\.2 Sol on your OpenAI account\.$/)).toBeVisible();
+  await expect(page.getByText(/OpenAI may still keep data under its API policies/)).toBeVisible();
+  await expect(page.getByRole('combobox', { name: /^Model/ })).toBeHidden();
+  await page.getByText('Model and prices · GPT 6.2 Sol').click();
+  await expect(page.getByRole('combobox', { name: /^Model/ })).toHaveValue('gpt-6.2-sol');
+  await expect(page.getByText(/about 750,000 words cost \$2\.00 to send .* and \$10\.00 in replies/)).toBeVisible();
+  await page.getByRole('button', { name: 'Send for analysis' }).click();
+  await expect(page.getByRole('heading', { name: 'Front · Hairline' })).toBeVisible();
+  const [first, second] = await Promise.all([0, 1].map(index => page.locator('.ai-photo').nth(index).boundingBox()));
+  expect(Math.abs(first.y - second.y)).toBeLessThan(2);
+  await page.getByText(/^What this report could assess/).click();
+  await expect(page.getByText(/^Exact scales in this report: .*Frontal hairline/)).toBeVisible();
 });

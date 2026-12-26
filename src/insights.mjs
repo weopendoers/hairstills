@@ -1,5 +1,5 @@
 import { copyLabel } from './photo-copies.mjs'
-import { TOPICS, isTopic, reviewScales, scaleName, topicName, topicOf } from './topics.mjs'
+import { TOPICS, isTopic, resultName, reviewScales, scaleName, topicName, topicOf } from './topics.mjs'
 import { METRICS, METRIC_BY_ID, metricApplies, validObservationValue, ratingViews, measuredPercent, validMeasure, GRID_FEATURE, DISTANCE_FEATURE } from './metrics.mjs'
 import { EVENT_FIRST_DAY, EVENT_NOTE_LIMIT, fitsNote, nearestCheckIn, savedEvent } from './event-date.mjs'
 import { evidenceJournal } from './compare.mjs'
@@ -26,7 +26,7 @@ const createdLabel = created => {
   return Number.isFinite(date.valueOf()) ? dateText(today(date)) : 'Date unavailable'
 }
 const hasValue = item => item.value !== null
-const clarificationLabel = entry => 'Hair condition clarified for this review · ' + conditions[entry.clarifiedCondition]
+const clarificationLabel = entry => 'You answered for this review · ' + conditions[entry.clarifiedCondition]
 const hasReport = ({ reports }, { photos }) => reports.some(({ photoIds }) =>
   Object.values(photos).some(({ id }) => photoIds.includes(id)))
 const hairChoices = [['unknown', 'Not recorded'], ['dry', 'Dry'], ['damp', 'Damp'], ['wet', 'Wet']]
@@ -54,6 +54,7 @@ function list(items) {
   return el
 }
 
+const entryName = ({ metric, report }) => report ? resultName(metric) : topicName(metric)
 const sourceNames = { Manual: 'My rating', 'Self-reported': 'My rating', Measured: 'My measurement' }
 function readingSource(entry) {
   return [sourceNames[entry.source] ?? entry.source, entry.report?.model].filter(Boolean).join(' · ')
@@ -295,7 +296,8 @@ export function mountInsights(root, ctx) {
     content.append(node('p', pointCaption(entry) + ' · ' + viewName(entry.view)),
       node('strong', saved ? describeOutcome(saved, saved) : reading(entry, paired)),
       node('p', sourceNames[entry.source] ?? entry.source, 'hint'))
-    if (scaleName(metric.id)) content.append(node('p', 'Scale · ' + scaleName(metric.id), 'hint'))
+    const name = entryName(entry)
+    if (scaleName(metric.id, name)) content.append(node('p', 'Scale · ' + scaleName(metric.id, name), 'hint'))
     if (entry.measure) {
       const { points, span, reference } = entry.measure
       content.append(node('p', measuredPercent(metric.id, entry.measure) + '% · ' + (points
@@ -316,7 +318,7 @@ export function mountInsights(root, ctx) {
     if (entry.report) actions.append(button('Read saved review', () => showReport(entry.report)))
     else actions.append(button('Edit reading', () => editObservation(metric, entry.view, { fixedSession: entry.session })))
     content.append(actions)
-    popup(topicName(metric.id), content, entry.frames.length > 0)
+    popup(name, content, entry.frames.length > 0)
     content.querySelector('.hm-insights-photos')?.append(...entry.frames.map(frame => photoFigure(frame, entry.report)))
   }
 
@@ -348,16 +350,17 @@ export function mountInsights(root, ctx) {
     const frames = evidenceFor(report)
     content.append(node('p', reportTitle(report)), node('p', 'Saved ' + createdLabel(report.created) + (report.model ? ' · ' + report.model : ''), 'hint'))
     if (frames.some(frame => frame.archived)) {
-      content.append(node('p', 'This review uses earlier photo versions. Their original dates and conditions are shown with the source photos.'))
+      content.append(node('p', 'This review uses earlier photo versions. Their original dates are shown with the source photos.'))
     }
-    const review = savedReview(report)
+    const review = savedReview(report, viewName)
     if (review) {
       content.append(node('p', review.summary))
       if (review.lengths.length) content.append(ownLength(review.lengths))
-      for (const { sentence, topics, details: notes, rows: [{ check }] } of review.groups) {
+      for (const { sentence, topics, scales, details: notes, rows: [{ check }] } of review.groups) {
         const dates = check.photoIds.map(id => data.photos.get(id)).filter(Boolean).map(frameName).join(' → ')
         const finding = node('article')
         finding.append(node('h3', findingTitle(viewName(check.view), topics)), node('p', sentence),
+          ...(scales ? [node('p', 'Scale · ' + scales, 'hint')] : []),
           ...notes.map(note => node('p', [dates, note].filter(Boolean).join(' · '), 'hint')))
         content.append(finding)
       }
@@ -506,7 +509,7 @@ export function mountInsights(root, ctx) {
     }
     if (!eligible.length) {
       if (!blocked) {
-        content.append(node('p', 'This rating uses a ' + viewName(metric.views[0]) + ' photo, and you have none yet.' +
+        content.append(node('p', 'This rating uses a ' + viewName(metric.views[0]) + ' photo, and you have none yet. Hair length works without one.' +
           (data.sessions.length ? ' If another photo already shows this area clearly, you can add that picture again as ' + viewName(metric.views[0]) + '.' : '')),
           button(journal.draft ? 'Resume check-in' : 'Add a photo', () =>
             ctx.go('capture', captureOptions(metric.views[0])), 'primary'))
@@ -678,7 +681,7 @@ export function mountInsights(root, ctx) {
         input = node('input')
         Object.assign(input, { type: 'number', min: '0', max: String(MAX_LENGTH), step: 'any', inputMode: 'decimal', value: original?.value ?? '' })
       } else {
-        input = selectField('Observation', metric.labels.map((label, i) => [String(i),
+        input = selectField('Description', metric.labels.map((label, i) => [String(i),
           metric.kind === 'ordinal' ? (i + 1) + ' · ' + label : label]),
           original ? String(original.value) : '', 'Choose a description').select
       }
@@ -804,7 +807,7 @@ export function mountInsights(root, ctx) {
       content.append(row)
       return { session, img, select: field.select }
     })
-    const submit = node('button', 'Save hair condition', 'primary')
+    const submit = node('button', 'Save', 'primary')
     submit.type = 'submit'
     content.append(error, submit)
     content.addEventListener('submit', async event => {
@@ -825,10 +828,10 @@ export function mountInsights(root, ctx) {
           if (draft && draft.condition !== 'unknown') throw openCaptureConflict()
           for (const checkIn of draft ? [target, draft] : [target]) checkIn.condition = condition
         }
-      }, 'Hair condition saved.', () => reveal(metric.id, angle, chosen.at(-1).session), text => { error.textContent = text })
+      }, 'Dry or wet hair saved.', () => reveal(metric.id, angle, chosen.at(-1).session), text => { error.textContent = text })
       submit.disabled = false
     })
-    popup('Hair condition', content)
+    popup('Was your hair dry or wet?', content)
     for (const { session, img } of rows) {
       const url = URL.createObjectURL(session.photos[angle].blob)
       dialogUrls.add(url)
@@ -955,7 +958,7 @@ export function mountInsights(root, ctx) {
     controls.append(control(before), control(after))
     section.append(node('p', routine
       ? 'Choose photos from opposite sides of the event date. The comparison can show a visible difference around that date.'
-      : 'Choose the same angle on two dates to inspect the photos and any saved observations.', 'hint'), controls, result)
+      : 'Choose the same angle on two dates to see the photos and any saved readings.', 'hint'), controls, result)
 
     function currentEvent() {
       return eventField?.select.value ? routines[Number(eventField.select.value)] : null
@@ -1010,13 +1013,13 @@ export function mountInsights(root, ctx) {
         (item.metric === topicId || routine && item.metric === '33') && matchesPair(item))
       const context = contextBetween(data.events, first.date, second.date, ['cut', 'color', 'routine', 'other'])
       if (!comparable) result.append(node('p',
-        'Recorded hair conditions differ or are missing. Check the photos before interpreting a difference.', 'hint'))
+        'Hair was not equally dry, or it was not noted. Look at the photos before you trust a difference.', 'hint'))
       if (manual) {
         const { first, second } = manual
         const ordered = METRIC_BY_ID[topicId].kind === 'ordinal'
         const percent = [first, second].map(item => measuredPercent(item.metric, item.measure))
         const difference = ordered ? ' · ' + (second.value - first.value) + ' levels' : ''
-        result.append(node('p', 'Manual observations · ' + reading(first) + ' → ' + reading(second) + difference))
+        result.append(node('p', 'Your readings · ' + reading(first) + ' → ' + reading(second) + difference))
         if (!percent.includes(null)) result.append(node('p', percent.join('% → ') + '%'))
       }
       for (const estimate of estimates) {
@@ -1069,7 +1072,7 @@ export function mountInsights(root, ctx) {
       const description = node('span', labels.get(entry) ?? reading(entry, paired), 'hm-insights-point-value')
       const condition = !paired && topic.source === 'photo' && entry.frames[0] ? ' · ' + conditions[entry.frames[0].condition] : ''
       const direction = paired && !entry.unit && topic.source === 'photo' && hasValue(entry) ? ' · ' + directionFor(topic.id) : ''
-      const clarification = entry.clarifiedCondition ? ' · ' + conditions[entry.clarifiedCondition] + ' clarified' : ''
+      const clarification = entry.clarifiedCondition ? ' · ' + conditions[entry.clarifiedCondition] + ' (your answer)' : ''
       const measurement = entry.measure && !entry.unit ? ' · ' + measuredPercent(entry.metric, entry.measure) + '%' : ''
       const quality = paired && entry.comparability === 'limited' ? ' · Limited comparison' : ''
       const source = node('span', (entry.unit === 'pp' ? GRID_FEATURE[entry.metric] ? 'My dot count' : 'My size ratio' : readingSource(entry)) + measurement + condition + direction + clarification + quality, 'hm-insights-point-source')
@@ -1112,7 +1115,7 @@ export function mountInsights(root, ctx) {
     const scale = metric.kind === 'length' ? points.reduce((max, item) => Math.max(max, item.value), 0) : 0
     const section = node('section', undefined, 'hm-insights-series')
     if (points.length) {
-      section.append(heading(paired ? 'Comparisons' : 'Recorded observations', 'h3'))
+      section.append(heading(paired ? 'Comparisons' : 'Readings', 'h3'))
       if (metric.kind === 'ordinal' || paired) {
         section.append(node('p', paired
           ? 'Each row compares two photos. Select one to see them.'
@@ -1132,14 +1135,14 @@ export function mountInsights(root, ctx) {
     } else section.append(node('p', paired
       ? 'No comparisons for this angle in the selected period.'
       : allChanges.some(item => item.view === selectedView) ? 'No ratings of single photos yet. Your saved AI comparisons are below.'
-        : 'No observations recorded for this selection.'))
+        : 'No readings for this selection.'))
 
     if (!paired) {
       const photoCount = selectedView ? range.sessions.filter(session => session.photos[selectedView]).length : 0
       const recorded = new Set(points.filter(hasValue).map(point => point.session.id)).size
       const dateCount = new Set(points.filter(hasValue).map(point => point.session.date)).size
       const usablePairs = allChanges.filter(item => item.view === selectedView)
-      const coverage = [recorded + ' of ' + range.sessions.length + ' check-ins with an observation']
+      const coverage = [recorded + ' of ' + range.sessions.length + ' check-ins with a reading']
       if (metric.source === 'photo') coverage.push(photoCount + ' with this angle')
       if (dateCount < 2) coverage.push('Record on two different dates to see a trend')
       section.append(node('p', coverage.join(' · '), 'hint'))
@@ -1360,11 +1363,11 @@ export function mountInsights(root, ctx) {
     }
 
     if (entries.length || changes.length) {
-      const observations = details('Observations and comparisons (' + (entries.length + changes.length) + ')')
+      const observations = details('Readings and comparisons (' + (entries.length + changes.length) + ')')
       observations.firstChild.dataset.insightsFocus = 'month-observations'
       observations.append(list([...entries, ...changes].sort((a, b) => b.session.date.localeCompare(a.session.date)).map(item => {
         const link = button('', () => showEntry(item), 'hm-insights-link')
-        link.append(node('strong', topicName(item.metric) + ' · ' + reading(item, item.frames.length === 2)),
+        link.append(node('strong', entryName(item) + ' · ' + reading(item, item.frames.length === 2)),
           node('small', pointCaption(item) + ' · ' + viewName(item.view) + ' · ' + readingSource(item)))
         return link
       })))
@@ -1556,7 +1559,9 @@ export function mountInsights(root, ctx) {
     const recorded = [...readings.values()].some(Boolean)
     const charted = ids.filter(id => hasChart(range, id))
     const elsewhere = ids.filter(id => !charted.includes(id) && hasChart(data, id))
-    const unstarted = ids.filter(id => !hasChart(data, id))
+    // An AI review can start a topic on its other scale. Its card already carries the name.
+    const started = new Set([...charted, ...elsewhere].filter(id => resultName(id) !== topicName(id)).map(id => topicOf(id).id))
+    const unstarted = ids.filter(id => !hasChart(data, id) && !started.has(id))
 
     const title = node('div', undefined, 'tr-title')
     title.append(heading('Trends', 'h1'))

@@ -6,7 +6,7 @@ These are browser modules. The host owns navigation, Google account selection, u
 
 The [entry view](../src/entry.mjs) offers storage selection on first use. On return, the storage summary is read-only and names where the journal is saved. A linked journal still opens without a connection. **Reconnect Google Drive** checks the selected journal and account on return. **Switch Google account** starts a separate choice without carrying over the saved-access checkbox. After sign-in, **Other Drive journals** opens automatically on password mismatch. **Back to saved journal** leaves the selection without changing the prior journal. **Log out** pauses device unlock and removes saved Drive access for this journal here.
 
-**Explore with sample photos** opens a fictional journal in memory. **Restore a local backup** opens file recovery in empty storage. With a saved journal, **Unlock to review backup** takes you to [Add from a backup](backup-import.md) after unlock. No file is opened automatically. To restore an entire backup independently, use another device or an empty browser profile. Keep the original journal until its replacement is verified.
+**Explore with sample photos** opens a fictional journal in memory. **Open a backup file** opens file recovery in empty storage. With a saved journal, **Unlock to review backup** takes you to [Add from a backup](backup-import.md) after unlock. No file is opened automatically. To restore an entire backup independently, use another device or an empty browser profile. Keep the original journal until its replacement is verified.
 
 **Install & updates** offers installation help and update checks. The [public links](../src/entry-links.mjs) include product information and a user-initiated feedback email with a fixed subject. Keep photos, journal details and credentials out of feedback.
 
@@ -107,7 +107,7 @@ Open your journal with its current password or a passkey you previously set up o
 
 1. Finish any pending changes. Use **Get full photo** for photos you need at full quality.
 2. In **Settings → Journal access → Save a copy with a new password**, choose and confirm your new password. Download the encrypted copy. This creates a separate journal with a fresh identity. Your existing device, original backups and Drive journal keep their old credentials.
-3. In a fresh profile choose **Restore a local backup → Choose a backup** and enter the new password. Verify check-ins, earlier photos, drafts, notes and reports. Keep the original until you have checked every item you need.
+3. In a fresh profile choose **Open a backup file → Choose a backup** and enter the new password. Verify check-ins, earlier photos, drafts, notes and reports. Keep the original until you have checked every item you need.
 
 The copy includes photos at the quality stored locally and preserves references to existing JPEG exports. It excludes device credentials, sync checkpoints, private chat history and API keys. Restoring the copy leaves sync off. It cannot be merged into the original with **Add from a backup**. Enabling sync later starts a separate history. Keep the password you used for earlier backups.
 

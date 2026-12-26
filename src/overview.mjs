@@ -82,7 +82,7 @@ export function mountOverview(root, ctx, icon) {
   const due = reminder(ctx, sessions[0].date)
   const go = (page, options) => () => ctx.go(page, options)
   const find = selector => root.querySelector(selector)
-  const title = reference ? pinned ? 'Baseline comparison' : 'Since the previous check-in' : 'First check-in'
+  const title = reference ? pinned ? 'Since your starting photo' : 'Since the check-in before' : 'First check-in'
   root.className = 'stack overview'
   root.innerHTML = `
     <header class="hm-heading">
@@ -113,7 +113,7 @@ export function mountOverview(root, ctx, icon) {
       </section>
       <section class="stack">
         <div class="hm-heading"><h2>Tracked trends</h2><button class="quiet" id="custom">Customize</button></div>
-        <div class="reading-list">${trends.length?'':'<p>Record a measurement or rating in Trends to see it here.</p>'}</div>
+        <div class="reading-list">${trends.length?'':'<p>Add a measurement or rating in Trends to see it here.</p>'}</div>
         <button class="quiet" id="all-trends">View Trends ›</button>
       </section>
     </div>`
@@ -222,8 +222,8 @@ export function mountOverview(root, ctx, icon) {
     const note = missing ? 'No photos for this angle. Choose another angle or date.' :
       !reference ? 'Repeat this angle at your next check-in.' :
       rows.some(row=>!row.photos[view]) ? 'Only one date has this angle.' :
-      rows.some(row=>row.condition==='unknown') ? 'Hair condition was not recorded for '+rows.filter(row=>row.condition==='unknown').map(row=>labels.get(row.id)).join(' or ')+'.' :
-      reference.condition !== current.condition ? 'Hair conditions differ. Compare with care.' : 'Both photos · '+current.condition+' hair'
+      rows.some(row=>row.condition==='unknown') ? 'It was not noted if hair was dry or wet on '+rows.filter(row=>row.condition==='unknown').map(row=>labels.get(row.id)).join(' or ')+'.' :
+      reference.condition !== current.condition ? 'Hair was not equally dry. Compare with care.' : 'Both photos · '+current.condition+' hair'
     // A smaller photo with its full version in Drive is normal. Explain only the others.
     const copies = [...new Set(shown.map(row => copyLabel(row.photos[view]) && copyNote(row.photos[view])).filter(Boolean))]
     // Long or duplicate custom names can lose their identifying suffix in a native picker.

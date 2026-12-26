@@ -1,6 +1,7 @@
 export const APP_VERSION = '0.19.0'
 
 export const RELEASE_NOTES = [
+  'Simpler words everywhere, such as “Starting photo” and “Was your hair dry or wet?”. AI results use the same topic names as Trends. Chat leaves more room to read on a phone, and AI review pages are shorter. Prices and what is sent are still shown before you send.',
   'Trends, Capture and AI review now show ten topics in everyday words instead of 33. Everything you recorded is kept, under its own name and scale. An AI review also repeats the length change you measured yourself.',
   'Compare shows the photos first, with the older one on the left. Line them up by dragging the photo itself, and write down what you see. It is saved in the note of the newer check-in.',
   'In Capture, the page no longer moves under your finger after you open the length and notes fields, so a tap lands on the button you meant.',

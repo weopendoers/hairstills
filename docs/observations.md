@@ -28,6 +28,18 @@ These are no longer offered: 06 Volume, 12 Curl pattern, 13 Apparent strand thic
 
 In a first session, describe visible features only. Reserve words like "receding" for a comparison with usable prior evidence. Present the photo alongside every observation.
 
+## Words people see
+
+The app uses one everyday word for each idea. The stored field names in parentheses stay the same.
+
+| Shown | Instead of |
+| --- | --- |
+| Was your hair dry or wet? | Hair condition (`condition`). A check-in that does not say shows nothing. |
+| Starting photo | Baseline, pinned baseline (`prefs.baseline`) |
+| Reading | Observation, manual observation (`observations`) |
+| Thinking time: Short, Medium, Long | Reasoning effort (`low`, `medium`, `high`) |
+| Lowest, low, medium and highest price | A multiple of the lowest cost |
+
 ## The 33 stored scales
 
 The suggested views are the minimum useful context to try, subject to adequate quality. Allow a user to tag custom shots with the relevant area. Never pair two custom views by similar labels alone.

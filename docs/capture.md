@@ -31,7 +31,7 @@ After **Save check-in**, Journal places the confirmation beside the saved date. 
 
 **Undo** names the angle when the change is out of view. Use it to restore a deleted photo before changing another photo or leaving Capture. Deleting the last photo leaves an empty draft. You can take another photo or discard the draft. A saved check-in needs at least one photo.
 
-When editing a saved check-in, review warnings about photos, observations and reports before choosing **Save changes**. If a saved angle is missing and **Undo** cannot bring back the original, choose its restore button, such as **Restore saved Top**. This also restores that photo’s manual observations and keeps your other edits, even after resuming the draft. Saving the deletion ends this recovery option. To delete a whole saved check-in, use **Delete** in Journal.
+When editing a saved check-in, review warnings about photos, observations and reports before choosing **Save changes**. If a saved angle is missing and **Undo** cannot bring back the original, choose its restore button, such as **Restore saved Top**. This also restores that photo’s readings and keeps your other edits, even after resuming the draft. Saving the deletion ends this recovery option. To delete a whole saved check-in, use **Delete** in Journal.
 
 ## Library
 

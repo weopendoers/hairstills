@@ -101,8 +101,8 @@ function photoEditor(photo, enqueue, framing, initialCopy, cropOnly) {
   retry.hidden = true
   const frame = element('div', '', 'ai-frame')
   const image = element('img')
-  image.alt = 'Prepared JPEG for ' + photo.title + ' · ' + photo.viewName
-  const message = element('p', 'Preparing JPEG…', 'hint ai-frame-message')
+  image.alt = 'Prepared photo for ' + photo.title + ' · ' + photo.viewName
+  const message = element('p', 'Preparing photo…', 'hint ai-frame-message')
   message.setAttribute('role', 'status')
   image.hidden = true
   frame.append(message, image)
@@ -160,7 +160,7 @@ function photoEditor(photo, enqueue, framing, initialCopy, cropOnly) {
     image.hidden = true
     image.removeAttribute('src')
     message.hidden = false
-    message.textContent = 'Preparing JPEG…'
+    message.textContent = 'Preparing photo…'
     enqueue(photo, settings.mode, { ...values, requireCrop: cropOnly }, displayCopy, figure)
   }
 

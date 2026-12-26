@@ -75,7 +75,7 @@ export function openReview({ page, ctx, session, settings, request, framing, app
   status.setAttribute('role', 'status')
   const details = element('details', '', 'ai-details')
   const protocol = element('pre')
-  details.append(element('summary', 'Exact request text and format'), protocol)
+  details.append(element('summary', 'Exactly what is sent'), protocol)
   const outgoing = panel('Send to OpenAI', [
     'Your question',
     earlier.length ? count(earlier.length, 'earlier exchange') : 'No earlier messages',

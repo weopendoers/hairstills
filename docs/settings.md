@@ -6,12 +6,12 @@ Settings has four groups. Each task has one home, and sections do not link to ea
 | --- | --- |
 | Data & backup | Storage & sync, Backups & export, Set up a new phone, If something goes wrong, Delete data |
 | Access & privacy | Journal access, Who can see your data, Activity log |
-| AI | Provider & model, Review before sending, Usage & cost, Chat history |
+| AI | AI key & model, Review before sending, Usage & cost, Chat history |
 | App | Check-in reminders, About & updates |
 
 On a phone, choose a section and use **Back to Settings** or Escape to return to the list. On wider screens, the list stays beside the details. Use Tab, arrow keys, Home or End in the list and Enter or Space to open a section. Escape closes Settings on desktop and from the phone list. Use the close button to return directly from any panel. The browser’s Back does the same as Escape.
 
-**Check-in reminders** sets the interval for this browser and shows the next date, counted from the latest check-in. The app cannot alert you while it is closed. **Add to calendar** saves an `.ics` file with a repeating event at 9:00 local time and an alert. The event is called “Photo check-in” and names neither hair nor the app. It repeats on fixed dates, so later check-ins do not move it. Change or delete it in the calendar. **About & updates** holds the version, release notes, update checks and installation help. **Provider & model**, **Usage & cost** and **Review before sending** explain how to [use AI](ai.md) and check possible charges.
+**Check-in reminders** sets the interval for this browser and shows the next date, counted from the latest check-in. The app cannot alert you while it is closed. **Add to calendar** saves an `.ics` file with a repeating event at 9:00 local time and an alert. The event is called “Photo check-in” and names neither hair nor the app. It repeats on fixed dates, so later check-ins do not move it. Change or delete it in the calendar. **About & updates** holds the version, release notes, update checks and installation help. **AI key & model**, **Usage & cost** and **Review before sending** explain how to [use AI](ai.md) and check possible charges.
 
 The sample lists only Export photos and About & updates, plus **Exit sample**. Everything else needs a personal journal. Drive details, the photo size kept on this device and the sync limit appear only when Drive is available or sync is on. The size of new photos has one home, in **Capture → Choose angles → Photo quality**.
 
@@ -81,7 +81,7 @@ For a length change, filter observations to metric `32` and the same view. Join 
 
 **Usage counts** covers all journals in this browser. **Basic usage counts** can start on for a first journal in parts of the US. Select **Skip basic usage counts** during setup to decline. Older journals with sharing off stay off. The unlocked app shares visit, referral, check-in save outcome and Compare baseline counts with OpenDoers through Cloudflare. Daily totals include broad device and browser types. **Return visits** requires permission and saves local activity markers for up to 180 days to count sessions, first use, installs and returns. Turn off that choice to clear the markers. Turn off Basic usage counts, choose **Keep counts off** while paused, or choose **Delete all entries** to stop both. This browser remembers the refusal. OpenDoers retains daily totals for 90 days. See the [privacy policy](../src/privacy.html#usage-counts).
 
-Delete individual check-ins in Journal. To remove all saved reviews or all entries, open **Delete data**, review the scope and confirm or cancel. Deleting all entries also clears the draft, earlier photos, events, observations and pinned baseline. Access, custom angles and other preferences remain. A newer journal revision requires another review. Deletions can sync. Earlier Drive versions, exported files, backups and provider-held copies require separate attention. Follow the guidance in **Remove every copy when leaving Hair Stills**.
+Delete individual check-ins in Journal. To remove all saved reviews or all entries, open **Delete data**, review the scope and confirm or cancel. Deleting all entries also clears the draft, earlier photos, events, observations and starting photo. Access, custom angles and other preferences remain. A newer journal revision requires another review. Deletions can sync. Earlier Drive versions, exported files, backups and provider-held copies require separate attention. Follow the guidance in **Remove every copy when leaving Hair Stills**.
 
 ## Shell integration
 

@@ -25,7 +25,7 @@ export const METRICS = Object.freeze([
   metric('05', 'Localized thinning appearance', ['top', 'crown', 'back', 'scalp'], 'ordinal',
     ['No visibly sparse area', 'Small sparse spot', 'Distinct sparse area', 'Broad sparse area', 'Most of the region looks sparse']),
   metric('06', 'Volume', appearanceViews, 'ordinal',
-    ['Lies close to the head', 'Slight lift', 'Moderate lift', 'Full silhouette', 'Very full silhouette']),
+    ['Lies flat', 'A little volume', 'Some volume', 'Full', 'Very full']),
 
   metric('07', 'Frontal hairline', ['front'], 'category',
     ['Mostly straight', 'Rounded', 'Center peak', 'Corners set back', 'Mixed outline']),
