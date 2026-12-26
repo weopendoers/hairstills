@@ -256,7 +256,7 @@ test('a new journal shows example pictures for its angles', async ({ page }) => 
   const examples = page.locator('.hm-study [role=img] > div');
   await expect(examples).toHaveCount(4);
   for (const example of await examples.all()) {
-    await expect(example).toHaveCSS('background-image', /guide-(long|short)\.jpg/);
+    await expect(example).toHaveCSS('background-image', /guide-(long|short)\.[0-9a-f]{12}\.jpg/);
     expect((await example.boundingBox()).height).toBeGreaterThan(40);
   }
 });
