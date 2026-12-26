@@ -1,4 +1,4 @@
-export const APP_VERSION = '0.20.0'
+export const APP_VERSION = '0.20.1'
 
 export const RELEASE_NOTES = [
   'If you use three devices and change the same check-in on more than one, Hair Stills now asks you what to keep. Before, sync could stay busy without asking. “Keep both” no longer repeats lines in a note, and it also works when both devices took new photos.',
