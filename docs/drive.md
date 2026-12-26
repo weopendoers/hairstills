@@ -33,7 +33,7 @@ Use **Encrypted backup** in Settings for an independent, downloadable copy. New 
 
 ## Photos in Drive
 
-The normal way: each photo is stored once, as an ordinary JPEG in **Photos**. People can open it without Hair Stills, and so can anyone who has access to their Drive. The setup page says so before the first upload. Notes, dates and measurements are encrypted. Photos on the device are always encrypted.
+The normal way: each photo is stored once, as an ordinary JPEG in **Photos**. People can open it without Hair Stills, and so can anyone who has access to their Drive. The setup page says so before the first upload. Folder and file names show the date and angle. Notes and measurements are encrypted. Photos on the device are always encrypted.
 
 - **Journals** holds encrypted `.hair-index` files with the journal data and authenticated references to the JPEGs, but no photos. A note edit writes another small index. The app verifies every JPEG in Drive before it publishes an index that refers to it. It matches existing exports by photo, check-in, view, creation time, file details and checksum, so a picture is not uploaded twice. Keep the referenced JPEGs in place. A shared or changed file stops sync and names the photo.
 - **Journals with encrypted photos.** Journals from 0.15.1 and earlier can hold all photos inside each `.hair-stills` version. They go on that way. Once synced, the app asks once: **Use ordinary pictures** or **Keep encrypted**. The choice stays available on the Drive sync page. The change uploads and verifies all photos first.

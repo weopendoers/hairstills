@@ -39,7 +39,7 @@ function deletedPhotos(journal, ids) {
 
 // The same words before a first upload, for the one-time question and on the
 // Drive sync page.
-export const ordinaryPhotos = 'Your photos are saved in your Google Drive as ordinary pictures. You can open them there without Hair Stills. So can anyone who has access to your Drive. Your notes, dates and measurements stay encrypted.'
+export const ordinaryPhotos = 'Your photos are saved in your Google Drive as ordinary pictures. You can open them there without Hair Stills. So can anyone who has access to your Drive. Their names show the date and angle. Your notes and measurements stay encrypted.'
 
 function noticeText({ kind, photos }, journal) {
   const count = journal.sessions.length
@@ -108,14 +108,14 @@ export function mountSyncNotice(root, { sync, get, signal, review, reconnecting 
         { label: 'Leave deleted', run: () => sync.leaveDeleted() })
     }
     if (asksPhotos && result.kind === 'synced') {
-      return show('Would you like to see your photos in Google Drive? They are encrypted there now. As ordinary pictures, each photo is saved once and you can open it without Hair Stills. So can anyone who has access to your Drive. Your notes stay encrypted.',
+      return show('Would you like to see your photos in Google Drive? They are encrypted there now. As ordinary pictures, each photo is saved once and you can open it without Hair Stills. So can anyone who has access to your Drive. Their names show the date and angle. Your notes and measurements stay encrypted.',
         'Use ordinary pictures', () => sync.useOrdinaryPhotos(), false, { label: 'Keep encrypted', run: () => sync.keepEncryptedPhotos() })
     }
     const told = notices.map(item => noticeText(item, get())).filter(Boolean)
     const { count = 0, bytes = 0 } = inventory?.old ?? {}
     if (moving || (!told.length && readable && !keepsOld && count && result.kind === 'synced')) {
       return show(moving || 'Your photos are now ordinary pictures in Google Drive. ' + (count === 1 ? '1 older encrypted copy' : count + ' older encrypted copies') + ' of your journal still ' +
-        (count === 1 ? 'uses ' : 'use ') + sizeText(bytes) + ' there. You no longer need ' + (count === 1 ? 'it.' : 'them.'),
+        (count === 1 ? 'uses ' : 'use ') + sizeText(bytes) + ' there. Your journal no longer needs ' + (count === 1 ? 'it. It' : 'them. They') + ' can still hold check-ins you deleted.',
       'Move to Drive Trash', () => { void sync.moveOld().catch(() => {}) }, Boolean(moving), { label: 'Keep', run: () => sync.keepOldCopies() })
     }
     show(told.join(' '), 'OK', () => sync.dismissNotices())

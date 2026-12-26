@@ -1066,16 +1066,19 @@ export function mountGoogleStart(root,{
     form.append(label)
     return field
   }
-  const disclosure=ordinaryPhotos+' Everything is in the folder OpenDoers / HairStills in My Drive.'
+  const disclosure='Everything is in the folder OpenDoers / HairStills in My Drive.'
   function showForm(versions,localOnly=false){
     const fresh=!versions.length
-    const title=localOnly?'Recover on this device':fresh?'Start an encrypted journal':browseOnly?'Open a Drive journal':'Restore your encrypted journal'
+    const title=localOnly?'Recover on this device':fresh?'Start your journal':browseOnly?'Open a Drive journal':'Restore your encrypted journal'
     const action=localOnly?'Verify and save locally':fresh?'Create and sync journal':browseOnly?'Open Drive journal':'Restore and sync journal'
     content.append(el('h2',title))
     if(fresh){
       const setup=el('div')
       const folder=sharedFolderChoice()
-      content.append(folder.label,setup)
+      // People know what others can see before they choose a password.
+      const photos=el('div','','hm-journal-change')
+      photos.append(el('strong','Your photos'),el('p',ordinaryPhotos))
+      content.append(photos,folder.label,setup)
       setupController=new AbortController()
       const signal=AbortSignal.any([pending,setupController.signal])
       mountPassword(setup,{signal,action,disclosure:disclosure+' '+folderHint,offerCounts:offerCounts?.(),
