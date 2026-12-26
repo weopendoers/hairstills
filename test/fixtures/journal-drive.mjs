@@ -185,13 +185,24 @@ export function simulatedDrive({ beforeMultipart, afterMultipart, pickParent } =
       return Response.json(metadata(file), {headers:{etag:'"'+file.sha256Checksum+'"'}});
     }
     if (method === 'PATCH' && folders.has(id)) {
-      assert.deepEqual(JSON.parse(options.body), { trashed: false });
+      const change = JSON.parse(options.body);
+      if (change.appProperties) {
+        assert.ok(Object.keys(change.appProperties).every(key => key.startsWith('latest-')));
+        Object.assign(folders.get(id).appProperties, change.appProperties);
+        return Response.json({ id });
+      }
+      assert.deepEqual(change, { trashed: false });
       if (refuseRestore) return new Response('', { status: 403 });
       folders.get(id).trashed = false;
       return Response.json({ id, trashed: false });
     }
     if (method === 'PATCH') {
       const file = files.get(id);
+      if (JSON.parse(options.body).trashed === false) {
+        if (refuseRestore) return new Response('', { status: 403 });
+        file.trashed = false;
+        return Response.json({ id, trashed: false });
+      }
       assert.equal(options.headers['If-Match'], '"'+file.sha256Checksum+'"');
       assert.equal(file.trashed,false);
       assert.deepEqual(JSON.parse(options.body), {trashed:true});

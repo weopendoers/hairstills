@@ -1,9 +1,18 @@
 import { angleNames } from './shared.mjs'
-import { photoIdentity } from './photo-copies.mjs'
+import { isMissing, photoIdentity } from './photo-copies.mjs'
 import { pictures } from './linked-photos.mjs'
 import { dateText } from './trends.mjs'
 
 const checkIns = count => count === 1 ? '1 check-in' : count + ' check-ins'
+
+function missingPhotos(journal) {
+  const names = angleNames(journal)
+  const lost = [...pictures(journal)].filter(({ photo }) => isMissing(photo)).map(({ view, date }) => dateText(date) + ', ' + names[view])
+  if (!lost.length) return ''
+  return (lost.length === 1 ? '1 photo is' : lost.length + ' photos are') + ' missing in Google Drive: ' + lost.slice(0, 3).join('; ') +
+    (lost.length > 3 ? '; …' : '') + '. Everything else is here. If Drive Trash still has ' + (lost.length === 1 ? 'it' : 'them') +
+    ', restore ' + (lost.length === 1 ? 'it' : 'them') + ' there.'
+}
 
 function smallerPhotos(journal, ids) {
   const wanted = new Set(ids), names = angleNames(journal)
@@ -20,6 +29,7 @@ function noticeText({ kind, photos }, journal) {
   if (kind === 'folder') return 'Hair Stills could no longer find its folder in your Google Drive. It made a new one' +
     (count ? ' and saved your ' + checkIns(count) + ' there again.' : '.') + ' You do not need to do anything.'
   if (kind === 'deleted') return 'You deleted all check-ins on another device. They were removed here too.'
+  if (kind === 'missing') return missingPhotos(journal)
   if (kind === 'smaller') return smallerPhotos(journal, photos ?? [])
   return ''
 }

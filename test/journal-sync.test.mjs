@@ -2119,7 +2119,7 @@ test('recovery review is read-only, confirmation is single-use and all cleaned v
   assert.equal(review.count,2);
   assert.ok(review.bytes>60000);
   assert.equal(cloud.files.size,3);
-  assert.equal(cloud.requests.filter(r=>r.method==='PATCH').length,0);
+  assert.equal(cloud.requests.filter(r=>r.method==='PATCH'&&!cloud.folders.has(r.id)).length,0);
   await assert.rejects(cleanup({...review}),{code:'CLEANUP'});
   assert.deepEqual(await cleanup(review),{moved:2});
   await assert.rejects(cleanup(review),{code:'CLEANUP'});
@@ -2158,7 +2158,7 @@ test('missing JPEG, corrupt readback and concurrent changes stop cleanup before 
   const original=api.downloadJournal;
   api.downloadJournal=async record=>record.originalId?new Blob(['invalid']):original(record);
   await assert.rejects(cleanup(plan));
-  assert.equal(cloud.requests.filter(r=>r.method==='PATCH').length,0);
+  assert.equal(cloud.requests.filter(r=>r.method==='PATCH'&&!cloud.folders.has(r.id)).length,0);
   api.downloadJournal=original;
   assert.equal((await cleanup(await cleanup())).moved,2);
 });

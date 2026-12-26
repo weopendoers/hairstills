@@ -542,20 +542,33 @@ export function createCloud(token, signal, request = fetch, pickParent = chooseP
     return { id: folder.id, replaced: folder.id !== publisherId && Boolean(publisherId) };
   }
 
-  // Drive may refuse this to an app with access to its own files only. Say how to do it by hand then.
-  async function restoreFolder(id) {
+  // Take a file or folder out of Trash. A file inside a trashed folder needs
+  // that folder. Drive may refuse this to an app that only has access to its
+  // own files. Say how to do it by hand then.
+  async function putBack(id) {
     if (!fileId(id)) throw invalidResponse();
     const refused = () => new CloudError('RESTORE_REFUSED',
-      'Google Drive did not let Hair Stills put the folder back. Open Google Drive, choose Trash, select the folder and choose Restore. Then come back here.');
-    try {
-      await call(fileURL(id, { fields: 'id,trashed' }), {
-        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: false }),
-      });
-    } catch (error) {
-      if (error.status === 403 || error.status === 400) throw refused();
-      throw error;
+      'Google Drive did not let Hair Stills put it back. Open Google Drive, choose Trash, select it and choose Restore. Then come back here.');
+    const read = key => call(fileURL(key, { fields: 'id,parents,trashed,explicitlyTrashed' }), {},
+      response => [403, 404].includes(response.status) ? null : response.json(), [403, 404]);
+    const chain = [];
+    for (let key = id; key && chain.length < 8;) {
+      const file = await read(key);
+      if (!file?.trashed) break;
+      if (file.explicitlyTrashed !== false) chain.unshift(file.id);
+      key = file.parents?.[0];
     }
-    const file = await readFolder(id);
+    for (const key of chain) {
+      try {
+        await call(fileURL(key, { fields: 'id,trashed' }), {
+          method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: false }),
+        });
+      } catch (error) {
+        if (error.status === 403 || error.status === 400) throw refused();
+        throw error;
+      }
+    }
+    const file = await read(id);
     if (!file || file.trashed) throw refused();
   }
 
@@ -748,12 +761,13 @@ export function createCloud(token, signal, request = fetch, pickParent = chooseP
     }
   }
 
-  return { list, upload, download, verifyFile, photoExists, photoFolderId, checkFolder, restoreFolder, prepareParent, ...journalCloud({ call, find, fileURL, signal, directoryResolver }) };
+  return { list, upload, download, verifyFile, photoExists, photoFolderId, checkFolder, putBack, prepareParent, ...journalCloud({ call, find, fileURL, signal, directoryResolver }) };
 }
 
 const JOURNAL = 'application/octet-stream';
 const JOURNAL_MARKER = 'journal-snapshot-v1';
 const DELETION_MARKER = 'journal-deleted-v1';
+const LATEST = 'latest-';
 const JOURNAL_FIELDS = BASE_FIELDS + ',createdTime,size,sha256Checksum';
 export const JOURNAL_LIMIT = 256 * 1024 * 1024;
 const CHUNK = 8 * 1024 * 1024;
@@ -1054,7 +1068,44 @@ function journalCloud({ call, find, fileURL, signal, directoryResolver }) {
     }
     const result = descriptor(uploaded);
     if (!sameVersion(result, record) || !belongsTo(uploaded, folder.id)) throw journalError();
+    await markLatest(folder.id, result);
     return result;
+  }
+
+  // The folder remembers which version was the newest. A new device can then
+  // tell that it is missing. Sync itself never depends on this.
+  async function markLatest(folder, { id, journalId, created }) {
+    const key = LATEST + journalId, value = id + '.' + created;
+    if (key.length + value.length > 124) return;
+    try {
+      await call(fileURL(folder, { fields: 'id' }), {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ appProperties: { [key]: value } }),
+      });
+    } catch (error) {
+      if (error.reconnect || signal.aborted) throw error;
+    }
+  }
+
+  // What the folder and Drive Trash still know about versions that the
+  // normal list does not show.
+  async function lostJournals() {
+    const latest = new Map();
+    const folders = "appProperties has { key='hair-stills' and value='" + FOLDER_MARKERS.get('Journals') + "' }";
+    for (const file of await find(folders, BASE_FIELDS, journalError)) {
+      for (const [key, value] of Object.entries(file.appProperties ?? {})) {
+        const [, id, created] = /^([\w-]+)\.(\d+)$/.exec(value) ?? [];
+        if (!key.startsWith(LATEST) || !fileId(id)) continue;
+        const journalId = key.slice(LATEST.length);
+        if (!(latest.get(journalId)?.created >= Number(created))) latest.set(journalId, { id, journalId, created: Number(created) });
+      }
+    }
+    const trashed = [];
+    for (const file of await find(markerQuery, JOURNAL_FIELDS, journalError, true)) {
+      try { trashed.push(descriptor({ ...file, trashed: false })); }
+      catch (error) { if (error.code !== 'JOURNAL_REMOTE') throw error; }
+    }
+    return { latest, trashed };
   }
 
   async function trashOriginal(original, replacement, publisherId, verify) {
@@ -1103,5 +1154,5 @@ function journalCloud({ call, find, fileURL, signal, directoryResolver }) {
     if (file?.appProperties?.version !== version) throw journalError();
   }
 
-  return { listDeletions, noteDeletion, listJournals, discoverJournals, journalFile, downloadJournal, reserveJournalId, publishJournal, trashOriginal };
+  return { listDeletions, noteDeletion, lostJournals, listJournals, discoverJournals, journalFile, downloadJournal, reserveJournalId, publishJournal, trashOriginal };
 }

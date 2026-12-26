@@ -87,7 +87,7 @@ test('a folder in Trash waits for the person and nothing is uploaded meanwhile',
     assert.equal(engine.read().result.kind, 'trashed');
     cloud.refuseRestore(true);
     await engine.putBack();
-    assert.match(engine.read().result.text, /choose Trash, select the folder and choose Restore/);
+    assert.match(engine.read().result.text, /choose Trash, select it and choose Restore/);
     assert.deepEqual([cloud.puts.length, cloud.folders.size], before);
     cloud.refuseRestore(false);
     await engine.putBack();

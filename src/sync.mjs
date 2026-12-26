@@ -1,8 +1,9 @@
 import { element as el } from './ui.mjs'
-import { downloadVersion, localEdge } from './linked-photos.mjs'
+import { downloadVersion, localEdge, pictures } from './linked-photos.mjs'
+import { isMissing } from './photo-copies.mjs'
 import {mountCheckInChoice} from './sync-choice.mjs'
 import { checkSnapshot } from './photo-repair.mjs'
-import { discoverVersions, mergeCandidates, previewMerge } from './drive-merge.mjs'
+import { discoverVersions, findLost, mergeCandidates, previewMerge } from './drive-merge.mjs'
 import { rememberLabel, rememberHint } from './drive-choice.mjs'
 import { mountPassword } from './access.mjs'
 import { GOOGLE_CLIENT_ID } from './config.mjs'
@@ -13,7 +14,7 @@ import { emptyJournal, angleNames } from './shared.mjs'
 import { create, restore } from './vault.mjs'
 import { driveError } from './journal-sync.mjs'
 import { journalFingerprint } from './journal-sync-engine.mjs'
-import { checkpoint, initialCheckpoint } from './journal-sync-state.mjs'
+import { addNotice, checkpoint, initialCheckpoint } from './journal-sync-state.mjs'
 
 export { createJournalSync } from './journal-sync.mjs'
 
@@ -867,7 +868,7 @@ function mountJournalControls(root,ctx,run,cloud){
     root.hidden=!drive.connection&&!enabled
     connected.textContent=drive.connection?.email??''
     connected.hidden=!drive.connection
-    storage.hidden=!enabled||!inventory||!drive.connection
+    storage.hidden=!enabled||!inventory||!drive.connection||['error','trashed'].includes(result.kind)
     if(!storage.hidden){
       const text=inventory.count+' encrypted '+(inventory.count===1?'version':'versions')+' · '+readableSize(inventory.bytes)+(linked?' in Journals, excluding JPEGs':' stored in Drive')
       if(storage.textContent!==text)storage.textContent=text
@@ -953,7 +954,9 @@ export function mountGoogleStart(root,{
   async function findVersions(){
     status.textContent='Looking for encrypted journals…'
     const api=connect(account.token,pending)
-    const {files,incomplete,current,snapshots,hasObjectHistory}=await discoverVersions(api,pending)
+    const found=await discoverVersions(api,pending)
+    const {files,incomplete,current,snapshots,hasObjectHistory}=found
+    const lost=await findLost(api,found)
     pending.throwIfAborted()
     const latest=(a,b)=>b.created-a.created||a.id.localeCompare(b.id)
     status.textContent=''
@@ -977,9 +980,22 @@ export function mountGoogleStart(root,{
     const openBrowser=await browserJournal?.(account)
     pending.throwIfAborted()
     if(openBrowser)content.append(button(current.length?'Unlock browser journal to review a merge':'Use existing browser journal',openBrowser))
+    showLost(api,lost)
     if(!files.length&&!incomplete.size){
       if(browseOnly)content.append(hint('No other Drive journals found. Go back to open the saved journal.'))
-      else showForm([])
+      else if(lost.length)content.append(button('Start a new journal',()=>{
+        content.replaceChildren(el('strong',account.email))
+        showForm([])
+        content.append(button('Back',()=>{
+          setupController?.abort()
+          return open('Checking journals…',findVersions)
+        },'quiet'),change)
+      },'quiet'))
+      else{
+        content.append(el('p','No Hair Stills journal was found in this Google account.'),
+          hint('Do you already use Hair Stills? Your journal can be in another Google account. If another phone or computer still shows your photos, open Hair Stills there first.'))
+        showForm([])
+      }
     }
     if(current.length){
       showForm(current.sort(latest))
@@ -1011,6 +1027,24 @@ export function mountGoogleStart(root,{
     }
     if(incomplete.size)content.append(button('Check again',()=>open('Checking journals…',findVersions)))
     if(!browseOnly)content.append(change)
+  }
+  // Never offer an older copy, or a new start, as if nothing were missing.
+  function showLost(api,lost){
+    for(const file of lost){
+      const saved=versionDate(file)
+      const box=el('div','','panel stack')
+      box.append(el('strong',file.found?'A newer copy is missing':file.trashed?'Your journal is in the Drive Trash':'Your journal is no longer in Google Drive'),
+        el('p',file.trashed?(file.found?'The copy below is from '+versionDate(file.found)+'. A newer one, from '+saved+', is in the Google Drive Trash. Put it back to get your newest check-ins.':
+            'It was last saved on '+saved+'. Put it back to open it here.'):
+          (file.found?'The copy below is from '+versionDate(file.found)+'. A newer one, from '+saved+', was deleted in Google Drive.':'It was last saved on '+saved+' and then deleted in Google Drive.')+
+            ' If another phone or computer still shows your '+(file.found?'newest check-ins':'photos')+', open Hair Stills there. It saves them to Google Drive again.'))
+      if(file.trashed)box.append(button('Put it back',()=>open('Putting it back…',async()=>{
+        await api.putBack(file.id)
+        pending.throwIfAborted()
+        await findVersions()
+      }),'primary'))
+      content.append(box)
+    }
   }
   function input(form,labelText,autocomplete){
     const label=el('label','','stack')
@@ -1148,6 +1182,7 @@ export function mountGoogleStart(root,{
       const saved=getCheckpoint(vault.journalId)
       const next=initialCheckpoint(account.accountId,selected?.id??null,
         selected?vault.revision:null, selected?await journalFingerprint(vault.journal,vault.journalId):null)
+      if([...pictures(vault.journal)].some(({photo})=>isMissing(photo)))next.notices=addNotice([],{kind:'missing'})
       if(linked||selected?.linked)next.readable=true
       if(publisherId)next.publisherId=publisherId
       await saved.write(await saved.read(),next,pending)

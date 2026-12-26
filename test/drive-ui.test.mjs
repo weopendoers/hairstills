@@ -673,7 +673,7 @@ test('only an explicit file permission denial isolates a parent lookup to its ow
     });
     try {
       await activate(button(root, 'Choose Google account'));
-      assert.deepEqual(requests, ['files', 'denied-parent']);
+      assert.deepEqual(requests, globalError ? ['files', 'denied-parent'] : ['files', 'denied-parent', 'files', 'files']);
       assert.doesNotMatch(text(root), /sensitive details/);
       assert.equal(button(root, 'Create and sync journal'), undefined);
       if (globalError) {
@@ -688,7 +688,7 @@ test('only an explicit file permission denial isolates a parent lookup to its ow
         await submit(root);
         assert.equal(opened, owner);
         assert.deepEqual(writes, [[identity.journalId, healthy.id]]);
-        assert.deepEqual(requests.slice(2), [healthy.id, healthy.id]);
+        assert.deepEqual(requests.slice(4), [healthy.id, healthy.id]);
       }
     } finally {
       cleanup();

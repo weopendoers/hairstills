@@ -10,6 +10,7 @@ const pollInterval = 120_000;
 const editDelay = 8000;
 const retryDelays = [15_000, 60_000, 180_000];
 const maxFollowUps = 8;
+const clockText = time => new Date(time).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 const noOp = () => {};
 const availability = () => globalThis.navigator?.onLine !== false;
 const stopMessage = 'Drive transfer stopped. You can reconnect to check its progress.';
@@ -45,7 +46,14 @@ export function createJournalSync({
   }
   function statusText() {
     if (stale) return 'Journal changed. Lock and reopen before syncing.';
-    const text = journalStatus(result);
+    let text = journalStatus(result, !store.get().sessions.length);
+    if (result.kind === 'error' || result.kind === 'trashed') {
+      if (!/safe (?:on this device|here)/.test(text)) text += ' Your photos and notes are safe on this device.';
+      if (result.tried) text += ' Last try: ' + clockText(result.tried) + '.';
+    }
+    if (state?.enabled && state.lastSynced && hasLocalChanges() && ['error', 'trashed', 'reconnect', 'offline'].includes(result.kind)) {
+      text += ' Last backup: ' + new Date(state.lastSynced).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }) + '.';
+    }
     return result.kind === 'busy' && queued && hasLocalChanges() ?
       text + ' More local changes are pending.' : text;
   }
@@ -349,7 +357,7 @@ export function createJournalSync({
         try { await api.checkFolder(state.publisherId); break; }
         catch (error) {
           if (error.code !== 'FOLDER_TRASHED') throw error;
-          await api.restoreFolder(error.folder.id);
+          await api.putBack(error.folder.id);
         }
       }
     } catch (error) {
@@ -554,7 +562,7 @@ export function createJournalSync({
     changePassword, cleanup, changed, close, mountStatus, connected, disconnect, configure, run, subscribe, photoTransfer, putBack, dismissNotices,
     busy: () => Boolean(job || photoJob || configuring || changingPassword),
     stopPhoto: () => photoJob?.abort(),
-    read: () => ({ stale, result, question: state?.enabled ? question : null, inventory, putting, notices: state?.notices?.filter(item => !item.waiting) ?? [], readable:Boolean(state?.readable), configuring, enabled: Boolean(state?.enabled), accountId: state?.accountId, paused: pauseError || Boolean(state && !state.enabled), photoStatus, statusText: statusText(), photoBusy: Boolean(photoJob), syncing: Boolean(job) }),
+    read: () => ({ stale, empty: !store.get().sessions.length, unsaved: hasLocalChanges(), result, question: state?.enabled ? question : null, inventory, putting, notices: state?.notices?.filter(item => !item.waiting) ?? [], readable:Boolean(state?.readable), configuring, enabled: Boolean(state?.enabled), accountId: state?.accountId, paused: pauseError || Boolean(state && !state.enabled), photoStatus, statusText: statusText(), photoBusy: Boolean(photoJob), syncing: Boolean(job) }),
     async downloadVersion(file, pending) {
       const account = drive.connection;
       if (!account || account.accountId !== state?.accountId) throw new JournalSyncError('ACCOUNT', 'Reconnect the journal’s Google account.');
@@ -580,7 +588,7 @@ export function driveError(error, fallback) {
     error.message : fallback;
 }
 
-export function journalStatus(result) {
+export function journalStatus(result, empty) {
   switch (result.kind) {
     case 'busy':
     case 'trashed':
@@ -593,6 +601,7 @@ export function journalStatus(result) {
     case 'conflict': return (result.checkIns.length === 1 ? 'One check-in was' : result.checkIns.length + ' check-ins were') +
       ' changed on two devices. Choose what to keep. Everything else is synced.';
     case 'synced':
+      if (empty) return 'Connected to Google Drive. No check-ins yet.';
       if (result.draft) return 'Saved changes synced. Your draft stays on this device.';
       return result.at ? 'Journal synced · ' + new Date(result.at).toLocaleString() : 'Journal is up to date.';
     default: return '';
