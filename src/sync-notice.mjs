@@ -21,7 +21,8 @@ function smallerPhotos(journal, ids) {
   if (!lost.length) return ''
   return (lost.length === 1 ? 'The full photo of ' + lost[0] + ' is' : lost.length + ' full photos (' + lost.slice(0, 3).join('; ') +
     (lost.length > 3 ? '; …' : '') + ') are') + ' no longer in Google Drive. ' +
-    (lost.length === 1 ? 'The smaller copy is safe and saved there now.' : 'The smaller copies are safe and saved there now.')
+    (lost.length === 1 ? 'The smaller copy is safe and saved there now. If the full one is in Drive Trash, you can restore it there.' :
+      'The smaller copies are safe and saved there now. If the full ones are in Drive Trash, you can restore them there.')
 }
 
 function noticeText({ kind, photos }, journal) {
