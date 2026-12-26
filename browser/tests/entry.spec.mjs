@@ -1,5 +1,6 @@
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { startBench } from '../drive-bench/bench.mjs';
+import { earlierBytes, earlierNote, earlierPassword } from '../../test/fixtures/earlier-journal.mjs';
 import { createJournal, expect, navigation, password, test as base } from './helpers.mjs';
 
 // Set HAIR_STILLS_ENTRY_SHOTS to a folder to keep pictures for a visual review.
@@ -27,6 +28,8 @@ async function look(page, name) {
     const clipped = await page.locator('#main button:visible').evaluateAll(nodes => nodes.filter(node => node.scrollWidth > node.clientWidth + 1).map(node => node.textContent.trim()));
     expect(clipped, `${name} ${width} at ${scale}x cuts text`).toEqual([]);
     if (shots) {
+      // Wait until the new size is drawn. Otherwise the picture repeats an old frame.
+      await page.waitForTimeout(150);
       await mkdir(shots, { recursive: true });
       await page.screenshot({ path: `${shots}/${name}-${width}x${height}${scale > 1 ? '-large-text' : ''}.png`, fullPage: true });
     }
@@ -101,15 +104,88 @@ base('the locked screen asks for the password first and works with the keyboard'
   await unlock(page);
 });
 
-base('a damaged photo offers repair and a way back', async ({ page }) => {
-  await createJournal(page);
+drive('a damaged photo is repaired from a backup file and the journal opens again', async ({ browser, bench }, info) => {
+  const context = await browser.newContext({ baseURL: bench.app + '/', viewport: { width: 390, height: 844 } });
+  const page = await context.newPage();
+  page.setDefaultTimeout(15_000);
+  const file = info.outputPath('earlier.enc');
+  await writeFile(file, earlierBytes);
+  await page.goto('./');
+  await more(page);
+  await button(page, /^Open a backup file/).click();
+  await page.getByLabel('Backup file').setInputFiles(file);
+  await page.getByLabel('Backup password').fill(earlierPassword);
+  await button(page, 'Restore backup').click();
+  await overview(page);
   await lock(page);
-  // Only the look of this screen. Repair itself has its own tests.
-  await page.evaluate(() => { document.getElementById('unlock-step').hidden = true; document.getElementById('repair').hidden = false; });
+  const damaged = await page.evaluate(() => new Promise((done, fail) => {
+    const request = indexedDB.open('hair-stills-vault');
+    request.onerror = () => fail(request.error);
+    request.onsuccess = () => {
+      let count = 0;
+      const tx = request.result.transaction([...request.result.objectStoreNames], 'readwrite');
+      for (const name of request.result.objectStoreNames) {
+        const store = tx.objectStore(name);
+        if (store.keyPath !== 'key') continue;
+        store.openCursor().onsuccess = ({ target: { result: cursor } }) => {
+          if (!cursor) return;
+          const row = cursor.value;
+          for (const [key, value] of Object.entries(row)) if (value instanceof Blob) { row[key] = new Blob([new Uint8Array(value.size)]); count++; }
+          cursor.update(row);
+          cursor.continue();
+        };
+      }
+      tx.oncomplete = () => { request.result.close(); done(count); };
+    };
+  }));
+  expect(damaged).toBeGreaterThan(0);
+  await page.getByLabel('Password', { exact: true }).fill(earlierPassword);
+  await button(page, 'Unlock').click();
+  await expect(page.getByRole('heading', { name: 'Repair saved photos' })).toBeFocused();
+  await expect(button(page, 'Connect Google Drive')).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: 'Stay connected on this device' })).not.toBeChecked();
   await look(page, 'repair');
+  await page.getByText('Use a backup file').click();
+  await page.getByLabel('Encrypted backup of this journal').setInputFiles(file);
+  await button(page, 'Repair from backup file').click();
+  await overview(page);
+  await button(navigation(page), 'Journal').click();
+  await expect(page.locator('#records')).toContainText(earlierNote);
+  await expect(page.locator('#records img')).toHaveCount(1);
+  await context.close();
 });
 
-drive('several journals in one browser all stay reachable without numbers', async ({ page: unused, browser, bench }) => {
+// Passkeys need a name instead of an address, so this one uses localhost.
+drive('a passkey comes second on the locked screen and opens the journal', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL: baseURL.replace('127.0.0.1', 'localhost'), viewport: { width: 390, height: 844 } });
+  const page = await context.newPage();
+  page.setDefaultTimeout(15_000);
+  const session = await context.newCDPSession(page);
+  await session.send('WebAuthn.enable');
+  await session.send('WebAuthn.addVirtualAuthenticator', { options: {
+    protocol: 'ctap2', ctap2Version: 'ctap2_1', transport: 'internal', hasResidentKey: true, hasUserVerification: true,
+    hasPrf: true, isUserVerified: true, automaticPresenceSimulation: true,
+  } });
+  await createJournal(page);
+  await button(page, 'Settings').click();
+  await button(page, 'Journal access').click();
+  await button(page, 'Set up Face ID or passkey').click();
+  await page.getByLabel('Journal password', { exact: true }).fill(password);
+  await page.keyboard.press('Enter');
+  await expect(page.getByText(/Face ID or passkey is on|Turn off/).first()).toBeVisible();
+  await button(page, 'Close settings').click();
+  await lock(page);
+  const device = button(page, 'Unlock with Face ID or passkey');
+  await expect(device).toBeVisible();
+  const field = await page.getByLabel('Password', { exact: true }).boundingBox();
+  expect(field.y).toBeLessThan((await device.boundingBox()).y);
+  await look(page, 'unlock-passkey');
+  await device.click();
+  await overview(page);
+  await context.close();
+});
+
+drive('several journals in one browser all stay reachable without numbers', async ({ browser, bench }) => {
   drive.setTimeout(120_000);
   const context = await browser.newContext({ baseURL: bench.app + '/', viewport: { width: 390, height: 844 } });
   const page = await context.newPage();

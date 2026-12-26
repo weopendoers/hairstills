@@ -82,7 +82,7 @@ button.danger,.problem{color:#982d1c}
 .entry-shell #main label:not(.hm-remember){
  display:grid;grid-template-columns:minmax(0,1fr);gap:5px;font-size:.9rem;font-weight:600
 }
-.entry-shell :is(input:not([type=checkbox]),select){width:100%;font-size:16px;font-weight:400}
+.entry-shell :is(input:not([type=checkbox]),select){width:100%;font-size:max(16px,1rem);font-weight:400}
 .entry-choice{display:grid;gap:6px}
 .entry-choice+.entry-choice{margin-top:5px}
 .entry-shell .entry-choice button{min-height:52px;font-size:1rem}
