@@ -1,4 +1,4 @@
-export const APP_VERSION = '0.18.1'
+export const APP_VERSION = '0.19.0'
 
 export const RELEASE_NOTES = [
   'Simpler words everywhere, such as “Starting photo” and “Was your hair dry or wet?”. AI results use the same topic names as Trends. Chat leaves more room to read on a phone, and AI review pages are shorter. Prices and what is sent are still shown before you send.',
