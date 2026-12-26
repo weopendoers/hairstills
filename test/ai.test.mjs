@@ -548,7 +548,7 @@ test('follow-up sends only answered choices and the original reviewed copies for
 test('a missing hair condition is recorded in place', async t => {
   const initial = journalFixture()
   initial.sessions.find(session => session.id === 'JUL').condition = 'unknown'
-  const { root, journal } = mountFixture(t, { initial, options: selection })
+  const { root, journal } = mountFixture(t, { initial, options: { ...selection } })
   choose(root, 'Hair on Jul 12, 2026', 'dry')
   await tick()
   assert.equal(journal().sessions.find(session => session.id === 'JUL').condition, 'dry')
@@ -559,7 +559,7 @@ test('a check-in used by a saved report keeps its hair condition until it is edi
   const initial = journalFixture()
   initial.sessions.find(session => session.id === 'JUL').condition = 'unknown'
   initial.reports = [{ id: 'R', sessionIds: ['JUL'], photoIds: [], text: '', findings: [] }]
-  const { root } = mountFixture(t, { initial, options: selection })
+  const { root } = mountFixture(t, { initial, options: { ...selection } })
   assert.ok(withText(root, 'button', 'Add for Jul 12, 2026'))
   assert.equal(all(root, node => node.tag === 'label' && node.children[0]?.textContent === 'Hair on Jul 12, 2026').length, 0)
 })

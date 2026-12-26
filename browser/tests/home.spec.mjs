@@ -132,6 +132,11 @@ test('AI review names dates without a hair condition while photos are being chos
   await expect(page.getByLabel('Hair on Jan 8, 2026')).toHaveCount(0);
   await page.getByLabel('Hair on Jul 8, 2026').selectOption('dry');
   await expect(page.getByRole('heading', { name: 'Add hair condition first' })).toHaveCount(0);
+  // Setting up a key and coming back keeps this selection.
+  await page.getByRole('button', { name: 'Set up a key' }).click();
+  await page.getByRole('button', { name: 'Close settings' }).click();
+  await expect(page.getByRole('heading', { name: 'AI review' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Check your selection' })).toHaveCount(0);
   await visit(page, 'Journal');
   await expect(page.locator('#records')).toContainText('Dry hair');
 });

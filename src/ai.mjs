@@ -485,6 +485,7 @@ export function mountAI(root, ctx) {
             throw Error('This check-in changed.')
           session.condition = condition
         })
+        incoming?.record(id, condition)
         if (!active || !isCurrent(ctx, session) || !page.contains(note)) return
         selectAnalysis()
         ctx.notify?.('Hair condition saved.')

@@ -126,13 +126,15 @@ export function journalReminder(root,ctx,latest,today){
 }
 
 // Keep a route and safe selection when Settings replaces the current page.
-// Never replay an AI handoff, a camera launch or a previous provider request.
+// Never replay a chat handoff, a camera launch or a previous provider request.
+// AI review only reopens its photo choices. The same options object keeps the
+// check that those photos have not changed, and sending still needs a tap.
 export function settingsReturn(view){
   if(view?.page==='settings')return view.back
   if(!view?.page)return {page:'overview'}
   if(view.page==='compare')return {page:'compare',options:comparisonReturn(view)}
   if(view.page==='overview'||view.page==='journal')return {page:view.page,options:view.snapshot?.()}
   if(view.page==='capture'&&view.options?.editId)return {page:'capture',options:{editId:view.options.editId}}
-  if(view.page==='ai')return {page:'insights'}
+  if(view.page==='ai')return {page:'ai',options:view.options}
   return {page:view.page}
 }
