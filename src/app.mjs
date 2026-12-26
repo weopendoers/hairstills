@@ -11,11 +11,11 @@ import {deviceAvailable} from './passkey.mjs'
 import {mountDevicePrompt} from './device-prompt.mjs'
 import {mountDeviceSettings} from './access-device.mjs'
 import {changedText,UNFINISHED} from './password-settings.mjs'
-import {knownSlots,signedOut,signOut,lockMinutes,setLockMinutes,chooseProfile,driveTarget,preferDriveTarget,previousProfile,rememberProfile} from './profiles.mjs'
+import {knownSlots,signedOut,signOut,LOCK_CHOICES,lockChoice,setLockChoice,lockDelay,onLockChoice,chooseProfile,driveTarget,preferDriveTarget,previousProfile,rememberProfile} from './profiles.mjs'
 import {checkpoint} from './journal-sync-state.mjs'
 import * as vaultStore from './vault.mjs'
 import {customizeJournal,syncBadge,journalReminder,settingsReturn,reviewReturns,comparisonReturn} from './journal-home.mjs'
-import {emptyJournal,writer,removeSession,checkInPair,esc,labels,newestFirst,today,backgroundLock,idleLock} from './shared.mjs'
+import {emptyJournal,writer,removeSession,checkInPair,esc,labels,newestFirst,today,idleLock} from './shared.mjs'
 import {create,exists,unlock,restore} from './vault.mjs'
 import {mountCapture} from './capture.mjs'
 import {mountCompare} from './compare.mjs'
@@ -62,15 +62,25 @@ const icon=name=>'<svg aria-hidden="true" class="hm-symbol" viewBox="0 0 24 24">
 const dateLabel=date=>new Date(date+'T12:00:00').toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'})
 let profile=previousProfile()
 let account,controller,cleanup,existing=false,toastTimer,loginBusy=false
-const checkVisibility=backgroundLock(lock,()=>account&&!account.demo,Date.now,setTimeout,clearTimeout,()=>lockMinutes()*60000)
+let hiddenAt
+// The system photo picker hides the page or keeps every event to itself.
+const PICKER_LIMIT=300000
+let pickingUntil=0
 const idle=idleLock(()=>{
   lock()
   // Whoever comes back later should still see why the journal closed.
   const info=byId('unlock-info')
   if(info)info.textContent='Locked after a while without use. '+info.textContent
-},()=>account&&!account.demo,()=>lockMinutes()*60000,()=>pendingJobs>0,Date.now,(check,ms)=>window.setTimeout(check,ms))
-for(const type of ['pointerdown','pointermove','keydown','wheel','touchmove'])
+},()=>account&&!account.demo,lockDelay,{
+  working:asleep=>Date.now()<pickingUntil||!asleep&&pendingJobs>0,
+  transferring:()=>!!account.sync?.busy(),
+},Date.now,(check,ms)=>window.setTimeout(check,ms))
+for(const type of ['pointerdown','pointermove','keydown','input','wheel','touchmove','scroll'])
   window.addEventListener(type,idle.active,{capture:true,passive:true})
+window.addEventListener('click',({target})=>{if(target?.type==='file')pickingUntil=Date.now()+PICKER_LIMIT},true)
+for(const type of ['change','cancel'])
+  window.addEventListener(type,({target})=>{if(target?.type==='file'){idle.active();pickingUntil=0}},true)
+onLockChoice(()=>idle.start())
 const changes=typeof BroadcastChannel==='function'?new BroadcastChannel('hair-stills-change'):null
 let refreshBadge=()=>{}
 let priorGoogleSelection
@@ -666,8 +676,7 @@ function enter(vault,journal,connection,resumeSync=false,next=null,page='overvie
       notify:text=>{if(account===current)notify(text)}})
     if(!resumeSync)void current.access.start(connection,ticket)
   }
-  checkVisibility(document.hidden)
-  idle.start()
+  idle.start(hiddenAt)
   const destination=()=>go('settings',next)
   if(!resumeSync)return next?destination():go(page)
   clearView()
@@ -697,15 +706,16 @@ function enter(vault,journal,connection,resumeSync=false,next=null,page='overvie
 }
 function accessPanel(root,ctx){
   const owner=account
-  root.innerHTML='<div class="stack"><label>Lock when not in use for<select id="lock-delay">'+
-    [1,5,15].map(n=>'<option value="'+n+'">'+n+' minute'+(n===1?'':'s')+'</option>').join('')+
-    '</select></label><p class="hint">This counts whether the page is open on screen or in the background. It applies to all journals in this browser. Refreshing the page keeps the journal open. Closing it locks immediately.</p>'+
+  root.innerHTML='<div class="stack"><label>Lock when not in use<select id="lock-delay">'+
+    LOCK_CHOICES.map(choice=>'<option value="'+choice+'">'+(choice==='never'?'Never':'After '+choice+' minute'+(choice==='1'?'':'s'))+'</option>').join('')+
+    '</select></label><p class="hint"><strong>Never</strong> means that anyone who can use this browser can open your journal while this page is open.</p>'+
+    '<p class="hint">Closing the page always locks the journal. Refreshing it does not. Your choice applies to all journals in this browser, on screen or in the background.</p>'+
     '<div id="device-panel"></div><p class="hint"><strong>Lock</strong> closes the journal. Open it again with your password or passkey.</p><p class="hint"><strong>Log out</strong> also asks for your password next time'+(GOOGLE_CLIENT_ID?' and forgets saved Drive access here':'')+'. Your journal stays in this browser.</p></div>'
   const delay=root.querySelector('#lock-delay')
-  delay.value=String(lockMinutes())
+  delay.value=lockChoice()
   delay.onchange=()=>{
-    if(!setLockMinutes(Number(delay.value)))ctx.notify('Could not change the lock time on this browser.')
-    delay.value=String(lockMinutes())
+    if(!setLockChoice(delay.value))ctx.notify('Could not change the lock time on this browser.')
+    delay.value=lockChoice()
     idle.start()
   }
   return mountDeviceSettings(root.querySelector('#device-panel'),{...ctx,
@@ -741,7 +751,7 @@ function closeSession(){
   if(!old)return
   account=null
   old.reload?.drop()
-  checkVisibility(document.hidden)
+  idle.check()
   old.lifetime.abort()
   clearAISession(old.aiSession)
   old.sync?.close()
@@ -766,7 +776,8 @@ function lock(){
   if(window.matchMedia?.('(pointer: fine)').matches)byId('password')?.focus()
 }
 document.addEventListener('visibilitychange',()=>{
-  checkVisibility(document.hidden)
+  hiddenAt=document.hidden?hiddenAt??Date.now():undefined
+  idle.check()
   if(!document.hidden){
     refreshIdleJournal()
     void updates.check()

@@ -923,6 +923,7 @@ export function mountAI(root, ctx) {
       const timeout = AbortSignal.timeout(100_000)
       const signal = AbortSignal.any([attempt.signal, timeout, review.controller.signal])
       review.attempt = attempt
+      const end = ctx.beginTask?.()
       if (remember) remember.disabled = true
       let credential = controls.take()
       review.dispatched = false
@@ -1004,6 +1005,7 @@ export function mountAI(root, ctx) {
       } finally {
         signal.removeEventListener('abort', stopped)
         release()
+        end?.()
       }
     }
 

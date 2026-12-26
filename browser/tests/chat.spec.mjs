@@ -127,6 +127,27 @@ test('says what Chat needs and costs first, then answers a question and a follow
   await page.screenshot({ path: info.outputPath('follow-up.png') });
 });
 
+test('a slow reply finishes past the lock time, also in the background, and stays to be read', async ({ page }) => {
+  await page.clock.install();
+  await mockProvider(page);
+  await createJournal(page);
+  await addKey(page);
+  await page.evaluate(() => { window.mock.hold = true; });
+  await ask(page, 'Why does hair look thinner when wet?');
+  await expect.poll(() => page.evaluate(() => !!window.mock.release)).toBe(true);
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.clock.runFor(150_000);
+  await page.evaluate(() => window.mock.release());
+  await expect(thread(page).getByText(/1,200 input tokens/)).toBeVisible();
+  await page.clock.runFor(90_000);
+  await expect(page).toHaveTitle('Hair Stills · Chat');
+  await page.clock.runFor(50_000);
+  await expect(page.getByRole('heading', { name: 'Unlock your journal' })).toBeVisible();
+});
+
 test('streams a reply, stops it, keeps a new draft and lets the person ask again', async ({ page }, info) => {
   const requests = await mockProvider(page, (request, number) => number === 2 ? 429 : reply(request));
   await createJournal(page);

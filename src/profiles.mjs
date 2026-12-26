@@ -128,15 +128,25 @@ export function signOut(options){
   try {localStorage.removeItem(key);return localStorage.getItem(key)===null} catch {return false}
 }
 const delayKey='hair-stills-lock-minutes'
-export function lockMinutes(){
+const never='never', defaultLock='2'
+export const LOCK_CHOICES=['1','2','5','15',never]
+export function lockChoice(){
   try {
-    const minutes=Number(localStorage.getItem(delayKey))
-    if([1,5,15].includes(minutes))return minutes
+    const saved=localStorage.getItem(delayKey)
+    if(LOCK_CHOICES.includes(saved))return saved
   } catch {}
-  return 5
+  return defaultLock
 }
-export function setLockMinutes(minutes){
-  if(![1,5,15].includes(minutes))return false
-  try {localStorage.setItem(delayKey,String(minutes));return lockMinutes()===minutes}
+export function setLockChoice(choice){
+  if(!LOCK_CHOICES.includes(choice))return false
+  try {localStorage.setItem(delayKey,choice);return lockChoice()===choice}
   catch {return false}
+}
+export function lockDelay(){
+  const choice=lockChoice()
+  return choice===never?Infinity:Number(choice)*60000
+}
+// Another tab can change the choice. An empty key means that all storage was cleared.
+export function onLockChoice(changed,win=window){
+  win.addEventListener('storage',event=>{if(event.key===delayKey||event.key===null)changed()})
 }

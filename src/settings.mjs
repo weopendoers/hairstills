@@ -6,6 +6,7 @@ import { aiSummary, mountAIUsage, sessionFor, usageLabel } from './ai-settings.m
 import { mountPrivateData } from './private-data.mjs'
 import { APP_VERSION } from './update.mjs'
 import { today } from './shared.mjs'
+import { lockChoice } from './profiles.mjs'
 import { estimateStorage } from './storage-estimate.mjs'
 import { readableFile } from './portability.mjs'
 import { deleteReviewed, describe, inventory, storageMode, verifyBackup } from './privacy-center.mjs'
@@ -499,21 +500,30 @@ function extension(root, mount) {
   return mount(target)
 }
 
+const minutes = count => count + (count === '1' ? ' minute' : ' minutes')
+
 function accessDetails(root, ctx) {
   const actions = row(button('Lock journal', () => ctx.lock()), button('Log out', () => ctx.logOut()))
   if (ctx.switchAccount) actions.append(button('Switch account', () => ctx.switchAccount()))
   const result = status('lock-status')
   const panel = group('stack')
-  root.append(node('p', 'Your journal locks by itself after a while without use. Use Lock journal to close it right away before you step away or share this device.'),
-    result, panel, actions)
+  const summary = node('p')
+  const explain = () => {
+    const choice = lockChoice()
+    summary.textContent = choice === 'never' ? 'Your journal does not lock by itself. Use Lock journal before you step away or share this device.' :
+      'Your journal locks by itself after ' + minutes(choice) + ' without use. Use Lock journal to close it right away before you step away or share this device.'
+  }
+  explain()
+  root.append(summary, result, panel, actions)
   // The shell's own handler runs between these two. It puts the old value back
   // when the browser could not save the choice.
   let chosen
   panel.addEventListener('change', ({ target }) => { chosen = target.value }, true)
   panel.addEventListener('change', ({ target }) => {
     if (target.id !== 'lock-delay') return
-    result.textContent = target.value !== chosen ? '' :
-      'Saved. Locks after ' + chosen + (chosen === '1' ? ' minute' : ' minutes') + ' without use.'
+    explain()
+    result.textContent = target.value !== chosen ? '' : chosen === 'never' ?
+      'Saved. Stays open until you lock it or close the page.' : 'Saved. Locks after ' + minutes(chosen) + ' without use.'
   })
   return ctx.openAccess(panel)
 }

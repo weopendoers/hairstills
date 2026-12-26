@@ -2,6 +2,12 @@
 
 The owner requested a standalone application with familiar Menumoir workflows. The baseline is 9dc6f32. Keep app versions in the 0.x series until the owner declares the formal launch. Existing data identifiers, including internal format revisions, are compatibility contracts.
 
+## Automatic lock with Never · 2026-12-25
+
+Prepared for 0.13.7 from `9d2ef9b`. The owner asked for a 2-minute default and a Never choice. [One lock](access.md#automatic-lock) now covers the screen and the background, so the separate background timer is gone. Saved choices of 1, 5 and 15 minutes stay. An unknown value means 2 minutes.
+
+The shorter default would have cut off slow replies in the background, AI reviews, long Drive transfers and an open photo picker. These now hold the lock within limits. The unit tests simulate hours of idle, hidden and sleeping time. Browser tests with a fake clock cover the default, Never with a refresh, switching back, a second tab, the picker and a slow Chat reply. Another test covers Drive access that expires while the page stays open or hidden. Checked at 375 × 812 and 1280 × 800. Physical phones, system pickers and live Google Drive remain unverified.
+
 ## Making every feature real · from 0.10.0
 
 The [handoff](../HANDOFF.md) holds the findings, plan and status. Work is on the local branch `fix/real-features`. Nothing is published.

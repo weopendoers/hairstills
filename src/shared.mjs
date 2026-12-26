@@ -58,40 +58,42 @@ export function today(now=new Date()) {
 }
 export const uid = () => crypto.randomUUID()
 
-// Keep the original hide time even if opening the vault finishes in the background.
-export function backgroundLock(lock, isOpen, now=Date.now, schedule=setTimeout, cancel=clearTimeout, duration=()=>300000){
-  let hiddenAt, timer
-  return hidden=>{
-    cancel(timer)
-    const time=now()
-    if(hidden)hiddenAt??=time
-    const remaining=hiddenAt===undefined?Infinity:duration()-(time-hiddenAt)
-    if(!hidden)hiddenAt=undefined
-    if(!isOpen())return
-    if(remaining<=0)lock()
-    else if(hidden)timer=schedule(lock,remaining)
+const HOLD_CHECK=15000, HOLD_LIMIT=900000, ASLEEP=90000
+// Lock an open journal that nobody uses, on screen or in the background.
+// Activity only moves the deadline, so frequent events never reset a timer.
+// An infinite duration never locks and sets no timer.
+// Work the person waits for restarts the wait, so they can still see its result.
+// Transfers only finish first, because regular checks would keep the page open.
+// Neither counts from 15 minutes after the deadline, or once the device slept past it.
+export function idleLock(lock, isOpen, duration, {working=()=>false, transferring=()=>false}={}, now=Date.now, schedule=setTimeout, cancel=clearTimeout){
+  let used=now(), worked=used, due=used, timer
+  const remaining=()=>Math.max(used,worked)+duration()-now()
+  function mayStayOpen(){
+    const time=now(), over=time-used-duration()
+    if(over<0)return true
+    const asleep=time-due>ASLEEP, counts=over<HOLD_LIMIT
+    if(counts&&working(asleep))worked=time
+    return remaining()>0||counts&&!asleep&&transferring()
   }
-}
-// Lock a page that stays on screen without use. Activity only moves the deadline,
-// so frequent events never reset a timer. A sleeping device can wake with an
-// event before its timer, which must not extend an expired session.
-export function idleLock(lock, isOpen, duration, busy=()=>false, now=Date.now, schedule=setTimeout, cancel=clearTimeout){
-  let last=now(), timer
   function check(){
     cancel(timer)
     if(!isOpen())return
-    const remaining=duration()-(now()-last)
-    if(remaining>0)timer=schedule(check,remaining)
-    else if(busy())timer=schedule(check,15000)
-    else lock()
+    if(!mayStayOpen())return lock()
+    const unused=used+duration()-now()
+    if(unused===Infinity)return
+    const wait=unused>0?unused:HOLD_CHECK
+    due=now()+wait
+    timer=schedule(check,wait)
   }
   return {
-    start(){last=now();check()},
-    remaining:()=>duration()-(now()-last),
+    // A journal that opened in a hidden page counts from when the page was hidden.
+    start(since=now()){used=worked=since;due=now();check()},
+    check, remaining,
     active(){
       if(!isOpen())return
-      if(now()-last>=duration()&&!busy())lock()
-      else last=now()
+      // A sleeping device can wake with an event before its timer.
+      if(mayStayOpen())used=now()
+      else lock()
     },
   }
 }
