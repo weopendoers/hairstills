@@ -140,15 +140,15 @@ test('deleting a check-in keeps events from other days once, on the nearest chec
     [['routine', '2026-02-01', 'New shampoo', base.sessions[1].id]])
 
   // Both devices delete it, or one does while the other edits the target.
-  assert.equal(insightsData(mergeJournals(base, remove(), remove())).events.length, 1)
+  assert.equal(insightsData(mergeJournals(base, remove(), remove()).journal).events.length, 1)
   const edited = structuredClone(base)
   edited.sessions[1].notes = 'Edited elsewhere'
-  const merged = mergeJournals(base, remove(), edited)
+  const merged = mergeJournals(base, remove(), edited).journal
   assert.equal(merged.sessions[0].notes, 'Edited elsewhere')
   assert.equal(insightsData(merged).events.length, 1)
   // Two different event edits need a choice instead of losing one.
   edited.sessions[1].events = [{ type: 'color', note: '' }]
-  assert.equal(mergeJournals(base, remove(), edited), null)
+  assert.equal(mergeJournals(base, remove(), edited).conflicts.length, 1)
 
   const drafting = structuredClone(base)
   drafting.draft = structuredClone(drafting.sessions[1])

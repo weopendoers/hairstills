@@ -68,6 +68,20 @@ function exchange(send, signal, body) {
 
 // Keep the renewal credential out of the short-lived connection object passed
 // to Drive, photo transfers and account selection.
+const DAY = 86400000
+const wrongClock = () => Object.assign(new ExportError('The date or time on this device looks wrong. Set it to automatic, then try again. Your photos are safe here.'),{clock:true})
+
+// Count the lifetime from this device's own clock. It can be days off.
+function countFromHere(value) {
+  const {lifetime,expires} = value
+  if (Number.isSafeInteger(lifetime) && lifetime>0 && lifetime<=86400) return {...value,expires:Date.now()+lifetime*1000}
+  if (Number.isSafeInteger(expires) && Math.abs(expires-Date.now())>DAY) throw wrongClock()
+  return value
+}
+// The answer names Google's time, so a clock that is far off can be told.
+const clockIsOff = ({lifetime,expires}) => Number.isSafeInteger(lifetime) && Number.isSafeInteger(expires) &&
+  Math.abs(expires-lifetime*1000-Date.now())>3600000
+
 export function readConnection({token,expires,email,accountId}) {
   if (typeof token!=='string'|| !/^[!-~]{1,4096}$/.test(token) ||
       !Number.isSafeInteger(expires)||expires<=Date.now()||expires>Date.now()+86400000 ||
@@ -86,16 +100,20 @@ export async function renewGoogle(client, ticket, accountId, signal, win = windo
       throw Error()
     }
     const value = await response.json()
-    const connection = readConnection(value)
+    const connection = readConnection(countFromHere(value))
     if (connection.accountId!==accountId || !validTicket(value.ticket)) throw Error()
     signal.throwIfAborted()
     return {connection,ticket:value.ticket}
-  } catch {
+  } catch (error) {
     signal.throwIfAborted()
+    if (error?.clock) throw error
     if (permanent) throw Object.assign(new ExportError('Reconnect Google Drive to resume sync.'),{permanent:true})
     throw new ExportError('Could not reconnect Google Drive. Try again later.')
   }
 }
+
+export const wrongAccount = email => 'You chose ' + email + ', but this journal belongs to another Google account. ' +
+  'Your photos are safe here. Connect again and choose the account you used before.'
 
 export async function returnGoogle(client, win = window, send = fetch, originalId = vaultStore.originalId) {
   if (win.location?.origin !== origin) return {}
@@ -104,7 +122,7 @@ export async function returnGoogle(client, win = window, send = fetch, originalI
     try { win.sessionStorage.removeItem(pending) } catch {}
     return {}
   }
-  const retry = {error:'Google sign-in was canceled or expired. Please try again.'}
+  const retry = {error:'Google sign-in was canceled or took too long. Nothing was changed. You can try again.'}
   const ctrl = new AbortController()
   const stop = () => ctrl.abort()
   win.addEventListener('pagehide',stop,{once:true})
@@ -126,21 +144,25 @@ export async function returnGoogle(client, win = window, send = fetch, originalI
     if (remember) input.remember = true
     const response = await exchange(send,ctrl.signal,input)
     if (response.status===401) return retry
-    if (response.status===403) return {error:'Google Drive permission is needed. Please sign in again.'}
+    if (response.status===403) return {error:'Google did not get your permission. Connect again. On the Google page, tick the box about Google Drive files before you choose Continue. Hair Stills then sees only its own files.'}
     if (!response.ok) throw Error()
     const value = await response.json()
-    const connection = readConnection(value)
+    const connection = readConnection(countFromHere(value))
     const {accountId} = connection
     if (valid(flow.resume) && await accountSlot(accountId)!==flow.resume && await recoverySlot(accountId)!==flow.resume &&
-        !await matchesJournalSlot(accountId, flow.resume, originalId))
-      return {error:'Choose the Google account linked to this journal.'}
+        !await matchesJournalSlot(accountId, flow.resume, originalId)) {
+      const known = await Promise.resolve().then(()=>originalId({slot:flow.resume})).catch(()=>null)
+      return {error:known ? wrongAccount(connection.email) :
+        'Could not check which Google account this journal uses. Nothing was changed. Reload the page and try again.'}
+    }
     ctrl.signal.throwIfAborted()
     const result = {connection,resume:flow.resume,selection:flow.selection}
+    if (clockIsOff(value)) result.clock = true
     if (flow.fromEntry === true && flow.resume) result.fromEntry = true
     if (remember) result.ticket = validTicket(value.ticket) ? value.ticket : null
     return result
-  } catch {
-    return {error:'Could not finish Google sign-in. Check your connection and try again.'}
+  } catch (error) {
+    return {error:error?.clock ? error.message : 'Could not finish Google sign-in. Check your internet connection and try again.'}
   } finally {
     win.removeEventListener('pagehide',stop)
   }

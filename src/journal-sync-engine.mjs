@@ -1,28 +1,17 @@
-import { downloadVersion, resolveIndex, localize, linkPhotos, localEdge, smallerLocalCopy } from './linked-photos.mjs';
-import { JOURNAL_LIMIT, sha256 } from './cloud.mjs';
+import { adoptPhotos, downloadVersion, resolveIndex, localize, linkPhotos, localEdge, repairLinks, smallerLocalCopy } from './linked-photos.mjs';
+import { JOURNAL_LIMIT, OLDER_LIMIT, sha256 } from './cloud.mjs';
+import { commonBase, describeGraph, journalGraph, replacementIds, replacementLimit, shortId } from './journal-graph.mjs';
 import { equivalent, mergeJournals, normalized } from './journal-sync-merge.mjs';
-import { JournalSyncError, withSyncSettings } from './journal-sync-state.mjs';
+import { JournalSyncError, addNotice, withSyncSettings } from './journal-sync-state.mjs';
+import { photoIdentity, smallerId } from './photo-copies.mjs';
+import { cloneJournal, removeSession } from './shared.mjs';
 
-export { mergeJournals };
+export { describeGraph, journalGraph, mergeJournals };
 
-const missingVersion = () => new JournalSyncError('MISSING_VERSION',
-  'A version needed for sync is missing in Drive. Restore the encrypted file from Drive Trash, then retry.');
 const localEdit = () => new JournalSyncError('LOCAL_EDIT', 'New changes were saved here. Checking again…');
 
-const replacementLimit = 12;
 const tooManyWrites = () => new JournalSyncError('SUPERSESSION_LIMIT',
   'Drive has not confirmed several uploads. Your changes are saved here. Keep a backup and choose Sync now when Drive catches up.');
-
-function replacementIds(record) {
-  const { supersedes, supersededIds } = record;
-  if (supersedes === undefined && supersededIds === undefined) return [];
-  if (supersededIds !== undefined && (!Array.isArray(supersededIds) ||
-      !supersededIds.length || supersededIds.length >= replacementLimit)) throw missingVersion();
-  const ids = [supersedes, ...(supersededIds ?? [])];
-  if (new Set(ids).size !== ids.length || ids.some(id => typeof id !== 'string' ||
-      !/^[A-Za-z0-9_-]+$/.test(id) || id === record.id || record.parents.includes(id))) throw missingVersion();
-  return ids;
-}
 
 function checkVersion(saved, record) {
   const compacted = saved?.physicalId && !record.linked && saved.originalId === record.id && saved.originalHash === record.sha256;
@@ -32,75 +21,6 @@ function checkVersion(saved, record) {
       !equivalent(replacementIds(saved), replacementIds(record))) {
     throw new JournalSyncError('JOURNAL_REMOTE', 'The Drive version differs from the expected upload. Check the encrypted files before retrying.');
   }
-}
-
-export async function journalGraph(api, journalId, pinned = []) {
-  const files = new Map();
-  function add(record) {
-    if (files.has(record.id) || record.journalId !== journalId) throw missingVersion();
-    files.set(record.id, record);
-  }
-  for (const record of await api.listJournals(journalId)) add(record);
-  async function get(id) {
-    if (files.has(id)) return;
-    const record = await api.journalFile(id);
-    if (record?.id !== id) throw missingVersion();
-    add(record);
-  }
-  for (const id of [pinned].flat().filter(Boolean)) await get(id);
-  for (const record of files.values()) {
-    for (const parent of record.parents) await get(parent);
-  }
-  return describeGraph(files);
-}
-
-// An interrupted replacement can itself arrive late. Keep every such
-// branch below the correction regardless of the order in which files appear.
-// A write that never landed must not become a required parent.
-function ancestry(files, record) {
-  const ids = replacementIds(record);
-  return ids.length ? [...record.parents, ...ids.filter(id => files.has(id))] : record.parents;
-}
-
-export function describeGraph(files) {
-  const children = new Map([...files.keys()].map(id => [id, []]));
-  const remaining = new Map();
-  for (const record of files.values()) {
-    const parents = ancestry(files, record);
-    remaining.set(record.id, parents.length);
-    for (const parent of parents) {
-      if (!children.has(parent)) throw missingVersion();
-      children.get(parent).push(record.id);
-    }
-  }
-  const roots = [...remaining.keys()].filter(id => remaining.get(id) === 0);
-  // Check for cycles without recursion, including long journal histories.
-  for (const id of roots) {
-    for (const child of children.get(id)) {
-      remaining.set(child, remaining.get(child) - 1);
-      if (!remaining.get(child)) roots.push(child);
-    }
-  }
-  if (roots.length !== files.size) throw missingVersion();
-  const heads = [...files.values()].filter(record => !children.get(record.id).length)
-    .sort((a, b) => b.created - a.created || a.id.localeCompare(b.id));
-  return { files, heads };
-}
-
-function ancestors(files, id) {
-  const visited = new Set([id]);
-  for (const entry of visited) {
-    for (const parent of ancestry(files, files.get(entry))) visited.add(parent);
-  }
-  return visited;
-}
-
-function commonBase(files, left, right) {
-  const first = ancestors(files, left), second = ancestors(files, right);
-  const shared = new Set([...first].filter(id => second.has(id)));
-  const latest = new Set(shared);
-  for (const id of shared) for (const parent of ancestry(files, files.get(id))) latest.delete(parent);
-  return { connected: shared.size > 0, base: latest.size === 1 ? files.get([...latest][0]) : null };
 }
 
 export function journalFingerprint(journal, journalId) {
@@ -120,25 +40,61 @@ function protectsDraft(current, next) {
     ['views', 'custom', 'quality'].every(key => equivalent(current.prefs[key], next.prefs[key]));
 }
 
-export async function reconcileJournal({
-  vault, store, api, persistence, state: original, signal, progress, reservePhoto, measure, encode, onRemoteChange, onInventory = () => {}, resolve, checkRemote = false, interactive = false,
+export async function reconcileJournal(options) {
+  try {
+    return await reconcile(options);
+  } catch (error) {
+    if (error?.code === 'DRAFT') return { kind: 'draft' };
+    throw error;
+  }
+}
+
+async function reconcile({
+  vault, store, api, persistence, state: original, signal, progress, reservePhoto, measure, encode, onRemoteChange, onInventory = () => {}, resolve, asked, checkRemote = false, interactive = false, renew = false,
 }) {
-  let state = original;
+  let state = original, graph;
   const journalId = vault.journalId;
   const rotating = () => vault.passwordChange && vault.passwordChange.id !== state.passwordChange;
   const readCache = new Map();
+  // Full photos on this device where the Drive version has a smaller copy.
+  const kept = [];
   const local = () => committed(store.get());
+  const lost = () => Boolean(state.head) && !graph.files.has(state.head);
+  const follows = head => graph.ancestors(head.id).has(shortId(state.head));
   const canUpload = () => !store.get().draft || typeof vault.committedBackup === 'function';
   let links;
   async function synced() {
     await verify();
     if (state.revision !== vault.revision) return { kind: 'again' };
+    await remember();
+    // Say that the journal was emptied on purpose before forgetting it.
+    if (state.emptied) {
+      await api.noteDeletion?.(journalId, state.emptied, verifySettings);
+      await save({ emptied: null });
+    }
+    const newest = graph?.files.get(state.head);
+    if (newest && state.noted !== state.head) {
+      await api.noteLatest?.(newest);
+      await save({ noted: state.head });
+    }
+    if (state.notices?.some(item => item.waiting)) {
+      await save({ notices: state.notices.map(({ waiting, ...item }) => item) });
+    }
     if (state.readable && !store.get().draft) {
       const revision = vault.revision;
       const source = store.get();
       const edge = localEdge(vault.storageId ?? journalId);
       if (source.sessions.length) {
-        links ??= await linkPhotos(source, api, {signal, measure});
+        if (!links) {
+          const repairs = [];
+          const found = await linkPhotos(source, api, {signal, measure, repairs});
+          if (await repair(source, repairs, revision)) return { kind: 'again' };
+          if (repairs.some(({ kind }) => kind === 'upload')) {
+            await save({ republish: true });
+            return { kind: 'again' };
+          }
+          links = found;
+        }
         const next = await smallerLocalCopy(source, links, api, edge, signal, encode, measure);
         if (next) {
           await verify();
@@ -174,8 +130,9 @@ export async function reconcileJournal({
     const covered = new Set(replacementIds(saved));
     const superseded = (state.superseded ?? []).filter(item => !covered.has(item.id));
     const rotation = state.pending.passwordChange;
-    await save({ ...(rotation ? {passwordChange:rotation} : {}), head: saved.id, equivalentHead: null, revision, fingerprint, superseded,
-      pending: null, mergeParents: null, lastSynced: Date.now() });
+    const emptied = state.count > 0 && !local().sessions.length && await pendingMatches();
+    await save({ ...(rotation ? {passwordChange:rotation} : {}), ...(emptied ? { emptied: saved.id } : {}), head: saved.id, equivalentHead: null, revision, fingerprint, superseded,
+      republish: false, pending: null, mergeParents: null, lastSynced: Date.now() });
   }
   async function pendingMatches() {
     const { record, localRevision, fingerprint } = state.pending;
@@ -236,10 +193,6 @@ export async function reconcileJournal({
       return response;
     }
     dispatch.supportsDispatch = true;
-    for (const id of record.parents) {
-      const parent = await api.journalFile(id);
-      if (parent?.id !== id || parent.journalId !== journalId) throw missingVersion();
-    }
     await beforeSend();
     if (record.linked && !links) {
       // A pending index can outlive a connection. Recheck exact file IDs
@@ -254,7 +207,70 @@ export async function reconcileJournal({
   }
   async function resolvePending() {
     const {record, blob} = state.pending;
-    await resolveIndex(api, record, blob, {vault, measure});
+    await resolveIndex(api, record, blob, {vault, measure, missing: []});
+  }
+  // One JPEG that is gone from Drive must not hold up anything else. Correct
+  // its reference like any other edit. The next upload stores what is left.
+  async function repair(source, repairs, revision) {
+    if (!repairs.some(({ kind }) => !['keep', 'upload'].includes(kind))) return false;
+    // An open draft can show the same photo. Finish it first.
+    if (store.get().draft) throw new JournalSyncError('DRAFT', 'Finish or discard your draft to continue syncing.');
+    const next = await repairLinks(source, repairs, api, measure);
+    await verify();
+    await store.update(value => {
+      signal.throwIfAborted();
+      if (vault.revision !== revision || value.draft) throw localEdit();
+      Object.assign(value, next);
+    }, signal);
+    onRemoteChange();
+    const photos = repairs.filter(({ kind }) => kind === 'smaller').map(({ photo }) => smallerId(photoIdentity(photo)));
+    if (photos.length) await save({ notices: addNotice(state.notices, { kind: 'smaller', photos, waiting: true }) });
+    return true;
+  }
+  // Every check-in was deleted on purpose on another device, and that version
+  // is gone as well. Remove what was synced before. Keep what is new here.
+  async function followDeletion(revision) {
+    const notes = await api.listDeletions?.(journalId) ?? [];
+    const past = graph.ancestors(state.head);
+    const unread = notes.filter(id => !past.has(shortId(id)));
+    if (!unread.length || !state.base) return false;
+    if (store.get().draft) throw new JournalSyncError('DRAFT', 'Finish or discard your draft to continue syncing.');
+    const synced = new Map((await recall()).sessions.map(row => [row.id, row]));
+    const next = cloneJournal(local());
+    // A check-in that was edited here afterwards is new work, not an old copy.
+    const removed = next.sessions.filter(row => synced.has(row.id) && equivalent(synced.get(row.id), row));
+    for (const { id } of removed) removeSession(next, id);
+    await verify();
+    if (removed.length) {
+      await store.update(value => {
+        signal.throwIfAborted();
+        if (vault.revision !== revision || value.draft) throw localEdit();
+        Object.assign(value, next);
+      }, signal);
+      onRemoteChange();
+    }
+    await save({ seen: [...unread.map(shortId), ...(state.seen ?? [])], count: 0,
+      notices: removed.length ? addNotice(state.notices, { kind: 'deleted', waiting: true }) : state.notices });
+    return true;
+  }
+  // Rows of lost JPEGs stay in the index, so the photo returns if its file does.
+  async function keepRows(repairs) {
+    const lost = repairs.filter(({ kind }) => kind === 'keep');
+    if (!lost.length) return;
+    const wanted = new Set(lost.map(({ photo }) => photo.remote.fileId));
+    const rows = new Map();
+    const indexes = [...graph.files.values()].filter(file => file.linked).sort((a, b) => b.created - a.created);
+    for (const record of indexes) {
+      if (rows.size === wanted.size) break;
+      for (const row of await vault.indexRows(await api.downloadJournal(record))) {
+        if (wanted.has(row.fileId) && !rows.has(row.fileId)) rows.set(row.fileId, row);
+      }
+    }
+    for (const { photo, session, view, date } of lost) {
+      const { fileId, sha256: digest, sourceId: photoId } = photo.remote;
+      links.set(photoId, rows.get(fileId) ?? { fileId, sha256: digest, size: photo.blob.size, photoId,
+        sessionId: session.id, viewId: view, date, created: session.created, edge: 1 });
+    }
   }
   async function linkedSnapshot(revision) {
     const source = local();
@@ -279,17 +295,36 @@ export async function reconcileJournal({
     const locks = globalThis.navigator?.locks;
     if (!locks) throw new JournalSyncError('SYNC_LOCK', 'A browser with coordinated uploads is required.');
     progress('Checking readable Drive photos…');
+    const repairs = [];
     links = await locks.request('hair-stills-photo-export-google', {signal}, async () => {
       await guard();
-      return linkPhotos(source, api, {signal, measure, upload: items =>
+      return linkPhotos(source, api, {signal, measure, repairs, upload: items =>
         api.upload(items, guard, (count, total) => progress('Saved ' + count + ' of ' + total + ' JPEGs…'),
           undefined, reservePhoto, state.publisherId, interactive)});
     });
     await guard();
+    if (await repair(source, repairs, revision)) throw localEdit();
+    await keepRows(repairs);
     const id = crypto.randomUUID();
     return {revision:id, blob:await vault.linkedIndex(source, links, id)};
   }
-  async function upload(parents, revision) {
+  // Name only parents that still exist, so earlier app versions can follow.
+  // The list of older versions keeps the order when a file is deleted.
+  function placeAfter(base) {
+    const history = [...graph.ancestors(...base)];
+    let parents = base.filter(id => graph.files.has(id));
+    if (!parents.length) {
+      parents = graph.heads.filter(head => history.includes(shortId(head.id))).slice(0, 2).map(head => head.id);
+    }
+    const named = new Set(parents.map(shortId));
+    const unseen = history.flatMap(id => {
+      const record = graph.present.get(id);
+      return record ? replacementIds(record).map(shortId) : [];
+    });
+    const older = [...new Set([...history, ...unseen])].filter(id => !named.has(id)).slice(0, OLDER_LIMIT);
+    return { parents, older: older.length ? older : undefined };
+  }
+  async function upload(base, revision) {
     // Check the limit before reserving a new ID or touching the saved intent.
     const ids = (state.superseded ?? []).map(item => item.id);
     if (ids.length > replacementLimit) throw tooManyWrites();
@@ -314,7 +349,8 @@ export async function reconcileJournal({
     }
     if (vault.revision !== revision) throw localEdit();
     const id = await api.reserveJournalId();
-    const record = { id, journalId, revision: snapshot.revision, parents, size: blob.size, sha256: await sha256(blob) };
+    const { parents, older } = placeAfter(base);
+    const record = { id, journalId, revision: snapshot.revision, parents, older, size: blob.size, sha256: await sha256(blob) };
     if (state.readable) record.linked = true;
     if (ids.length) record.supersedes = ids[0];
     if (ids.length > 1) record.supersededIds = ids.slice(1);
@@ -328,13 +364,26 @@ export async function reconcileJournal({
   async function read(record, ancestor = false) {
     if (readCache.has(record.id)) return readCache.get(record.id);
     progress('Downloading encrypted journal…');
-    const blob = await downloadVersion(api, record, {vault, ancestor, measure});
+    const blob = await downloadVersion(api, record, {vault, ancestor, measure, missing: []});
     const data = ancestor && vault.readAncestor ? await vault.readAncestor(blob) : await vault.readBackup(blob);
     signal.throwIfAborted();
-    const next = record.linked ? await localize(data.journal ?? data, local()) : data.journal ?? data;
+    const next = record.linked ? await localize(data.journal ?? data, local(), ancestor ? [] : kept) : data.journal ?? data;
     if (next.draft) throw new JournalSyncError('INVALID_SNAPSHOT', 'This Drive version includes an unfinished draft. Restore it separately.');
     if (!ancestor) readCache.set(record.id, next);
     return next;
+  }
+  // Keep the content of the last common version on this device, encrypted and
+  // without photos. A merge can then still tell a deletion from an addition.
+  async function remember() {
+    if (!vault.sealPrivate || state.base?.head === state.head || !state.head) return;
+    const { head, revision } = state;
+    const journal = normalized(local());
+    const content = await vault.sealPrivate('sync-base', journal);
+    if (vault.revision !== revision) return;
+    await save({ seen: [...graph.ancestors(head)].slice(1, 1 + 3 * OLDER_LIMIT), base: { head, content }, count: journal.sessions.length });
+  }
+  async function recall() {
+    return adoptPhotos(await vault.openPrivate('sync-base', state.base.content), local());
   }
   async function finishApply() {
     const intent = state.applying;
@@ -395,7 +444,8 @@ export async function reconcileJournal({
         pins.push(record.id);
       }
     }
-    const graph = await journalGraph(api, journalId, pins);
+    const lineage = new Map(state.head && state.seen ? [[shortId(state.head), state.seen]] : []);
+    const graph = await journalGraph(api, journalId, pins, { lineage });
     signal.throwIfAborted();
     const files = [...graph.files.values()];
     if (!state.readable && files.some(file => file.linked)) {
@@ -407,19 +457,39 @@ export async function reconcileJournal({
   }
   if (!rotating() && !checkRemote && store.get().draft && !state.pending && !state.mergeParents && !state.superseded?.length &&
       (!canUpload() || state.fingerprint === await journalFingerprint(local(), journalId))) return { kind: 'draft' };
+  // A device that has synced before replaces a folder that is gone. A first
+  // setup still asks the person for the folder.
+  if (api.checkFolder && (state.publisherId || state.head)) {
+    progress('Checking your Drive folder…');
+    let folder;
+    try { folder = await api.checkFolder(state.publisherId, { renew }); }
+    catch (error) {
+      if (error.code !== 'SELECT_PARENT' || !interactive) throw error;
+      folder = { id: await api.prepareParent(state.publisherId) };
+    }
+    if (folder.id !== state.publisherId || folder.replaced) {
+      await verify();
+      await save({ publisherId: folder.id, ...(folder.replaced && state.head ? { notices: addNotice(state.notices, { kind: 'folder', waiting: true }) } : {}) });
+    }
+  }
   progress('Checking for journal changes…');
   // A lost reply can hide a committed parent from the listing. Check the
   // reserved ID before deciding whether the pending bytes are still needed.
   let pending = state.pending;
   const known = pending && await api.journalFile(pending.record.id);
   if (known) checkVersion(known, pending.record);
-  let graph = await inspectDrive(known?.id);
+  graph = await inspectDrive(known?.id);
   // Account for a successful upload before any password mismatch can
   // pause sync. Its child may already use another device's new password.
   if (pending && graph.files.has(pending.record.id)) {
     await acknowledge(graph.files.get(pending.record.id));
     pending = null;
   }
+  // The other copy of the same content takes over when one of them is gone.
+  if (state.head && !graph.files.has(state.head) && graph.files.has(state.equivalentHead)) {
+    await save({ head: state.equivalentHead, equivalentHead: null });
+  }
+  const before = new Set(state.head && !graph.files.has(state.head) ? graph.ancestors(state.head) : []);
   // A manually restored backup can already be an exact Drive version.
   if (!state.head && !pending && !state.mergeParents && !state.superseded?.length && !rotating()) {
     const revision = vault.revision;
@@ -434,9 +504,9 @@ export async function reconcileJournal({
   if (rotating() && state.head !== vault.passwordChange.parent) {
     throw new JournalSyncError('PASSWORD_CHANGE', 'The Drive parent changed. Keep this browser and check the journal before syncing.');
   }
-  if (pending || state.mergeParents || state.superseded?.length || vault.revision !== state.revision || rotating()) {
+  if (pending || state.mergeParents || state.superseded?.length || vault.revision !== state.revision || lost() || rotating()) {
     for (const head of graph.heads) {
-      if (head.id === state.head || head.id === state.equivalentHead) continue;
+      if (head.id === state.head || head.id === state.equivalentHead || before.has(shortId(head.id))) continue;
       try {
         await read(head);
       } catch (error) {
@@ -483,8 +553,8 @@ export async function reconcileJournal({
             const visible = graph.files.get(item.id);
             if (!visible) return false;
             checkVersion(visible, item);
-            const history = ancestors(graph.files, item.id);
-            return base.every(id => history.has(id));
+            const history = graph.ancestors(item.id);
+            return base.every(id => history.has(shortId(id)));
           });
           if (!confirmed) throw tooManyWrites();
           mergeParents = [confirmed.id];
@@ -516,12 +586,18 @@ export async function reconcileJournal({
     // even when the committed journal is exactly equal to its Drive base.
     const signature = await journalFingerprint(store.get(), journalId);
     const base = graph.files.get(state.head);
-    if (base && (state.fingerprint ? signature === state.fingerprint : equivalent(local(), await read(base, true)))) {
+    if (state.head && (state.fingerprint ? signature === state.fingerprint :
+        base && equivalent(local(), await read(base, true)))) {
       if (vault.revision !== revision) throw localEdit();
       await save({ revision, fingerprint: signature });
     }
   }
-  if (rotating() || revision !== state.revision) {
+  // The last version of this device was deleted in Drive. Follow a version
+  // that came after it, or save the whole journal from this device again.
+  const orphan = lost() && !graph.heads.some(follows);
+  if (orphan && !resolve && await followDeletion(revision)) return { kind: 'again' };
+  if (rotating() || revision !== state.revision || state.republish || orphan) {
+    if (resolve) throw localEdit();
     if (!canUpload()) return { kind: 'draft' };
     // Save offline edits against their actual base, including deletions. Other
     // heads remain available even if automatic reconciliation stops.
@@ -532,7 +608,7 @@ export async function reconcileJournal({
   }
   if (revision !== state.revision) throw localEdit();
 
-  let { heads, files } = graph;
+  let { heads } = graph;
   if (heads.length === 1) {
     if (resolve) throw localEdit();
     const [tip] = heads;
@@ -545,45 +621,70 @@ export async function reconcileJournal({
     const applied = await apply(next, revision, { head: tip.id, equivalentHead: null });
     if (!applied) return { kind: 'draft' };
     if (state.readable && !tip.linked) return {kind:'again'};
+    if (kept.length) {
+      await save({ republish: true });
+      return { kind: 'again' };
+    }
     links = undefined;
     return synced();
   }
 
   if (!canUpload()) return { kind: 'draft' };
-  // Include the local head first so a conflict can identify this device's copy.
-  heads = [...heads].sort((a, b) => Number(b.id === state.head) - Number(a.id === state.head));
-  const [a, b] = heads;
-  const parents = [a.id, b.id];
-  if (resolve && (resolve.parents.join(' ') !== parents.join(' ') || !parents.includes(resolve.id) || resolve.revision !== revision)) {
-    throw localEdit();
+  // The version of this device comes first. If other devices went on from it,
+  // continue with one of theirs.
+  const rank = head => Number(head.id === state.head) * 2 + Number(follows(head));
+  heads = [...heads].sort((a, b) => rank(b) - rank(a));
+  const [a, ...others] = heads;
+  const held = a.id === state.head;
+  const versions = heads.map(head => head.id).join(' ');
+  if (resolve && (!held || resolve.versions !== versions || resolve.revision !== revision)) throw localEdit();
+  // Nothing changed since the person was asked. Do not download it again.
+  if (!resolve && asked?.versions === versions && asked.revision === revision) return asked;
+  const left = held ? local() : await read(a);
+  let question;
+  for (const b of others) {
+    const right = await read(b);
+    const { base, remembered } = commonBase(graph, a.id, b.id, state.base?.head);
+    const equal = equivalent(left, right);
+    const newer = a.created - b.created || a.id.localeCompare(b.id);
+    const { journal: next, conflicts } = mergeJournals(!equal && (base ? await read(base, true) : remembered && await recall()),
+      left, right, { newer: newer > 0 ? 'left' : 'right', choices: resolve?.parent === b.id ? resolve.choices : {} });
+    if (vault.revision !== revision) throw localEdit();
+    if (conflicts.length) {
+      if (!held) {
+        const applied = await apply(left, revision, { head: a.id, equivalentHead: null });
+        return { kind: applied ? 'again' : 'draft' };
+      }
+      // Take over everything else now, as an ordinary change on this device.
+      // Its version of the open check-ins stays until the person answers.
+      if (!equivalent(left, next)) {
+        if (!protectsDraft(store.get(), next)) return { kind: 'draft' };
+        await verify();
+        await store.update(value => {
+          signal.throwIfAborted();
+          if (vault.revision !== revision || !protectsDraft(value, next)) throw localEdit();
+          Object.assign(value, next, { draft: value.draft });
+        }, signal);
+        onRemoteChange();
+        return { kind: 'again' };
+      }
+      question ??= { kind: 'conflict', revision, versions, parent: b.id, checkIns: conflicts, at: b.created };
+      continue;
+    }
+    const parents = [a.id, b.id];
+    if (equal && heads.length === 2) {
+      // Two devices may independently produce the same merge. Keep both as
+      // parents of the next real edit rather than uploading another full copy.
+      const [head, equivalentHead] = [...parents].sort();
+      const applied = await apply(next, revision, { head, equivalentHead });
+      if (!applied) return { kind: 'draft' };
+      return synced();
+    }
+    const applied = await apply(next, revision, { parents });
+    if (!applied || !canUpload()) return { kind: 'draft' };
+    await upload(state.mergeParents, vault.revision);
+    // Another device may have published while this merge was transferring.
+    return { kind: 'again' };
   }
-  const left = a.id === state.head ? local() : await read(a);
-  const right = b.id === state.head ? local() : await read(b);
-  const equal = equivalent(left, right);
-  // Never link disconnected roots automatically. One may be a correction
-  // for a write that has yet to appear in another device's inventory.
-  const { connected, base } = commonBase(files, a.id, b.id);
-  const next = resolve ? (resolve.id === a.id ? left : right) :
-    connected ? mergeJournals(!equal && base && await read(base, true), left, right) : null;
-  if (vault.revision !== revision) throw localEdit();
-  if (!next) {
-    return { kind: 'conflict', revision, parents, choices: [
-      { file: a, local: a.id === state.head, count: left.sessions.length },
-      { file: b, local: b.id === state.head, count: right.sessions.length },
-    ] };
-  }
-
-  if (!resolve && equal && heads.length === 2) {
-    // Two devices may independently produce the same merge. Keep both as
-    // parents of the next real edit rather than uploading another full copy.
-    const [head, equivalentHead] = [...parents].sort();
-    const applied = await apply(next, revision, { head, equivalentHead });
-    if (!applied) return { kind: 'draft' };
-    return synced();
-  }
-  const applied = await apply(next, revision, { parents });
-  if (!applied || !canUpload()) return { kind: 'draft' };
-  await upload(state.mergeParents, vault.revision);
-  // Another device may have published while this merge was transferring.
-  return { kind: 'again' };
+  return question;
 }

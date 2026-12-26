@@ -1,3 +1,4 @@
+import { withoutCopyLabel } from './photo-copies.mjs'
 import { reviewChoice } from './ai-review.mjs'
 import { bindSelection } from './ai-selection.mjs'
 import { button, checkbox, element, selectField } from './ai-ui.mjs'
@@ -553,7 +554,7 @@ export function mountChat(root, ctx) {
     function earlierPhotos() {
       const used = chat.turns.findLast(turn => turn.photos.length)?.photos
       if (!used || chat.refs.size) return null
-      const plain = text => text.replace(/^P\d+ · /, '').replace(' · Local preview', '')
+      const plain = text => withoutCopyLabel(text.replace(/^P\d+ · /, ''))
       const names = used.map(plain)
       const place = photo => names.indexOf(plain(described(photo)))
       return { found: photoChoices(ctx.get()).filter(photo => place(photo) >= 0).sort((a, b) => place(a) - place(b)) }

@@ -324,7 +324,7 @@ test('ordinary manual visits preserve consent, while disabled storage and declin
   assert.equal(values.size, 0)
 })
 
-test('proactive renewal waits through a transfer, coalesces retries and bounds transient failures', async t => {
+test('proactive renewal waits through a transfer, coalesces retries and outlasts an outage', async t => {
   const { host } = environment(t)
   const first = await enroll(t)
   first.close()
@@ -337,7 +337,9 @@ test('proactive renewal waits through a transfer, coalesces retries and bounds t
   const lifetime = new AbortController()
   t.after(() => lifetime.abort())
   let requests = 0, busy = true, pending, retry = true
+  const silent = []
   const sync = {
+    unanswered: value => silent.push(value),
     read: () => ({ enabled: true, accountId }), busy: () => busy, subscribe: visit => visit(),
     connected: (connection, guard) => { if (guard()) drive.connection = connection },
   }
@@ -357,23 +359,32 @@ test('proactive renewal waits through a transfer, coalesces retries and bounds t
   busy = false
   host.dispatchEvent(new Event('focus'))
   await until(() => requests === 1)
-  for (const [index, delay] of [15000, 60000, 180000].entries()) {
-    host.dispatchEvent(new Event('online'))
+  // An outage lasts as long as it lasts. It never becomes "sign in again".
+  let expected = 1
+  for (const delay of [15000, 60000, 180000, 300000, 300000]) {
     t.mock.timers.tick(delay - 1)
     await tick()
-    assert.equal(requests, index + 1)
+    assert.equal(requests, expected)
     t.mock.timers.tick(1)
-    await until(() => requests === index + 2)
+    expected++
+    await until(() => requests === expected)
   }
-  t.mock.timers.tick(3600000)
+  // Coming back tries sooner, with some distance to the last attempt.
+  host.dispatchEvent(new Event('focus'))
+  t.mock.timers.tick(29000)
   await tick()
-  assert.equal(requests, 4)
-  assert.ok(notices.some(n => /Reconnect/.test(n)))
+  assert.equal(requests, expected)
+  t.mock.timers.tick(1000)
+  expected++
+  await until(() => requests === expected)
+  assert.deepEqual(silent.slice(-1), [true])
+  assert.ok(!notices.some(n => /Reconnect/.test(n)))
   retry = false
   pending = access.retry()
   assert.equal(access.retry(), pending)
   await pending
-  assert.equal(requests, 5)
+  assert.equal(requests, expected + 1)
+  assert.deepEqual(silent.slice(-1), [false])
   assert.ok(drive.connection.expires > Date.now())
 })
 

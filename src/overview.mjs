@@ -1,3 +1,4 @@
+import { copyLabel } from './photo-copies.mjs'
 import {AREAS, angleNames, checkInPair, esc, newestFirst, today, VIEWS} from './shared.mjs'
 import {selectionSource, openSelection} from './compare-selection.mjs'
 import {changeLabel, dateText, readingLabel, trendSummaries} from './trends.mjs'
@@ -157,7 +158,7 @@ export function mountOverview(root, ctx, icon) {
     const photos = find('#photos')
     photos.replaceChildren()
     const gallery = rows.filter(row => row.photos[view]).map(row => ({
-      row, name:labels.get(row.id), remote:row.photos[view].remote,
+      row, name:labels.get(row.id), photo:row.photos[view],
     }))
     const enlarge = row => {
       for (const item of gallery) item.url = urls.get(item.row.photos[view].blob)
@@ -167,7 +168,7 @@ export function mountOverview(root, ctx, icon) {
       const item = document.createElement('button')
       const photo = row.photos[view]
       const label = labels.get(row.id)
-      item.innerHTML = '<span>'+esc(label)+(photo?.remote?.preview?' · Preview':'')+'</span>'
+      item.innerHTML = '<span>'+esc(label)+(copyLabel(photo)&&' · '+copyLabel(photo))+'</span>'
       if (photo) {
         item.prepend(image(photo, view))
       } else {
@@ -187,7 +188,7 @@ export function mountOverview(root, ctx, icon) {
       const photo = row.photos[view]
       const count = Object.keys(row.photos).length
       const detail = count + (count === 1 ? ' photo' : ' photos') +
-        (photo ? photo.remote?.preview ? ' · Preview' : '' : ' · No ' + names[view] + ' photo')
+        (photo ? copyLabel(photo) && ' · ' + copyLabel(photo) : ' · No ' + names[view] + ' photo')
       button.innerHTML = '<span>'+esc(labels.get(row.id))+'<small>'+esc(detail)+'</small></span>›'
       if (photo) {
         const thumb = image(photo, view)

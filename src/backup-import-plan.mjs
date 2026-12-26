@@ -1,3 +1,4 @@
+import { copyLabel } from './photo-copies.mjs'
 import { angleNames, labels, sorted } from './shared.mjs'
 import { validate } from './vault.mjs'
 
@@ -80,7 +81,7 @@ export async function compareSavedRecords(current, backup, signal) {
     for (const { photo, view, date, condition } of photos) {
       const name = here[view] === there[view] ? display[view] : there[view] || 'Unnamed angle'
       const caption = (date ?? session.date) + ' · ' + name + (date ? ' (earlier)' : '') +
-        ' · ' + (condition ?? session.condition) + (photo.remote?.preview ? ' · Preview' : '')
+        ' · ' + (condition ?? session.condition) + (copyLabel(photo) && ' · ' + copyLabel(photo))
       evidence.set(photo.id, 'Photo ' + (evidence.size + 1) + ' · ' + caption)
     }
     let reason

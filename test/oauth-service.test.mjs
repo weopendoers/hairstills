@@ -95,7 +95,8 @@ test('session exchanges one PKCE grant and returns only short-lived access and a
   assert.equal(calls[1].options.body, undefined);
   const body = await response.json();
   assert.ok(body.expires >= before + 3600000 && body.expires <= Date.now() + 3600000);
-  assert.deepEqual(body, { token: grant.access_token, accountId: user.permissionId, email: user.emailAddress, expires: body.expires });
+  assert.deepEqual(body, { token: grant.access_token, accountId: user.permissionId, email: user.emailAddress, expires: body.expires, lifetime: body.lifetime });
+  assert.ok(body.lifetime > 3590 && body.lifetime <= 3600);
 });
 
 test('bad origin, client, verifier, binding, extra fields and oversized requests never reach Google', async () => {
@@ -153,7 +154,7 @@ async function issue(refresh = 'fictional-refresh') {
   check(response, 200);
   const body = await response.json();
   assert.equal(body.accountId, user.permissionId);
-  assert.deepEqual(Object.keys(body).sort(), ['accountId', 'email', 'expires', 'ticket', 'token']);
+  assert.deepEqual(Object.keys(body).sort(), ['accountId', 'email', 'expires', 'lifetime', 'ticket', 'token']);
   assert.ok(!JSON.stringify(body).includes(refresh));
   return body.ticket;
 }

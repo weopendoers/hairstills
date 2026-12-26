@@ -62,6 +62,14 @@ export function checkpoint(id, database = globalThis.indexedDB) {
   };
 }
 
+// What sync repaired by itself and the person has not read yet. Entries hold
+// no dates or notes. Photo IDs lead to them once the journal is open.
+export function addNotice(notices = [], notice) {
+  const prior = notices.find(item => item.kind === notice.kind);
+  const photos = [...new Set([...(prior?.photos ?? []), ...(notice.photos ?? [])])];
+  return [...notices.filter(item => item !== prior), { ...notice, ...(photos.length ? { photos } : {}) }];
+}
+
 export function initialCheckpoint(accountId, head = null, revision = null, fingerprint = null) {
   return { accountId, enabled: true, head, revision, fingerprint, equivalentHead: null, applying: null, mergeParents: null, pending: null, lastSynced: null };
 }

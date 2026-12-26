@@ -187,7 +187,7 @@ function driveAction(drive, form, go) {
 }
 
 // For whoever runs the bench. People trying the app never see this.
-export function applyControl(google, { account = [...google.drives.keys()][0], faults, reset, expire, revoke, granular, tokenSeconds, storage, drive: act, load }) {
+export function applyControl(google, { account = [...google.drives.keys()][0], faults, reset, expire, revoke, granular, refuseRestore, tokenSeconds, storage, drive: act, load }) {
   if (reset) google.faults = newFaults();
   if (faults) for (const [name, value] of Object.entries(faults)) {
     if (!Object.hasOwn(google.faults, name)) throw new Error('Unknown fault ' + name);
@@ -196,6 +196,7 @@ export function applyControl(google, { account = [...google.drives.keys()][0], f
   if (expire) google.expire();
   if (revoke) google.revoke(account);
   if (granular !== undefined) google.granular = granular;
+  if (refuseRestore !== undefined) google.refuseRestore = refuseRestore;
   if (tokenSeconds) google.tokenSeconds = tokenSeconds;
   if (load) google.load(load);
   const drive = google.drives.get(account);

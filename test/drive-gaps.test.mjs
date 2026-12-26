@@ -1,0 +1,291 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { describeGraph, journalGraph } from '../src/journal-sync-engine.mjs';
+import { create, restore } from '../src/vault.mjs';
+import { emptyJournal } from '../src/shared.mjs';
+import { copyLabel, hasFullInDrive, onlySmaller } from '../src/photo-copies.mjs';
+import { device, linkedFixture, memoryDatabase, password, session, simulatedDrive } from './fixtures/journal-drive.mjs';
+
+const notes = item => item.store.get().sessions.map(row => row.notes).sort();
+
+async function setup(...rows) {
+  const cloud = simulatedDrive();
+  const journal = emptyJournal();
+  journal.sessions.push(...rows);
+  const database = globalThis.indexedDB = memoryDatabase();
+  const first = await device(await create(password, journal), database, cloud, null);
+  assert.equal((await first.sync()).kind, 'synced');
+  return { cloud, first };
+}
+async function join(cloud, id) {
+  const { heads } = await journalGraph(cloud.api(), id);
+  assert.equal(heads.length, 1);
+  const database = globalThis.indexedDB = memoryDatabase();
+  return device(await restore(await cloud.api().downloadJournal(heads[0]), password), database, cloud, heads[0].id);
+}
+const edit = (item, change) => item.store.update(change);
+const add = (item, day, text) => edit(item, next => { next.sessions.push(session(day, text)); });
+async function settle(...items) {
+  for (let i = 0; i < 8; i++) {
+    const kinds = [];
+    for (const item of items) kinds.push((await item.sync()).kind);
+    if (kinds.every(kind => kind === 'synced')) return;
+  }
+  assert.fail('devices did not settle');
+}
+const head = async item => (await item.persistence.read()).head;
+
+test('deleting old versions in Drive stops neither device nor a new one', async () => {
+  const { cloud, first } = await setup(session('01', 'one'));
+  const oldest = await head(first);
+  await add(first, '02', 'two');
+  await first.sync();
+  const middle = await head(first);
+  const second = await join(cloud, first.vault.journalId);
+  await add(first, '03', 'three');
+  await settle(first, second);
+  cloud.files.delete(middle);
+  await add(second, '04', 'four');
+  await settle(second, first);
+  // The first version is a loose end now and must not come back as a rival.
+  assert.ok(cloud.files.has(oldest));
+  assert.equal((await journalGraph(cloud.api(), first.vault.journalId)).heads.length, 1);
+  const third = await join(cloud, first.vault.journalId);
+  await settle(third);
+  for (const item of [first, second, third]) assert.deepEqual(notes(item), ['four', 'one', 'three', 'two']);
+  for (const item of [first, second, third]) item.vault.close();
+});
+
+test('a device whose last version was deleted saves the whole journal again', async () => {
+  const { cloud, first } = await setup(session('01', 'one'), session('02', 'two'));
+  cloud.files.delete(await head(first));
+  assert.equal(cloud.files.size, 0);
+  assert.equal((await first.sync()).kind, 'synced');
+  assert.equal(cloud.files.size, 1);
+  const second = await join(cloud, first.vault.journalId);
+  assert.deepEqual(notes(second), ['one', 'two']);
+  // Once is enough.
+  await first.sync();
+  assert.equal(cloud.puts.length, 2);
+  for (const item of [first, second]) item.vault.close();
+});
+
+test('an interrupted upload whose parent is deleted meanwhile still arrives', async () => {
+  const { cloud, first } = await setup(session('01', 'one'));
+  await add(first, '02', 'two');
+  cloud.interrupt();
+  await assert.rejects(first.sync(), { code: 'REQUEST_FAILED' });
+  cloud.files.clear();
+  cloud.recover();
+  await settle(first);
+  const second = await join(cloud, first.vault.journalId);
+  assert.deepEqual(notes(second), ['one', 'two']);
+  for (const item of [first, second]) item.vault.close();
+});
+
+test('deletions and edits on both sides of a deleted version survive', async () => {
+  const { cloud, first } = await setup(session('01', 'one'), session('02', 'two'), session('03', 'three'));
+  const second = await join(cloud, first.vault.journalId);
+  await settle(second, first);
+  await edit(first, next => { next.sessions = next.sessions.filter(row => row.notes !== 'one'); });
+  await edit(second, next => { next.sessions.find(row => row.notes === 'two').notes = 'two, edited'; });
+  await add(second, '04', 'four');
+  // The version both devices started from is gone before either one uploads.
+  cloud.files.clear();
+  await settle(first, second);
+  for (const item of [first, second]) assert.deepEqual(notes(item), ['four', 'three', 'two, edited']);
+  for (const item of [first, second]) item.vault.close();
+});
+
+test('a newer version from another device wins over saving an unchanged journal again', async () => {
+  const { cloud, first } = await setup(session('01', 'one'));
+  const second = await join(cloud, first.vault.journalId);
+  await settle(second);
+  const old = await head(first);
+  await add(second, '02', 'two');
+  await second.sync();
+  cloud.files.delete(old);
+  const { length } = cloud.puts;
+  assert.equal((await first.sync()).kind, 'synced');
+  assert.deepEqual(notes(first), ['one', 'two']);
+  assert.equal(cloud.puts.length, length);
+  for (const item of [first, second]) item.vault.close();
+});
+
+test('versions without a list of older ones keep their order by time across a gap', () => {
+  const minute = 60_000;
+  const graph = (list, known) => describeGraph(new Map(list.map(item => [item.id, item])), known).heads.map(item => item.id);
+  const old = { id: 'old', parents: [], created: 0 };
+  const gap = { id: 'gap', parents: ['deleted'], created: 60 * minute };
+  assert.deepEqual(graph([old, gap]), ['gap']);
+  assert.deepEqual(graph([old, { ...gap, older: ['deleted', 'old'] }]), ['gap']);
+  // Never guess against what is known: a listed order, this device's own
+  // version, or two versions saved at about the same time.
+  assert.deepEqual(graph([old, { ...gap, older: ['deleted'] }]), ['gap', 'old']);
+  assert.deepEqual(graph([old, gap], { own: ['old'] }), ['gap', 'old']);
+  assert.deepEqual(graph([old, { ...gap, created: minute }]), ['gap', 'old']);
+  assert.deepEqual(graph([old, gap], { lineage: new Map([['deleted', ['other']]]) }), ['gap', 'old']);
+});
+
+test('the list of older versions fits the limits Drive sets for private properties', async () => {
+  const { cloud, first } = await setup(session('01', 'one'));
+  for (let i = 0; i < 70; i++) {
+    await edit(first, next => { next.sessions[0].notes = 'edit ' + i; });
+    await first.sync();
+  }
+  for (const { appProperties } of cloud.files.values()) {
+    const entries = Object.entries(appProperties);
+    assert.ok(entries.length <= 30);
+    for (const [key, value] of entries) assert.ok(Buffer.byteLength(key + value) <= 124, key);
+  }
+  first.vault.close();
+});
+
+// Photos are stored as readable JPEGs. The encrypted versions point to them.
+const front = (item, index) => item.store.get().sessions[index].photos.front;
+async function run(...works) {
+  for (let i = 0; i < 12; i++) {
+    const kinds = [];
+    for (const work of works) {
+      try { kinds.push((await work()).kind); }
+      catch (error) { if (error.code !== 'LOCAL_EDIT') throw error; kinds.push('again'); }
+    }
+    if (kinds.every(kind => kind === 'synced')) return;
+  }
+  assert.fail('devices did not settle');
+}
+async function readable(t) {
+  const lab = await linkedFixture(t);
+  await lab.enable();
+  await run(lab.sync);
+  const jpegs = () => [...lab.photos.files.values()].filter(file => file.mimeType === 'image/jpeg' && !file.trashed);
+  const jpegOf = (item, index) => lab.photos.files.get(front(item, index).remote.fileId);
+  const removeJpeg = (item, index, trash) => {
+    const file = jpegOf(item, index);
+    if (trash) file.trashed = true; else lab.photos.files.delete(file.id);
+    return file;
+  };
+  return { ...lab, jpegs, removeJpeg };
+}
+
+// How large photos may stay on the device that syncs next.
+function localSize(t, read) {
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: read } });
+  t.after(() => { delete globalThis.localStorage; });
+}
+
+for (const trash of [false, true]) {
+  test('a photo ' + (trash ? 'in Drive Trash' : 'deleted for good') + ' leaves its smaller copy and stops nothing else', async t => {
+    const { first, sync, join, removeJpeg, jpegs } = await readable(t);
+    removeJpeg(first, 0, trash);
+    await first.store.update(next => { next.sessions[1].notes = 'Written afterwards'; next.sessions.push(session('09', 'New check-in')); });
+    await run(sync);
+    assert.equal(first.store.get().sessions.length, 3);
+    assert.ok(onlySmaller(front(first, 0)));
+    assert.equal(copyLabel(front(first, 0)), 'Smaller copy only');
+    assert.equal(hasFullInDrive(front(first, 0)), false);
+    assert.equal(copyLabel(front(first, 1)), 'Smaller copy');
+    assert.equal(jpegs().length, 3);
+    // A new device gets the smaller copy instead of a gap.
+    const second = await join();
+    await run(second.run);
+    assert.deepEqual(second.store.get().sessions.map(row => row.notes), first.store.get().sessions.map(row => row.notes));
+    assert.ok(onlySmaller(front(second, 0)));
+  });
+}
+
+test('a full photo that returns from Drive Trash is offered again', async t => {
+  const { first, sync, removeJpeg } = await readable(t);
+  const file = removeJpeg(first, 0, true);
+  await run(sync);
+  assert.ok(onlySmaller(front(first, 0)));
+  file.trashed = false;
+  await run(sync);
+  assert.ok(hasFullInDrive(front(first, 0)));
+  assert.equal(front(first, 0).remote.fileId, file.id);
+});
+
+test('a device that still has the full photo stores it again', async t => {
+  const { first, sync, photos, jpegs } = await readable(t);
+  await first.store.update(next => {
+    const row = session('10', 'Full photo here');
+    row.photos.front.blob = new Blob(['full photo '.repeat(900)], { type: 'image/jpeg' });
+    next.sessions.push(row);
+  });
+  const before = new Set(jpegs());
+  // This device keeps photos in full size.
+  localSize(t, () => '0');
+  await run(sync);
+  const [added] = jpegs().filter(file => !before.has(file));
+  photos.files.delete(added.id);
+  await run(sync);
+  const [again] = jpegs().filter(file => !before.has(file));
+  assert.notEqual(again.id, added.id);
+  assert.equal(again.sha256Checksum, added.sha256Checksum);
+  assert.equal(copyLabel(front(first, 2)), '');
+});
+
+test('the full photo on one device replaces the smaller copy another device saved first', async t => {
+  const { first, sync, join, removeJpeg, jpegs } = await readable(t);
+  const second = await join();
+  let edge = '1024';
+  localSize(t, () => edge);
+  const onFirst = () => { edge = '1024'; return sync(); }, onSecond = () => { edge = '0'; return second.run(); };
+  const full = front(second, 0).blob;
+  assert.ok(full.size > 1000);
+  removeJpeg(first, 0);
+  await run(onFirst);
+  assert.ok(onlySmaller(front(first, 0)));
+  await run(onSecond, onFirst);
+  assert.equal(front(second, 0).blob.size, full.size);
+  assert.ok(hasFullInDrive(front(first, 0)));
+  assert.ok(jpegs().some(file => Number(file.size) === full.size && file.appProperties.photoId === front(first, 0).remote.sourceId));
+});
+
+test('a new device opens a journal with a lost photo and gets the photo when its file returns', async t => {
+  const { api, first, join, removeJpeg, sync } = await readable(t);
+  const reports = first.store.get().reports;
+  assert.deepEqual(reports, []);
+  const file = removeJpeg(first, 0, true);
+  await assert.rejects(join(), { code: 'MISSING_PHOTO' });
+  const missing = [];
+  const second = await join(missing);
+  assert.equal(missing.length, 1);
+  assert.equal(copyLabel(front(second, 0)), 'Photo missing');
+  assert.deepEqual(second.store.get().sessions.map(row => row.notes), first.store.get().sessions.map(row => row.notes));
+  // Its own changes sync, and the marker is never stored as if it were the photo.
+  await second.store.update(next => { next.sessions[1].notes = 'From the new device'; });
+  await run(second.run);
+  assert.equal((await api.list()).length, 1);
+  file.trashed = false;
+  await run(second.run);
+  assert.equal(copyLabel(front(second, 0)), 'Smaller copy');
+  await run(sync, second.run);
+  assert.equal(first.store.get().sessions[1].notes, 'From the new device');
+  assert.equal(copyLabel(front(first, 0)), 'Smaller copy');
+});
+
+test('the smaller copy of another device replaces a missing photo', async t => {
+  const { first, join, removeJpeg, sync } = await readable(t);
+  removeJpeg(first, 0);
+  const second = await join([]);
+  await run(sync, second.run);
+  assert.ok(onlySmaller(front(second, 0)));
+  assert.equal(front(second, 0).blob.size, front(first, 0).blob.size);
+});
+
+test('a shared JPEG names the photo and a late list is not mistaken for a deletion', async t => {
+  const { first, photos, sync, removeJpeg } = await readable(t);
+  const file = photos.files.get(front(first, 0).remote.fileId);
+  file.shared = true;
+  await assert.rejects(sync(), error => error.code === 'PHOTO_SHARED' && /Front of 2026-11-01/.test(error.message));
+  file.shared = false;
+  const { files } = photos;
+  const values = files.values.bind(files);
+  t.mock.method(files, 'values', () => [...values()].filter(item => item !== file)[Symbol.iterator]());
+  await assert.rejects(sync(), { code: 'PHOTO_LIST' });
+  assert.ok(hasFullInDrive(front(first, 0)));
+  t.mock.restoreAll();
+  removeJpeg(first, 0);
+  await run(sync);
+});

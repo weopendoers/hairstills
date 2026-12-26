@@ -167,7 +167,7 @@ function storageDetails(root, ctx, signal) {
     if (!google) return
     const { enabled, result, stale } = ctx.sync.read()
     cloud.disabled = stale || result.kind === 'loading'
-    cloud.textContent = result.kind === 'error' ? 'Review Drive sync' : !enabled ? 'Set up Drive sync' :
+    cloud.textContent = ['error', 'trashed'].includes(result.kind) ? 'Review Drive sync' : !enabled ? 'Set up Drive sync' :
       ctx.drive?.connection ? 'Manage Drive sync' : 'Reconnect Google Drive'
   }
   const limitBlock = block('Drive sync limit', summary, gauge, advice,
@@ -481,7 +481,7 @@ function deleteDetails(root, ctx, signal, summaries) {
   root.append(node('p', 'To remove one check-in, use the menu beside its date in Journal.'), management,
     node('p', 'Saved chats, the activity log and AI usage are kept separately. Delete them in Chat history, Activity log and Usage & cost.', 'hint'),
     disclosure('Remove every copy when leaving Hair Stills',
-      node('p', 'Keep and verify a backup first if you need one. ' + (drive ? 'Pause sync on each device. ' : '') + 'Lock the journal and clear site data for this address in every browser profile.'),
+      node('p', 'Keep and verify a backup first if you need one. ' + (drive ? 'Delete all entries here and wait until sync shows it is done. Otherwise another device saves the journal to Drive again. Pause sync on each device. ' : '') + 'Lock the journal and clear site data for this address in every browser profile.'),
       node('p', (drive ? 'Remove Drive files and empty their Trash separately. Revoke access in your Google Account connections. ' : '') +
         'Check exported files, downloaded backups and any shared copies. Deleting here cannot recall data already sent to a provider.')))
   const result = status()
@@ -530,7 +530,7 @@ function deleteDetails(root, ctx, signal, summaries) {
       confirmation.replaceChildren(node('strong', all ? 'Delete every entry in this journal?' : 'Delete every saved review?'),
         node('p', all ? 'This removes check-ins, all photo versions, notes, events, observations, reviews and any draft. Usage counts turn off for this browser. Your other settings, custom angles and journal access remain.' :
           'Your photos, check-ins, observations and draft will stay.'),
-        node('p', 'You cannot undo this. ' + (drive ? 'Deletions can sync to other devices. Older Drive versions remain. ' : '') +
+        node('p', 'You cannot undo this. ' + (drive ? 'Your other devices delete them too. A small note in your Google Drive makes sure they do not come back. Older Drive versions remain. ' : '') +
           'Backups, exported files and anything sent to OpenAI remain.'),
         row(cancel, accept))
       confirmation.onkeydown = event => {

@@ -1,3 +1,4 @@
+import { usablePhoto } from './photo-copies.mjs'
 import { angleNames as reviewNames, photoSource } from './shared.mjs'
 import { sessionTitles } from './ai-photos.mjs'
 
@@ -33,7 +34,7 @@ export function bindSelection(journal, options) {
     if (!row) throw changed()
     for (const view of views) {
       if (!Object.hasOwn(names, view)) throw changed()
-      const photo = row.photos[view]
+      const photo = usablePhoto(row.photos[view])
       if (photo) {
         if (!(photo.blob instanceof Blob)) throw changed()
         photoIds.push(photo.id)
@@ -51,14 +52,14 @@ export function bindSelection(journal, options) {
     const currentTitles = sessionTitles(current.sessions)
     for (const { id, title, date, condition, view, source, bytes } of slots) {
       const row = rows.get(id)
-      const photo = row?.photos[view]
+      const photo = usablePhoto(row?.photos[view])
       if (!row || row.date !== date || row.condition !== condition ||
           currentTitles.get(id) !== title || currentNames[view] !== names[view] ||
           (photo ? photoSource(photo) : null) !== source ||
           (photo && !photo.remote && !bytes.has(photo.blob))) throw changed()
     }
     // A backup may have renamed a photo since. Use the IDs it has now.
-    photoIds.splice(0, photoIds.length, ...slots.flatMap(({ id, view }) => rows.get(id).photos[view]?.id ?? []))
+    photoIds.splice(0, photoIds.length, ...slots.flatMap(({ id, view }) => usablePhoto(rows.get(id).photos[view])?.id ?? []))
   }
   // Follow a hair condition that the person records while using this selection.
   function record(id, condition) {

@@ -74,7 +74,7 @@ test('an earlier check-in appears among the others after saving', async ({ page 
     await expect(page).toHaveTitle('Hair Stills · Journal');
   }
   await expect(page.locator('#records .hm-record')).toHaveCount(2);
-  await expect(page.getByText('Saved in this browser')).toBeInViewport();
+  await expect(page.getByText('On this device')).toBeInViewport();
 });
 
 test('saving brings the whole check-in with its photo into view', async ({ page }, info) => {
@@ -85,7 +85,7 @@ test('saving brings the whole check-in with its photo into view', async ({ page 
     await page.getByLabel('Date', { exact: true }).fill(date);
     await page.getByRole('button', { name: 'Save check-in' }).click();
     await expect(page).toHaveTitle('Hair Stills · Journal');
-    const record = page.locator('.hm-record', { hasText: 'Saved in this browser' });
+    const record = page.locator('.hm-record', { hasText: 'On this device' });
     await expect(record).toBeVisible();
     const menu = await page.evaluate(() => {
       const nav = document.querySelector('.hm-nav');

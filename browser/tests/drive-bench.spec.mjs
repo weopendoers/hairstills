@@ -34,7 +34,7 @@ test('signs in, syncs and shows the files in the simulated Drive', async ({ page
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByLabel('Confirm password').fill(password);
   await page.getByRole('button', { name: 'Create and sync journal' }).click();
-  await expect(page.getByRole('button', { name: /^Drive sync · Synced/ })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('button', { name: /^Drive sync · (Synced|No check-ins yet)/ })).toBeVisible({ timeout: 20_000 });
 
   const drive = await context.newPage();
   await drive.goto(bench.drive);
@@ -55,7 +55,7 @@ test('returns to the app when sign-in is canceled', async ({ page }) => {
   await page.getByRole('button', { name: 'Connect Google Drive' }).click();
   await page.getByRole('button', { name: 'Robin Vale' }).click();
   await page.getByRole('button', { name: 'Cancel' }).click();
-  await expect(page.locator('#toast')).toContainText('Google sign-in was canceled');
+  await expect(page.getByRole('alert')).toContainText('Google sign-in was canceled');
 });
 
 test('a pretend device acts only through visible names', async ({ bench }, info) => {

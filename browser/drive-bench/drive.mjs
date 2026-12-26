@@ -178,7 +178,7 @@ export class Google {
   constructor({ drives, base, tokenSeconds = 3600 }) {
     Object.assign(this, { base, drives: new Map(drives.map(drive => [drive.email, drive])), faults: newFaults(), tokenSeconds,
       // Assumption: Google shows no checkbox when an app asks for a single permission.
-      granular: false, codes: new Map(), access: new Map(), refresh: new Map(), uploads: new Map(), log: [] });
+      granular: false, refuseRestore: false, codes: new Map(), access: new Map(), refresh: new Map(), uploads: new Map(), log: [] });
   }
 
   authorize(email, request, { allowed = true, picked } = {}) {
@@ -203,6 +203,7 @@ export class Google {
     this.log.length = 0;
     this.faults = newFaults();
     this.granular = false;
+    this.refuseRestore = false;
   }
 
   token(form) {
@@ -282,6 +283,11 @@ export class Google {
     const { trashed, appProperties, ...rest } = JSON.parse(body);
     if (Object.keys(rest).length) throw failure(400, 'badRequest', 'Unsupported change');
     if (trashed) drive.trash(fileId);
+    if (trashed === false) {
+      // Assumption: an app can restore its own files. The switch shows a refusal.
+      if (this.refuseRestore) throw failure(403, 'insufficientFilePermissions');
+      drive.restore(fileId);
+    }
     if (appProperties) drive.change(file, { appProperties: { ...file.appProperties, ...appProperties } });
     return reply(file);
   }

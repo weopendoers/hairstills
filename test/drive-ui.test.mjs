@@ -433,7 +433,7 @@ test('a new Google journal offers a single password form with sync consent and r
   assert.deepEqual(choices, [true, false, true]);
 });
 
-test('missing ancestry leaves healthy journals usable and allows only verified local snapshot recovery', async t => {
+test('unreadable ancestry leaves healthy journals usable and allows only verified local snapshot recovery', async t => {
   const { root } = rootAndHead();
   mockGlobal(t, 'document', { createElement: tag => new Element(tag) });
   mockGlobal(t, 'indexedDB', device());
@@ -453,7 +453,7 @@ test('missing ancestry leaves healthy journals usable and allows only verified l
   let selected, opened, data = initialBackup, checkpoint = { enabled: true }, writes = 0;
   const api = {
     listJournals: async () => [snapshot, healthy],
-    journalFile: async () => null,
+    journalFile: async () => { throw Object.assign(new Error('Fictional damage'), { code: 'JOURNAL_REMOTE' }); },
     downloadJournal: async item => { selected = item; return data; },
   };
   const cleanup = mountGoogleStart(root, {
@@ -673,7 +673,7 @@ test('only an explicit file permission denial isolates a parent lookup to its ow
     });
     try {
       await activate(button(root, 'Choose Google account'));
-      assert.deepEqual(requests, ['files', 'denied-parent']);
+      assert.deepEqual(requests, globalError ? ['files', 'denied-parent'] : ['files', 'denied-parent', 'files', 'files']);
       assert.doesNotMatch(text(root), /sensitive details/);
       assert.equal(button(root, 'Create and sync journal'), undefined);
       if (globalError) {
@@ -688,7 +688,7 @@ test('only an explicit file permission denial isolates a parent lookup to its ow
         await submit(root);
         assert.equal(opened, owner);
         assert.deepEqual(writes, [[identity.journalId, healthy.id]]);
-        assert.deepEqual(requests.slice(2), [healthy.id, healthy.id]);
+        assert.deepEqual(requests.slice(4), [healthy.id, healthy.id]);
       }
     } finally {
       cleanup();

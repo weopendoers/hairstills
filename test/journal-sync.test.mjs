@@ -1,266 +1,14 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import test from 'node:test';
-import { cleanBackups } from '../src/backup-cleanup.mjs';
 import { downloadVersion } from '../src/linked-photos.mjs';
 import { earlierBackup, earlierNote, earlierPassword, withPassword } from './fixtures/earlier-journal.mjs';
-import { mockDrive } from './fixtures/photo-drive.mjs';
-import { createCloud } from '../src/cloud.mjs';
+import { memoryDatabase, password, jpeg, session, binary, signal, hash, owner, simulatedDrive, device, linkedFixture } from './fixtures/journal-drive.mjs';
 import { createJournalSync } from '../src/sync.mjs';
 import { checkpoint, initialCheckpoint } from '../src/journal-sync-state.mjs';
 import { describeGraph, journalGraph, mergeJournals, reconcileJournal } from '../src/journal-sync-engine.mjs';
 import { create, restore, unlock } from '../src/vault.mjs';
 import { eventDate, savedEvent } from '../src/event-date.mjs';
 import { archiveRetakes, emptyJournal, removeSession, writer } from '../src/shared.mjs';
-
-function memoryDatabase() {
-  const databases = new Map();
-  let tail = Promise.resolve();
-  return {
-    photoRows() {
-      return [...databases.values()].flatMap(stores=>[...(stores.get('photos')?.values() ?? [])]);
-    },
-    open(name) {
-      const request = {};
-      queueMicrotask(() => {
-        const exists = databases.has(name);
-        if (!exists) databases.set(name, new Map());
-        const stores = databases.get(name);
-        request.result = {
-          close() {},
-          createObjectStore(key) { stores.set(key, new Map()); },
-          transaction() {
-            const tasks = [];
-            let aborted = false;
-            let copy;
-            const tx = {
-              abort() { aborted = true; },
-              objectStore(key) {
-                function enqueue(operation) {
-                  const result = {};
-                  tasks.push(() => {
-                    result.result = operation(copy.get(key));
-                    result.onsuccess?.();
-                  });
-                  return result;
-                }
-                return {
-                  get: id => enqueue(store => store.get(id)),
-                  getAll: () => enqueue(store => [...store.values()]),
-                  count: () => enqueue(store => store.size),
-                  delete: id => enqueue(store => store.delete(id)),
-                  put: (value, id) => enqueue(store => store.set(id, structuredClone(value))),
-                  add: value => enqueue(store => {
-                    assert.ok(!store.has(value.key));
-                    store.set(value.key, structuredClone(value));
-                  }),
-                };
-              },
-            };
-            tail = tail.then(() => {
-              copy = structuredClone(stores);
-              for (const action of tasks) {
-                if (aborted) break;
-                action();
-              }
-              if (aborted) tx.onabort?.();
-              else {
-                for (const [key, value] of copy) stores.set(key, value);
-                tx.oncomplete?.();
-              }
-            });
-            return tx;
-          },
-        };
-        if (!exists) request.onupgradeneeded?.();
-        request.onsuccess();
-      });
-      return request;
-    },
-  };
-}
-
-const password = 'Fictional journal password';
-const jpeg = () => new Blob([Uint8Array.of(255, 216, 255, 217)], { type: 'image/jpeg' });
-const session = (day, notes) => ({
-  id: crypto.randomUUID(), date: '2026-11-' + day, created: Date.UTC(2026, 10, Number(day)),
-  condition: 'dry', notes, photos: { front: { id: crypto.randomUUID(), blob: jpeg() } },
-});
-const binary = 'application/octet-stream';
-const signal = () => new AbortController().signal;
-const hash = bytes => createHash('sha256').update(bytes).digest('hex');
-const owner = { token: 'fictional-token', accountId: 'fictional-id', email: 'fictional@example.invalid',
-  expires: Date.now() + 600_000 };
-
-function simulatedDrive({ beforeMultipart, afterMultipart, pickParent } = {}) {
-  const files = new Map();
-  const folders = new Map();
-  const puts = [];
-  const requests = [];
-  const uploads = new Map();
-  const unavailable = new Set();
-  let reserved = 0, loseNext = false, failAuth = false;
-  let changeOnFolderRead, denyFolder = false;
-  const folderType = 'application/vnd.google-apps.folder';
-  const rootId = 'fixture-my-drive';
-  const publisher = { id: 'publisher', name: 'OpenDoers', parents: [rootId], mimeType: folderType,
-    appProperties: { 'hair-stills': 'publisher-folder-v1' },
-    ownedByMe: true, shared: false, trashed: false };
-  folders.set(publisher.id, publisher);
-  const metadata = ({bytes,...file}) => file;
-  function save(file, bytes) {
-    const entry = { ...file, bytes, ownedByMe: true, shared: false, trashed: false,
-      createdTime: new Date(1000 * reserved).toISOString(), size: String(bytes.length), sha256Checksum: hash(bytes) };
-    assert.equal(file.mimeType, binary);
-    assert.equal(file.parents.length, 1);
-    const folder = folders.get(file.parents[0]);
-    const app = folders.get(folder.parents[0]);
-    const publisher = folders.get(app.parents[0]);
-    assert.deepEqual([publisher.name, app.name, folder.name], ['OpenDoers', 'HairStills', 'Journals']);
-    assert.ok([publisher, app, folder].every(item => item.shared === false && item.ownedByMe === true));
-    assert.deepEqual(publisher.parents, [rootId]);
-    assert.equal(file.appProperties['hair-stills'], 'journal-snapshot-v1');
-    assert.equal(file.name, file.appProperties.linkedDigest ?
-      `Hair Stills encrypted index ${file.appProperties.revision}.hair-index` :
-      `Hair Stills encrypted journal ${file.appProperties.revision}.hair-stills`);
-    assert.ok(!files.has(file.id), 'reserved IDs cannot create a duplicate version');
-    assert.ok(!bytes.includes('Fictional check-in'), 'only encrypted journal bytes leave the browser');
-    files.set(file.id, entry);
-    return entry;
-  }
-  async function request(target, options) {
-    const url = new URL(target);
-    const method = options.method ?? 'GET';
-    const { pathname, searchParams } = url;
-    const id = pathname.split('/').at(-1);
-    requests.push({ method, pathname, id });
-    assert.equal(options.headers.Authorization, 'Bearer fictional-token');
-    options.signal.throwIfAborted();
-    if (failAuth) return new Response('', { status: 401 });
-    if (id === 'generateIds') return Response.json({ ids: ['reserved-' + ++reserved] });
-    if (searchParams.has('q')) {
-      const query = searchParams.get('q');
-      if (query.includes(folderType) || query.includes('-folder-v')) {
-        if (changeOnFolderRead && query.includes(' or ') && query.includes("name = 'OpenDoers'")) {
-          Object.assign(folders.get('publisher'), changeOnFolderRead);
-          changeOnFolderRead = undefined;
-        }
-        const queries = query.split(' or ').map(part => {
-          const name = part.match(/name = '([^']+)'/)?.[1];
-          const parent = part.match(/'([^']+)' in parents/)?.[1];
-          const marker = part.match(/key='hair-stills' and value='([^']+)'/)?.[1];
-          return folder => (!name || folder.name === name) &&
-            (!parent || folder.parents.includes(parent === 'root' ? rootId : parent)) &&
-            (!marker || folder.appProperties?.['hair-stills'] === marker);
-        });
-        return Response.json({ files: [...folders.values()].filter(folder =>
-          !folder.trashed && queries.some(matches => matches(folder))) });
-      }
-      const journalId = query.match(/key='journalId' and value='([^']+)'/)?.[1];
-      return Response.json({ files: [...files.values()].filter(file =>
-        !file.trashed && !unavailable.has(file.id) && (!journalId || file.appProperties.journalId === journalId),
-      ).map(metadata) });
-    }
-    if (method === 'GET') {
-      if (folders.has(id)) {
-        const folder = folders.get(id);
-        if (changeOnFolderRead) {
-          Object.assign(folder, changeOnFolderRead);
-          changeOnFolderRead = undefined;
-        }
-        return Response.json(folder);
-      }
-      if (!files.has(id) || unavailable.has(id)) return new Response('', { status: 404 });
-      const file = files.get(id);
-      if (searchParams.get('alt') === 'media') {
-        return new Response(file.bytes, { headers: { 'Content-Type': binary } });
-      }
-      return Response.json(metadata(file), {headers:{etag:'"'+file.sha256Checksum+'"'}});
-    }
-    if (method === 'PATCH') {
-      const file = files.get(id);
-      assert.equal(options.headers['If-Match'], '"'+file.sha256Checksum+'"');
-      assert.equal(file.trashed,false);
-      assert.deepEqual(JSON.parse(options.body), {trashed:true});
-      file.trashed = true;
-      return Response.json(metadata(file));
-    }
-    if (pathname === '/drive/v3/files' && method === 'POST') {
-      const folder = JSON.parse(options.body);
-      if (denyFolder === true || denyFolder === folder.name) return new Response('', { status: 403 });
-      const marker = { HairStills: 'app-folder-v1', Journals: 'journal-folder-v2' }[folder.name];
-      assert.ok(marker);
-      const appProperties = { 'hair-stills': marker };
-      if (folder.name === 'HairStills') appProperties.publisherId = folder.parents[0];
-      assert.deepEqual(folder, { mimeType: folderType, name: folder.name, parents: [folder.parents[0]], appProperties });
-      const id = 'journal-folder-' + (folders.size + 1);
-      const entry = { ...folder, id, parents: folder.parents[0] === 'root' ? [rootId] : folder.parents, ownedByMe: true, shared: false, trashed: false };
-      folders.set(id, entry);
-      return Response.json(entry);
-    }
-    if (searchParams.get('uploadType') === 'resumable' && method === 'POST') {
-      const file = JSON.parse(options.body);
-      uploads.set(file.id, { file, parts: [] });
-      return new Response('', { headers: {
-        location: 'https://www.googleapis.com/upload/drive/v3/files?upload_id=' + file.id,
-      } });
-    }
-    if (method === 'PUT') {
-      const transfer = uploads.get(searchParams.get('upload_id'));
-      const range = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(options.headers['Content-Range']).slice(1).map(Number);
-      const [start, end, total] = range;
-      const bytes = Buffer.from(await options.body.arrayBuffer());
-      assert.equal(bytes.length, end - start + 1);
-      assert.equal(start, transfer.parts.reduce((sum, part) => sum + part.length, 0));
-      transfer.parts.push(bytes);
-      puts.push({ id: transfer.file.id, size: bytes.length });
-      if (end + 1 < total) return new Response(null, { status: 308, headers: { range: 'bytes=0-' + end } });
-      return Response.json(metadata(save(transfer.file, Buffer.concat(transfer.parts))));
-    }
-    assert.equal(searchParams.get('uploadType'), 'multipart');
-    const boundary = options.headers['Content-Type'].split('boundary=')[1];
-    const buffer = Buffer.from(await options.body.arrayBuffer());
-    const jsonStart = buffer.indexOf('\r\n\r\n') + 4;
-    const mediaBoundary = buffer.indexOf('\r\n--' + boundary, jsonStart);
-    const file = JSON.parse(buffer.subarray(jsonStart, mediaBoundary));
-    const mediaStart = buffer.indexOf('\r\n\r\n', mediaBoundary) + 4;
-    const mediaEnd = buffer.indexOf('\r\n--' + boundary, mediaStart);
-    puts.push({ id: file.id, size: mediaEnd - mediaStart });
-    beforeMultipart?.(file);
-    const entry = save(file, buffer.subarray(mediaStart, mediaEnd));
-    if (afterMultipart) await afterMultipart(entry);
-    if (loseNext) {
-      loseNext = false;
-      unavailable.add(entry.id);
-      throw new Error('Fictional upload acknowledgment lost');
-    }
-    return Response.json(metadata(entry));
-  }
-  return {
-    files, folders, puts, requests,
-    denyFolder: value => { denyFolder = value; },
-    changeOnFolderRead: change => { changeOnFolderRead = change; },
-    api: (token = owner.token, pending = signal()) => createCloud(token, pending, request, pickParent),
-    interrupt: () => { loseNext = true; },
-    recover: id => id ? unavailable.delete(id) : unavailable.clear(),
-    expire: () => { failAuth = true; },
-  };
-}
-
-async function device(vault, database, cloud, start) {
-  const persistence = checkpoint(vault.journalId, database);
-  if (start !== undefined) {
-    await persistence.write(null, initialCheckpoint(owner.accountId, start, start ? vault.revision : null));
-  }
-  const store = writer(vault, vault.journal, () => true);
-  return {
-    vault, store, persistence,
-    async sync(resolve, overrides = {}) {
-      return reconcileJournal({ vault, store, api: cloud.api(), persistence, state: await persistence.read(),
-        signal: signal(), progress() {}, onRemoteChange() {}, resolve, ...overrides });
-    },
-  };
-}
 
 test('two devices restore encrypted photos, then reconcile non-overlapping edits and an offline deletion', async () => {
   const cloud = simulatedDrive();
@@ -326,7 +74,7 @@ test('a dated event survives sync, a backup restore and an edit on another devic
   second.vault.close();
 });
 
-test('a conflicting delete and edit stay separate until a current version is explicitly chosen', async () => {
+test('a conflicting delete and edit stay separate until the person chooses', async () => {
   const cloud = simulatedDrive();
   const firstDB = globalThis.indexedDB = memoryDatabase();
   const journal = emptyJournal();
@@ -340,19 +88,17 @@ test('a conflicting delete and edit stay separate until a current version is exp
   await first.store.update(next => { next.sessions = []; });
   await second.store.update(next => { next.sessions[0].notes = 'Conflicting offline note'; });
   await first.sync();
-  const conflict = await second.sync();
-  assert.equal(conflict.kind, 'conflict');
-  assert.deepEqual(conflict.choices.map(choice => choice.count), [1, 0]);
+  const question = await second.sync();
+  assert.equal(question.kind, 'conflict');
+  assert.deepEqual(question.checkIns.map(({ left, right }) => [left?.notes, right]), [['Conflicting offline note', null]]);
   assert.equal(second.store.get().sessions[0].notes, 'Conflicting offline note');
 
-  const { file } = conflict.choices[1];
-  await assert.rejects(second.sync({ id: file.id, parents: ['old', file.id], revision: conflict.revision }), { code: 'LOCAL_EDIT' });
-  assert.equal((await second.sync({ id: file.id, parents: conflict.parents, revision: conflict.revision })).kind, 'again');
+  const [{ id }] = question.checkIns;
+  await assert.rejects(second.sync({ ...question, versions: 'old', choices: { [id]: 'right' } }), { code: 'LOCAL_EDIT' });
+  assert.equal((await second.sync({ ...question, choices: { [id]: 'right' } })).kind, 'again');
   await first.sync();
   assert.deepEqual(first.store.get().sessions, []);
   assert.deepEqual(second.store.get().sessions, []);
-  const historical = await cloud.api().downloadJournal(conflict.choices[0].file);
-  assert.equal((await second.vault.readBackup(historical)).sessions[0].notes, 'Conflicting offline note');
   first.vault.close();
   second.vault.close();
 });
@@ -461,30 +207,6 @@ test('draft changes stay local and discarding an unchanged draft produces no new
   }
 });
 
-test('a missing confirmed Drive version stops even a pending upload from recreating the journal', async () => {
-  const cloud = simulatedDrive();
-  const database = globalThis.indexedDB = memoryDatabase();
-  const local = await device(await create(password, emptyJournal()), database, cloud, null);
-  try {
-    await local.sync();
-    const current = await local.persistence.read();
-    await local.store.update(next => { next.sessions.push(session('08', 'Fictional check-in')); });
-    cloud.interrupt();
-    await assert.rejects(local.sync(), { code: 'REQUEST_FAILED' });
-    const interrupted = await local.persistence.read();
-    assert.ok(interrupted.pending);
-    cloud.files.delete(current.head);
-    cloud.files.delete(interrupted.pending.record.id);
-    cloud.recover();
-    await assert.rejects(local.sync(), { code: 'MISSING_VERSION' });
-    assert.equal(cloud.puts.length, 2);
-    assert.equal(cloud.files.size, 0);
-    assert.equal(local.store.get().sessions.length, 1);
-  } finally {
-    local.vault.close();
-  }
-});
-
 test('an offline edit survives restart and a second save during its retry needs its own acknowledgment',
   { timeout: 10_000 }, async t => {
     globalThis.indexedDB = memoryDatabase();
@@ -541,7 +263,7 @@ test('an offline edit survives restart and a second save during its retry needs 
       rejectUpload = true;
       await client.sync.run();
       assert.equal(client.sync.read().result.kind, 'error');
-      assert.match(client.sync.read().statusText, /retry automatically/);
+      assert.match(client.sync.read().statusText, /keeps trying by itself/);
       const { pending } = await client.progress.read();
       assert.equal(pending.record.revision, firstRevision);
       assert.equal(pending.dispatched, true);
@@ -773,7 +495,8 @@ test('rejects a shared or moved journal folder before writing encrypted bytes', 
       await local.store.update(next => { next.prefs.quality = 'compact'; });
       // Change the folder after a safe listing and before the write check.
       cloud.changeOnFolderRead(change);
-      await assert.rejects(local.sync(), { code: 'JOURNAL_FOLDER' });
+      const api = { ...cloud.api(), checkFolder: undefined };
+      await assert.rejects(local.sync(undefined, { api }), { code: 'JOURNAL_FOLDER' });
       await assert.rejects(local.sync(), { code: 'JOURNAL_FOLDER' });
       assert.equal(cloud.puts.length, 1);
       assert.equal(cloud.folders.size, 3);
@@ -936,7 +659,7 @@ for (const accepted of [false, true]) {
         return api.publishJournal(...args);
       } } });
       assert.deepEqual(await savedCounts(cloud, local.vault), accepted ? [0, 1, 0] : [0]);
-      assert.equal(cloud.requests[offset].id, record.id);
+      assert.equal(cloud.requests.slice(offset).find(item => item.pathname.includes('/files/')).id, record.id);
       assert.ok(!attempts.includes(record.id));
       assert.equal(step.kind, 'synced');
       const state = await local.persistence.read();
@@ -1045,8 +768,8 @@ test('different fields, readings and retakes on the same check-in merge in eithe
   a.photos.crown = { id: crypto.randomUUID(), blob: jpeg() };
   b.photos.front = { id: crypto.randomUUID(), blob: jpeg() };
   for (const row of [a, b]) archiveRetakes(base.sessions[0], row);
-  const merged = mergeJournals(base, left, right);
-  assert.deepEqual(merged, mergeJournals(base, right, left));
+  const merged = mergeJournals(base, left, right).journal;
+  assert.deepEqual(merged, mergeJournals(base, right, left).journal);
   const [row, control] = merged.sessions;
   assert.equal(row.notes, a.notes);
   assert.deepEqual(row.events, b.events);
@@ -1065,7 +788,7 @@ test('delete twice converges and competing values, deleted evidence or changed c
   const other = structuredClone(deleted);
   other.sessions[0].notes = 'Keep this note';
   for (const [left, right] of [[deleted, other], [other, deleted]]) {
-    assert.deepEqual(mergeJournals(base, left, right).sessions, [{ ...control, notes: 'Keep this note' }]);
+    assert.deepEqual(mergeJournals(base, left, right).journal.sessions, [{ ...control, notes: 'Keep this note' }]);
   }
 
   function edited(change) {
@@ -1074,8 +797,11 @@ test('delete twice converges and competing values, deleted evidence or changed c
     return copy;
   }
   function conflict(a, b) {
-    assert.equal(mergeJournals(base, a, b), null);
-    assert.equal(mergeJournals(base, b, a), null);
+    for (const [left, right] of [[a, b], [b, a]]) {
+      const { journal, conflicts } = mergeJournals(base, left, right);
+      assert.deepEqual(conflicts.map(item => item.id), [original.id]);
+      assert.deepEqual(journal.sessions.find(row => row.id === original.id), left.sessions.find(row => row.id === original.id));
+    }
   }
   const note = edited(row => { row.notes = 'Morning'; });
   const retake = () => edited(row => {
@@ -1097,10 +823,23 @@ test('delete twice converges and competing values, deleted evidence or changed c
   conflict(remove, reading(1));
   conflict(retake(), reading(0));
   conflict(retake(), changedCondition);
-  conflict(remove, report);
-  conflict(changedCondition, report);
-  conflict(deleted, edited((row, journal) => { journal.prefs.baseline = row.id; }));
-  assert.deepEqual(mergeJournals(base, report, retake()).reports, report.reports);
+  // Preferences and reviews never need an answer.
+  const settled = (a, b) => {
+    const [one, two] = [mergeJournals(base, a, b, { newer: 'left' }), mergeJournals(base, b, a, { newer: 'right' })];
+    assert.deepEqual([one.conflicts, two.conflicts], [[], []]);
+    assert.deepEqual(one.journal, two.journal);
+    return one.journal;
+  };
+  for (const change of [remove, changedCondition]) assert.deepEqual(settled(change, report).reports, []);
+  const pinned = edited((row, journal) => { journal.prefs.baseline = row.id; });
+  assert.equal(settled(deleted, pinned).prefs.baseline, null);
+  assert.deepEqual(settled(report, retake()).reports, report.reports);
+  const favorite = value => edited((row, journal) => { journal.prefs.favorites = [value]; journal.prefs.quality = value === '07' ? 'detail' : 'compact'; });
+  const { prefs } = settled(favorite('07'), favorite('21'));
+  assert.deepEqual([prefs.favorites, prefs.quality], [['07', '21'], 'detail']);
+  // Two halves of a check-in's photos were removed. Together none is left.
+  const half = view => edited(row => { delete row.photos[view]; });
+  if (Object.keys(original.photos).length === 2) conflict(...Object.keys(original.photos).map(half));
 });
 
 for (const chosenFirst of [true, false]) {
@@ -1119,13 +858,9 @@ for (const chosenFirst of [true, false]) {
     await first.sync();
     const result = await second.sync();
     assert.equal(result.kind, 'conflict');
-    const versions = new Map();
-    for (const { file } of result.choices) {
-      const journal = await b.vault.readBackup(await cloud.api().downloadJournal(file));
-      versions.set(journal.sessions[0].notes, file.id);
-    }
-    assert.deepEqual([...versions.keys()].sort(), ['Evening', 'Morning']);
-    await second.sync({ id: versions.get('Morning'), parents: result.parents, revision: result.revision });
+    const [{ id, left, right }] = result.checkIns;
+    assert.deepEqual([left.notes, right.notes].sort(), ['Evening', 'Morning']);
+    await second.sync({ ...result, choices: { [id]: left.notes === 'Morning' ? 'left' : 'right' } });
     for (const local of [first, second]) {
       assert.equal((await local.sync()).kind, 'synced');
       assert.equal(local.store.get().sessions[0].notes, 'Morning');
@@ -1352,61 +1087,94 @@ test('a cross-tab deletion after dispatch prevents a stale synced status and ret
   }
 });
 
-for (const [code, delays] of [
-  ['REQUEST_FAILED', [15_000, 60_000, 180_000]],
-  ['CHECKPOINT_CHANGED', Array(8).fill(150)],
-  ['LOCAL_EDIT', Array(8).fill(150)],
-]) {
-  test(code + ' stops automatic retries, retains local changes and resumes on Sync now', async t => {
-    const cloud = simulatedDrive();
-    const db = globalThis.indexedDB = memoryDatabase();
-    const local = await device(await create(password, emptyJournal()), db, cloud, null);
-    let calls = 0;
-    let fail = true;
-    const connect = () => ({ ...cloud.api(), async listJournals(id) {
-      calls++;
-      if (fail) throw Object.assign(new Error('Fictional interruption'), { code });
-      return cloud.api().listJournals(id);
-    } });
-    const clock = t.mock.timers;
-    clock.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
-    const engine = createJournalSync({ vault: local.vault, store: local.store, drive: { connection: owner },
-      persistence: local.persistence, connect, signal: signal() });
-    try {
-      await engine.run();
-      assert.equal(calls, 1);
-      for (const [index, delay] of delays.entries()) {
-        if (code === 'REQUEST_FAILED') {
-          await local.store.update(next => { next.sessions.push(session('01', 'Offline')); });
-          engine.changed();
-        }
-        clock.tick(delay - 1);
-        await new Promise(resolve => setImmediate(resolve));
-        assert.equal(calls, index + 1);
-        clock.tick(1);
-        await new Promise(resolve => setImmediate(resolve));
-        assert.equal(calls, index + 2);
-      }
-      assert.equal(engine.read().result.kind, 'error');
-      await local.store.update(next => { next.sessions.push(session('02', 'Still offline')); });
-      engine.changed();
-      clock.tick(240_000);
-      await new Promise(resolve => setImmediate(resolve));
-      assert.equal(calls, delays.length + 1);
-      assert.equal(cloud.puts.length, 0);
-      fail = false;
-      await engine.run();
-      assert.equal(engine.read().result.kind, 'synced');
-      assert.deepEqual(await savedCounts(cloud, local.vault), [code === 'REQUEST_FAILED' ? 4 : 1]);
-    } finally {
-      engine.close();
-      local.vault.close();
-      clock.reset();
-    }
+async function stoppedEngine(t, code, status) {
+  const cloud = simulatedDrive();
+  const db = globalThis.indexedDB = memoryDatabase();
+  const local = await device(await create(password, emptyJournal()), db, cloud, null);
+  const drive = { calls: 0, fail: true };
+  const connect = () => ({ ...cloud.api(), async listJournals(id) {
+    drive.calls++;
+    if (drive.fail) throw Object.assign(new Error('Fictional interruption'), { code, status });
+    return cloud.api().listJournals(id);
+  } });
+  const clock = t.mock.timers;
+  clock.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+  const engine = createJournalSync({ vault: local.vault, store: local.store,
+    drive: { connection: { ...owner, expires: Date.now() + 86_400_000 } },
+    persistence: local.persistence, connect, signal: signal() });
+  t.after(() => { engine.close(); local.vault.close(); clock.reset(); });
+  const wait = async ms => {
+    clock.tick(ms);
+    do await new Promise(resolve => setImmediate(resolve)); while (engine.busy());
+  };
+  const edit = async id => {
+    await local.store.update(next => { next.sessions.push(session(id, 'Offline')); });
+    engine.changed();
+  };
+  await engine.run();
+  assert.equal(drive.calls, 1);
+  return { cloud, drive, engine, local, wait, edit };
+}
+
+test('a failing Drive is asked again by itself for as long as it takes, then everything is sent', async t => {
+  const { cloud, drive, engine, local, wait, edit } = await stoppedEngine(t, 'REQUEST_FAILED', 503);
+  assert.match(engine.read().statusText, /keeps trying by itself.*safe on this device/);
+  let calls = 1;
+  for (const delay of [15_000, 60_000, 180_000, 300_000, 300_000, 300_000]) {
+    await wait(delay - 1);
+    assert.equal(drive.calls, calls);
+    await wait(1);
+    assert.equal(drive.calls, ++calls);
+  }
+  // A change tries sooner, and many changes still make one attempt.
+  await edit('01');
+  assert.equal(engine.read().result.kind, 'error');
+  await edit('02');
+  await wait(29_000);
+  assert.equal(drive.calls, calls);
+  await wait(1_000);
+  assert.equal(drive.calls, ++calls);
+  drive.fail = false;
+  await wait(300_000);
+  assert.equal(engine.read().result.kind, 'synced');
+  assert.deepEqual(await savedCounts(cloud, local.vault), [2]);
+});
+
+test('Google asking for less traffic is respected, even when the journal changes', async t => {
+  const { drive, wait, edit } = await stoppedEngine(t, 'REQUEST_FAILED', 429);
+  await edit('01');
+  await wait(119_000);
+  assert.equal(drive.calls, 1);
+  await wait(1_000);
+  assert.equal(drive.calls, 2);
+});
+
+test('a wrong password waits for the person instead of asking Google over and over', async t => {
+  const { drive, engine, wait, edit } = await stoppedEngine(t, 'AUTH');
+  await wait(3_600_000);
+  assert.equal(drive.calls, 1);
+  assert.doesNotMatch(engine.read().statusText, /by itself/);
+  await edit('01');
+  await wait(30_000);
+  assert.equal(drive.calls, 2);
+});
+
+for (const code of ['CHECKPOINT_CHANGED', 'LOCAL_EDIT']) {
+  test(code + ' in a loop slows down but never stops for good', async t => {
+    const { cloud, drive, engine, local, wait } = await stoppedEngine(t, code);
+    for (let i = 0; i < 8; i++) await wait(150);
+    assert.equal(drive.calls, 9);
+    assert.equal(engine.read().result.kind, 'error');
+    await wait(14_000);
+    assert.equal(drive.calls, 9);
+    drive.fail = false;
+    await wait(1_000);
+    assert.equal(engine.read().result.kind, 'synced');
+    assert.deepEqual(await savedCounts(cloud, local.vault), [0]);
   });
 }
 
-test('an early conflict choice preserves the deletion even when the old photo appears after both devices close', async () => {
+test('an early merge preserves the deletion even when the old photo appears after both devices close', async () => {
   const cloud = simulatedDrive();
   const db = globalThis.indexedDB = memoryDatabase();
   const a = await device(await create(password, emptyJournal()), db, cloud, null);
@@ -1423,13 +1191,9 @@ test('an early conflict choice preserves the deletion even when the old photo ap
   const correction = (await a.persistence.read()).head;
   a.vault.close();
 
-  // A concurrent preference change prompts a real choice before the photo is visible.
+  // A preference changed on both devices never interrupts.
   await b.store.update(next => { next.prefs.quality = 'compact'; });
-  const review = await b.sync();
-  assert.equal(review.kind, 'conflict');
-  assert.deepEqual(review.choices.map(entry => entry.count), [0, 0]);
-  assert.ok(review.parents.includes(correction));
-  await b.sync({ id: correction, revision: review.revision, parents: review.parents });
+  for (let i = 0; i < 3; i++) await b.sync();
   assert.equal((await b.sync()).kind, 'synced');
   const resolution = (await b.persistence.read()).head;
   b.vault.close();
@@ -1441,7 +1205,7 @@ test('an early conflict choice preserves the deletion even when the old photo ap
     const reopened = await device(await unlock(password), database, cloud);
     assert.equal((await reopened.sync()).kind, 'synced');
     assert.deepEqual(reopened.store.get().sessions, []);
-    assert.equal(reopened.store.get().prefs.quality, 'detail');
+    assert.equal(reopened.store.get().prefs.quality, 'compact');
     assert.equal((await reopened.persistence.read()).head, resolution);
     reopened.vault.close();
   }
@@ -2006,7 +1770,7 @@ test('a new sync checkpoint pins the selected parent before the first upload', a
     cloud.folders.set('replacement', { ...publisher, id: 'replacement', appProperties: {} });
     publisher.name = 'Archived';
     await engine.run();
-    assert.match(engine.read().statusText, /OpenDoers folder changed/);
+    assert.match(engine.read().statusText, /another name now\. Rename it back/);
     assert.equal(cloud.puts.length, 0);
     assert.equal(cloud.folders.size, 2);
     cloud.folders.delete('replacement');
@@ -2341,42 +2105,6 @@ test('an unconfirmed upload is replaced under the new password before its delaye
   local.vault.close()
 })
 
-async function linkedFixture(t) {
-  const db = globalThis.indexedDB = memoryDatabase();
-  const cloud = simulatedDrive();
-  const photos = mockDrive();
-  const jpegAPI = createCloud(owner.token,signal(),photos.request);
-  const api = {...cloud.api(), list:jpegAPI.list, download:jpegAPI.download, verifyFile:jpegAPI.verifyFile,
-    upload: (items,guard,...rest) => jpegAPI.upload(items, Object.assign(guard, {
-      dispatch: ((send) => start => send(async () => {await photos.verify(); return start();}))(guard.dispatch)
-    }), ...rest)};
-  const journal = emptyJournal();
-  const a = session('01','Fictional note');
-  const b = session('02','Fictional note');
-  a.created = Date.parse('2026-11-01T23:59:59-05:00');
-  for (const row of [a,b]) row.photos.front.blob = new Blob([row.id.repeat(512)],{type:'image/jpeg'});
-  journal.sessions.push(a,b);
-  const first = await device(await create(password,journal), db, cloud, null);
-  t.after(()=>first.vault.close());
-  const p = a.photos.front;
-  const [existing] = await jpegAPI.upload([{sessionId:a.id,created:a.created,date:a.date,viewId:'front',
-    photoId:p.id,blob:p.blob,edge:2560}],photos.verify);
-  await first.store.update(next=>{
-    next.sessions[0].photos.front.remote = {sourceId:p.id,fileId:existing.fileId,sha256:existing.sha256,preview:false};
-  });
-  await first.sync();
-  await first.store.update(next=>{next.sessions[0].notes='Second version';});
-  await first.sync();
-  const original = await first.persistence.read();
-  const enable = async () => first.persistence.write(original,{...original,publisherId:'publisher',readable:true});
-  const measure = async blob => blob.size===4 ? 1024 : 2560;
-  const sync = () => first.sync(null, {api,measure,encode:async()=>jpeg()});
-  const cleanup = async confirmation => cleanBackups({api, vault:first.vault, account:owner,
-    state:await first.persistence.read(), signal:signal(), measure, verify:async()=>first.vault.assertCurrent(),
-    report(){},confirmation});
-  return {db,first,original,enable,api,photos,cloud,sync,cleanup,measure,journal};
-}
-
 test('readable sync reuses a prior export, saves only encrypted previews, and restores full photos offline', async t=>{
   const {db,first,enable,api,photos,cloud,sync,measure,journal} = await linkedFixture(t);
   const originalKeys=db.photoRows().map(row=>row.key);
@@ -2424,7 +2152,7 @@ test('recovery review is read-only, confirmation is single-use and all cleaned v
   assert.equal(review.count,2);
   assert.ok(review.bytes>60000);
   assert.equal(cloud.files.size,3);
-  assert.equal(cloud.requests.filter(r=>r.method==='PATCH').length,0);
+  assert.equal(cloud.requests.filter(r=>r.method==='PATCH'&&!cloud.folders.has(r.id)).length,0);
   await assert.rejects(cleanup({...review}),{code:'CLEANUP'});
   assert.deepEqual(await cleanup(review),{moved:2});
   await assert.rejects(cleanup(review),{code:'CLEANUP'});
@@ -2463,7 +2191,7 @@ test('missing JPEG, corrupt readback and concurrent changes stop cleanup before 
   const original=api.downloadJournal;
   api.downloadJournal=async record=>record.originalId?new Blob(['invalid']):original(record);
   await assert.rejects(cleanup(plan));
-  assert.equal(cloud.requests.filter(r=>r.method==='PATCH').length,0);
+  assert.equal(cloud.requests.filter(r=>r.method==='PATCH'&&!cloud.folders.has(r.id)).length,0);
   api.downloadJournal=original;
   assert.equal((await cleanup(await cleanup())).moved,2);
 });

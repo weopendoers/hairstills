@@ -2,6 +2,7 @@ import { downloadVersion, localize } from './linked-photos.mjs'
 import { vaultDatabase } from './accounts.mjs'
 import { JOURNAL_LIMIT } from './cloud.mjs'
 import { combineJournals } from './combine-journals.mjs'
+import { shortId } from './journal-graph.mjs'
 import { journalFingerprint, journalGraph } from './journal-sync-engine.mjs'
 import { equivalent } from './journal-sync-merge.mjs'
 import { checkpoint as syncCheckpoint, initialCheckpoint, withSyncSettings } from './journal-sync-state.mjs'
@@ -24,7 +25,7 @@ export async function discoverVersions(api, signal, sourceId) {
     if (!groups.has(file.journalId)) groups.set(file.journalId, [])
     groups.get(file.journalId).push(file)
   }
-  const current = [], snapshots = [], choices = []
+  const current = [], snapshots = [], choices = [], graphs = new Map()
   let hasObjectHistory = false, unavailable = incomplete.size
   for (const [id, versions] of groups) {
     signal?.throwIfAborted()
@@ -33,6 +34,7 @@ export async function discoverVersions(api, signal, sourceId) {
         const graph = await journalGraph({
           listJournals: async () => versions, journalFile: key => api.journalFile?.(key),
         }, id)
+        graphs.set(id, graph)
         if (unsupported(graph)) {
           snapshots.push(...graph.heads)
           hasObjectHistory = true
@@ -52,7 +54,25 @@ export async function discoverVersions(api, signal, sourceId) {
     }
     snapshots.push(...versions)
   }
-  return {files, current, snapshots, incomplete, hasObjectHistory, choices, unavailable}
+  return {files, current, snapshots, incomplete, hasObjectHistory, choices, unavailable, graphs}
+}
+
+// The newest version of each journal that is no longer in the normal list, if
+// it is newer than everything the list shows. Older gaps do not matter.
+export async function findLost(api, { graphs, incomplete }) {
+  if (!api.lostJournals) return []
+  const { latest, trashed } = await api.lostJournals()
+  const lost = new Map()
+  for (const file of [...latest.values(), ...trashed]) {
+    const { id, journalId, created } = file
+    if (incomplete.has(journalId)) continue
+    const graph = graphs.get(journalId)
+    if (graph && (graph.ancestors(...graph.heads.map(head => head.id)).has(shortId(id)) ||
+        graph.heads.some(head => head.created >= created))) continue
+    if (lost.get(journalId)?.created >= created && !(file.revision && lost.get(journalId).id === id)) continue
+    lost.set(journalId, { id, journalId, created, trashed: Boolean(file.revision), found: graph?.heads[0] ?? null })
+  }
+  return [...lost.values()].sort((a, b) => b.created - a.created)
 }
 
 export async function mergeCandidates(api, sourceId, signal) {

@@ -1,3 +1,4 @@
+import { copyLabel } from './photo-copies.mjs';
 import { comparisonPicture, drawFrame } from './compare-picture.mjs';
 import { conditions } from './compare-selection.mjs';
 import { VIEWS } from './shared.mjs';
@@ -74,7 +75,7 @@ async function reportPreview(plan, withPhotos, signal) {
         const number = plan.photoNumbers?.[photo.id];
         if (Number.isSafeInteger(number) && number > 0) caption.push('P' + number);
         if (session.archivedIds?.includes(photo.id)) caption.push('Earlier photo version');
-        if (photo.remote?.preview) caption.push('Local preview');
+        if (copyLabel(photo)) caption.push(copyLabel(photo));
       }
       const card = node('figure');
       card.append(node('figcaption', caption.join(' · ')));
