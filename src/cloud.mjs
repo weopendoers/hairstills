@@ -617,7 +617,7 @@ export function createCloud(token, signal, request = fetch, pickParent = chooseP
     const selected = { ...item };
     const file = await photoFile(selected.fileId);
     if (!file || file.trashed === true) {
-      throw new CloudError('MISSING_PHOTO', 'The full photo is no longer in Google Drive. Only the smaller copy on this device is left.');
+      throw new CloudError('MISSING_PHOTO', 'The full photo is no longer in Google Drive. This device still has a smaller version.');
     }
     const current = verifiedPhoto(file);
     if (current.fileId !== selected.fileId || !samePhoto(current, selected)) {
@@ -1125,27 +1125,19 @@ function journalCloud({ call, find, fileURL, signal, directoryResolver }) {
     return { latest, trashed };
   }
 
-  async function trashOriginal(original, replacement, publisherId, verify) {
-    if (original.linked || !replacement.linked || replacement.originalId !== original.id ||
-        !publisherId || !versions([original, replacement])[0]?.replacement) throw journalError();
-    const folder = await directoryResolver({ publisherId, journalError: folderError })(JOURNAL_PATH);
+  // Versions never change after their upload. Check that this is still the
+  // same private file in the journal folder, then move it to Trash.
+  async function trashVersion(record, publisherId, verify) {
+    const folder = publisherId && await directoryResolver({ publisherId, journalError: folderError })(JOURNAL_PATH);
     if (!folder) throw folderError();
     await folder.verify();
-    async function check(record) {
-      const { file, etag } = await call(fileURL(record.id, { fields: JOURNAL_FIELDS }), {},
-        async response => ({ file: await response.json(), etag: response.headers.get('etag') }));
-      if (!belongsTo(file, folder.id) || !sameVersion(descriptor(file), record)) throw journalError();
-      return etag;
-    }
-    await check(replacement);
-    const etag = await check(original);
-    if (!etag || etag.startsWith('W/')) throw journalError();
+    const file = await call(fileURL(record.id, { fields: JOURNAL_FIELDS }));
+    if (record.linked || !belongsTo(file, folder.id) || !sameVersion(descriptor(file), record)) throw journalError();
     await verify();
-    const result = await call(fileURL(original.id, { fields: 'id,trashed' }), {
-      method: 'PATCH', headers: { 'Content-Type': 'application/json', 'If-Match': etag },
-      body: JSON.stringify({ trashed: true }),
+    const result = await call(fileURL(record.id, { fields: 'id,trashed' }), {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }),
     });
-    if (result?.id !== original.id || result.trashed !== true) throw journalError();
+    if (result?.id !== record.id || result.trashed !== true) throw journalError();
   }
 
   // Deleting every check-in in the app is deliberate. This note stays outside
@@ -1171,5 +1163,5 @@ function journalCloud({ call, find, fileURL, signal, directoryResolver }) {
     if (file?.appProperties?.version !== version) throw journalError();
   }
 
-  return { listDeletions, noteDeletion, lostJournals, noteLatest, listJournals, discoverJournals, journalFile, downloadJournal, reserveJournalId, publishJournal, trashOriginal };
+  return { listDeletions, noteDeletion, lostJournals, noteLatest, listJournals, discoverJournals, journalFile, downloadJournal, reserveJournalId, publishJournal, trashVersion };
 }

@@ -29,14 +29,14 @@ function backup(existing) {
 }
 
 function welcome(configured, switcher) {
-  return `<h1>Set up your journal</h1>
-    <p>Compare photos from the same angle over time.</p>
+  return `<h1>Open or start a journal</h1>
+    <p>Compare photos of your hair from the same angle over time.</p>
     ${configured ? `<label>Storage<select id="storage">
       <option value="drive">Google Drive</option>
       <option value="local">This browser only</option>
     </select></label>
     <div class="stack" id="drive-start">
-      <p>Open a journal or sync encrypted photos and entries across devices in My Drive / OpenDoers / HairStills. Your password unlocks your journal.</p>
+      <p>Already use Hair Stills? Connect the same Google account to open your journal here. New? Your journal is saved in your own Google Drive. Your photos are ordinary pictures there. Your notes are encrypted.</p>
       ${google(true)}
     </div>` : '<p>Google Drive is unavailable in this version.</p>'}
     <div class="stack" id="local-start" ${configured ? 'hidden' : ''}>

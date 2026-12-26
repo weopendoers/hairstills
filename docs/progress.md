@@ -8,6 +8,10 @@ Prepared from `5160c67` after blind tests on a simulated Drive. Sync now continu
 
 The whole-version choice **Use this version** and the stop after three failed tries are gone. Unit tests cover each failure on a simulated Drive, and the testers' situations were replayed on the [bench](../browser/drive-bench/bench.mjs) with two devices and a new one. Real Google behavior after restoring a trashed folder, removing access and permanent deletion still needs a check with the test account.
 
+## Ordinary photos in Drive · 2026-12-26
+
+The owner decided that photos go to Drive as [ordinary pictures](drive.md#photos-in-drive), once each, while the journal file and the photos on the device stay encrypted. New journals start that way. Journals with encrypted photos ask once. Other devices follow the choice. The cleanup that rewrote each old version as a compact index is gone, because sync no longer needs the old versions. A plain move to Drive Trash replaces it. Compact indexes written earlier still open. New are checkpoint fields for the answers. No file format changed.
+
 ## Automatic lock with Never · 2026-12-25
 
 Released with 0.15.1, prepared from `9d2ef9b`. The owner asked for a 2-minute default, minutes people type themselves and a Never choice behind a privacy warning. [One lock](access.md#automatic-lock) now covers the screen and the background, so the separate background timer is gone. Saved choices of 1, 5 and 15 minutes stay. An unknown value means 2 minutes.

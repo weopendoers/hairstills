@@ -29,7 +29,7 @@ The browser stores a random preference ID per action and journal. It stays out o
 
 ## Keep a recoverable copy
 
-1. Open **Storage & sync**. Check for pending edits or a paused connection. The browser estimate covers site storage, including app files. The photo size counts each saved image once even if the draft reuses it. Persistent storage, when granted, still allows you to clear site data. See [Drive sync and readable photos](drive.md).
+1. Open **Storage & sync**. Check for pending edits or a paused connection. The browser estimate covers site storage, including app files. The photo size counts each saved image once even if the draft reuses it. Persistent storage, when granted, still allows you to clear site data. See [Drive sync and photos](drive.md).
 2. Open **Backups & export**. If you need full photos and have previews here, get the full copies first. Choose **Download encrypted backup**. Keep the file and original password separately. A download request cannot confirm that a file reached your disk.
 3. Under **Verify a downloaded backup**, choose the saved file. Hair Stills uses the unlocked journal to check the encrypted manifest and photo objects locally. The check works on earlier files from the same journal with the same password. Verification leaves the active journal untouched. It cannot establish that the chosen file contains your latest edits or full-resolution copies.
 4. Before retiring a device, restore a copy in a separate, fresh browser profile. Use the original password and compare dates, photos, notes, drafts and reviews. Keep the original profile until the restored copy is usable.

@@ -658,7 +658,7 @@ test('who can see your data follows the actual Drive state', t => {
   info = { enabled: true, readable: true, result: { kind: 'synced' } }
   listener()
   assert.match(byId('privacy-drive').textContent, /Synced/)
-  assert.match(plain(root), /You chose readable photos/)
+  assert.match(plain(root), /photos are ordinary pictures in your Google Drive/)
 })
 
 function browserStorage(t, overrides = {}) {

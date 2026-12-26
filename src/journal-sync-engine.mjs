@@ -1,6 +1,6 @@
 import { adoptPhotos, downloadVersion, resolveIndex, localize, linkPhotos, localEdge, repairLinks, smallerLocalCopy } from './linked-photos.mjs';
 import { JOURNAL_LIMIT, OLDER_LIMIT, sha256 } from './cloud.mjs';
-import { commonBase, describeGraph, journalGraph, replacementIds, replacementLimit, shortId } from './journal-graph.mjs';
+import { commonBase, describeGraph, journalGraph, replacementIds, replacedVersions, replacementLimit, shortId } from './journal-graph.mjs';
 import { equivalent, mergeJournals, normalized } from './journal-sync-merge.mjs';
 import { JournalSyncError, addNotice, withSyncSettings } from './journal-sync-state.mjs';
 import { photoIdentity, smallerId } from './photo-copies.mjs';
@@ -88,7 +88,8 @@ async function reconcile({
       if (source.sessions.length) {
         if (!links) {
           const repairs = [];
-          const found = await linkPhotos(source, api, {signal, measure, repairs});
+          const found = await linkPhotos(source, api, {signal, measure, repairs, saved: savedPhotos, restore: state.restore});
+          await askAbout(repairs);
           if (await repair(source, repairs, revision)) return { kind: 'again' };
           if (repairs.some(({ kind }) => kind === 'upload')) {
             await save({ republish: true });
@@ -254,11 +255,26 @@ async function reconcile({
       notices: removed.length ? addNotice(state.notices, { kind: 'deleted', waiting: true }) : state.notices });
     return true;
   }
+  // Which photos the last version of this device found in Drive, by photo ID.
+  async function savedPhotos() {
+    const record = graph.files.get(state.head);
+    if (!record?.linked) return new Map();
+    return new Map((await vault.indexRows(await api.downloadJournal(record))).map(row => [row.photoId, row.fileId]));
+  }
+  // Photos that were deleted in Drive and wait for the person's answer.
+  async function askAbout(repairs) {
+    const gone = repairs.filter(({ asks }) => asks).map(({ photoId }) => photoId);
+    const left = (state.left ?? []).filter(id => gone.includes(id));
+    const next = { gone: gone.filter(id => !left.includes(id)), left,
+      restore: (state.restore ?? []).filter(id => repairs.some(({ photo }) => photoIdentity(photo) === id)) };
+    if (Object.entries(next).some(([key, list]) => !equivalent(list, state[key] ?? []))) await save(next);
+  }
   // Rows of lost JPEGs stay in the index, so the photo returns if its file does.
   async function keepRows(repairs) {
     const lost = repairs.filter(({ kind }) => kind === 'keep');
     if (!lost.length) return;
-    const wanted = new Set(lost.map(({ photo }) => photo.remote.fileId));
+    const named = ({ photo, fileId }) => photo.remote?.fileId ?? fileId;
+    const wanted = new Set(lost.map(named));
     const rows = new Map();
     const indexes = [...graph.files.values()].filter(file => file.linked).sort((a, b) => b.created - a.created);
     for (const record of indexes) {
@@ -267,8 +283,9 @@ async function reconcile({
         if (wanted.has(row.fileId) && !rows.has(row.fileId)) rows.set(row.fileId, row);
       }
     }
-    for (const { photo, session, view, date } of lost) {
-      const { fileId, sha256: digest, sourceId: photoId } = photo.remote;
+    for (const item of lost) {
+      const { photo, session, view, date } = item, fileId = named(item), photoId = photoIdentity(photo);
+      const digest = photo.remote?.sha256 ?? await sha256(photo.blob);
       links.set(photoId, rows.get(fileId) ?? { fileId, sha256: digest, size: photo.blob.size, photoId,
         sessionId: session.id, viewId: view, date, created: session.created, edge: 1 });
     }
@@ -299,11 +316,12 @@ async function reconcile({
     const repairs = [];
     links = await locks.request('hair-stills-photo-export-google', {signal}, async () => {
       await guard();
-      return linkPhotos(source, api, {signal, measure, repairs, upload: items =>
+      return linkPhotos(source, api, {signal, measure, repairs, saved: savedPhotos, restore: state.restore, upload: items =>
         api.upload(items, guard, (count, total) => progress('Saved ' + count + ' of ' + total + ' JPEGs…'),
           undefined, reservePhoto, state.publisherId, interactive)});
     });
     await guard();
+    await askAbout(repairs);
     if (await repair(source, repairs, revision)) throw localEdit();
     await keepRows(repairs);
     const id = crypto.randomUUID();
@@ -475,10 +493,12 @@ async function reconcile({
     signal.throwIfAborted();
     const files = [...graph.files.values()];
     if (!state.readable && files.some(file => file.linked)) {
-      throw new JournalSyncError('LINKED', 'This journal uses readable photos. Open Drive sync and enable readable photos on this device.');
+      // The person chose ordinary photos for this journal on another device.
+      await save({ readable: true, notices: addNotice(state.notices, { kind: 'ordinary', waiting: true }) });
     }
     const bytes = files.reduce((total, file) => total + file.size + (file.replacement?.size ?? 0), 0);
-    onInventory({ count: graph.files.size, bytes });
+    const old = replacedVersions(graph, state.head);
+    onInventory({ count: graph.files.size, bytes, old: { count: old.length, bytes: old.reduce((total, file) => total + file.size, 0) } });
     return graph;
   }
   if (!rotating() && !checkRemote && store.get().draft && !state.pending && !state.mergeParents && !state.superseded?.length &&

@@ -121,7 +121,7 @@ function localCopies(ctx, signal) {
   const field = node('label', 'Photo size kept on this device', 'stack')
   const select = node('select')
   for (const edge of localSizes) {
-    const option = node('option', edge ? 'Smaller copy · ' + edge + ' px' : 'Full size')
+    const option = node('option', edge ? 'Smaller · ' + edge + ' px' : 'Full size')
     option.value = String(edge)
     select.append(option)
   }
@@ -139,7 +139,7 @@ function localCopies(ctx, signal) {
   }
   field.append(select)
   return block('Save space here', field,
-    hint('Used only with readable photos in Drive sync. After the full photo is safely in your Drive, this device keeps a smaller copy to save space. This includes older photos. You can download a full photo again from Drive sync.'),
+    hint('When your photos are ordinary pictures in Google Drive, this device can keep them smaller to save space. They are always encrypted here. This includes older photos. You can download a full photo again from Drive sync.'),
     message)
 }
 
@@ -175,7 +175,7 @@ function storageDetails(root, ctx, signal) {
   const copies = ctx.sync ? localCopies(ctx, signal) : group('stack')
   root.append(mode)
   if (google) {
-    root.append(state, node('p', 'Sync encrypted check-ins across devices. Choose readable photos in Drive sync to save space.'), row(cloud))
+    root.append(state, node('p', 'Sync your journal across devices through your own Google Drive.'), row(cloud))
     ctx.sync.mountStatus(state, signal)
   } else {
     root.append(node('p', 'Your journal is saved in this browser only. For a spare copy, download an encrypted backup under Backups & export.'))
@@ -453,8 +453,8 @@ function privacyDetails(root, ctx, signal) {
     google.hidden = signIn.hidden = !usesDrive(ctx)
     mode.textContent = !enabled && !paused ? 'Off. No journal copy is syncing.' : storageMode(ctx)
     drive.textContent = readable ?
-      'You chose readable photos. Anyone with access to those files in your Drive can see current and earlier photos.' :
-      'With sync on, Google stores encrypted copies it cannot open. It can see file sizes, identifiers and upload times. If you choose readable photos, anyone with access to those files can see them.'
+      'Your photos are ordinary pictures in your Google Drive. Google and anyone with access to those files can see current and earlier photos. Your notes and measurements are encrypted.' :
+      'With sync on, Google stores encrypted copies it cannot open. It can see file sizes, identifiers and upload times.'
   }
   refresh()
   ctx.sync?.subscribe(refresh, signal)

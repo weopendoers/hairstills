@@ -461,7 +461,7 @@ export function mountCompare(root, ctx) {
     if (copyLabel(frame.photo) && !hasFullInDrive(frame.photo)) {
       content.append(el('span', 'hint', copyLabel(frame.photo)));
     } else if (hasFullInDrive(frame.photo)) {
-      const hd = button('Smaller copy · Get full photo');
+      const hd = button('Get full photo');
       hd.addEventListener('click', () => ctx.go('sync', {fileId: frame.photo.remote.fileId}));
       content.append(hd);
     }

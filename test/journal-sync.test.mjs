@@ -2145,55 +2145,48 @@ test('readable sync reuses a prior export, saves only encrypted previews, and re
   await assert.rejects(restore(file,password),{code:'EXISTS'});
 });
 
-test('recovery review is read-only, confirmation is single-use and all cleaned versions still restore',async t=>{
-  const {first,enable,cloud,api,cleanup,sync,measure,journal} = await linkedFixture(t);
+test('older encrypted copies move to Trash once Drive holds every photo, and the journal still restores',async t=>{
+  const {first,enable,cloud,api,moveOld,sync,join,journal} = await linkedFixture(t);
   await enable(); await sync(); await sync();
-  const review=await cleanup();
-  assert.equal(review.count,2);
-  assert.ok(review.bytes>60000);
-  assert.equal(cloud.files.size,3);
-  assert.equal(cloud.requests.filter(r=>r.method==='PATCH'&&!cloud.folders.has(r.id)).length,0);
-  await assert.rejects(cleanup({...review}),{code:'CLEANUP'});
-  assert.deepEqual(await cleanup(review),{moved:2});
-  await assert.rejects(cleanup(review),{code:'CLEANUP'});
-  const graph=await journalGraph(api,first.vault.journalId);
-  assert.equal(graph.heads.length,1);
-  assert.equal(graph.files.size,3);
+  assert.deepEqual(await moveOld(),{moved:2});
   assert.equal([...cloud.files.values()].filter(file=>file.trashed).length,2);
-  for(const row of graph.files.values()) {
-    assert.ok(row.linked);
-    const blob=await downloadVersion(api,row,{password,measure});
-    const recovered=await first.vault.readBackup(blob);
-    assert.equal(recovered.sessions[0].notes,row.parents.length?'Second version':'Fictional note');
-    assert.equal(await recovered.sessions[0].photos.front.blob.text(),await journal.sessions[0].photos.front.blob.text());
-  }
+  const graph=await journalGraph(api,first.vault.journalId);
+  assert.equal(graph.files.size,1);
+  assert.ok(graph.heads[0].linked);
   assert.equal((await sync()).kind,'synced');
-  assert.equal((await cleanup()).count,0);
+  assert.deepEqual(await moveOld(),{moved:0});
+  await first.store.update(j=>{j.sessions[0].notes='Afterwards';});
+  await sync();
+  const second=await join();
+  assert.equal((await second.run()).kind,'synced');
+  assert.equal(second.store.get().sessions[0].notes,'Afterwards');
+  assert.equal(second.store.get().sessions.length,journal.sessions.length);
 });
 
-test('missing JPEG, corrupt readback and concurrent changes stop cleanup before Trash',async t=>{
-  const {first,enable,api,cloud,photos,cleanup,sync} = await linkedFixture(t);
+test('a missing photo, a changed photo or an unsynced edit keeps every older copy in place',async t=>{
+  const {first,enable,api,cloud,photos,moveOld,sync} = await linkedFixture(t);
   await enable(); await sync(); await sync();
-  const review=await cleanup();
-  const file = [...photos.files.values()].find(item=>item.mimeType==='image/jpeg');
-  file.mediaBytes='x'.repeat(file.bytes.length);
-  await assert.rejects(cleanup(review));
-  delete file.mediaBytes;
-  const next=await cleanup();
+  const untouched=()=>assert.equal([...cloud.files.values()].filter(item=>item.trashed).length,0);
+  const file=[...photos.files.values()].find(item=>item.mimeType==='image/jpeg');
   file.trashed=true;
-  await assert.rejects(cleanup(next));
-  file.trashed=false;
-  const stale=await cleanup();
-  await first.store.update(value=>{value.sessions[0].notes='Offline edit';});
-  await assert.rejects(cleanup(stale));
+  await assert.rejects(moveOld());
+  untouched();
   await sync();
-  const plan=await cleanup();
+  assert.equal((await first.persistence.read()).gone.length,1);
+  await assert.rejects(moveOld(),/older encrypted copies may still hold it/);
+  untouched();
+  file.trashed=false;
+  await sync();
+  await first.store.update(value=>{value.sessions[0].notes='Offline edit';});
+  await assert.rejects(moveOld(),{code:'CLEANUP'});
+  untouched();
+  await sync();
   const original=api.downloadJournal;
-  api.downloadJournal=async record=>record.originalId?new Blob(['invalid']):original(record);
-  await assert.rejects(cleanup(plan));
-  assert.equal(cloud.requests.filter(r=>r.method==='PATCH'&&!cloud.folders.has(r.id)).length,0);
+  api.downloadJournal=async()=>new Blob(['invalid']);
+  await assert.rejects(moveOld());
+  untouched();
   api.downloadJournal=original;
-  assert.equal((await cleanup(await cleanup())).moved,2);
+  assert.equal((await moveOld()).moved,2);
 });
 
 test('interrupted photo upload leaves full local bytes and never publishes a partial index',async t=>{
@@ -2223,7 +2216,7 @@ test('stale Drive dimensions and unreadable media cannot replace a local full ph
 });
 
 test('retakes restore at full size with report IDs intact, drafts and later deletions remain outside the index',async t=>{
-  const {first,enable,api,sync,measure,photos,cleanup} = await linkedFixture(t);
+  const {first,enable,api,sync,measure,photos} = await linkedFixture(t);
   await enable(); await sync(); await sync();
   const previous=first.store.get().sessions[0].photos.front;
   const draft=session('09','Draft only');
@@ -2246,30 +2239,22 @@ test('retakes restore at full size with report IDs intact, drafts and later dele
   await first.store.update(j=>{j.draft=null;removeSession(j,j.sessions[0].id);});
   await sync();
   assert.equal((await api.list()).length,3);
-  const missing=photos.files.get(previous.remote.fileId);
-  missing.trashed=true;
-  const plan=await cleanup();
-  assert.equal(plan.count,0);
-  assert.equal(plan.kept,2);
-  assert.equal(missing.trashed,true);
+  assert.ok(photos.files.has(previous.remote.fileId));
 });
 
-test('a partially interrupted cleanup preserves the history and the next confirmation only touches remaining originals',async t=>{
-  const {first,enable,api,sync,cleanup} = await linkedFixture(t);
+test('an interrupted move to Trash leaves a working journal and continues later',async t=>{
+  const {first,enable,api,sync,moveOld} = await linkedFixture(t);
   await enable(); await sync(); await sync();
-  const plan=await cleanup();
   let calls=0;
-  const original=api.trashOriginal;
-  api.trashOriginal=(...args)=>{
+  const original=api.trashVersion;
+  api.trashVersion=(...args)=>{
     if(++calls===2)throw Error('interrupted');
     return original(...args);
   };
-  await assert.rejects(cleanup(plan),/interrupted/);
+  await assert.rejects(moveOld(),/interrupted/);
   assert.equal((await journalGraph(api,first.vault.journalId)).heads.length,1);
   assert.equal((await sync()).kind,'synced');
-  const remaining=await cleanup();
-  assert.equal(remaining.count,1);
-  assert.deepEqual(await cleanup(remaining),{moved:1});
+  assert.deepEqual(await moveOld(),{moved:1});
 });
 
 test('moving from a full pending write after a lost receipt never resends the whole journal',async t=>{
