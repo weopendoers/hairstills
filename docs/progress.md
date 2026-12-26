@@ -4,9 +4,15 @@ The owner requested a standalone application with familiar Menumoir workflows. T
 
 ## Automatic lock with Never · 2026-12-25
 
-Released with 0.14.1, prepared from `9d2ef9b`. The owner asked for a 2-minute default, minutes people type themselves and a Never choice behind a privacy warning. [One lock](access.md#automatic-lock) now covers the screen and the background, so the separate background timer is gone. Saved choices of 1, 5 and 15 minutes stay. An unknown value means 2 minutes.
+Released with 0.15.1, prepared from `9d2ef9b`. The owner asked for a 2-minute default, minutes people type themselves and a Never choice behind a privacy warning. [One lock](access.md#automatic-lock) now covers the screen and the background, so the separate background timer is gone. Saved choices of 1, 5 and 15 minutes stay. An unknown value means 2 minutes.
 
 The shorter default would have cut off slow replies in the background, AI reviews, long Drive transfers and an open photo picker. These now hold the lock within limits. The unit tests simulate hours of idle, hidden and sleeping time. Browser tests with a fake clock cover the default, typed and invalid minutes, confirming and canceling Never, a refresh, switching back, a second tab, the picker and a slow Chat reply. Another test covers Drive access that expires while the page stays open or hidden. Checked at 375 × 812 and 1280 × 800. Physical phones, system pickers and live Google Drive remain unverified.
+
+## Basic usage counts and return visits · 0.15.0
+
+Starting from `6efbaf0`, separate the browser’s [usage counts](settings.md#privacy-and-deletion) choice from permission for return visits. Only first-time creation on an eligible device offers a regional default. Earlier journals without a grant stay off because the previous app removed the setting on withdrawal. Restoring a backup does not start counts. The same-origin policy check receives no journal fields. Basic counts keep no local activity markers. Return measurement requires permission. The refusal survives reload and takes priority over pending requests and older grants. Journal storage and Drive access are unchanged.
+
+Synthetic checks cover browser-only and Drive setup, delayed policy checks, failed withdrawal, pausing, revocation across tabs and reopening. Review the [disclosure](../src/privacy.html#usage-counts), the separate Worker deployment and browser checks before rollout. Use the latest client for withdrawal since the earlier app only knows the original control.
 
 ## Optional usage counts · 0.14.0
 

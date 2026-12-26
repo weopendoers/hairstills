@@ -909,7 +909,7 @@ function mountJournalControls(root,ctx,run,cloud){
 
 export function mountGoogleStart(root,{
   signal,onOpen,onBack,client=GOOGLE_CLIENT_ID,authorize=beginGoogle,connect=createCloud,returned,
-  createVault,restoreVault,getCheckpoint=checkpoint,
+  createVault,restoreVault,getCheckpoint=checkpoint,offerCounts,
   autoStart=false,copyOnly=false,browseOnly=false,remember=false,resumeSlot=null,browserJournal,selectJournal,selectRecovery,onAccount=async()=>false,
 }){
   root.className='stack hm-settings hm-sync'
@@ -1060,8 +1060,8 @@ export function mountGoogleStart(root,{
       content.append(option,folder.label,setup)
       setupController=new AbortController()
       const signal=AbortSignal.any([pending,setupController.signal])
-      mountPassword(setup,{signal,action,disclosure:disclosure+' '+folderHint,
-        failureMessage:error=>driveError(error,''),onReady:async password=>{
+      mountPassword(setup,{signal,action,disclosure:disclosure+' '+folderHint,offerCounts:offerCounts?.(),
+        failureMessage:error=>driveError(error,''),onReady:async(password,skipCounts)=>{
         signal.throwIfAborted()
         const linked=readable.checked===true
         await open('Checking your Drive folder…',async()=>{
@@ -1069,7 +1069,7 @@ export function mountGoogleStart(root,{
           const publisherId=await connect(account.token,signal).prepareParent(undefined,{create:folder.create()})
           signal.throwIfAborted()
           status.textContent='Creating encrypted journal…'
-          await save(password,null,false,publisherId,linked)
+          await save(password,null,false,publisherId,linked,skipCounts)
         },true)
       }})
       return
@@ -1120,12 +1120,12 @@ export function mountGoogleStart(root,{
     status.textContent='Google Drive access expired. Change Google account to reconnect.'
     return false
   }
-  async function save(password,selected=null,localOnly=false,publisherId,linked=false){
+  async function save(password,selected=null,localOnly=false,publisherId,linked=false,skipCounts){
     if(!checkAccess())throw new ExportError(status.textContent)
     let vault
     if(!selected){
       back.disabled=true
-      vault=createVault?await createVault(password,emptyJournal(),account):await create(password,emptyJournal())
+      vault=createVault?await createVault(password,emptyJournal(),account,skipCounts):await create(password,emptyJournal())
     }else{
       // Never silently resume an old checkpoint when recovering a disconnected copy.
       if(localOnly)await selectRecovery?.(account)

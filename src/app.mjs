@@ -63,7 +63,22 @@ const icon=name=>'<svg aria-hidden="true" class="hm-symbol" viewBox="0 0 24 24">
 const dateLabel=date=>new Date(date+'T12:00:00').toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'})
 let profile=previousProfile()
 let account,controller,cleanup,existing=false,toastTimer,loginBusy=false
-const counts=createCounts({product:'hairstills',allowed:()=>!!account?.vault&&!account.lifetime.signal.aborted&&!stale})
+// Earlier versions left no marker when someone withdrew. Only the first
+// successful creation with a visible setup choice can use a regional default.
+let previousJournal=true
+const counts=createCounts({
+  product:'hairstills',allowed:()=>!!account?.vault&&!account.lifetime.signal.aborted&&!stale,
+  existing:()=>previousJournal,changed:()=>window.dispatchEvent(new Event('counts-update')),
+})
+function offerCounts(){
+  return !existing&&!profile.slot&&!knownSlots().length&&counts.canDefault()
+}
+async function createJournal(password,journal,target,skipCounts){
+  const vault=await create(password,journal,target)
+  previousJournal=skipCounts!==false
+  if(skipCounts===true)counts.clear()
+  return vault
+}
 let hiddenAt
 // The system photo picker hides the page or keeps every event to itself.
 const PICKER_LIMIT=300000
@@ -179,7 +194,7 @@ byId('privacy').onclick=privacy
 bindEntryLinks({byId,message,checkUpdate:()=>updates.check({manual:true}),updateNow:updates.updateNow,getUpdates:()=>updateState,whatsNew})
 function privacy(){message('Your photos and data',
   '<p><strong>On this device</strong><br>Hair Stills stores an encrypted journal in this browser. You can use it without an account. The hosting service receives web requests when you load or update the app.</p>'+
-  '<p><strong>Usage counts</strong><br>Sharing counts with OpenDoers starts off. Review or change this choice in Settings → Who can see your data. Counts exclude photos and journal details.</p>'+
+  '<p><strong>Usage counts</strong><br>Basic counts can start on for new journals in parts of the US. Return visits require your permission. Review or stop both in Settings → Who can see your data. OpenDoers counts exclude photos and journal details.</p>'+
   '<p>Keep your password. Google and OpenDoers cannot reset it. Clearing site data, changing the web address or losing this device can make the journal unavailable. Keep an encrypted backup elsewhere.</p>'+
   '<p><strong>Google Drive</strong><br>Optional journal sync stores encrypted journal versions in your Google Drive. They can include saved photos, notes and reviews. Drafts stay in this browser until saved or discarded. Your journal password unlocks them. Deletions sync to other devices, and older Drive versions can still contain deleted data.</p>'+
   '<p>On a trusted device, you can save encrypted Drive access separately for this journal. Anyone who unlocks it here can sync. Disconnect or log out to forget that access.</p>'+
@@ -428,11 +443,11 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
   })
   if(fresh){
     const signal=controller.signal
-    cleanup=mountPassword(byId('setup-password'),{signal,onReady:async password=>{
+    cleanup=mountPassword(byId('setup-password'),{signal,offerCounts:offerCounts(),onReady:async(password,skipCounts)=>{
       if(loginBusy)throw Error()
       loginBusy=true
       try{
-        const vault=await create(password,emptyJournal(),profile)
+        const vault=await createJournal(password,emptyJournal(),profile,skipCounts)
         if(signal.aborted){vault.close();void refreshOpening();return}
         existing=true
         enter(vault,vault.journal)
@@ -597,10 +612,11 @@ function googleStart(returned,{copyTarget=null,browseOnly=false,returnSync=false
       gate('unlock',connection,{autoDevice:true})
       return true
     },
-    async createVault(password,journal,connection){
+    offerCounts,
+    async createVault(password,journal,connection,skipCounts){
       target={slot:await accountSlot(connection.accountId)}
       signal.throwIfAborted()
-      return create(password,journal,target)
+      return createJournal(password,journal,target,skipCounts)
     },
     restoreVault:(file,password)=>restore(file,password,target),
     getCheckpoint:id=>checkpoint(target.slot?vaultDatabase(target)+':'+id:id),
@@ -680,7 +696,10 @@ function enter(vault,journal,connection,resumeSync=false,next=null,page='overvie
     if(!resumeSync)void current.access.start(connection,ticket)
   }
   idle.start(hiddenAt)
-  if(vault)counts.start()
+  if(vault){
+    counts.start()
+    previousJournal=true
+  }
   const destination=()=>go('settings',next)
   if(!resumeSync)return next?destination():go(page)
   clearView()

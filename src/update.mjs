@@ -1,8 +1,8 @@
-export const APP_VERSION = '0.14.1'
+export const APP_VERSION = '0.15.1'
 
 export const RELEASE_NOTES = [
   'Your journal now locks after 2 minutes without use unless you chose another time. In Settings, Journal access lets you type your own minutes or turn on Never lock.',
-  'Usage counts start off. In Settings → Who can see your data, you can share counts of visits, installs, saves and Compare pins with OpenDoers. No photos or journal details are included.',
+  'Basic usage counts can start on for new journals in parts of the US. Skip them at setup. Existing journals with sharing off stay off. Return visits need permission. Review both in Settings → Who can see your data.',
   'In Chat, swipe right to open History and swipe left to close it.',
   'After an update, pages show their new design right away.',
   'In Compare, the date stays on the part of the photo you can see, and Align says which photo you are moving.',
