@@ -15,7 +15,7 @@ async function followFrontAndCrown(page) {
   await visit(page, 'Capture');
   await openChoices(page);
   await choice(page, 'Top').uncheck();
-  await choice(page, 'Back').uncheck();
+  await choice(page, 'Crown').check();
   await page.getByRole('button', { name: 'Continue to photos' }).click();
   await expect(angles(page)).toHaveText(['Front', 'Crown']);
   await expect(page.getByRole('button', { name: 'Take photo', exact: true })).toBeInViewport();
@@ -503,6 +503,11 @@ test('a Front photo alone can be rated, noted and measured', async ({ page }) =>
 test('a new check-in starts on the angle this person uses', async ({ page }) => {
   await createJournal(page);
   await visit(page, 'Capture');
+  // A new journal follows Front and Top. The others are one tick away.
+  await expect(angles(page)).toHaveText(['Front', 'Top']);
+  await openChoices(page);
+  await choice(page, 'Back').check();
+  await page.getByRole('button', { name: 'Continue to photos' }).click();
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await importPhotos(page, [await syntheticPhoto(page, { name: 'Back.jpg', width: 450, height: 600 })]);
   await page.getByRole('button', { name: 'Save check-in' }).click();

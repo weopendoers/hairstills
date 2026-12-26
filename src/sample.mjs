@@ -83,6 +83,8 @@ export async function sample(){
     { type: 'routine', note: 'Started a lighter styling routine.' },
   ]
   jan.history = [{ view: 'crown', photo: await samplePhoto('crown', 2, 50), date: jan.date, condition: jan.condition }]
+  // The sample has pictures of all four, so it follows all four.
+  j.prefs.views = [...STANDARD_VIEWS]
   j.prefs.baseline = jan.id
   j.prefs.favorites = ['32', '02', '04', '21', '16']
   // Fictional point counts use the same 25-cell tool as personal observations.

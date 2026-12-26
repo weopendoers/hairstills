@@ -13,7 +13,10 @@ export const AREAS = Object.freeze({
   'left-side': 'Around the ear', 'right-side': 'Around the ear', part: 'How wide your part is',
   scalp: 'Skin up close', ends: 'Tips of the hair'
 })
+// The four main areas, as in the sample. New journals follow the two that are
+// easiest to take alone. Existing journals keep the angles they have.
 export const STANDARD_VIEWS = Object.freeze(['front','top','crown','back'])
+export const DEFAULT_VIEWS = Object.freeze(['front','top'])
 // A backup can swap a photo for a smaller copy with a new ID. Its source tells
 // that it is still the same photo.
 export const photoSource = photo => photo.remote?.sourceId ?? photo.id
@@ -99,7 +102,7 @@ export function idleLock(lock, isOpen, duration, {working=()=>false, transferrin
 }
 export const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]))
 export function emptyJournal(){
-  return {sessions:[], prefs:{views:[...STANDARD_VIEWS], custom:[], baseline:null}, draft:null, reports:[]}
+  return {sessions:[], prefs:{views:[...DEFAULT_VIEWS], custom:[], baseline:null}, draft:null, reports:[]}
 }
 export function removeSession(j,id){
   if(j.draft?.id===id) j.draft=null

@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  archiveRetakes, cloneJournal, removeHistoryPhoto, emptyJournal, removeSession, writer, STANDARD_VIEWS, comparison, esc, today, idleLock,
+  archiveRetakes, cloneJournal, removeHistoryPhoto, emptyJournal, removeSession, writer, DEFAULT_VIEWS, comparison, esc, today, idleLock,
 } from '../src/shared.mjs'
 // One clock for the lock and its timers. sleep() moves time without running them.
 function lockClock({choice=2,hidden,...work}={}){
@@ -86,7 +86,8 @@ test('a transfer finishes first without counting as use',()=>{
   assert.equal(f.locks,2)
 })
 test('starting angles and local dates',()=>{
-  assert.deepEqual(emptyJournal().prefs.views,STANDARD_VIEWS)
+  assert.deepEqual(emptyJournal().prefs.views,DEFAULT_VIEWS)
+  assert.deepEqual(DEFAULT_VIEWS,['front','top'])
   assert.equal(today(new Date(2026,2,5,23,59)),'2026-03-05')
   assert.equal(esc('<a title="x">&'), '&lt;a title=&quot;x&quot;&gt;&amp;')
 })

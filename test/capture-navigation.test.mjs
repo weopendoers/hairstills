@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { mountCapture } from "../src/capture.mjs"
-import { emptyJournal, uid } from "../src/shared.mjs"
+import { STANDARD_VIEWS, emptyJournal as newJournal, uid } from "../src/shared.mjs"
 import { validate } from "../src/vault.mjs"
 
 class TestNode extends EventTarget {
@@ -44,6 +44,13 @@ class TestNode extends EventTarget {
   querySelector(selector) {
     return this.querySelectorAll(selector)[0]
   }
+}
+
+// Most of these tests need more angles than a new journal starts with.
+function emptyJournal() {
+  const journal = newJournal()
+  journal.prefs.views = [...STANDARD_VIEWS]
+  return journal
 }
 
 function checkIn() {
@@ -2389,4 +2396,23 @@ test("a photo that cannot be saved leaves the check and stays on the page to ret
   app.updates[1].commit()
   await tick()
   assert.equal(app.journal().draft.history.length, 1)
+})
+
+test("a new journal starts with Front and Top, and every other angle is one tick away", async context => {
+  const app = fixture(context, newJournal())
+  const shownAngles = () => app.root.querySelectorAll("button").filter(node => node.dataset.view).map(node => node.dataset.view)
+  assert.deepEqual(shownAngles(), ["front", "top"])
+  assert.equal(angleChoice(app, "Crown").checked, false)
+  chooseAngle(app, "Crown")
+  app.updates[0].commit()
+  await tick()
+  assert.deepEqual(shownAngles(), ["front", "top", "crown"])
+  assert.deepEqual(app.journal().prefs.views, ["front", "top", "crown"])
+})
+
+test("an existing journal keeps its four angles, with or without photos of them", context => {
+  const app = fixture(context, emptyJournal())
+  assert.deepEqual(app.root.querySelectorAll("button").filter(node => node.dataset.view).map(node => node.dataset.view),
+    ["front", "top", "crown", "back"])
+  assert.equal(app.updates.length, 0)
 })
