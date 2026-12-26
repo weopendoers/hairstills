@@ -71,6 +71,7 @@ async function work() {
   const fixture = await load(options.code, 'test/fixtures/journal-drive.mjs');
   const { removeSession, removeHistoryPhoto } = await load(options.code, 'src/shared.mjs');
   const erase = await load(options.code, 'src/drive-erase.mjs');
+  const { fullId } = await load(options.code, 'src/photo-copies.mjs');
   const { pictures } = await load(options.code, 'src/linked-photos.mjs');
   let old;
   if (!['same', 'none'].includes(options.third)) {
@@ -198,9 +199,10 @@ async function run(seed, { fixture, removeSession, removeHistoryPhoto, pictures,
   if (devices.some(device => [...pictures(device.store.get())].some(item => !item.photo.blob?.size))) problems.push('a photo is missing');
   // Deleted pictures are in Trash, and no picture that is still in use is.
   const jpegs = [...lab.photos.files.values()].filter(file => file.mimeType === 'image/jpeg');
-  // A device that kept a deleted picture asks before it saves it again.
+  // A device that kept a deleted picture asks before it saves it again. It can
+  // name the smaller version of the picture.
   const asked = new Set();
-  for (const device of devices) for (const id of (await device.persistence.read()).gone ?? []) asked.add(id);
+  for (const device of devices) for (const id of (await device.persistence.read()).gone ?? []) asked.add(fullId(id));
   const used = erase.photoKeys(devices[0].store.get()), key = file => erase.fileKey(file.appProperties);
   const live = new Set(jpegs.filter(file => !file.trashed).map(key));
   if ([...used].some(item => !live.has(item) && !asked.has(item.split(' ')[0]))) problems.push('a picture in use is not in Drive');
