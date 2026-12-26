@@ -28,7 +28,7 @@ test('plans only selected dates, retains same-day check-ins and versions, and us
     'Hair Stills/2026/2026-10/2026-10-14/session-8000000000000004/front-8000000000000003.jpg',
     'Hair Stills/2026/2026-10/2026-10-14/session-8000000000000004/custom-8000000000000004-8000000000000004.jpg',
   ]);
-  assert.deepEqual(Object.keys(entries[0]), ['date', 'viewId', 'blob', 'parts', 'path']);
+  assert.deepEqual(Object.keys(entries[0]), ['date', 'viewId', 'blob', 'photo', 'parts', 'path']);
   const [retake] = plan([checkIn({ crown: photo(retakeId) })]);
   assert.notEqual(retake.path, firstPath);
   assert.deepEqual(plan([checkIn()], []), []);
@@ -44,8 +44,8 @@ test('rejects invalid dates, paths, duplicate names and non-JPEG objects before 
   assert.throws(() => plan([checkIn(), checkIn()]), /same export name/);
   assert.throws(() => plan([checkIn(), checkIn({ front: photo() }, date,
     '00000000-0000-4001-8000-000000000001')]), /same export folder name/);
-  assert.throws(() => plan([checkIn({ crown: photo(photoId, new Blob(['x'])) })]), /saved JPEG/);
-  assert.throws(() => plan([checkIn({ crown: photo(photoId, fixture('')) })]), /saved JPEG/);
+  assert.throws(() => plan([checkIn({ crown: photo(photoId, new Blob(['x'])) })]), /could not be read/);
+  assert.throws(() => plan([checkIn({ crown: photo(photoId, fixture('')) })]), /could not be read/);
 });
 
 test('writes a store-only ZIP with dated relative paths, correct checksums and matching directory records', async () => {

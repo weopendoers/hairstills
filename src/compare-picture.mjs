@@ -1,3 +1,5 @@
+import { photoBytes } from './photo-loader.mjs';
+
 // Draws what Compare shows as one JPEG. Drawing keeps only pixels, so camera
 // details and other metadata in the saved photos never reach the file.
 const margin = 32;
@@ -15,7 +17,7 @@ export async function drawFrame(draw, { x, y, width, height }, { photo, missing,
   draw.fillRect(x, y, width, height);
   draw.translate(x + width / 2, y + height / 2);
   if (photo) {
-    const bitmap = await createImageBitmap(photo.blob);
+    const bitmap = await createImageBitmap(await photoBytes(photo, signal));
     try {
       signal.throwIfAborted();
       const fit = Math.min(width / bitmap.width, height / bitmap.height);

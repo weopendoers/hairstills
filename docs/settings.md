@@ -4,7 +4,7 @@ Settings has four groups. Each task has one home, and sections do not link to ea
 
 | Group | Sections |
 | --- | --- |
-| Data & backup | Storage & sync, Backups & export, Set up a new phone, If something goes wrong, Delete data |
+| Data & backup | Drive sync & storage, Backups & export, Set up a new phone, If something goes wrong, Delete data |
 | Access & privacy | Journal access, Who can see your data, Activity log |
 | AI | AI key & model, Review before sending, Usage & cost, Chat history |
 | App | Check-in reminders, About & updates |
@@ -33,14 +33,14 @@ The browser stores a random preference ID per action and journal. It stays out o
 
 ## Keep a recoverable copy
 
-1. Open **Storage & sync**. Check for pending edits or a paused connection. The browser estimate covers site storage, including app files. The photo size counts each saved image once even if the draft reuses it. Persistent storage, when granted, still allows you to clear site data. See [Drive sync and photos](drive.md).
-2. Open **Backups & export**. If you need full photos and have previews here, get the full copies first. Choose **Download encrypted backup**. Keep the file and original password separately. A download request cannot confirm that a file reached your disk.
+1. Open **Drive sync & storage**. Check for pending edits or a paused connection. The browser estimate covers site storage, including app files. The photo size counts each saved image once even if the draft reuses it. Persistent storage, when granted, still allows you to clear site data. See [Drive sync and photos](drive.md).
+2. Open **Backups & export**. If some photos are only in Google Drive, the app downloads them first and says so when it cannot. If you need full photos and have smaller copies here, get the full copies first. Choose **Download encrypted backup**. Keep the file and original password separately. A download request cannot confirm that a file reached your disk.
 3. Under **Verify a downloaded backup**, choose the saved file. Hair Stills uses the unlocked journal to check the encrypted manifest and photo objects locally. The check works on earlier files from the same journal with the same password. Verification leaves the active journal untouched. It cannot establish that the chosen file contains your latest edits or full-resolution copies.
 4. Before retiring a device, restore a copy in a separate, fresh browser profile. Use the original password and compare dates, photos, notes, drafts and reviews. Keep the original profile until the restored copy is usable.
 
 ## Check journal growth
 
-**Settings → Storage & sync → Drive sync limit** estimates one complete encrypted version from the journal open here. It includes earlier photos, saved reviews, preferences and encryption overhead. Each synced version counts toward Drive storage. The meter shows the app’s 256 MiB limit per version, written as MB on screen. It cannot tell how much space is free in your Google account.
+**Settings → Drive sync & storage → Drive sync limit** estimates one complete encrypted version from the journal open here. It includes earlier photos, saved reviews, preferences and encryption overhead. Each synced version counts toward Drive storage. The meter shows the app’s 256 MiB limit per version, written as MB on screen. It cannot tell how much space is free in your Google account.
 
 The warning appears at 80% or sooner if another average check-in would exceed the limit. That average includes saved check-ins and their photo history. Your next set may differ. Exactly 256 MiB fits. Above that, the current version cannot sync. Open **Backups & export** to download and verify a copy before adding photos. The warning never deletes, moves or resizes anything.
 

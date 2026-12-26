@@ -1,13 +1,13 @@
 import { sha256 } from './cloud.mjs'
 import { expandDriveIndex } from './vault.mjs'
 import { makePreview, photoEdge } from './capture-photo.mjs'
-import { cloneJournal } from './shared.mjs'
+import { cloneJournal, newestFirst } from './shared.mjs'
 import { JournalSyncError } from './journal-sync-state.mjs'
-import { fullId, isMissing, isSmallerId, missingPicture, photoIdentity as source, smallerId } from './photo-copies.mjs'
+import { absentPhoto, fullId, isAbsent, isMissing, isSmallerId, missingId, missingPicture, photoIdentity as source, smallerId } from './photo-copies.mjs'
 import { VIEWS } from './shared.mjs'
 
 const changed = () => new JournalSyncError('PHOTO_CHANGED',
-  'A saved JPEG is missing, private to another account or changed. Check Photos and Drive Trash. The local copy stays here.')
+  'A saved photo is missing, private to another account or changed. Check Photos and Drive Trash. The local copy stays here.')
 const hashes = new WeakMap()
 const dimensions = new WeakMap()
 async function longEdge(blob, measure) {
@@ -29,12 +29,27 @@ export function setLocalEdge(id, edge) {
   localStorage.setItem(sizeKey(id), String(edge))
 }
 
+// Off by default, so a new phone starts small. It belongs to this browser.
+const keepKey = id => 'hair-stills-keep-photos-' + id
+export function keepsAll(id) {
+  try { return globalThis.localStorage?.getItem(keepKey(id)) === 'all' } catch { return false }
+}
+export function setKeepsAll(id, value) {
+  if (value) localStorage.setItem(keepKey(id), 'all')
+  else localStorage.removeItem(keepKey(id))
+}
+
 export function* pictures(journal) {
   for (const session of journal.sessions) {
     for (const [view, photo] of Object.entries(session.photos)) yield { session, view, photo, date:session.date }
     for (const {view, photo, date} of session.history ?? []) yield { session, view, photo, date }
   }
 }
+
+// A device that opens a journal from Drive fetches these photos right away.
+export const latestCheckIns = 5
+export const latestPhotos = journal => new Set([...pictures({ sessions: newestFirst(journal).slice(0, latestCheckIns) })]
+  .map(({ photo }) => source(photo)))
 
 async function digest(blob) {
   if (!hashes.has(blob)) hashes.set(blob, await sha256(blob))
@@ -43,7 +58,7 @@ async function digest(blob) {
 
 const photoName = (journal, view, date) =>
   (VIEWS[view] ?? journal.prefs?.custom?.find(item => item.id === view)?.label ?? 'photo') + ' of ' + date
-const sharedPhoto = name => new JournalSyncError('PHOTO_SHARED', 'The JPEG for ' + name +
+const sharedPhoto = name => new JournalSyncError('PHOTO_SHARED', 'The photo for ' + name +
   ' is shared or exists twice in Drive. Stop sharing it or remove the extra copy there. Your photos and notes are safe on this device.')
 const lateList = () => new JournalSyncError('PHOTO_LIST',
   'Google Drive has not listed all photos yet. Your photos are safe on this device.')
@@ -58,6 +73,9 @@ const lateList = () => new JournalSyncError('PHOTO_LIST',
 // one, and onLost records photos that come back without a question.
 export async function linkPhotos(journal, api, { signal, upload, measure = photoEdge, repairs, saved, restore = [], left = [], lostFolder = false, onLost } = {}) {
   const preferred = new Set([...pictures(journal)].map(({photo}) => photo.remote?.fileId))
+  // A check-in can hold a photo and its smaller version. They stay two photos.
+  const named = new Set([...pictures(journal)].map(({ photo }) => source(photo)))
+  const fullRow = photoId => isSmallerId(photoId) && !named.has(fullId(photoId)) ? links.get(fullId(photoId)) : undefined
   const blocked = new Set()
   const rows = await api.list(preferred, blocked)
   const links = new Map(rows.map(row => [row.photoId, row]))
@@ -79,10 +97,22 @@ export async function linkPhotos(journal, api, { signal, upload, measure = photo
     if (blocked.has(photoId.toLowerCase())) throw repairs ? sharedPhoto(photoName(journal, view, date)) : changed()
     if (row && !belongs(row, session, view)) throw changed()
     const { remote } = photo
+    if (remote && isAbsent(photo)) {
+      // Nothing to compare or to upload here. Only follow the file in Drive.
+      const full = fullRow(photoId)
+      const found = belongs(full, session, view) ? full : row
+      if (row) known++
+      const same = found?.sha256 === remote.sha256
+      if (same && found === row && row.fileId === remote.fileId) continue
+      if (!repairs) throw changed()
+      if (!found) await confirmGone(photo)
+      repairs.push({ kind: same || (found && isSmallerId(photoId)) ? 'link' : 'lose', photo, row: found })
+      continue
+    }
     const held = !remote?.preview
     if (row || remote) known++
     if (repairs) {
-      const full = isSmallerId(photoId) && links.get(fullId(photoId))
+      const full = fullRow(photoId)
       if (belongs(full, session, view)) {
         repairs.push({ kind: 'link', photo, row: full })
         continue
@@ -131,18 +161,24 @@ export async function linkPhotos(journal, api, { signal, upload, measure = photo
   const open = gone.filter(({ photoId }) => !left.includes(photoId))
   const lost = open.length > 0 && (lostFolder || (open.length > 1 && open.length === known - (gone.length - open.length)))
   // An interrupted upload must not make the rest look deleted on purpose.
-  if (lost) await onLost?.(open.map(({ photoId }) => photoId))
+  // Photos that never came here went with it. Another device can still have them.
+  const away = lost || lostFolder ? repairs?.filter(({ kind, row }) => kind === 'lose' && !row) ?? [] : []
+  if (lost || away.length) await onLost?.([...open.map(({ photoId }) => photoId), ...away.map(({ photo }) => source(photo))])
   for (const item of gone) {
     const { photo, photoId, held } = item
     // Another device already saved its smaller version after a yes.
     const wanted = restore.includes(photoId) || (held && belongs(links.get(smallerId(photoId)), item.session, item.view))
     if (left.includes(photoId) || (!lost && !wanted)) repairs.push({ ...item, kind: 'keep', asks: true })
+    // Its smaller version is already a photo of this journal. Nothing to add.
+    else if (!held && named.has(smallerId(photoId))) repairs.push({ ...item, kind: 'keep' })
     else if (photo.remote) repairs.push({ ...item, kind: held ? 'release' : 'smaller' })
     else if (upload) await store(item)
     else repairs.push({ ...item, kind: 'upload' })
   }
   if (repairs?.some(({ kind }) => kind !== 'keep')) return links
   if (missing.length) {
+    // The first check-in of a day gets the plain file names.
+    missing.sort((a, b) => a.created - b.created)
     for (const row of await upload(missing)) links.set(row.photoId, row)
     for (const item of missing) {
       const row = links.get(item.photoId)
@@ -155,13 +191,15 @@ export async function linkPhotos(journal, api, { signal, upload, measure = photo
 // Change only what the journal says about each photo. The uploads that follow
 // store the best copy this device holds. No local photo is dropped here.
 export async function repairLinks(journal, repairs, api, measure = photoEdge) {
-  const changes = new Map()
+  const changes = new Map(), named = new Set([...pictures(journal)].map(({ photo }) => source(photo)))
   for (const { kind, photo, row } of repairs) {
     const { id, blob, remote } = photo
     const link = { fileId: row?.fileId, sha256: row?.sha256, sourceId: row?.photoId, preview: true }
     if (kind === 'release') changes.set(id, { id, blob })
     if (kind === 'renew') changes.set(id, { id: crypto.randomUUID(), blob })
-    if (kind === 'smaller') changes.set(id, { id: smallerId(remote.sourceId), blob })
+    if (kind === 'smaller') changes.set(id, { id: smallerId(named.has(smallerId(remote.sourceId)) ? crypto.randomUUID() : remote.sourceId), blob })
+    // The only copy was in Drive. Keep pointing there, because it can come back.
+    if (kind === 'lose') changes.set(id, { id: missingId(id), blob: missingPicture(), remote })
     if (kind === 'fetch') changes.set(id, { id: row.photoId, blob: await verifiedJpeg(api, row, measure) })
     if (kind === 'link') {
       const linked = remote && !remote.preview ? { ...remote, fileId: row.fileId } : link
@@ -179,23 +217,62 @@ export async function repairLinks(journal, repairs, api, measure = photoEdge) {
   return renamePhotos(next, new Map([...changes].map(([id, change]) => [id, change.id])))
 }
 
+// Put pictures in place that were fetched from Drive. changes holds them by the
+// photo's identity. A photo that changed meanwhile keeps what it has. An open
+// draft can hold the same photo, so both get it.
+export function installPictures(journal, changes) {
+  const next = cloneJournal(journal), ids = new Map()
+  for (const { photo } of [...pictures(next), ...next.draft ? pictures({ sessions: [next.draft] }) : []]) {
+    const change = changes.get(source(photo))
+    if (!change || !photo.remote?.preview || photo.remote.sha256 !== change.remote.sha256) continue
+    ids.set(photo.id, change.id)
+    Object.assign(photo, change)
+  }
+  return ids.size ? renamePhotos(next, ids) : null
+}
+
+// Journals that differ from an earlier one only by pictures from Drive. A page
+// with an open review of the earlier one can go on.
+const earlier = new WeakMap()
+export const onlyPicturesDiffer = (before, now) => { earlier.set(now, before) }
+export function sameJournal(before, now) {
+  for (let journal = now; journal; journal = earlier.get(journal)) if (journal === before) return true
+  return false
+}
+
+// One picture from Drive, at the size this device keeps. keep holds on to the
+// full photo that the person asked for.
+export async function fetchPicture(api, row, { edge, keep = false, encode = makePreview, measure = photoEdge }) {
+  const blob = await verifiedJpeg(api, row, measure)
+  const remote = { fileId: row.fileId, sha256: row.sha256, sourceId: row.photoId }
+  if (!keep && edge && row.edge > edge && row.edge >= 1600) {
+    const preview = await encode(blob, edge)
+    if (preview.size < blob.size && await measure(preview) === edge) return { id: crypto.randomUUID(), blob: preview, remote: { ...remote, preview: true } }
+  }
+  return { id: row.photoId, blob, remote: { ...remote, preview: false, ...(keep ? { keep } : {}) } }
+}
+
 async function verifiedJpeg(api, row, measure) {
   const jpeg = await api.download(row)
   if (jpeg.size !== row.size || await digest(jpeg) !== row.sha256 || await longEdge(jpeg, measure) !== row.edge) throw changed()
   return jpeg
 }
 
-const unavailable = error => ['MISSING_PHOTO', 'STALE_PHOTO', 'PRIVATE_REQUIRED'].includes(error?.code) ||
+export const unavailable = error => ['MISSING_PHOTO', 'STALE_PHOTO', 'PRIVATE_REQUIRED'].includes(error?.code) ||
   error?.filePermission === true
 
 // With missing, a JPEG that cannot be used is listed there and leaves a clearly
 // marked picture in its place. Without it, every JPEG must be complete.
-export async function resolveIndex(api, record, blob, {vault, password, ancestor, measure = photoEdge, missing} = {}) {
+// wanted chooses the photos to fetch now. The others stay in Drive for later.
+export async function resolveIndex(api, record, blob, {vault, password, ancestor, measure = photoEdge, missing, wanted, onRow} = {}) {
   if (!record.linked) return blob
   const header = new Uint8Array(await blob.slice(0, 60).arrayBuffer())
   const id = Array.from(header.slice(8, 24), byte => byte.toString(16).padStart(2,'0')).join('')
   if (id !== record.journalId || new TextDecoder().decode(header.slice(24)) !== record.revision) throw changed()
-  async function download(row) {
+  let chosen
+  async function download(row, journal) {
+    onRow?.(row)
+    if (wanted && !(chosen ??= wanted(journal)).has(row.photoId)) return
     try { return await verifiedJpeg(api, row, measure) }
     catch (error) {
       if (!missing || !unavailable(error)) throw error
@@ -225,7 +302,12 @@ export async function smallerLocalCopy(journal, links, api, edge, signal, encode
     if (row.sha256 !== await digest(photo.blob)) throw changed()
     const preview = await encode(photo.blob, edge)
     if (preview.size >= photo.blob.size || await measure(preview) !== edge) continue
-    await verifiedJpeg(api, row, measure)
+    // Keep the full photo here when Drive cannot show that it has one.
+    try { await verifiedJpeg(api, row, measure) }
+    catch (error) {
+      if (unavailable(error)) continue
+      throw error
+    }
     signal.throwIfAborted()
     const id = crypto.randomUUID()
     ids.set(photo.id, id)
@@ -243,12 +325,15 @@ function renamePhotos(journal, ids) {
 }
 
 // A remembered version names the photos as they were. This device can have
-// made a smaller copy of the same photo since then.
-export function adoptPhotos(earlier, local) {
-  const known = new Map([...pictures(local)].map(item => [source(item.photo), item.photo]))
+// made a smaller copy of the same photo since then, or have deleted it here.
+// Then it needs the name it has in other, the version from Drive.
+export function adoptPhotos(earlier, local, other) {
+  const known = new Map([other, local].flatMap(journal => journal ? [...pictures(journal)] : []).map(item => [source(item.photo), item.photo]))
   const ids = new Map()
   for (const { photo } of pictures(earlier)) {
-    const saved = known.get(source(photo))
+    let saved = known.get(source(photo))
+    // Without a copy here, name it the way a version read from Drive does.
+    if (!saved && photo.remote?.sourceId) saved = absentPhoto({ ...photo.remote, photoId: photo.remote.sourceId })
     if (!saved) continue
     ids.set(photo.id, saved.id)
     delete photo.remote
@@ -264,10 +349,12 @@ export async function localize(remote, local, kept = []) {
   const known = new Map([...pictures(local)].map(item => [source(item.photo),item]))
   const ids = new Map()
   const next = cloneJournal(remote)
+  const named = new Set([...pictures(next)].map(({ photo }) => source(photo)))
   for (const {session,view,photo} of pictures(next)) {
     const id = source(photo)
     let prior = known.get(id)
-    if (!prior && isSmallerId(id)) {
+    // Only one of them can be the photo on this device.
+    if (!prior && isSmallerId(id) && !named.has(fullId(id))) {
       const full = known.get(fullId(id))
       if (full && !full.photo.remote?.preview && full.session.id === session.id && full.view === view) {
         prior = full
@@ -276,10 +363,11 @@ export async function localize(remote, local, kept = []) {
     }
     if (!prior || prior.session.id !== session.id || prior.view !== view) continue
     let saved = prior.photo
-    if (isMissing(saved) && !isMissing(photo)) continue
-    if (!isMissing(photo) && !kept.includes(id)) {
+    // A stand-in for a lost photo says nothing new while it names the same file.
+    if (isMissing(saved) && !isMissing(photo) && !(isAbsent(photo) && photo.remote.fileId === saved.remote?.fileId)) continue
+    if (!isMissing(photo) && !isMissing(saved) && !kept.includes(id)) {
       const hash = saved.remote?.preview ? saved.remote.sha256 : await digest(saved.blob)
-      const same = await digest(photo.blob) === hash
+      const same = (isAbsent(photo) ? photo.remote.sha256 : await digest(photo.blob)) === hash
       if (!same && isSmallerId(id)) continue
       if (!same) throw changed()
       if (photo.remote && saved.remote && photo.remote.fileId !== saved.remote.fileId) {

@@ -1,4 +1,5 @@
 import { copyLabel } from './photo-copies.mjs'
+import { showPhoto } from './photo-loader.mjs'
 import { TOPICS, isTopic, resultName, reviewScales, scaleName, topicName, topicOf } from './topics.mjs'
 import { METRICS, METRIC_BY_ID, metricApplies, validObservationValue, measuredPercent, validMeasure, GRID_FEATURE, DISTANCE_FEATURE, DISTANCE_VIEWS } from './metrics.mjs'
 import { EVENT_FIRST_DAY, EVENT_NOTE_LIMIT, fitsNote, nearestCheckIn, savedEvent } from './event-date.mjs'
@@ -232,6 +233,7 @@ export function mountInsights(root, ctx) {
     const url = URL.createObjectURL(frame.photo.blob)
     dialogUrls.add(url)
     img.src = url
+    showPhoto(img, frame.photo, ctx.signal)
     figure.append(img, caption)
     return figure
   }
@@ -611,6 +613,7 @@ export function mountInsights(root, ctx) {
       photoURL = URL.createObjectURL(session.photos[chosenView].blob)
       dialogUrls.add(photoURL)
       img.src = photoURL
+      showPhoto(img, session.photos[chosenView], ctx.signal)
       picture.append(img)
       if (!grid && !distances) return measurement.append(picture)
 
@@ -842,6 +845,7 @@ export function mountInsights(root, ctx) {
       const url = URL.createObjectURL(session.photos[angle].blob)
       dialogUrls.add(url)
       img.src = url
+      showPhoto(img, session.photos[angle], ctx.signal)
     }
   }
 

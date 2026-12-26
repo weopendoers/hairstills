@@ -204,7 +204,7 @@ for (const phone of [true, false]) test('Settings shows local estimates and keep
   t.after(cleanup)
   if (phone) {
     assert.ok(!walk(root).some(item => item.tag === 'meter'))
-    walk(root).find(item => item.tag === 'button' && text(item).includes('Storage & sync')).onclick()
+    walk(root).find(item => item.tag === 'button' && text(item).includes('Drive sync & storage')).onclick()
   }
   await new Promise(resolve => setImmediate(resolve))
   const meter = walk(root).find(item => item.tag === 'meter')

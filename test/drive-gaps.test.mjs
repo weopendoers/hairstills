@@ -213,7 +213,7 @@ test('a deleted photo that the person wants back is saved once in its smaller ve
   await answer(first, 'restore');
   await run(sync);
   assert.ok(onlySmaller(front(first, 0)));
-  assert.equal(copyLabel(front(first, 0)), 'Smaller version only');
+  assert.equal(copyLabel(front(first, 0)), 'Only a smaller photo left');
   assert.equal(hasFullInDrive(front(first, 0)), false);
   assert.equal(jpegs().length, 2);
   const second = await join();

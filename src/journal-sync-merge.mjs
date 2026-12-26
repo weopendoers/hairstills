@@ -1,4 +1,4 @@
-import { isMissing, smallerId } from './photo-copies.mjs';
+import { isAbsent, isMissing, photoIdentity, smallerId } from './photo-copies.mjs';
 import { VIEWS } from './shared.mjs';
 import { validate } from './vault.mjs';
 
@@ -132,7 +132,11 @@ function archive(session, other) {
     ...Object.entries(other.photos).map(([view, photo]) => ({ view, photo, date: other.date, condition: other.condition })),
     ...other.history ?? [],
   ].filter(({ photo }) => !kept(session, photo));
-  return added.length ? { ...session, history: [...session.history ?? [], ...added] } : session;
+  // One device can show a photo that the other one has replaced. List it once.
+  const shown = new Set(Object.values(session.photos).map(({ id }) => id));
+  const { history = [], ...rest } = session;
+  const earlier = [...history, ...added].filter(({ photo }) => !shown.has(photo.id));
+  return earlier.length ? { ...rest, history: earlier } : rest;
 }
 
 // Lines that are not in the first note yet. Blank lines between them stay,
@@ -148,7 +152,7 @@ function newLines(lines, more) {
 
 // Joining is enough when only text, events or photos of an angle compete.
 // Otherwise the other version becomes a check-in of its own.
-function keepBoth(before, left, right) {
+function keepBoth(before, left, right, originals) {
   try {
     const joined = mergeSession(before ?? { photos: {} }, left, right, {
       notes: settled(null, (a, b) => {
@@ -161,18 +165,20 @@ function keepBoth(before, left, right) {
       events: settled(null, (a, b) => [...a, ...b.filter(item => !a.some(other => equivalent(other, item)))]),
       photos: (was, a, b) => fields(was, a, b, Object.fromEntries(Object.keys({ ...a, ...b }).map(view => [view, settled(first => first)]))),
     });
-    // The current photo here can already be an earlier one on the other device.
-    const { history = [], ...current } = joined;
-    const earlier = history.filter(({ photo }) => !kept(current, photo));
-    return [archive({ ...current, ...(earlier.length ? { history: earlier } : {}) }, right)];
+    return [archive(joined, right)];
   } catch (error) {
     if (error !== conflict) throw error;
   }
   // The first check-in keeps every photo with its link to Drive. The second one
   // holds copies, because a photo in Drive belongs to one check-in.
   const { history, ...copy } = right;
-  const photos = Object.entries(right.photos).filter(([, photo]) => !isMissing(photo))
-    .map(([view, { blob, remote }]) => [view, { id: remote?.preview ? smallerId(uid()) : uid(), blob }]);
+  // Copy a photo that is not on this device from Drive, never its stand-in.
+  const photos = Object.entries(right.photos).filter(([, photo]) => !isMissing(photo)).flatMap(([view, photo]) => {
+    if (!isAbsent(photo)) return [[view, { id: photo.remote?.preview ? smallerId(uid()) : uid(), blob: photo.blob }]];
+    const blob = originals?.get(photoIdentity(photo));
+    if (blob === undefined) throw conflict;
+    return blob ? [[view, { id: uid(), blob }]] : [];
+  });
   if (!photos.length) throw conflict;
   return [archive(left, right), { ...copy, id: uid(), photos: Object.fromEntries(photos) }];
 }
@@ -211,8 +217,9 @@ function mergeReports(before, left, right, journalSessions, prefer, open) {
 // Combine two versions of a journal. Without a common version every check-in
 // of both sides stays. conflicts lists the check-ins that only the person can
 // decide about. choices maps their IDs to 'left', 'right' or 'both'. Until
-// then the journal keeps the left version of each.
-export function mergeJournals(base, left, right, { choices = {}, newer = 'left' } = {}) {
+// then the journal keeps the left version of each. originals holds the pictures
+// from Drive that 'both' needs, by photo identity, or null for a lost one.
+export function mergeJournals(base, left, right, { choices = {}, newer = 'left', originals } = {}) {
   if (equivalent(left, right)) return { journal: left, conflicts: [] };
   const before = base || { sessions: [], reports: [], draft: null, prefs: {} };
   const prefer = (a, b) => newer === 'left' ? a : b;
@@ -241,7 +248,7 @@ export function mergeJournals(base, left, right, { choices = {}, newer = 'left' 
       const choice = choices[id];
       let rows = [choice === 'right' ? b : choice === 'both' ? a ?? b : a], open = !choice;
       if (choice === 'both' && a && b) {
-        try { rows = keepBoth(was, a, b).map(checked); }
+        try { rows = keepBoth(was, a, b, originals).map(checked); }
         catch (failure) {
           if (failure !== conflict) throw failure;
           open = true;

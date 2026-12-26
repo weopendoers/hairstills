@@ -3,6 +3,7 @@ import { ReviewError, rememberReview, reviewChoice, sendDirect } from './ai-revi
 import { bindSelection, reviewNames } from './ai-selection.mjs'
 import { EFFORTS, MODELS, OPENAI_ENDPOINT, costText, hasKeys, invalidReply, structuredOutput, postOpenAI, ProviderError, ReplyError, usageSummary } from './ai-provider.mjs'
 import { MAX_JPEG_CHARS, PHOTO_URL, photoCaption, photoReview, sessionTitles } from './ai-photos.mjs'
+import { showPhoto } from './photo-loader.mjs'
 import { button, checkbox, element, panel, selectField } from './ai-ui.mjs'
 import { reviewWarnings } from './ai-better.mjs'
 import { dateText } from './trends.mjs'
@@ -1283,7 +1284,9 @@ export function mountAI(root, ctx) {
       // After a lock only the journal's own photo is left. It is shown here, never sent.
       image.src = copies.get(photo.ref) ?? localUrl(photo.blob, reportView.signal)
       image.alt = photo.viewName + ' · ' + photo.title
-      const position = gallery.push({ url: image.src, name: image.alt }) - 1
+      const own = copies.has(photo.ref) ? undefined : photo
+      const position = gallery.push({ url: image.src, name: image.alt, photo: own }) - 1
+      if (own) showPhoto(image, own, reportView.signal)
       const enlarge = button('', () => showGallery(page, ctx, title, gallery, position), 'ai-enlarge')
       enlarge.setAttribute('aria-label', 'Enlarge ' + image.alt)
       enlarge.append(image)

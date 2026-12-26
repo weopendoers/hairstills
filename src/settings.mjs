@@ -1,4 +1,6 @@
-import { localSizes, localEdge, setLocalEdge } from './linked-photos.mjs'
+import { keepsAll, localSizes, localEdge, pictures, sameJournal, setKeepsAll, setLocalEdge } from './linked-photos.mjs'
+import { isAbsent } from './photo-copies.mjs'
+import { ensurePhotos, gettingText, leftText } from './photo-loader.mjs'
 import { GOOGLE_CLIENT_ID } from './config.mjs'
 import { nextCheckIn, reminderDays, setReminderDays } from './journal-home.mjs'
 import { reviewChoice, reviewGroups } from './ai-review.mjs'
@@ -138,9 +140,64 @@ function localCopies(ctx, signal) {
     select.value = String(localEdge(id))
   }
   field.append(select)
-  return block('Save space here', field,
-    hint('When your photos are ordinary pictures in Google Drive, this device can keep them smaller to save space. They are always encrypted here. This includes older photos. You can download a full photo again from Drive sync.'),
+  return block('Photos on this device', keepAllPhotos(ctx, id, select, signal), field,
+    hint('When your photos are ordinary pictures in Google Drive, this device can keep them smaller to save space. They are always encrypted here. This includes older photos. To have one in full size, open it and choose Get full photo.'),
     message)
+}
+
+// How much space the photos need that are still only in Drive. Photos already
+// here tell their usual size. Without any, use what a picture of that size takes.
+const usualBytes = { 768: 120_000, 1024: 200_000, 1600: 450_000, 0: 1_500_000 }
+export function missingPhotoBytes(journal, edge) {
+  const photos = [...pictures(journal)].map(({ photo }) => photo)
+  const alike = photos.filter(photo => !isAbsent(photo) && Boolean(photo.remote?.preview) === (edge > 0))
+  const each = alike.length ? alike.reduce((sum, { blob }) => sum + blob.size, 0) / alike.length : usualBytes[edge]
+  return Math.round(each * photos.filter(isAbsent).length)
+}
+
+function keepAllPhotos(ctx, id, edge, signal) {
+  const input = node('input', '', 'hs-switch', 'keep-all-photos')
+  input.type = 'checkbox'
+  input.setAttribute('role', 'switch')
+  input.setAttribute('aria-describedby', 'keep-all-note keep-all-state')
+  const label = node('label', '', 'hs-review-row')
+  label.append(node('strong', 'Keep all photos on this device'), input)
+  const note = hint('Good for looking at every photo without internet, in the size chosen below. New photos from your other devices come here too. When this is off, a device you add gets the photos of the latest 5 check-ins. Older ones load when you open them. Photos already here stay here.')
+  note.id = 'keep-all-note'
+  const state = status('keep-all-state')
+  let free = Infinity, failed = false
+  function refresh() {
+    if (signal.aborted) return
+    const journal = ctx.get(), on = keepsAll(id)
+    const total = [...pictures(journal)].length, absent = [...pictures(journal)].filter(({ photo }) => isAbsent(photo)).length
+    const bytes = missingPhotoBytes(journal, Number(edge.value))
+    input.checked = on
+    const need = 'about ' + size(bytes)
+    const text = failed ? 'Could not save this choice. Check this browser’s storage and try again.' :
+      !absent ? (total === 1 ? 'Your photo is on this device.' : total ? 'All ' + total + ' photos are on this device.' : '') :
+      total - absent + ' of ' + total + ' photos are on this device. ' + (absent === 1 ? 'The other one' : 'The other ' + absent) +
+        (on ? (ctx.drive?.connection ? ' will follow, ' : ' will follow when Google Drive is connected, ') + need + '.' : (absent === 1 ? ' needs ' : ' need ') + need + '.') +
+        (bytes > free ? ' This device may not have enough space for that.' : '')
+    if (state.textContent !== text) state.textContent = text
+  }
+  input.onchange = () => {
+    if (signal.aborted) return
+    failed = false
+    try {
+      setKeepsAll(id, input.checked)
+      ctx.sync.photos?.refresh()
+    } catch { failed = true }
+    refresh()
+  }
+  edge.addEventListener('change', refresh, { signal })
+  ctx.sync.subscribe(refresh, signal)
+  ctx.sync.photos?.subscribe(refresh, signal)
+  void globalThis.navigator?.storage?.estimate?.().then(({ usage, quota }) => {
+    if (quota > 0) free = quota - usage
+    refresh()
+  }, () => {})
+  refresh()
+  return group('stack', label, note, state)
 }
 
 function storageDetails(root, ctx, signal) {
@@ -251,12 +308,13 @@ function download(file, extension, signal, name = 'Hair-Stills-' + today()) {
 
 function photoExport(ctx, label) {
   return group('stack', button(label, () => ctx.go('drive'), '', 'drive'),
-    hint('Choose dates and review JPEGs before saving them separately.'))
+    hint('Choose dates and review photos before saving them separately.'))
 }
 
 function backupDetails(root, ctx, signal, summaries) {
   const { vault } = ctx
-  const snapshot = ctx.get(), counts = inventory(snapshot)
+  let snapshot = ctx.get()
+  const counts = inventory(snapshot)
   const progress = status('backup-status'), verified = status(), readable = status()
   const previous = receipts.get(vault)
   verified.textContent = previous?.get('verification')?.message ?? ''
@@ -287,9 +345,12 @@ function backupDetails(root, ctx, signal, summaries) {
   const include = node('label', '', 'hs-setting-choice')
   include.append(text, node('span', 'Include notes, event descriptions, custom angle names and review text'))
   const encrypted = button('Download encrypted backup', () => prepare('enc'), 'primary', 'download')
+  // Offered only after photos could not be fetched.
+  const partly = button('Download without these photos', () => prepare('enc', true))
+  partly.hidden = true
   const json = button('Download JSON', () => prepare('json'))
   const csv = button('Download CSV', () => prepare('csv'))
-  const controls = [file, text, encrypted, json, csv]
+  const controls = [file, text, encrypted, partly, json, csv]
 
   async function run(output, pending, action) {
     if (signal.aborted) return
@@ -330,23 +391,37 @@ function backupDetails(root, ctx, signal, summaries) {
     signal.throwIfAborted()
     await ctx.assertCurrent()
     signal.throwIfAborted()
-    if (snapshot !== ctx.get()) throw Object.assign(new Error(), { code: 'VIEW_STALE' })
+    if (!sameJournal(snapshot, ctx.get())) throw Object.assign(new Error(), { code: 'VIEW_STALE' })
+    snapshot = ctx.get()
   }
 
-  function prepare(format) {
+  function prepare(format, incomplete = false) {
     const backup = format === 'enc'
     const includeText = text.checked
     return run(backup ? progress : readable, 'Preparing download…', async () => {
       await ctx.settled()
       await checkSnapshot()
+      partly.hidden = true
+      let left = 0
+      if (backup) {
+        left = incomplete ? inventory(snapshot).inDrive :
+          await ensurePhotos(null, signal, (done, total) => { progress.textContent = gettingText(done, total) })
+        await checkSnapshot()
+        if (left && !incomplete) {
+          partly.hidden = false
+          return leftText(left) + ' Nothing was downloaded yet.'
+        }
+      }
       const data = backup ? await vault.backup() : readableFile(snapshot, format, includeText)
       await checkSnapshot()
-      download(data, format, signal)
+      // The name tells an incomplete backup from a complete one later.
+      download(data, format, signal, 'Hair-Stills-' + today() + (left ? '-without-' + left + (left === 1 ? '-photo' : '-photos') : ''))
       void ctx.privateData?.record(backup ? 'backup' : 'export')
       const scope = backup ? 'Encrypted backup' : format.toUpperCase() + (includeText ? ' with text' : ' without notes or review text')
       return receipt(vault, backup ? 'backup' : 'readable', scope + ' · ' + size(data.size) +
         ' · Download requested. Look in your downloads for the file that starts with Hair-Stills.' +
-        (backup ? ' Then choose it under Verify a downloaded backup to check that the copy is complete.' : ''))
+        (left ? ' It does not contain ' + (left === 1 ? '1 photo' : left + ' photos') + ' that ' + (left === 1 ? 'is' : 'are') + ' only in your Google Drive.' : '') +
+        (left ? ' Make another one when they can be downloaded.' : backup ? ' Then choose it under Verify a downloaded backup to check that the copy is complete.' : ''))
     })
   }
 
@@ -355,8 +430,9 @@ function backupDetails(root, ctx, signal, summaries) {
     ...(counts.photos ? [] : [node('p', 'There are no photos in your journal yet, so this copy would not contain any.', 'problem')]),
     hint('Keep this file somewhere else too, such as another device, a USB drive or a cloud folder. With the file and your password you can open your journal again if this device is lost.'),
     hint('Includes earlier photos, drafts, notes and saved reviews at the quality available here. Saved chats are not included. Download them under Chat history. Keep the original password separately.'),
-    ...(counts.previews ? [node('p', ctx.sync?.read().readable ? 'This download includes smaller photo copies. For full photos without drafts, choose Download full Drive backup in Drive sync.' : 'Some photos here are smaller copies. To back up the full photos, download them from Drive sync first.', 'problem')] : []),
-    encrypted, progress,
+    ...(counts.previews ? [node('p', ctx.sync?.read().readable ? 'This download includes smaller versions of photos. For full photos without drafts, choose Download full Drive backup in Drive sync.' : 'Some photos here are smaller versions. To back up the full photos, download them from Drive sync first.', 'problem')] : []),
+    ...(counts.inDrive ? [node('p', (counts.inDrive === 1 ? '1 photo is' : counts.inDrive + ' photos are') + ' only in your Google Drive. With internet, the download gets ' + (counts.inDrive === 1 ? 'it' : 'them') + ' first.')] : []),
+    encrypted, progress, partly,
     disclosure('Verify a downloaded backup', hint('Choose a file from this journal. Verification checks its contents locally without replacing anything.'), picker),
     verified, added),
   block('Readable copies', node('p', 'Anyone with these files can read them. Choose a private destination.'),
@@ -376,9 +452,11 @@ function deviceDetails(root, ctx, signal, forgot) {
   const drive = steps()
   drive.append(first, node('li', 'On the new phone or computer, open Hair Stills and choose Continue with Google Drive.'),
     node('li', 'Pick the same Google account and enter your journal password.'))
+  const later = node('li', 'Your latest 5 check-ins come with their photos. Older photos load when you open them. To have them all there, turn on Keep all photos on this device in Settings, under Drive sync & storage.')
+  drive.append(later)
   const refresh = () => {
-    first.textContent = ctx.sync?.read().enabled ? 'Drive sync is on here. Wait until Storage & sync says Synced.'
-      : 'On this device, turn on Drive sync under Storage & sync. Wait until it says Synced.'
+    first.textContent = ctx.sync?.read().enabled ? 'Drive sync is on here. Wait until Drive sync & storage says Synced.'
+      : 'On this device, turn on Drive sync under Drive sync & storage. Wait until it says Synced.'
   }
   refresh()
   ctx.sync?.subscribe(refresh, signal)
@@ -402,11 +480,12 @@ function helpDetails(root, ctx, signal) {
         node('p', 'Open Hair Stills on a device that still shows your photos, and keep its data.'),
         node('p', 'If the folder is in Drive Trash, Hair Stills asks what to do. Choose Put it back. Google empties the Trash after 30 days.'),
         node('p', 'If it was deleted for good, Hair Stills makes a new folder and saves your journal from this device again.'),
-        ...readable ? [node('p', 'Photos come back in the size this device keeps, which is usually smaller. Full photos that were deleted for good are gone, unless another device or a backup has them.'),
+        ...readable ? [node('p', 'Photos that were never on this device cannot come back from here. Open your other devices too, so each one can save what it has.'),
+          node('p', 'Photos come back in the size this device keeps, which is usually smaller. Full photos that were deleted for good are gone, unless another device or a backup has them.'),
           node('p', 'If you deleted only some photos, Hair Stills asks before it saves them there again.')] : []))
     }
     parts.push(block('Your phone is lost, or its browser data was cleared',
-      ...enabled ? [node('p', 'Open Hair Stills on another device and choose Continue with Google Drive. Pick the same Google account and enter your journal password. Everything up to the last backup comes back.'),
+      ...enabled ? [node('p', 'Open Hair Stills on another device and choose Continue with Google Drive. Pick the same Google account and enter your journal password. Everything up to the last backup comes back. Older photos load when you open them.'),
         node('p', 'Saved chats and an unfinished check-in were only on the lost device.')] :
         [node('p', 'This journal is not in Google Drive. Without a backup file, it is lost together with this device. With a backup file, open Hair Stills on another device and choose More ways to open a journal, then Open a backup file.')],
       node('p', 'Someone who finds the phone needs your journal password, or your phone’s own unlock if you set up Face ID or a passkey.')))
@@ -780,7 +859,7 @@ function symbol(name) {
 }
 
 const sections = [
-  ['Data & backup', 'storage', 'Storage & sync'],
+  ['Data & backup', 'storage', 'Drive sync & storage'],
   ['Data & backup', 'backups', 'Backups & export'],
   ['Data & backup', 'device', 'Set up a new phone'],
   ['Data & backup', 'help', 'If something goes wrong'],

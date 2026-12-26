@@ -298,21 +298,22 @@ export async function device(vault, database, cloud, start) {
   };
 }
 
-export async function linkedFixture(t) {
+export async function linkedFixture(t, { more = 0 } = {}) {
   const db = globalThis.indexedDB = memoryDatabase();
   const cloud = simulatedDrive();
   const photos = mockDrive();
   const jpegAPI = createCloud(owner.token,signal(),photos.request);
-  const api = {...cloud.api(), list:jpegAPI.list, download:jpegAPI.download, verifyFile:jpegAPI.verifyFile, photoExists:jpegAPI.photoExists,
+  const api = {...cloud.api(), list:jpegAPI.list, download:jpegAPI.download, verifyFile:jpegAPI.verifyFile, photoExists:jpegAPI.photoExists, photoRow:jpegAPI.photoRow,
     upload: (items,guard,...rest) => jpegAPI.upload(items, Object.assign(guard, {
       dispatch: ((send) => start => send(async () => {await photos.verify(); return start();}))(guard.dispatch)
     }), ...rest)};
   const journal = emptyJournal();
   const a = session('01','Fictional note');
   const b = session('02','Fictional note');
+  const others = Array.from({length:more}, (_, i) => session(String(i + 3).padStart(2,'0'),'Fictional note'));
   a.created = Date.parse('2026-11-01T23:59:59-05:00');
-  for (const row of [a,b]) row.photos.front.blob = new Blob([row.id.repeat(512)],{type:'image/jpeg'});
-  journal.sessions.push(a,b);
+  for (const row of [a,b,...others]) row.photos.front.blob = new Blob([row.id.repeat(512)],{type:'image/jpeg'});
+  journal.sessions.push(a,b,...others);
   const first = await device(await create(password,journal), db, cloud, null);
   t.after(()=>first.vault.close());
   const p = a.photos.front;
@@ -331,10 +332,10 @@ export async function linkedFixture(t) {
   const moveOld = async () => moveOldCopies({api, vault:first.vault, account:owner,
     state:await first.persistence.read(), signal:signal(), measure, verify:async()=>first.vault.assertCurrent(), report(){}});
   // Another device with the same journal and its own browser storage.
-  async function join(missing) {
+  async function join(missing, wanted) {
     const [head] = (await journalGraph(api, first.vault.journalId)).heads;
     const other = globalThis.indexedDB = memoryDatabase();
-    const item = await device(await restore(await downloadVersion(api, head, {password,measure,missing}), password), other, cloud, head.id);
+    const item = await device(await restore(await downloadVersion(api, head, {password,measure,missing,wanted}), password), other, cloud, head.id);
     t.after(()=>item.vault.close());
     const saved = await item.persistence.read();
     await item.persistence.write(saved,{...saved,publisherId:'publisher',readable:true});

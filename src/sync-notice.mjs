@@ -1,5 +1,6 @@
 import { angleNames } from './shared.mjs'
-import { hasFullInDrive, isMissing, photoIdentity } from './photo-copies.mjs'
+import { hasFullInDrive, isAbsent, isMissing, photoIdentity } from './photo-copies.mjs'
+import { waitText } from './photo-loader.mjs'
 import { pictures } from './linked-photos.mjs'
 import { dateText } from './trends.mjs'
 
@@ -33,7 +34,7 @@ function deletedPhotos(journal, ids) {
   const { found, text } = named(journal, ids), { length } = found
   if (!length) return ''
   return (length === 1 ? 'The photo of ' + text + ' was' : length + ' photos (' + text + ') were') + ' deleted in Google Drive. ' +
-    (length === 1 ? 'You still have it' : 'You still have them') + ' on this device. Save ' + (length === 1 ? 'it' : 'them') +
+    (length === 1 ? 'You still have it' : 'You still have them') + ' on this device, and ' + (length === 1 ? 'it stays' : 'they stay') + ' here either way. Save ' + (length === 1 ? 'it' : 'them') +
     ' to Google Drive again? The full ' + (length === 1 ? 'photo comes' : 'photos come') + ' back if still in Drive Trash.' +
     (found.some(({ photo }) => photo.remote?.preview) ? ' Otherwise this device saves its smaller version.' : '')
 }
@@ -89,9 +90,11 @@ export function mountSyncNotice(root, { sync, get, signal, review, reconnecting 
     // Another tab went on with this journal and says how sync is going.
     if (stale) return show('')
     if (result.kind === 'trashed') {
-      const journal = get(), full = [...pictures(journal)].filter(({ photo }) => hasFullInDrive(photo)).length
+      const journal = get(), all = [...pictures(journal)]
+      const full = all.filter(({ photo }) => hasFullInDrive(photo)).length, absent = all.filter(({ photo }) => isAbsent(photo)).length
       const choice = journal.sessions.length ? 'You can also leave it there and make a new copy from this device.' +
-        (full ? ' That copy would have only smaller versions of ' + full + (full === 1 ? ' photo.' : ' photos. To keep the full ones, put the folder back.') : '') :
+        (full ? ' That copy would have only smaller versions of ' + full + (full === 1 ? ' photo.' : ' photos. To keep the full ones, put the folder back.') : '') +
+        (absent ? ' ' + (absent === 1 ? '1 photo is' : absent + ' photos are') + ' only in that folder and would be missing from the new copy. To keep ' + (absent === 1 ? 'it' : 'them') + ', put the folder back.' : '') :
         'You can also leave it there and start with a new folder.'
       return show(putting ? 'Putting the folder back…' : result.text + ' ' + choice, 'Put it back', () => sync.putBack(), putting,
         { label: journal.sessions.length ? 'Make a new copy from this device' : 'Use a new folder', run: () => sync.newCopy() })
@@ -116,11 +119,51 @@ export function mountSyncNotice(root, { sync, get, signal, review, reconnecting 
         'Use ordinary pictures', () => sync.useOrdinaryPhotos(), false, { label: 'Keep encrypted', run: () => sync.keepEncryptedPhotos() })
     }
     const { count = 0, bytes = 0 } = inventory?.old ?? {}
+    const absent = [...pictures(get())].filter(({ photo }) => isAbsent(photo)).length
     if (moving || (!told.length && readable && !keepsOld && count && result.kind === 'synced')) {
       return show(moving || 'Your photos are now ordinary pictures in Google Drive. ' + (count === 1 ? '1 older encrypted copy' : count + ' older encrypted copies') + ' of your journal still ' +
-        (count === 1 ? 'uses ' : 'use ') + sizeText(bytes) + ' there. Everything in your journal is safe without ' + (count === 1 ? 'it. It' : 'them. They') + ' can still hold check-ins you deleted.',
+        (count === 1 ? 'uses ' : 'use ') + sizeText(bytes) + ' there. Everything in your journal is safe without ' + (count === 1 ? 'it. It' : 'them. They') + ' can still hold check-ins you deleted.' +
+        (absent ? ' ' + (absent === 1 ? '1 photo is' : absent + ' photos are') + ' only in Google Drive, not on this device. Hair Stills checks there first that no photo is missing.' : ''),
       'Move to Drive Trash', () => { void sync.moveOld().catch(() => {}) }, Boolean(moving), { label: 'Keep', run: () => sync.keepOldCopies() })
     }
     show(told.join(' '), 'OK', () => sync.dismissNotices())
   }, signal)
+}
+
+// One line for photos on this page that are not on this device yet. Wait a
+// moment before saying that they load, because most of them arrive first.
+export function mountPhotoNotice(root, { photos, sync, signal, connect, reconnecting = () => false, delay = 1200 }) {
+  if (!photos) return
+  const box = document.createElement('aside')
+  box.id = 'photo-notice'
+  box.className = 'hm-journal-change hm-heading'
+  box.hidden = true
+  const text = document.createElement('p')
+  text.setAttribute('role', 'status')
+  const action = document.createElement('button')
+  box.append(text, action)
+  root.append(box)
+  let timer
+  signal.addEventListener('abort', () => clearTimeout(timer), { once: true })
+  function render(slow) {
+    if (signal.aborted) return
+    const found = sync.read().stale ? null : photos.status()
+    const reason = found?.reason === 'connect' && (reconnecting() || sync.read().result.kind === 'loading') ? 'loading' : found?.reason
+    if (reason !== 'loading') {
+      clearTimeout(timer)
+      timer = undefined
+    } else if (slow !== true && box.hidden) {
+      timer ??= setTimeout(render, delay, true)
+      return
+    }
+    box.hidden = !found
+    if (!found) return
+    const message = waitText(reason, found.count)
+    if (text.textContent !== message) text.textContent = message
+    action.hidden = !(reason === 'failed' || reason === 'gone' || (reason === 'connect' && connect))
+    action.textContent = reason === 'connect' ? 'Connect Google Drive' : 'Try again'
+    action.onclick = reason === 'connect' ? connect : () => photos.tryAgain()
+  }
+  photos.subscribe(render, signal)
+  sync.subscribe(render, signal)
 }

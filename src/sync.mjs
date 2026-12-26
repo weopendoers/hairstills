@@ -1,6 +1,6 @@
 import { element as el } from './ui.mjs'
-import { downloadVersion, localEdge, pictures } from './linked-photos.mjs'
-import { deletedInDrive, isMissing } from './photo-copies.mjs'
+import { downloadVersion, latestPhotos, localEdge, pictures } from './linked-photos.mjs'
+import { deletedInDrive, isAbsent, isMissing } from './photo-copies.mjs'
 import {mountCheckInChoice} from './sync-choice.mjs'
 import { ordinaryPhotos } from './sync-notice.mjs'
 import { checkSnapshot } from './photo-repair.mjs'
@@ -53,15 +53,15 @@ const newest=(a,b)=>b.date.localeCompare(a.date)||b.created-a.created
 
 async function jpegDimensions(blob,edge){
   const [a,b,c]=new Uint8Array(await blob.slice(0,3).arrayBuffer())
-  if(a!==255 || b!==216 || c!==255)throw new SyncError('The Drive copy is not a JPEG.')
+  if(a!==255 || b!==216 || c!==255)throw new SyncError('The Drive copy is not a photo.')
   const url=URL.createObjectURL(blob)
   const image=el('img')
   try{
     image.src=url
-    await image.decode().catch(()=>{throw new SyncError('Could not decode the Drive JPEG. Refresh the photo list and try again.')})
+    await image.decode().catch(()=>{throw new SyncError('Could not decode the Drive photo. Refresh the photo list and try again.')})
     const {naturalWidth:width,naturalHeight:height}=image
     if(!Number.isInteger(width)||!Number.isInteger(height)||Math.min(width,height)<1||Math.max(width,height)!==edge){
-      throw new SyncError('Could not verify the JPEG dimensions. Refresh the photo list and try again.')
+      throw new SyncError('Could not verify the photo dimensions. Refresh the photo list and try again.')
     }
     return width+' × '+height+' px'
   }finally{
@@ -181,7 +181,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
       folder.replaceChildren(link,hint('If Drive asks for access, switch to the account shown here. Keep the folder private.'))
     }catch(error){
       if(!current(error))return
-      folder.replaceChildren(hint('Could not verify the JPEG folder. Check its location and sharing, then refresh the photo list.'))
+      folder.replaceChildren(hint('Could not verify the photo folder. Check its location and sharing, then refresh the photo list.'))
     }
     folder.hidden=false
   }
@@ -249,7 +249,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
     const blocked=new Set()
     const result=await cloud(pending).list(preferred,blocked)
     if(connection!==drive.connection)return
-    status.textContent='Checking saved JPEGs…'
+    status.textContent='Checking saved photos…'
     await verifyInventory(ctx.get(),result,pending,blocked)
     if(connection!==drive.connection)return
     pending.throwIfAborted()
@@ -400,7 +400,9 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
     const showReceipt=()=>{receipt.textContent=view.receipt?'Last export to '+drive.connection.email+' · '+view.receipt:''}
     showReceipt()
     const downloads=[...previews,...available].sort(newest)
-    const counts=[[full.length,'saved here and in Drive'],[previews.length,'in Drive and smaller here'],[available.length,'only in Drive'],[pending.length,'not in Drive yet']]
+    const absent=new Set([...pictures(j)].filter(({photo})=>isAbsent(photo)).map(({photo})=>photo.remote.fileId))
+    const waiting=new Set(previews.map(row=>row.fileId).filter(id=>absent.has(id)))
+    const counts=[[full.length,'saved here and in Drive'],[previews.length-waiting.size,'in Drive and smaller here'],[waiting.size,'in Drive and not on this device yet'],[available.length,'only in Drive'],[pending.length,'not in Drive yet']]
       .filter(([count])=>count).map(([count,label])=>count+' '+label)
     if(counts.length||!conflicts.length)account.append(hint(counts.length?'Photos · '+counts.join(' · '):'No photos here or in Drive yet.'))
     const lost=conflicts.filter(item=>!deletedInDrive(item.photoId)).length, gone=conflicts.length-lost
@@ -418,7 +420,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
         const line=el('div','','hm-heading')
         const name=title(row)
         const detail=el('div')
-        detail.append(el('strong',name),hint(readableSize(row.size)+' in Drive · '+(previewIds.has(row.fileId)?'smaller here':'only in Drive')))
+        detail.append(el('strong',name),hint(readableSize(row.size)+' in Drive · '+(waiting.has(row.fileId)?'not on this device yet':previewIds.has(row.fileId)?'smaller here':'only in Drive')))
         const localDate=j.sessions.find(s=>s.id===row.sessionId)?.date
         if(localDate && localDate!==row.date)detail.append(hint('Drive shows a different date. This photo will use your journal date of '+localDate+'.'))
         const action=row.edge>=PREVIEW_MIN_EDGE?'Get full photo':'Get photo'
@@ -436,16 +438,16 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
     }
     if(pending.length&&!sync?.read().readable){
       const upload=panel('New photos on this device')
-      upload.append(hint('Google receives the selected JPEGs at their saved size, including small photos, plus dates, times, angle codes, sizes and identifiers. Photos go to My Drive/OpenDoers/HairStills/Photos. '+folderHint))
+      upload.append(hint('Google receives the selected photos at their saved size, including small photos, plus dates, times, angles, sizes and identifiers. Photos go to My Drive/OpenDoers/HairStills/Photos. '+folderHint))
       const folder=sharedFolderChoice()
       const group=el('div','','hm-sync-grid')
       const {selected}=view
       const boxes=[]
       const summary=hint('')
       const send=button('',()=>transfer('Checking photos…',async (journalContext,sig,report,account)=>{
-        if(account!==reviewedAccount)throw new SyncError('The Google account changed. Review the JPEGs again.')
+        if(account!==reviewedAccount)throw new SyncError('The Google account changed. Review the photos again.')
         const chosen=pending.filter(p=>selected.has(selectionKey(p)))
-        if(!chosen.length)throw new SyncError('Select at least one JPEG to export.')
+        if(!chosen.length)throw new SyncError('Select at least one photo to export.')
         await journalContext.assertCurrent()
         const {ready,small}=await prepareUploads(chosen,sig,measure)
         const api=cloud(sig,account)
@@ -465,19 +467,19 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
         }
         for(const item of ready)checkSelection(item)
         const upload=()=>api.upload(ready,verify,
-          (done,total)=>report('Confirmed '+done+' of '+total+' JPEGs in Drive…'),
+          (done,total)=>report('Confirmed '+done+' of '+total+' photos in Drive…'),
           async item=>{
             copied++
             bytes+=item.size
             view.receipt=copied+' of '+ready.length+
-              ' JPEGs confirmed · '+readableSize(bytes)+' · '+new Date().toLocaleTimeString()
+              ' photos confirmed · '+readableSize(bytes)+' · '+new Date().toLocaleTimeString()
             if(!signal.aborted && drive.connection===account)showReceipt()
             selected.delete(selectionKey(item))
             try{
               await journalContext.update(next=>rememberUploads(next,[item]))
             }catch(error){
               sig.throwIfAborted()
-              throw new SyncError('Drive confirmed the JPEG, but the link could not be saved here. Check browser storage and refresh the photo list.')
+              throw new SyncError('Drive confirmed the photo, but the link could not be saved here. Check browser storage and refresh the photo list.')
             }
             if(!signal.aborted&&rows)rows=[...rows.filter(row=>row.fileId!==item.fileId),item]
           },journalContext.reservePhoto,journalContext.publisherId)
@@ -489,9 +491,9 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
           sig.throwIfAborted()
         }catch(error){
           if(!copied||sig.aborted||error.reconnect)throw error
-          throw new SyncError(copied+' JPEGs confirmed. '+driveError(error,'Refresh the photo list before retrying.'))
+          throw new SyncError(copied+' photos confirmed. '+driveError(error,'Refresh the photo list before retrying.'))
         }
-        return 'JPEG export confirmed.'+(small.length?' Included '+small.length+' below 1,600 px at saved resolution.':'')
+        return 'Photos saved to Google Drive.'+(small.length?' Included '+small.length+' below 1,600 px at saved resolution.':'')
       }),'primary')
       function count(){
         const chosen=pending.filter(item=>selected.has(selectionKey(item)))
@@ -536,19 +538,19 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
     const replaceable=full.filter(row=>row.edge>=PREVIEW_MIN_EDGE)
     if(replaceable.length&&!sync?.read().readable){
       const details=el('details','','panel')
-      details.append(el('summary','Replace full photos with previews'))
+      details.append(el('summary','Keep smaller versions here'))
       const tray=el('div','','stack hm-sync-list')
-      details.append(hint('A 1024 px preview saves space in your journal. Backups and devices that sync this journal will use the preview.'),tray)
+      details.append(hint('A smaller version (1024 px) saves space in your journal. Backups and devices that sync this journal will use it too.'),tray)
       for(const row of replaceable.sort(newest)){
         const item=el('details','','panel')
         const name=title(row)
         item.append(el('summary',name+' · '+row.edge+' px · '+readableSize(row.size)+' in Drive'))
-        const shrink=button('Replace full photo with preview',()=>transfer('Checking the Drive copy…',async (journalContext,sig,report,account)=>{
+        const shrink=button('Keep a smaller version here',()=>transfer('Checking the Drive copy…',async (journalContext,sig,report,account)=>{
           const changed=await keepPreview(journalContext,cloud(sig,account),row,sig,undefined,measure)
-          return changed?'Preview saved in the journal. Use Get full photo to restore full resolution.':'No space saved. Kept the full photo.'
+          return changed?'This journal has the smaller version now. Get full photo brings the full one back.':'No space saved. Kept the full photo.'
         }))
-        shrink.setAttribute('aria-label','Replace full photo with preview · '+name)
-        item.append(hint('This replaces the full photo in your journal. The preview will reach linked devices when they sync, including if you enable sync later. New backups there will contain the preview. Keep the full JPEG in Drive to restore it with Get full photo.'),shrink)
+        shrink.setAttribute('aria-label','Keep a smaller version here · '+name)
+        item.append(hint('This replaces the full photo in your journal. The smaller version will reach linked devices when they sync, including if you enable sync later. New backups there will contain it. Keep the full photo in Drive to restore it with Get full photo.'),shrink)
         tray.append(item)
       }
       content.append(details)
@@ -751,7 +753,7 @@ function mergeControls(root,ctx,cloud,refreshChoice){
       hint('From here · '+count(addedSessions,'new check-in')+' and '+count(addedReports,'review')+'.'+
         (duplicates?' Skipping '+count(duplicates,'identical record')+'.':'')),
       hint(plan.linked?ordinaryPhotos+' Deleting a check-in here leaves its pictures in Drive.':'Saved photos, notes, reviews, custom angles and favorites will sync in an encrypted copy ('+readableSize(bytes)+'). This can bring back items deleted from Drive. Earlier versions stay available.'),
-      hint('The combined journal uses the Drive baseline and capture settings.'),
+      hint('The combined journal uses the starting photo and capture settings from Drive.'),
       hint('Use the Drive journal password next time. The original here keeps its password, drafts, chats and device settings. It stays separate with sync off.'),
       confirm,button('Cancel',start))
     confirm.focus?.()
@@ -863,7 +865,9 @@ function mountJournalControls(root,ctx,run,cloud){
   return sync.subscribe(()=>{
     const {enabled,result,question,syncing,inventory,statusText:summary,readable:linked,configuring,photoBusy,moving,accountId}=sync.read()
     const edge=localEdge(ctx.vault?.storageId??ctx.vault?.journalId)
-    local.textContent=edge?'This device keeps encrypted copies of your photos, up to '+edge+' px. The full photos are in Google Drive. Change this in Settings → Storage & sync.':'This device keeps your full photos, encrypted.'
+    const absent=ctx.vault?[...pictures(ctx.get())].filter(({photo})=>isAbsent(photo)).length:0
+    local.textContent=(edge?'This device keeps encrypted copies of your photos, up to '+edge+' px. The full photos are in Google Drive.':'This device keeps full photos, encrypted.')+
+      (absent?' '+(absent===1?'1 photo is':absent+' photos are')+' not on this device yet. '+(absent===1?'It loads':'They load')+' when you open the date.':'')+' Change this in Settings → Drive sync & storage.'
     const ordinary=linked||!accountId
     mode.textContent=ordinary?ordinaryPhotos+' Deleting a check-in here leaves its pictures in Drive.':'Every version is a complete encrypted copy with all photos. All versions count toward your Drive storage. Earlier copies can include photos you later delete.'
     photos.hidden=!enabled||!!linked||!drive.connection
@@ -1102,7 +1106,7 @@ export function mountGoogleStart(root,{
     const form=el('form','','stack')
     const select=el('select')
     const label=el('label','','stack')
-    label.append(el('span','Encrypted journal version'),select)
+    label.append(el('span','Saved version'),select)
     for(const file of versions){
       const option=el('option',versionDate(file)+' · '+file.revision.slice(0,8)+
         (file.size?' · '+readableSize(file.size):''))
@@ -1160,7 +1164,9 @@ export function mountGoogleStart(root,{
       }
       pending.throwIfAborted()
       const missing=[]
-      const blob=await downloadVersion(connect(account.token,pending),selected,{password,missing})
+      const blob=await downloadVersion(connect(account.token,pending),selected,{password,missing,
+        // A copy without sync cannot fetch photos later, so it needs them all now.
+        ...(localOnly?{}:{wanted:latestPhotos})})
       pending.throwIfAborted()
       await checkSnapshot(blob,selected)
       pending.throwIfAborted()

@@ -4,7 +4,8 @@ import { photoIdentity, setDeletedInDrive } from './photo-copies.mjs';
 import { createCloud, CloudError } from './cloud.mjs';
 import { SyncError } from './photo-sync.mjs';
 import { changeJournalPassword } from './password-change.mjs';
-import { reconcileJournal } from './journal-sync-engine.mjs';
+import { reconcileJournal, savePictures } from './journal-sync-engine.mjs';
+import { createPhotoLoader } from './photo-loader.mjs';
 import { addNotice, checkpoint, initialCheckpoint, JournalSyncError, withSyncSettings } from './journal-sync-state.mjs';
 
 const pollInterval = 60_000;
@@ -26,7 +27,7 @@ const availability = () => globalThis.navigator?.onLine !== false;
 const stopMessage = 'Drive transfer stopped. You can reconnect to check its progress.';
 
 export function createJournalSync({
-  vault, store, drive, signal, notify = noOp, onRemoteChange = noOp,
+  vault, store, drive, signal, notify = noOp, onRemoteChange = noOp, onPictures = noOp,
   persistence = checkpoint(vault.storageId ?? vault.journalId), connect = createCloud,
 }) {
   const storageId = vault.storageId ?? vault.journalId;
@@ -37,6 +38,12 @@ export function createJournalSync({
   let state, inventory, result = { kind: 'loading' }, job, photoJob, photoStatus = '', queued = false;
   let timer, expiry, editedAt = 0, configuring = false;
   let putting = false, question = null;
+  // A picture that arrives is no edit. A question from before it stays valid.
+  const revisions = new Map();
+  const upToDate = item => {
+    while (item && revisions.has(item.revision)) item = { ...item, revision: revisions.get(item.revision) };
+    return item;
+  };
   let failures = 0, retryAt = 0, notBefore = 0, followUps = 0, unanswered = false, stuck = false, renewing = false, moving = '';
   const channel = typeof BroadcastChannel === 'function' ?
     new BroadcastChannel('hair-stills-sync-settings-' + storageId) : null;
@@ -142,6 +149,7 @@ export function createJournalSync({
     startExpiry();
     resetRetries();
     set(pendingResult());
+    photos.wake();
     if (state?.enabled) schedule();
   }
 
@@ -289,7 +297,7 @@ export function createJournalSync({
         set({ kind: 'busy', text: 'Checking for journal changes…' });
         const step = await reconcileJournal({
           vault, store, reservePhoto: reserveFor(account, operation), api: connect(account.token, operation), persistence, state, signal: operation,
-          progress: text => set({ kind: 'busy', text }), onRemoteChange, resolve: resolution, asked: question, checkRemote: true, interactive, renew: renewing,
+          progress: text => set({ kind: 'busy', text }), onRemoteChange, resolve: upToDate(resolution), asked: upToDate(question), checkRemote: true, interactive, renew: renewing,
           onInventory: summary => { inventory = summary; emit(); },
         });
         operation.throwIfAborted();
@@ -362,11 +370,47 @@ export function createJournalSync({
           }
         }
         emit();
+        photos.refresh();
       }
     });
     emit();
     return job;
   }
+
+  const photos = createPhotoLoader({
+    store, storageId, signal: active,
+    account: () => drive.connection && drive.connection.accountId === state?.accountId && drive.connection.expires > Date.now() ? drive.connection : null,
+    connect: account => connect(account.token, AbortSignal.any([active, connectionController.signal])),
+    disconnect: account => { if (drive.connection === account) disconnect(); },
+    check: changedSoon, automatic: () => Boolean(state?.enabled),
+    // Never beside a sync. Both describe this journal in the same checkpoint.
+    async commit(changes, allowed) {
+      while (job) await job;
+      const idle = () => allowed() && !stale && !photoJob && !configuring && !changingPassword && !active.aborted;
+      if (!idle()) return false;
+      const operation = AbortSignal.any([active, connectionController.signal]);
+      const work = () => savePictures({ vault, store, persistence, changes, signal: active, allowed,
+        onSaved: (before, now) => revisions.set(before, now) });
+      const locks = globalThis.navigator?.locks;
+      let done = false;
+      job = (async () => {
+        try {
+          done = await (locks ? locks.request('hair-stills-journal-' + vault.journalId, { signal: operation }, work) : work());
+          if (done) onPictures();
+        } catch { /* The pictures stay on screen. The next try keeps them. */ }
+        finally {
+          state = await persistence.read().catch(() => state);
+          job = null;
+          const again = queued;
+          queued = false;
+          if (again) changedSoon();
+          emit();
+        }
+      })();
+      await job;
+      return done;
+    },
+  });
 
   function run(resolution) {
     if (!job) resetRetries();
@@ -398,6 +442,7 @@ export function createJournalSync({
       putting = false;
       emit();
     }
+    photos.tryAgain();
     return run();
   }
 
@@ -432,8 +477,9 @@ export function createJournalSync({
 
   // A photo was deleted in Drive. Without a yes it stays deleted there.
   async function leaveDeleted() {
-    await remember(({ gone = [], left = [] }) => ({ gone: [], left: [...left, ...gone] }));
-    notify('Not saved to Google Drive again. Drive Trash can keep it for up to 30 days. Your other devices may ask once too.');
+    await remember(({ gone = [], left = [] }) => ({ gone: [], left: [...left, ...gone], republish: true }));
+    notify('Left deleted. Your other devices will not ask again. Drive Trash can keep the photo for up to 30 days.');
+    changedSoon();
   }
   async function restoreDeleted() {
     const account = drive.connection, gone = state?.gone ?? [];
@@ -594,7 +640,7 @@ export function createJournalSync({
       } catch (error) {
         if (active.aborted) return;
         if (error?.reconnect && drive.connection === account) disconnect();
-        report(pending.aborted ? stopMessage : driveError(error, 'Could not finish the JPEG transfer. Refresh the photo list and retry.'));
+        report(pending.aborted ? stopMessage : driveError(error, 'Could not finish the photo transfer. Refresh the photo list and retry.'));
       } finally {
         photoJob = null;
         if (!active.aborted) {
@@ -628,6 +674,7 @@ export function createJournalSync({
     state = saved;
     startExpiry();
     set(pendingResult());
+    photos.refresh();
     if (saved?.enabled && drive.connection) schedule();
   }, () => set({ kind: 'error', text: 'Could not read journal sync progress. Check browser storage.' }));
 
@@ -658,7 +705,7 @@ export function createJournalSync({
       stale = true;
       disconnect();
     },
-    changePassword, moveOld, keepOldCopies, useOrdinaryPhotos, keepEncryptedPhotos, leaveDeleted, restoreDeleted, changed, close, mountStatus, connected, disconnect, configure, run, subscribe, photoTransfer, putBack, newCopy, dismissNotices,
+    photos, changePassword, moveOld, keepOldCopies, useOrdinaryPhotos, keepEncryptedPhotos, leaveDeleted, restoreDeleted, changed, close, mountStatus, connected, disconnect, configure, run, subscribe, photoTransfer, putBack, newCopy, dismissNotices,
     busy: () => Boolean(job || photoJob || configuring || changingPassword),
     stopPhoto: () => photoJob?.abort(),
     read: () => ({ stale, empty: !store.get().sessions.length, unsaved: hasLocalChanges(), stuck, result, question: state?.enabled ? question : null, inventory, putting, notices: state?.notices?.filter(item => !item.waiting) ?? [], readable:Boolean(state?.readable), configuring, moving,

@@ -125,6 +125,21 @@ export function replacedVersions(graph, head) {
   return [...graph.files.values()].filter(file => !file.linked && past.has(shortId(file.id)));
 }
 
+// The graph with takeovers counted like parents. Use it only for check-ins
+// that were not waiting for an answer. Heads and answers never depend on it.
+export function takeoverGraph(graph) {
+  const before = record => [...graph.before(record), ...(record.took ?? []).map(({ version }) => version)];
+  function ancestors(id) {
+    const visited = new Set([shortId(id)]);
+    for (const item of visited) {
+      const record = graph.present.get(item);
+      for (const earlier of record ? before(record) : graph.ancestors(item)) visited.add(earlier);
+    }
+    return visited;
+  }
+  return { ...graph, before, ancestors };
+}
+
 // The version both sides started from. A file that is gone can still be that
 // version if this device remembers its content.
 export function commonBase(graph, left, right, remembered) {

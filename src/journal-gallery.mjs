@@ -1,4 +1,5 @@
 import { copyNote, hasFullInDrive } from './photo-copies.mjs'
+import { getFullPhoto, photoNow, showPhoto, watchWait } from './photo-loader.mjs'
 import { photoZoom } from './compare-zoom.mjs'
 
 // The journal owns the thumbnail URLs. The viewer borrows them only while
@@ -41,6 +42,18 @@ export function showGallery(root, ctx, title, photos, start) {
   })
   stage.after(zoom.bar)
   let index
+  function describe(photo, text) {
+    find('.gallery-preview p').textContent = text
+    preview.hidden = !text
+    const full = find('.gallery-preview button')
+    full.hidden = !hasFullInDrive(photo)
+    // Say how it went in here. The page's own messages are behind this photo.
+    const notify = message => {
+      find('.gallery-preview p').textContent = message
+      preview.hidden = false
+    }
+    full.onclick = full.hidden ? null : () => getFullPhoto({ ...ctx, notify }, photo, full, life.signal)
+  }
   function show(i) {
     if (!photos[i] || ctx.signal.aborted) return
     index = i
@@ -54,6 +67,7 @@ export function showGallery(root, ctx, title, photos, start) {
       zoom.bar.hidden = true
     }
     image.src = url
+    if (photo) showPhoto(image, photo, life.signal)
     stage.replaceChildren(image)
     zoom.bar.hidden = false
     zoom.reset()
@@ -63,14 +77,14 @@ export function showGallery(root, ctx, title, photos, start) {
     previous.hidden = next.hidden = photos.length === 1
     previous.disabled = i === 0
     next.disabled = i === photos.length-1
-    const note = copyNote(photo), full = find('.gallery-preview button')
-    find('.gallery-preview p').textContent = note
-    preview.hidden = !note
-    full.hidden = !hasFullInDrive(photo)
-    full.onclick = full.hidden ? null : () => {
-      close()
-      ctx.go('sync',{fileId:photo.remote.fileId})
-    }
+    const full = find('.gallery-preview button')
+    full.disabled = false
+    full.textContent = 'Get full photo'
+    describe(photo, copyNote(photo))
+    watchWait(photo, life.signal, text => {
+      if (photos[index].photo !== photo) return
+      describe(photoNow(photo), text || copyNote(photoNow(photo)))
+    })
   }
   previous.onclick = () => show(index-1)
   next.onclick = () => show(index+1)

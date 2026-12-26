@@ -276,6 +276,71 @@ test('a check-in changed on three devices is asked about, and one person settles
   for (const other of others) await other.context().close();
 });
 
+test('a new device loads older photos when they are needed, and says why one waits', async ({ page, bench, browser }) => {
+  test.setTimeout(180_000);
+  await signIn(page);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByLabel('Confirm password').fill(password);
+  await page.getByRole('button', { name: 'Create and sync journal' }).click();
+  await expect(page.locator('#global-sync')).toHaveAccessibleName(/No check-ins yet/, { timeout: 20_000 });
+  for (let month = 1; month <= 7; month++) {
+    await visit(page, 'Capture');
+    await importPhotos(page, await syntheticPhoto(page, { hue: month * 40 }));
+    await page.getByLabel('Date', { exact: true }).fill('2026-0' + month + '-08');
+    await page.getByRole('button', { name: /^Save check-in/ }).click();
+    await expect(page).toHaveTitle(/Journal/);
+  }
+  await expect(page.locator('#global-sync')).toHaveAccessibleName(/Synced/, { timeout: 40_000 });
+  const pictures = () => [...bench.google.drives.get('robin.vale@example.com').files.values()].filter(file => /\.jpg$/.test(file.name));
+  await expect.poll(() => pictures().length, { timeout: 40_000 }).toBe(7);
+
+  const context = await browser.newContext(), other = await context.newPage();
+  other.setDefaultTimeout(15_000);
+  await other.goto(bench.app + '/');
+  await other.getByRole('button', { name: 'Connect Google Drive' }).click();
+  await other.getByRole('button', { name: 'Robin Vale' }).click();
+  await other.getByLabel('Drive journal password').fill(password);
+  await other.getByRole('button', { name: 'Restore and sync journal' }).click();
+  await expect(other).toHaveTitle(/Overview/, { timeout: 30_000 });
+  const storage = async () => {
+    await other.locator('[aria-label*="ettings"]:visible').first().click();
+    await other.getByText('Drive sync & storage', { exact: true }).filter({ visible: true }).first().click();
+  };
+  const state = other.locator('#keep-all-state');
+  await storage();
+  await expect(state).toContainText('5 of 7 photos are on this device');
+  await context.setOffline(true);
+  await other.getByRole('button', { name: 'Close settings' }).click();
+  await visit(other, 'Journal');
+  const oldest = other.locator('#records .hm-record').last();
+  await expect(oldest).toContainText('Jan 8, 2026');
+  await oldest.scrollIntoViewIfNeeded();
+  await expect(other.locator('#photo-notice')).toContainText('safe in your Google Drive but not on this device yet');
+  // Compare offers what needs both photos only once they are here.
+  await other.getByRole('button', { name: 'Compare with Jan 8, 2026' }).click();
+  const align = other.locator('.compare-alignment'), question = other.getByRole('heading', { name: 'What do you see?' });
+  await expect(other.locator('.compare-viewport')).toHaveCount(2);
+  await expect(align).toHaveCount(0);
+  await expect(question).toBeHidden();
+  await visit(other, 'Journal');
+  await oldest.scrollIntoViewIfNeeded();
+  await oldest.locator('img').first().click();
+  await expect(other.locator('dialog[open]')).toContainText('when you are online again');
+  // It loads by itself, also while it is open.
+  await context.setOffline(false);
+  await expect(other.locator('dialog[open]')).not.toContainText('when you are online again', { timeout: 20_000 });
+  await other.keyboard.press('Escape');
+  await expect(other.locator('#photo-notice')).toBeHidden();
+  await other.getByRole('button', { name: 'Compare with Jan 8, 2026' }).click();
+  await expect(question).toBeVisible({ timeout: 20_000 });
+  await expect(align).toBeVisible();
+  await storage();
+  await other.getByRole('switch', { name: 'Keep all photos on this device' }).check();
+  await expect(state).toHaveText('All 7 photos are on this device.', { timeout: 20_000 });
+  expect(pictures()).toHaveLength(7);
+  await context.close();
+});
+
 test('returns to the app when sign-in is canceled', async ({ page }) => {
   await page.goto('./');
   await page.getByRole('button', { name: 'Continue with Google Drive' }).click();

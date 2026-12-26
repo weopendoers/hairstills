@@ -63,7 +63,7 @@ export async function prepareUploads(items,signal,measure=photoEdge) {
     let edge
     try { edge=await measure(item.blob) } catch { signal.throwIfAborted() }
     if(!Number.isInteger(edge) || edge<=0 || edge>65535) {
-      throw new SyncError('A selected JPEG could not be read. Check the photos and try a smaller selection.')
+      throw new SyncError('A selected photo could not be read. Check the photos and try a smaller selection.')
     }
     ready.push({...item,edge})
     if(edge<PREVIEW_MIN_EDGE) small.push(item)

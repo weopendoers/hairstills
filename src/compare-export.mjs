@@ -1,4 +1,5 @@
 import { copyLabel, onlySmaller } from './photo-copies.mjs';
+import { PhotoWaiting, photoBytes } from './photo-loader.mjs';
 import { comparisonPicture, drawFrame } from './compare-picture.mjs';
 import { conditions } from './compare-selection.mjs';
 import { VIEWS } from './shared.mjs';
@@ -34,7 +35,7 @@ async function reducedCopy(photo, side, alignment, aspect, signal) {
       { photo, alignment }, { scale: 1, x: 0, y: 0 }, signal);
     return jpeg(canvas);
   }
-  const bitmap = await createImageBitmap(photo.blob);
+  const bitmap = await createImageBitmap(await photoBytes(photo, signal));
   try {
     signal.throwIfAborted();
     const ratio = Math.min(1, side / Math.max(bitmap.width, bitmap.height));
@@ -131,8 +132,8 @@ function fileOutput(ctx, { make, choice, isCurrent, isOpen, preview, status, but
       preview.append(view(url));
       status.textContent = '';
       for (const control of buttons) control.disabled = false;
-    } catch {
-      if (active(task)) status.textContent = messages.failed;
+    } catch (error) {
+      if (active(task)) status.textContent = error instanceof PhotoWaiting ? error.message : messages.failed;
     }
   }
   async function use(deliver) {

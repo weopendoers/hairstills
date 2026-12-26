@@ -1,5 +1,6 @@
 import { loadReports } from './ai-kept.mjs'
 import { copyLabel, copyNote } from './photo-copies.mjs'
+import { showPhoto } from './photo-loader.mjs'
 import {AREAS, angleNames, checkInPair, esc, newestFirst, today, VIEWS} from './shared.mjs'
 import {selectionSource, openSelection} from './compare-selection.mjs'
 import {changeLabel, dateText, readingLabel, trendSummaries} from './trends.mjs'
@@ -151,6 +152,7 @@ export function mountOverview(root, ctx, icon) {
     img.alt = names[view]
     if (!urls.has(photo.blob)) urls.set(photo.blob, URL.createObjectURL(photo.blob))
     img.src = urls.get(photo.blob)
+    showPhoto(img, photo, ctx.signal)
     return img
   }
   const angle = find('#angle')

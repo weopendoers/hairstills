@@ -239,7 +239,7 @@ test('desktop defaults to storage, mobile returns to categories and update contr
   const { nav, byId, link, calls, media, button } = page(t)
   const title = byId('hs-setting-title')
   assert.equal(nav.hidden, false)
-  assert.equal(title.textContent, 'Storage & sync')
+  assert.equal(title.textContent, 'Drive sync & storage')
   link('Journal access').click()
   assert.equal(document.activeElement, byId('hs-setting-detail'))
   button('Log out').click()
@@ -504,7 +504,7 @@ test('phone starts with category list, storage reports low space and persistence
   t.after(() => { delete navigator.storage })
   const { root, link, button, byId } = page(t, { phone: true })
   assert.equal(byId('hs-setting-detail').hidden, true)
-  link('Storage & sync').click()
+  link('Drive sync & storage').click()
   await new Promise(resolve => setImmediate(resolve))
   assert.match(plain(root), /Space is running low/)
   assert.equal(requests, 0)
@@ -533,7 +533,7 @@ test('sync state separates connection, enabled sync and remote confirmation', as
     mountStatus() {},
   }
   const { link, cleanup, byId } = page(t, { drive, sync })
-  const storage = link('Storage & sync')
+  const storage = link('Drive sync & storage')
   const check = (kind, pattern, detail) => {
     info = { enabled: true, result: { kind } }
     for (const refresh of listeners) refresh()

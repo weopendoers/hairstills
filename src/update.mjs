@@ -1,9 +1,14 @@
-export const APP_VERSION = '0.20.1'
+export const APP_VERSION = '0.21.0'
 
 export const RELEASE_NOTES = [
   'The first screen is simpler: continue with Google Drive, or use only this browser. Backup files and other journals saved here are together under “More ways to open a journal”, each with a clear name.',
   'Your ratings now appear under their check-in in Journal, and search finds them by topic. Long charts open on your newest reading and say how many earlier dates there are. A Front photo can be rated for Hairline and a Back photo for Thinning, and an AI review follows the same rule and says what it looks at before you pay. Capture and Compare stand out in the menu, and every built-in angle shows an example photo of a woman and of a man.',
   'Trends could show “Thinning · Possibly less” when a review had found less hair coverage, which is the opposite. Every change now says what there is more or less of, such as “Possibly less visible coverage”, and so does the first line of an AI report. Your saved reviews and readings were correct and stay as they are.',
+  'New photos in Google Drive have names you can read, such as “Back” in the folder of the day. Photos already there keep their names.',
+  'If you delete a check-in or undo a change on one device while another device asks you what to keep, it now stays that way after you answer.',
+  'A new device opens your journal faster. All dates and notes are there at once, with the photos of your latest 5 check-ins. Older photos load when you open them.',
+  'Going offline? Turn on “Keep all photos on this device” in Settings, under Drive sync & storage. It shows how much space the photos need.',
+  'One tap on “Get full photo” in Compare now loads the full photo. If you leave a photo deleted in Google Drive, your other devices no longer ask about it.',
   'If you use three devices and change the same check-in on more than one, Hair Stills now asks you what to keep. Before, sync could stay busy without asking. “Keep both” no longer repeats lines in a note, and it also works when both devices took new photos.',
   'Simpler words everywhere, such as “Starting photo” and “Was your hair dry or wet?”. AI results use the same topic names as Trends. Chat leaves more room to read on a phone, and AI review pages are shorter. Prices and what is sent are still shown before you send.',
   'Trends, Capture and AI review now show ten topics in everyday words instead of 33. Everything you recorded is kept, under its own name and scale. An AI review also repeats the length change you measured yourself.',

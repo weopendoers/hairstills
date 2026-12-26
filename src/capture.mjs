@@ -9,6 +9,7 @@ import { directions } from "./capture-guidance.mjs"
 import { createLibrary } from "./capture-import.mjs"
 import { copySession, photoObservations } from "./capture-journal.mjs"
 import { MAX_VIEWS, createCaptureState } from "./capture-state.mjs"
+import { showPhoto } from "./photo-loader.mjs"
 import { button, element } from "./ui.mjs"
 
 function mountUnavailableEdit(root, ctx, lockedByDraft) {
@@ -211,6 +212,7 @@ export function mountCapture(root, ctx) {
       previewUrl = URL.createObjectURL(photo.blob)
       image.src = previewUrl
       image.alt = state.name(state.selected) + " photo"
+      showPhoto(image, photo, state.signal)
       preview.append(image)
     }
     preview.hidden = !photo || camera.covering

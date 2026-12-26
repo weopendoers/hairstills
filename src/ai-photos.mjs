@@ -1,4 +1,5 @@
 import { dateText } from './trends.mjs'
+import { PhotoWaiting, photoBytes } from './photo-loader.mjs'
 import { button, element, selectField } from './ai-ui.mjs'
 
 const MAX_SIDE = 1024
@@ -120,9 +121,9 @@ function photoEditor(photo, enqueue, framing, initialCopy, cropOnly) {
   renderSliders()
   if (initialCopy) displayCopy(initialCopy)
 
-  function displayCopy(copy, needsCrop) {
+  function displayCopy(copy, needsCrop, waiting) {
     if (!copy) {
-      message.textContent = needsCrop ? 'Adjust the crop to trim at least one edge or remove this photo.'
+      message.textContent = waiting ? waiting : needsCrop ? 'Adjust the crop to trim at least one edge or remove this photo.'
         : 'Could not prepare this photo. Try again or change your selection.'
       retry.hidden = needsCrop
       if (needsCrop) edits.open = true
@@ -188,9 +189,9 @@ export function photoReview(review, current, refreshReview) {
     review.ready = queue = queue.then(async () => {
       if (!latest()) return
       let copy
-      try { copy = await encodePhoto(photo.blob, mode, values, review.controller.signal) } catch (error) {
+      try { copy = await encodePhoto(await photoBytes(photo, review.controller.signal), mode, values, review.controller.signal) } catch (error) {
         if (!latest()) return
-        display(null, error instanceof CropRequired)
+        display(null, error instanceof CropRequired, error instanceof PhotoWaiting && error.message)
         failures.set(photo.ref, figure)
         updateIssue()
         return

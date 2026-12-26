@@ -32,7 +32,8 @@ import {mountDrive} from './drive.mjs'
 import {createJournalSync,mountGoogleStart,mountSync} from './sync.mjs'
 import {showGallery} from './journal-gallery.mjs'
 import {copyLabel} from './photo-copies.mjs'
-import {mountSyncNotice} from './sync-notice.mjs'
+import {setPhotoLoader,showPhoto} from './photo-loader.mjs'
+import {mountPhotoNotice,mountSyncNotice} from './sync-notice.mjs'
 import {EVENT_NAMES,recordedReadings} from './insights-data.mjs'
 import {eventDate,eventNote} from './event-date.mjs'
 import {dateText} from './trends.mjs'
@@ -673,6 +674,7 @@ function enter(vault,journal,connection,resumeSync=false,next=null,page='overvie
   account=current
   stale=false
   current.store=writer(vault,journal,()=>account===current&&!stale)
+  setPhotoLoader(null)
   if(vault){
     rememberProfile(profile)
     current.reload=createReload(vault,profile)
@@ -694,7 +696,10 @@ function enter(vault,journal,connection,resumeSync=false,next=null,page='overvie
         changes?.postMessage('changed')
         if(!refreshIdleJournal())renderJournalNotice()
       },
+      // Pages show these pictures by themselves.
+      onPictures:()=>{if(account===current)changes?.postMessage('changed')},
     })
+    setPhotoLoader(current.sync.photos)
     current.sync.subscribe(updates.refreshBlock,lifetime.signal)
     if(current.privateData){
       let last
@@ -816,6 +821,7 @@ function closeSession(){
   const old=account
   if(!old)return
   account=null
+  setPhotoLoader(null)
   old.reload?.drop()
   idle.check()
   old.lifetime.abort()
@@ -925,6 +931,8 @@ function showPage(page,options,{entry,...how}={}){
   options??={}
   clearView()
   const current=account,signal=controller.signal
+  // An open edit compares its photos with the saved ones.
+  current.sync?.photos?.hold(page==='capture')
   const revision=current.remoteRevision,news=current.newsRevision
   activeView={page,revision,news:current.newsRevision,options,returns,empty:!current.store.get().sessions.length}
   const changedHere=()=>followsSwaps.includes(page)?news!==current.newsRevision:revision!==current.remoteRevision
@@ -1047,6 +1055,8 @@ function showPage(page,options,{entry,...how}={}){
   notice.append(description,refresh)
   main.append(notice)
   if(!ctx.demo)mountSyncNotice(main,{sync:current.sync,get:()=>current.store.get(),signal,review:page==='sync'?null:()=>go('sync'),
+    reconnecting:()=>!!current.access?.reconnecting()})
+  if(!ctx.demo)mountPhotoNotice(main,{photos:current.sync.photos,sync:current.sync,signal,connect:page==='sync'?null:()=>go('sync'),
     reconnecting:()=>!!current.access?.reconnecting()})
   const outlet=document.createElement('div')
   main.append(outlet)
@@ -1264,6 +1274,7 @@ function mountJournal(root,ctx){
       const b=document.createElement('button')
       b.className='hm-thumb'
       b.innerHTML='<figure><img loading="lazy" alt="" src="'+url+'"><figcaption>'+esc(names[view])+(copyLabel(photo)&&' · '+copyLabel(photo))+'</figcaption></figure>'
+      showPhoto(b.querySelector('img'),photo,ctx.signal)
       const index=gallery.length
       gallery.push({url,name:names[view],photo,notes:ratings.filter(item=>item.view===view).map(item=>item.name+': '+ratingText(item))})
       b.onclick=()=>showGallery(root,ctx,titles.get(s.id),gallery,index)

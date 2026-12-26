@@ -134,7 +134,7 @@ test('refresh invalidates a verified link immediately and late results cannot cr
   await failed
   assert.ok(root.find('Get photo'))
   assert.equal(root.find('a'),undefined)
-  assert.ok(root.find('Could not verify the JPEG folder. Check its location and sharing, then refresh the photo list.'))
+  assert.ok(root.find('Could not verify the photo folder. Check its location and sharing, then refresh the photo list.'))
   const late=Promise.withResolvers()
   lookup=()=>late.promise
   await refresh()
@@ -214,9 +214,9 @@ test('verification reads one matching JPEG on demand, validates bytes and report
   assert.match(await verify(),/checksum/)
   delete file.mediaBytes
   image.naturalHeight=799
-  assert.match(await verify(),/Could not verify the JPEG dimensions/)
+  assert.match(await verify(),/Could not verify the photo dimensions/)
   image.decode=async()=>{throw Error('sensitive decoder detail')}
-  assert.match(await verify(),/Could not decode the Drive JPEG/)
+  assert.match(await verify(),/Could not decode the Drive photo/)
   file.shared=true
   assert.doesNotMatch(await verify(),/Photo checked/)
   assert.equal(media(),5)

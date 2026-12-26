@@ -3,7 +3,7 @@ import { METRIC_BY_ID, validMeasure, validObservationValue } from './metrics.mjs
 import { openDevice, protectDevice } from './passkey.mjs'
 import { vaultDatabase } from './accounts.mjs'
 import { newPasswordProblem } from './new-password.mjs'
-import { missingId, missingPicture } from './photo-copies.mjs'
+import { absentPhoto, missingId, missingPicture } from './photo-copies.mjs'
 
 const VAULT_STORE = 'vault'
 const PHOTO_STORE = 'photos'
@@ -1158,27 +1158,28 @@ async function expandIndex(key, { header, end }, file, download) {
   const { manifest, rows } = JSON.parse(decoder.decode(bytes))
   const refs = inspect(manifest, true)
   requireValue(!manifest.draft && Array.isArray(rows) && rows.length === refs.size, 'Incomplete Drive index.')
-  const parts = [], lost = new Map()
+  const parts = [], replaced = new Map()
   let i = 0
   for (const { photo, session, view } of refs.values()) {
     const row = rows[i++]
     requireValue(row?.photoId === photo.id && row.sessionId === session && row.viewId === view &&
       row.size === photo.size && (!photo.remote || (photo.remote.fileId === row.fileId &&
       photo.remote.sha256 === row.sha256)), 'The Drive photo reference changed.')
-    let blob = await download(row)
-    if (blob === null) {
-      // The JPEG is gone. Keep its reference and say so in its place.
-      blob = missingPicture()
-      const remote = { fileId: row.fileId, sha256: row.sha256, sourceId: photo.id, preview: true }
-      lost.set(photo.id, { id: missingId(photo.id), key: photo.key, size: blob.size, remote })
+    // null: the JPEG is gone. undefined: it stays in Drive for now. Keep its
+    // reference and say so in its place.
+    let blob = await download(row, manifest)
+    if (!blob) {
+      const gone = blob === null, stand = absentPhoto(row)
+      blob = gone ? missingPicture() : stand.blob
+      replaced.set(photo.id, { id: gone ? missingId(photo.id) : stand.id, key: photo.key, size: blob.size, remote: stand.remote })
     }
-    requireValue(blob.type === JPEG && (lost.has(photo.id) || blob.size === photo.size), 'The Drive photo is incomplete.')
+    requireValue(blob.type === JPEG && (replaced.has(photo.id) || blob.size === photo.size), 'The Drive photo is incomplete.')
     parts.push(await seal(key, 'photo', photo.key, await readBytes(blob)))
   }
   let saved = manifest
-  if (lost.size) {
-    saved = mapPhotos(manifest, photo => lost.get(photo.id) ?? photo)
-    const rename = item => ({ ...item, photoIds: item.photoIds.map(id => lost.get(id)?.id ?? id) })
+  if (replaced.size) {
+    saved = mapPhotos(manifest, photo => replaced.get(photo.id) ?? photo)
+    const rename = item => ({ ...item, photoIds: item.photoIds.map(id => replaced.get(id)?.id ?? id) })
     saved.reports = manifest.reports.map(report => ({
       ...rename(report), ...(report.findings ? { findings: report.findings.map(rename) } : {}),
     }))

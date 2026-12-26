@@ -3,6 +3,7 @@ import { EVENT_NAMES } from './insights-data.mjs'
 import { dateText } from './trends.mjs'
 import { readingFields } from './portability.mjs'
 import { previewBackup } from './backup-import-plan.mjs'
+import { showPhoto } from './photo-loader.mjs'
 import { element } from './ui.mjs'
 
 function button(text, className) {
@@ -52,6 +53,7 @@ function showPhotos(details, session, evidence, urls, signal) {
         figure.append(element('p', 'This photo could not be displayed. Check another copy before adding it.', 'problem'))
       }
       image.src = url
+      showPhoto(image, photo, signal)
       figure.append(image, element('p', caption, 'hint'))
       photos.append(figure)
     }
@@ -152,7 +154,7 @@ function renderPlan(panel, plan, save, urls, signal) {
   }
 
   panel.append(element('p', 'Selected check-ins include notes, readings, events and earlier photos. ' +
-    'Photos marked Preview stay at the smaller size saved in the backup.', 'hint'))
+    'Photos marked “Only a smaller photo left” stay at the size saved in the backup.', 'hint'))
   const error = element('p', '', 'problem')
   error.setAttribute('role', 'alert')
   confirm.onclick = () => save(selection(boxes), selection(reviews), error, confirm)
