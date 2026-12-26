@@ -368,6 +368,22 @@ test('onboarding isolates unreadable journal descriptors while scoped sync remai
   await assert.rejects(cloud.listJournals(broken.appProperties.journalId), { code: 'JOURNAL_REMOTE' });
 });
 
+// Versions up to 0.15.1 could store a smaller copy of a complete version.
+test('a smaller copy of an earlier version opens after the complete one is gone', async () => {
+  const [smaller, complete] = [hash('smaller'), hash('complete')], journalId = 'a'.repeat(32);
+  const props = { 'hair-stills': 'journal-snapshot-v1', journalId, revision: id(1) };
+  const entry = { ownedByMe: true, shared: false, trashed: false, mimeType: 'application/octet-stream', createdTime: '2026-11-01T00:00:00Z' };
+  const original = { ...entry, id: 'complete', size: '8', sha256Checksum: complete, appProperties: { ...props, digest: complete } };
+  const copy = { ...entry, id: 'smaller', size: '7', sha256Checksum: smaller, bytes: 'smaller', mediaType: entry.mimeType,
+    appProperties: { ...props, linkedDigest: smaller, originalId: 'complete', originalHash: complete, originalTime: String(Date.parse(entry.createdTime)) } };
+  const drive = mockDrive({ initial: [original, copy] }), cloud = client(drive);
+  assert.deepEqual((await cloud.listJournals(journalId)).map(file => [file.id, file.replacement?.id]), [['complete', 'smaller']]);
+  drive.files.delete('complete');
+  const [record] = await cloud.listJournals(journalId);
+  assert.equal(record.id, 'complete');
+  assert.equal(await (await cloud.downloadJournal(record)).text(), 'smaller');
+});
+
 test('replacement references reject gaps, malformed counts, duplicates, parent aliases and overflow',async()=>{
   const {replacementFields,replacements}=await import('../src/cloud.mjs')
   const base={id:'new-id',parents:['parent'],supersedes:'old-id'}

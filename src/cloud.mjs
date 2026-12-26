@@ -1047,8 +1047,6 @@ function journalCloud({ call, find, fileURL, signal, directoryResolver }) {
     const appProperties = { 'hair-stills': JOURNAL_MARKER, journalId: record.journalId, revision: record.revision,
       // Older clients require digest. They must stop before writing to a linked history.
       ...(record.linked ? { linkedDigest: record.sha256 } : { digest: record.sha256 }) };
-    if (record.originalId) Object.assign(appProperties, { originalId: record.originalId,
-      originalHash: record.originalHash, originalTime: String(record.originalTime) });
     Object.assign(appProperties, replacementFields(record));
     for (const [index, parent] of record.parents.entries()) appProperties['parent' + (index + 1)] = parent;
     Object.assign(appProperties, tookFields(record.took));

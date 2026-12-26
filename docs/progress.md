@@ -8,6 +8,10 @@ When one check-in was changed on three devices, sync could go on without end. Wh
 
 A device now also records what it took over while a question waits. A version file in Drive can carry the end of the ID of the other version and the first eight characters of each waiting check-in ID. For all other check-ins, both sides then start from that version. Deleting a check-in or undoing a change during a question therefore stays done. The takeover and its record are saved in one step. App versions up to 0.20.1 ignore the record and work as before.
 
+New photos in Drive have [readable names](drive.md#photos-in-drive). The settings page is called **Drive sync & storage**, and small photos are called smaller versions everywhere.
+
+The owner decided that app versions older than this one no longer need to work beside it. Removed: the repair for an answer given on 0.15.1 with **Use this version**, the writing of smaller copies of complete versions, and the check for exported photos without app details. Kept, because existing files and journals need it: all earlier journal and backup formats, encrypted versions with photos in Drive and the question about ordinary pictures, reading smaller copies of complete versions, the order of versions with missing parents, and photo repair.
+
 ## Everyday words and shorter pages · 2026-12-26
 
 Screens use [one everyday word for each idea](observations.md#words-people-see), and a [test](../test/words.test.mjs) keeps the old words out. New AI results go by their topic and name the exact scale once opened. Stored fields, IDs, scales and saved reports are unchanged. The words sent to OpenAI are unchanged too. In Chat at 390 × 844 with two photos attached, the answer area went from 339 to 469 px. In a review, models and prices moved into **Model and prices**. The most a request can cost and what is sent stay in view. Capture says that length and notes work with any photo when none of the photos supports a rating.

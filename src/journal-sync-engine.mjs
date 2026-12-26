@@ -105,7 +105,6 @@ async function reconcile({
   const readCache = new Map(), rows = new Map();
   // Full photos on this device where the Drive version has a smaller copy.
   const kept = [];
-  let restored = false;
   const local = () => committed(store.get());
   const lost = () => Boolean(state.head) && !graph.files.has(state.head);
   const follows = head => graph.ancestors(head.id).has(shortId(state.head));
@@ -396,7 +395,7 @@ async function reconcile({
     const id = crypto.randomUUID();
     return {revision:id, blob:await vault.linkedIndex(source, links, id)};
   }
-  // Name only parents that still exist, so earlier app versions can follow.
+  // Name only parents that still exist.
   // The list of older versions keeps the order when a file is deleted.
   function placeAfter(base) {
     const history = [...graph.ancestors(...base)];
@@ -505,31 +504,6 @@ async function reconcile({
     const next = record.linked ? await localize(data.journal ?? data, local(), ancestor ? [] : kept) : data.journal ?? data;
     if (next.draft) throw new JournalSyncError('INVALID_SNAPSHOT', 'This Drive version includes an unfinished draft. Restore it separately.');
     if (!ancestor) readCache.set(record.id, next);
-    return next;
-  }
-  // Up to 0.15.1, "Use this version" replaced the whole journal with one side.
-  // Whatever this device had changed elsewhere in the journal then looks
-  // deleted. Put it back. The answer about the competing check-ins stays.
-  // Versions with older come from builds that ask about single check-ins.
-  async function readTip(tip) {
-    let next = await read(tip);
-    if (!state.head) return next;
-    const own = graph.ancestors(state.head);
-    const later = [...graph.ancestors(tip.id)].filter(id => !own.has(id)).map(id => graph.present.get(id));
-    const answered = id => later.some(record => record?.older && graph.ancestors(record.id).has(shortId(id)));
-    for (const record of later.filter(item => item?.parents.length === 2 && !answered(item.id)).sort((a, b) => a.created - b.created)) {
-      const mine = record.parents.find(id => own.has(shortId(id)));
-      const other = record.parents.find(id => id !== mine);
-      if (!mine || !graph.files.has(mine) || !graph.files.has(other)) continue;
-      const { base, remembered } = commonBase(graph, mine, other, state.base?.head);
-      if (!base && !remembered) continue;
-      const chosen = await read(record, true);
-      if (!equivalent(chosen, await read(graph.files.get(other), true))) continue;
-      const { journal: whole } = mergeJournals(base ? await read(base, true) : await recall(), chosen, await read(graph.files.get(mine), true));
-      if (equivalent(whole, chosen)) continue;
-      next = record === tip ? whole : mergeJournals(chosen, next, whole).journal;
-      restored = true;
-    }
     return next;
   }
   // Keep the content of the last common version on this device, encrypted and
@@ -701,7 +675,7 @@ async function reconcile({
     const { record } = pending;
     if ((state.readable && !record.linked) || !await pendingMatches() ||
         !equivalent(replacementIds(record), (state.superseded ?? []).map(item => item.id))) {
-      // A legacy pending correction may cover only the first of several
+      // A pending correction can cover only the first of several
       // uncertain writes. Never retry a partial correction, even if the
       // journal content itself is unchanged.
       if (pending.dispatched === false) {
@@ -788,11 +762,11 @@ async function reconcile({
       return {kind:'again'};
     }
     if (tip.id === state.head) return synced();
-    const next = await readTip(tip);
+    const next = await read(tip);
     const applied = await apply(next, revision, { head: tip.id, equivalentHead: null });
     if (!applied) return { kind: 'draft' };
     if (state.readable && !tip.linked) return {kind:'again'};
-    if (kept.length || restored) {
+    if (kept.length) {
       await save({ republish: true });
       return { kind: 'again' };
     }
@@ -814,7 +788,7 @@ async function reconcile({
   const left = held ? local() : await read(a);
   let question;
   for (const b of others) {
-    const right = await readTip(b);
+    const right = await read(b);
     const { base, remembered } = commonBase(graph, a.id, b.id, state.base?.head);
     const equal = equivalent(left, right);
     const newer = a.created - b.created || a.id.localeCompare(b.id);
