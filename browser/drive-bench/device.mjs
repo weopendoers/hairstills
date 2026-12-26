@@ -21,7 +21,13 @@ export class Device {
       viewport: sizes[this.name], ...(phone ? { isMobile: true, hasTouch: true } : {}), args: ['--disable-background-networking', '--no-first-run'] });
     // Nothing may leave this computer, whatever a page links to.
     await this.context.route(url => /^https?:$/.test(url.protocol) && url.hostname !== '127.0.0.1', route => route.abort());
-    if (this.clock) await this.context.clock.install({ time: Date.now() + this.clock });
+    if (this.clock) await this.context.addInitScript((shift) => {
+      const Real = Date;
+      globalThis.Date = class extends Real {
+        constructor(...args) { super(...(args.length ? args : [Real.now() + shift])); }
+        static now() { return Real.now() + shift; }
+      };
+    }, this.clock);
     this.context.on('page', page => this.watch(page));
     this.page = this.context.pages()[0];
     this.watch(this.page);
