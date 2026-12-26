@@ -931,9 +931,10 @@ function showPage(page,options,{entry,...how}={}){
   options??={}
   clearView()
   const current=account,signal=controller.signal
-  const revision=current.remoteRevision
+  const revision=current.remoteRevision,news=current.newsRevision
   activeView={page,revision,news:current.newsRevision,options,returns,empty:!current.store.get().sessions.length}
-  const changedHere=()=>revision!==current.remoteRevision
+  // Overview and Journal name check-ins, not photo files, so a swap changes nothing for them.
+  const changedHere=()=>['overview','journal'].includes(page)?news!==current.newsRevision:revision!==current.remoteRevision
   // Whatever is refused needs a way out on the page.
   const askRefresh=()=>{if(!signal.aborted&&changedHere()){activeView.asks=true;renderJournalNotice()}}
   const outdated=()=>(askRefresh(),Object.assign(new Error('Refresh this view to load the latest synced check-ins.'),{code:'VIEW_STALE'}))
@@ -966,7 +967,7 @@ function showPage(page,options,{entry,...how}={}){
     changes?.addEventListener('message',recheck,{signal})
     window.addEventListener('focus',recheck,{signal})
   }
-  const ctx={demo:current.demo,signal,options,revision,askRefresh,get:current.store.get,
+  const ctx={demo:current.demo,signal,options,revision,changedHere,askRefresh,get:current.store.get,
     counts:current.demo?null:counts,
     assertCurrent,drive:current.drive,sync:current.sync,access:current.access,
     vault:current.vault,settled:current.store.settled,aiSession:current.aiSession,resumeSlot:profile.slot,
@@ -1271,7 +1272,7 @@ function mountJournal(root,ctx){
     }
     function compare(other){
       // Keep All angles following later date changes in Compare.
-      if(ctx.get()!==j){ctx.askRefresh?.();return ctx.notify('The journal changed. Refresh this view before comparing.')}
+      if(ctx.changedHere()){ctx.askRefresh();return ctx.notify('The journal changed. Refresh this view before comparing.')}
       originId=s.id
       ctx.go('compare',{sessionIds:[other.id,s.id]})
     }
@@ -1285,7 +1286,7 @@ function mountJournal(root,ctx){
     const actions={
       compare:()=>compare(reference),
       prior:()=>compare(prior),
-      ai:()=>{originId=s.id;openSelection(ctx,source,'ai',[s],Object.keys(s.photos))},
+      ai:()=>{originId=s.id;openSelection(ctx,ctx.changedHere()?source:selectionSource(ctx.get()),'ai',[s],Object.keys(s.photos))},
       edit:()=>resume&&s.id!==j.draft.id?notify('Finish or discard your current draft before editing another date.'):ctx.go('capture',{editId:s.id}),
       pin:()=>change(next=>{next.prefs.baseline=pinned?null:s.id},pinned?'Baseline removed.':'Baseline set.',s.id),
       remove:()=>message('Delete this check-in?','<p>This removes the photos, earlier versions, notes and linked reviews for <strong>'+title+'</strong>.'+(j.draft?.id===s.id?' This also deletes your unfinished edits to this check-in.':'')+' If journal sync is enabled, the deletion syncs to your other devices.</p>'+eventsAfterDelete()+'<p>Older Drive versions, exported photos and downloaded backups can still contain this check-in. This cannot be undone in the journal.</p>','Delete',()=>change(next=>removeSession(next,s.id),'Check-in deleted.'))

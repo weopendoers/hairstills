@@ -76,8 +76,22 @@ test('a page never asks to be refreshed for a change made here', async ({ page, 
   await expect(page.getByRole('button', { name: /^Get full photo/ })).toBeVisible({ timeout: 30_000 });
   await visit(page, 'Journal');
   await expect(page.locator('#records .hm-record')).toHaveCount(1);
+  // The same while reading further down in the journal.
+  await visit(page, 'Capture');
+  await importPhotos(page, await syntheticPhoto(page, { hue: 200, width: 1800, height: 2400 }));
+  await page.getByRole('button', { name: /^Save check-in/ }).click();
+  await expect(page).toHaveTitle(/Journal/);
+  await page.evaluate(() => {
+    document.body.style.minHeight = '3000px';
+    window.scrollTo(0, 60);
+  });
+  await expect(page.locator('#saved-place')).toHaveText('On this device and in Drive', { timeout: 30_000 });
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  // What the page offers still works after the swap.
+  await page.getByRole('button', { name: /^Compare with/ }).click();
+  await expect(page).toHaveTitle(/Compare/);
   expect(await page.evaluate(() => window.asked)).toBe(0);
-  expect([...bench.google.drives.get('robin.vale@example.com').files.values()].filter(file => /\.jpg$/.test(file.name))).toHaveLength(1);
+  expect([...bench.google.drives.get('robin.vale@example.com').files.values()].filter(file => /\.jpg$/.test(file.name))).toHaveLength(2);
 });
 
 test('returns to the app when sign-in is canceled', async ({ page }) => {
