@@ -800,6 +800,12 @@ export function mountAI(root, ctx) {
         angleChoices.append(checkbox(label, selectedViews.has(view), checked => {
           if (checked) selectedViews.add(view)
           else selectedViews.delete(view)
+          // An added angle that no chosen topic can use brings its own topics.
+          const fitting = REVIEW_METRICS.filter(metric => reviewApplies(metric, view))
+          if (checked && !fitting.some(({ id }) => selectedMetrics.has(id))) {
+            for (const { id } of fitting) selectedMetrics.add(id)
+            for (const [topic, { input }] of topicInputs) input.checked = topic.review.some(id => selectedMetrics.has(id))
+          }
           refreshSummary()
         }).label)
       }
