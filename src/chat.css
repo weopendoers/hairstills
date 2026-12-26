@@ -153,8 +153,8 @@ html:has(.chat-review-bar) { scroll-padding-bottom:210px; }
   /* The photo, its label and Remove stand side by side. */
   .chat-started .chat-strip { padding-block:0; gap:8px; }
   /* Two fit beside each other, with their whole Remove button. */
-  .chat-started .chat-strip figure { flex:0 1 auto; min-width:124px; display:grid; grid-template-columns:44px minmax(0,1fr) 34px; align-items:center; gap:5px; width:auto; }
-  .chat-started .chat-strip img { width:44px; }
+  .chat-started .chat-strip figure { flex:0 1 auto; min-width:124px; display:grid; grid-template-columns:36px minmax(0,1fr) 32px; align-items:center; gap:4px; width:auto; }
+  .chat-started .chat-strip img { width:36px; }
   .chat-started .chat-strip figcaption { margin:0; }
   .chat-started .chat-remove { position:relative; top:0; right:0; justify-self:end; }
   .chat-started .chat-compose { padding-block:6px; }

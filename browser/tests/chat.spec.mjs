@@ -802,5 +802,6 @@ test('two attached photos both keep their whole Remove button once a chat has st
     const box = await remove.boundingBox();
     expect(box.x + box.width).toBeLessThanOrEqual(strip.x + strip.width + 1);
   }
+  expect(await page.locator('.chat-taken').evaluateAll(dates => dates.every(date => date.scrollWidth <= date.clientWidth))).toBe(true);
   await page.screenshot({ path: info.outputPath('two-photos.png') });
 });

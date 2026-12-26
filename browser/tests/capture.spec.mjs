@@ -458,10 +458,17 @@ test('Move to… shows its whole name', async ({ page }) => {
   await page.getByRole('button', { name: 'Add sample photo' }).click();
   const move = page.locator('.capture-move');
   await expect(move).toBeVisible();
-  const room = await move.evaluate(select => {
-    const style = getComputedStyle(select), pen = document.createElement('canvas').getContext('2d');
-    pen.font = style.font;
-    return select.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - pen.measureText('Move to…').width;
+  // Compare with the width the browser itself gives this one choice, arrow included.
+  const [given, needed] = await move.evaluate(select => {
+    const alone = select.cloneNode();
+    alone.append(new Option('Move to…'));
+    select.after(alone);
+    const given = select.offsetWidth;
+    alone.style.width = 'auto';
+    const needed = alone.offsetWidth;
+    alone.remove();
+    return [given, needed];
   });
-  expect(room).toBeGreaterThanOrEqual(0);
+  expect(given).toBeGreaterThanOrEqual(needed);
+  await page.locator('.capture-shot').screenshot({ path: test.info().outputPath('move.png') });
 });
