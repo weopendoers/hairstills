@@ -3,7 +3,8 @@ export const APP_VERSION = '0.13.0'
 export const RELEASE_NOTES = [
   'Chat is back as a real conversation. Ask follow-up questions, stop a reply, and choose whether to save chats on this device.',
   'Before a question goes to OpenAI, check its photos, the earlier messages it includes and its cost limit.',
-  'AI review tells you early when a check-in needs its hair condition, so you no longer find out after several steps.',
+  'AI review asks for a missing hair condition right where you choose photos.',
+  'Straighten a tilted photo when you line up a comparison, and see the date of your first calendar alert.',
   'Clearer words and dates: “Routine or product change” for events, readable dates in AI pages and Cancel beside each choice.',
 ]
 

@@ -214,6 +214,7 @@ test('a saved picture has the pixels, zoom and alignment on screen', async ({ pa
   const align = section.locator('.compare-alignment');
   await align.locator('summary').click();
   await align.getByRole('slider', { name: 'Left / right' }).fill('18');
+  await align.getByRole('slider', { name: 'Tilt' }).fill('-7.5');
   await align.getByRole('slider', { name: 'Size' }).fill('130');
   await align.locator('summary').click();
 

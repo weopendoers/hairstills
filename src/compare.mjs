@@ -10,8 +10,23 @@ const dateFormat = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone
 export function comparisonSessions(journal, sessionIds) {
   const sessions = chronologicalSessions(journal);
   if (sessionIds === undefined && sessions.length < 2) return sessions;
-  const requested = new Set(sessionIds ?? comparison(journal, sessions.at(-1).id));
+  const requested = new Set(sessionIds ?? openingPair(journal, sessions));
   return sessions.filter(({ id }) => requested.has(id));
+}
+
+// Start with photos that can be compared. A pinned baseline always stays. When
+// the two newest check-ins share no angle, use the newest pair that does.
+function openingPair(journal, sessions) {
+  const newest = comparison(journal, sessions.at(-1).id);
+  if (sessions.some(({ id }) => id === journal.prefs.baseline)) return newest;
+  for (let later = sessions.length - 1; later > 0; later--) {
+    for (let earlier = later - 1; earlier >= 0; earlier--) {
+      if (Object.keys(sessions[later].photos).some(view => Object.hasOwn(sessions[earlier].photos, view))) {
+        return [sessions[earlier].id, sessions[later].id];
+      }
+    }
+  }
+  return newest;
 }
 
 // Check-ins are chronological. Never bridge a missing month or infer a

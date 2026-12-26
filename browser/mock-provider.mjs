@@ -53,12 +53,34 @@ export function* events(text, usage = usageFor(text)) {
 }
 export const stream = (text, usage) => [...events(text, usage)].map(frame).join('');
 
+// A complete AI review reply that follows the request's own rules. Every pair looks similar.
+export function reviewReply(payload) {
+  const { mode, observations, checks } = JSON.parse(payload.input[0].content[0].text);
+  const findings = checks.map(({ ref, metric, evidence, differentConditions, requiredIssue }) => {
+    const issue = differentConditions ? 'condition' : requiredIssue;
+    if (issue) return { check: ref, evidence, outcome: 'cannot_assess', comparability: mode === 'baseline' ? 'single' : 'unusable', uncertainty: 'high', issues: [issue] };
+    return { check: ref, evidence, outcome: mode === 'baseline' ? Object.keys(observations[metric].outcomes)[0] : 'similar',
+      comparability: mode === 'baseline' ? 'single' : 'matched', uncertainty: 'low', issues: [] };
+  });
+  return { status: 'completed', usage: { input_tokens: 3000, output_tokens: 400, total_tokens: 3400 }, output: [
+    { id: 'msg_mock', type: 'message', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: JSON.stringify({ findings }) }] }] };
+}
+
 // Serves POST /v1/responses word by word. Used by the preview for simulated users.
 export async function answer(request, response, delay = 60) {
   let body = '';
   for await (const chunk of request) body += chunk;
   let text;
-  try { text = reply(readRequest(body)); } catch {
+  try {
+    const payload = JSON.parse(body);
+    if (payload.text?.format?.name === 'hair_appearance') {
+      await wait(4000);
+      response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      response.end(JSON.stringify(reviewReply(payload)));
+      return;
+    }
+    text = reply(readRequest(payload));
+  } catch {
     response.writeHead(400);
     response.end();
     return;

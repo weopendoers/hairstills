@@ -1,6 +1,6 @@
 import {AREAS, angleNames, checkInPair, esc, newestFirst, today, VIEWS} from './shared.mjs'
 import {selectionSource, openSelection} from './compare-selection.mjs'
-import {changeLabel, readingLabel, trendSummaries} from './trends.mjs'
+import {changeLabel, dateText, readingLabel, trendSummaries} from './trends.mjs'
 import {showGallery} from './journal-gallery.mjs'
 import {EVENT_NAMES} from './insights-data.mjs'
 import {eventDate,eventNote} from './event-date.mjs'
@@ -60,7 +60,7 @@ function sparkline(values) {
 
 function reminder(ctx, latest) {
   const date = nextCheckIn(latest, reminderDays(ctx))
-  return date ? (date <= today() ? 'Check-in due' : 'Next check-in · '+date) : ''
+  return date ? (date <= today() ? 'Check-in due now' : 'Next check-in · '+dateText(date)) : ''
 }
 
 export function mountOverview(root, ctx, icon) {
@@ -96,7 +96,7 @@ export function mountOverview(root, ctx, icon) {
         <h2>${title}</h2>
         <label><span>Angle</span><select id="angle">${views.map((v,i)=>'<option value="'+i+'">'+esc(names[v])+'</option>').join('')}</select></label>
         <p id="pair-note" class="hint"></p>
-        <div class="row"><button class="primary" id="pair-open">${icon('compare')}${reference?'Compare':'View photo'}</button><button class="quiet" id="review">AI review</button></div>
+        <div class="row"><button class="primary" id="pair-open"></button><button class="quiet" id="review">AI review</button></div>
       </div>
       <div class="overview-photos" id="photos"></div>
     </section>
@@ -114,7 +114,9 @@ export function mountOverview(root, ctx, icon) {
     </div>`
   const select = find('.day-switch select')
   function step(i) {
-    ctx.go('overview',{sessionId:sessions[i].id,view:views[Number(find('#angle').value)],focusDate:true})
+    // Keep the angle while stepping through dates, unless that date lacks it.
+    const view = views[Number(find('#angle').value)]
+    ctx.go('overview',{sessionId:sessions[i].id,...(sessions[i].photos[view]?{view}:{}),focusDate:true})
   }
   if (ctx.options.focusDate) {
     delete ctx.options.focusDate
@@ -195,8 +197,11 @@ export function mountOverview(root, ctx, icon) {
       button.onclick = go('journal',{sessionId:row.id})
       recent.append(button)
     }
-    find('#pair-open').disabled = missing
-    find('#pair-open').onclick = reference ? open : () => enlarge(current)
+    const complete = reference && rows.every(row => row.photos[view])
+    const main = find('#pair-open')
+    main.disabled = missing
+    main.innerHTML = icon('compare')+(complete ? 'Compare' : 'View photo')
+    main.onclick = complete ? open : () => enlarge(gallery[0].row)
     const review = find('#review')
     // Review exactly the photos shown beside the button.
     const shown = rows.filter(row => row.photos[view])

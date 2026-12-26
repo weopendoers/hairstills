@@ -314,6 +314,7 @@ figcaption.compare-pair > .compare-caption:last-child {
   transform: translate(var(--zoom-x, 0%), var(--zoom-y, 0%))
     scale(var(--zoom, 1))
     translate(var(--compare-shift-x, 0%), var(--compare-shift-y, 0%))
+    rotate(var(--compare-tilt, 0deg))
     scale(var(--compare-scale, 1));
 }
 

@@ -1,3 +1,4 @@
+import { reviewReply } from '../mock-provider.mjs';
 import { createJournal, expect, importPhotos, openSample, syntheticPhoto, test, visit } from './helpers.mjs';
 
 test('Overview starts the first check-in and Journal explains what it will hold', async ({ page }) => {
@@ -105,7 +106,11 @@ test('AI review says it needs a paid key before any photos are chosen', async ({
   await expect(page.getByText('It needs your own OpenAI key')).toBeInViewport();
 });
 
-test('AI review names dates without a hair condition while photos are being chosen', async ({ page }) => {
+test.describe('far from UTC', () => {
+  // Midnight in these two zones never falls together with midnight in UTC.
+  const timezoneId = new Date().getUTCHours() < 12 ? 'Pacific/Honolulu' : 'Pacific/Kiritimati';
+  test.use({ timezoneId });
+test('AI review records a missing hair condition, keeps its photos and saves a report', async ({ page }) => {
   await createJournal(page);
   for (const [date, hue] of [['2026-01-08', 30], ['2026-07-08', 200]]) {
     await visit(page, 'Capture');
@@ -117,10 +122,62 @@ test('AI review names dates without a hair condition while photos are being chos
   await visit(page, 'Overview');
   await page.locator('#review').click();
   await expect(page.getByRole('heading', { name: 'Add hair condition first' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Add for Jul 8, 2026' })).toBeVisible();
-  await page.getByRole('button', { name: 'Add for Jan 8, 2026' }).click();
-  await expect(page).toHaveTitle('Hair Stills · Capture');
-  await expect(page.getByLabel('Date', { exact: true })).toHaveValue('2026-01-08');
+  await page.getByRole('button', { name: 'Prepare photo preview' }).click();
+  await page.getByRole('button', { name: 'See comparison limits' }).click();
+  await expect(page.getByText('the AI has not looked at your photos')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Add hair condition first' })).toBeInViewport();
+  // A length noted today opens a draft. It must not stand in the way.
+  await visit(page, 'Trends');
+  await page.getByRole('button', { name: 'Add a reading · Hair length' }).click();
+  await page.getByLabel('Length in centimeters').fill('45');
+  await page.getByRole('button', { name: 'Keep in draft' }).click();
+  await visit(page, 'Overview');
+  await page.locator('#review').click();
+  await page.getByLabel('Hair on Jan 8, 2026').selectOption('dry');
+  await expect(page.getByLabel('Hair on Jan 8, 2026')).toHaveCount(0);
+  await page.getByLabel('Hair on Jul 8, 2026').selectOption('dry');
+  await expect(page.getByRole('heading', { name: 'Add hair condition first' })).toHaveCount(0);
+  // Setting up a key and coming back keeps this selection.
+  await page.getByRole('button', { name: 'Set up a key' }).click();
+  await page.getByRole('button', { name: 'Close settings' }).click();
+  await expect(page.getByRole('heading', { name: 'AI review' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Check your selection' })).toHaveCount(0);
+  await page.route('https://api.openai.com/**', route => route.fulfill({
+    json: reviewReply(route.request().postDataJSON()), headers: { 'Access-Control-Allow-Origin': '*' },
+  }));
+  await page.getByRole('button', { name: 'Prepare photo preview' }).click();
+  await page.getByLabel(/project key/i).fill('sk-test-0123456789abcdefghijklmnop');
+  await page.getByRole('button', { name: 'Send for analysis' }).click();
+  await expect(page.getByRole('heading', { name: 'AI review report' })).toBeVisible();
+  await page.getByRole('button', { name: 'Save report' }).click();
+  await expect(page.getByText('Saved to Trends.')).toBeVisible();
+  // The saved date is the person's own day, also in the evening.
+  const day = await page.evaluate(() => new Date().toLocaleDateString('en-US', { dateStyle: 'medium' }));
+  await visit(page, 'Trends');
+  await page.getByText('Saved AI reviews (1)').click();
+  await expect(page.getByText('Review saved ' + day)).toBeVisible();
+  await visit(page, 'Journal');
+  await expect(page.locator('#records')).toContainText('Dry hair');
+});
+});
+
+test('a check-in with a new angle leaves the last comparable pair in Compare', async ({ page }) => {
+  await createJournal(page);
+  for (const [date, angle] of [['2026-01-08', 'Top'], ['2026-07-08', 'Top'], ['2026-08-08', 'Crown']]) {
+    await visit(page, 'Capture');
+    await importPhotos(page, [await syntheticPhoto(page, { hue: Number(date.slice(5, 7)) * 30 })]);
+    await page.getByLabel('Date', { exact: true }).fill(date);
+    if (angle !== 'Top') await page.getByLabel('Move photo to another angle').selectOption({ label: angle });
+    await page.getByRole('button', { name: 'Save check-in' }).click();
+    await expect(page).toHaveTitle('Hair Stills · Journal');
+  }
+  await visit(page, 'Overview');
+  await page.getByRole('button', { name: 'View photo' }).click();
+  await expect(page.locator('dialog.hm-gallery img')).toBeVisible();
+  await page.locator('dialog.hm-gallery').getByRole('button', { name: 'Close' }).click();
+  await visit(page, 'Compare');
+  await expect(page.getByText('No photo for this angle')).toHaveCount(0);
+  await expect(page.locator('main img')).toHaveCount(2);
 });
 
 test('a choice can be canceled and a drop-down arrow keeps its distance from the edge', async ({ page }) => {

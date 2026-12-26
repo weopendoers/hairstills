@@ -545,6 +545,25 @@ test('follow-up sends only answered choices and the original reviewed copies for
   assert.equal(withText(root, 'button', 'Save report').hidden, true)
 })
 
+test('a missing hair condition is recorded in place', async t => {
+  const initial = journalFixture()
+  initial.sessions.find(session => session.id === 'JUL').condition = 'unknown'
+  const { root, journal } = mountFixture(t, { initial, options: { ...selection } })
+  choose(root, 'Hair on Jul 12, 2026', 'dry')
+  await tick()
+  assert.equal(journal().sessions.find(session => session.id === 'JUL').condition, 'dry')
+  assert.equal(withText(root, 'h2', 'Add hair condition first'), undefined)
+})
+
+test('a check-in used by a saved report keeps its hair condition until it is edited', t => {
+  const initial = journalFixture()
+  initial.sessions.find(session => session.id === 'JUL').condition = 'unknown'
+  initial.reports = [{ id: 'R', sessionIds: ['JUL'], photoIds: [], text: '', findings: [] }]
+  const { root } = mountFixture(t, { initial, options: { ...selection } })
+  assert.ok(withText(root, 'button', 'Add for Jul 12, 2026'))
+  assert.equal(all(root, node => node.tag === 'label' && node.children[0]?.textContent === 'Hair on Jul 12, 2026').length, 0)
+})
+
 test('unrecorded moisture stays unassessed locally until matching answers are confirmed', async t => {
   const initial = journalFixture()
   initial.sessions.find(session => session.id === 'JUL').condition = 'unknown'

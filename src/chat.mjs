@@ -199,7 +199,7 @@ export function mountChat(root, ctx) {
     if (earlier.length || !chat.turns.length) return ''
     return 'The AI will not see anything from earlier in this chat, so it won’t know what words like “that one” refer to. ' +
       (!settings.earlier && earlierTurns(chat.turns, 1).length ? 'To send earlier messages, cancel and change this in Context.' :
-        'Stopped and failed questions are never sent again.')
+        'Your stopped or failed questions are left out.')
   }
 
   // Everything a send would include. The composer estimate and review share it.

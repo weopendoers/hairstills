@@ -165,6 +165,10 @@
   flex: 1 1 130px;
 }
 
+.capture-event > label:first-of-type {
+  flex-basis: 215px;
+}
+
 .capture-event > label > :is(input, select) {
   height: 48px;
 }

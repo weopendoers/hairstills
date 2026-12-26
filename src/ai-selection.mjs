@@ -55,7 +55,11 @@ export function bindSelection(journal, options) {
           row.photos[view]?.id !== photoId || (source && !source.has(row.photos[view].blob))) throw changed()
     }
   }
-  const snapshot = { photoIds, gaps, check }
+  // Follow a hair condition that the person records while using this selection.
+  function record(id, condition) {
+    for (const slot of slots) if (slot.id === id) slot.condition = condition
+  }
+  const snapshot = { photoIds, gaps, check, record }
   snapshots.set(options, snapshot)
   return snapshot
 }

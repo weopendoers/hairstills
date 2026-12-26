@@ -355,6 +355,12 @@ const checksBeforeRetake = {
   unclear: 'Can a closer, sharper photo show the same area more clearly?',
 }
 
+function usedInReports(journal, id) {
+  const session = journal.sessions.find(item => item.id === id)
+  const photos = new Set([...Object.values(session?.photos ?? {}), ...(session?.history ?? []).map(({ photo }) => photo)].map(photo => photo.id))
+  return journal.reports.some(report => report.sessionIds.includes(id) || report.photoIds.some(photo => photos.has(photo)))
+}
+
 export function retakeOptions(plan, { sessionId, date, view, metrics, peerId }, currentDate = today()) {
   const editing = date === currentDate
   const sessionIds = [peerId, editing ? sessionId : undefined].filter(Boolean)
@@ -454,10 +460,44 @@ export function mountAI(root, ctx) {
     if (!unrecorded.size) return []
     const dates = plan.dates.filter(date => unrecorded.has(date.id))
     const note = panel('Add hair condition first', 'AI compares two dates only when both say the same hair condition, such as dry. It is missing for these check-ins.')
-    const draft = ctx.get().draft
-    for (const { id, title } of dates) note.append(draft && draft.id !== id
-      ? element('p', title + ' · Finish your open check-in before editing this one.')
-      : button('Add for ' + title, () => ctx.go('capture', { editId: id })))
+    const journal = ctx.get()
+    const problem = element('p', '', 'ai-status')
+    problem.setAttribute('role', 'status')
+    for (const { id, title } of dates) {
+      // Changing the condition removes reports that used these photos. Only the
+      // edit page explains that before it happens.
+      if (journal.draft?.id !== id && !usedInReports(journal, id)) {
+        const field = selectField('Hair on ' + title, [['unknown', 'Not recorded'], ['dry', 'Dry'], ['damp', 'Damp'], ['wet', 'Wet']],
+          'unknown', value => { if (value !== 'unknown') void record(id, value, field.select) })
+        note.append(field.label)
+      } else if (journal.draft && journal.draft.id !== id) {
+        note.append(element('p', title + ' · Finish your open check-in before editing this one.'),
+          button('Open that check-in', () => ctx.go('capture')))
+      } else note.append(button('Add for ' + title, () => ctx.go('capture', { editId: id })))
+    }
+    note.append(problem)
+    async function record(id, condition, select) {
+      select.disabled = true
+      try {
+        await ctx.update(next => {
+          const session = next.sessions.find(item => item.id === id)
+          if (!session || session.condition !== 'unknown' || next.draft?.id === id || usedInReports(next, id))
+            throw Error('This check-in changed.')
+          session.condition = condition
+        })
+        incoming?.record(id, condition)
+        if (!active || !isCurrent(ctx, session) || !page.contains(note)) return
+        const top = globalThis.scrollY
+        selectAnalysis(false)
+        globalThis.scrollTo?.({ top, behavior: 'instant' })
+        ctx.notify?.('Hair condition saved.')
+      } catch {
+        if (!active) return
+        select.disabled = false
+        select.value = 'unknown'
+        problem.textContent = 'Could not save this. Your check-in is unchanged. Try again or edit it in Journal.'
+      }
+    }
     return [note]
   }
 
@@ -673,7 +713,7 @@ export function mountAI(root, ctx) {
     refreshAngles()
     const actions = element('div', '', 'row ai-actions')
     actions.append(next)
-    page.append(datesPanel, anglesPanel, metricPanel, scope, conditions)
+    page.append(datesPanel, conditions, anglesPanel, metricPanel, scope)
     if (direct) {
       actions.append(send)
       page.append(element('p', 'OpenAI · ' + MODELS[model][0] + ' · Charges may apply. Preview to crop or cover photos before sending. New photos use the full frame.', 'hint'))
@@ -870,6 +910,8 @@ export function mountAI(root, ctx) {
         if (!pending()) return
         review.reveal?.()
         review.attempt = null
+        // Only a second request needs this. Showing it while waiting is confusing.
+        if (review.dispatched) retry.label.hidden = false
         if (remember) remember.disabled = false
         credential = ''
         back.disabled = false
@@ -909,7 +951,6 @@ export function mountAI(root, ctx) {
           void ctx.privateData?.record('ai')
           delete session.analysisNotice
           review.dispatched = true
-          retry.label.hidden = false
           return requestAnalysis(prepared, plan, credential, signal, fetch, usage => {
             if (pending() && controls.current()) complete(usage)
           })
@@ -1025,8 +1066,9 @@ export function mountAI(root, ctx) {
     const title = demo ? previous ? 'Sample follow-up' : 'Sample report'
       : local ? 'Comparison limits' : previous ? 'Follow-up report' : 'AI review report'
     heading(title, demo ? 'Fictional example with preset findings.'
-      : local ? 'Review these limits and decide whether to answer questions or take another photo.'
+      : local ? 'Nothing was sent and the AI has not looked at your photos. These pairs cannot be compared yet.'
         : 'Review each AI observation alongside the photos. For medical concerns, ask a clinician.', true)
+    if (local) page.append(...conditionNotes(plan))
     const evidence = panel('Supporting photos')
     const grid = element('div', '', 'ai-grid')
     const figures = new Map()
