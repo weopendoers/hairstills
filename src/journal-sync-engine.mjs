@@ -469,7 +469,7 @@ async function reconcile({
     }
     if (folder.id !== state.publisherId || folder.replaced) {
       await verify();
-      await save({ publisherId: folder.id, ...(folder.replaced ? { notices: addNotice(state.notices, { kind: 'folder', waiting: true }) } : {}) });
+      await save({ publisherId: folder.id, ...(folder.replaced && state.head ? { notices: addNotice(state.notices, { kind: 'folder', waiting: true }) } : {}) });
     }
   }
   progress('Checking for journal changes…');

@@ -516,10 +516,10 @@ export function createCloud(token, signal, request = fetch, pickParent = chooseP
         // Another device can have replaced the folder at this moment. Use the
         // older one on both.
         folder = (await tops())[0] ?? made;
-        return { id: folder.id, replaced: true };
+        return { id: folder.id, replaced: folder.id === made.id };
       }
     }
-    let parent = folder, left = false;
+    let parent = folder;
     const lost = [];
     for (const name of [app, 'Journals', 'Photos']) {
       const under = name === app ? folder : parent;
@@ -544,10 +544,11 @@ export function createCloud(token, signal, request = fetch, pickParent = chooseP
       for (const [name, under] of lost) {
         const file = trashed.find(item => is(item, name) && item.parents?.[0] === under.id);
         if (file && !renew) throw inTrash(file);
-        if (file) left = true;
       }
     }
-    return { id: folder.id, replaced: left || (folder.id !== publisherId && Boolean(publisherId)) };
+    // Only the device that has to make the folder again may say so. A device
+    // that finds the new one just goes on there.
+    return { id: folder.id, replaced: Boolean(publisherId) && lost.some(([name]) => name !== 'Photos') };
   }
 
   // Take a file or folder out of Trash. A file inside a trashed folder needs

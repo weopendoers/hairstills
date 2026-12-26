@@ -56,8 +56,9 @@ test('a deleted folder is replaced and both devices meet in the new one', async 
   for (const item of [first, second]) {
     assert.deepEqual(notes(item), ['one', 'three', 'two']);
     assert.equal((await item.persistence.read()).publisherId, folder(cloud, 'OpenDoers').id);
-    assert.deepEqual(await kinds(item), ['folder']);
   }
+  // Only the device that made the new folder says so.
+  assert.deepEqual([await kinds(first), await kinds(second)], [['folder'], []]);
   const third = await join(cloud, first.vault.journalId);
   assert.deepEqual(notes(third), ['one', 'three', 'two']);
   third.vault.close();

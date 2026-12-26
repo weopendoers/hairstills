@@ -6,7 +6,7 @@ import { changeJournalPassword } from './password-change.mjs';
 import { reconcileJournal } from './journal-sync-engine.mjs';
 import { addNotice, checkpoint, initialCheckpoint, JournalSyncError, withSyncSettings } from './journal-sync-state.mjs';
 
-const pollInterval = 120_000;
+const pollInterval = 60_000;
 const editDelay = 8000;
 const retryDelays = [15_000, 60_000, 180_000];
 // After those, keep trying for as long as the journal is on screen.
