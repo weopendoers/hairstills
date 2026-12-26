@@ -23,10 +23,10 @@ function button(label,action,cls=''){
   return b
 }
 const readableNotice='Saved photos, including retakes and future check-ins, go to Photos as readable JPEGs with dates, times and angle codes. Anyone with access can see them. Journals keeps encrypted notes and photo links. Keep the JPEGs for recovery, even after deleting a check-in.'
-const folderHint='Hair Stills creates a private OpenDoers folder in My Drive if it has none there yet.'
+const folderHint='If Hair Stills has no OpenDoers folder to use yet, it creates a private one.'
 // Google hides folders that other apps created, so only the person can say this.
 function sharedFolderChoice(){
-  const label=el('label','','hm-journal-sync-choice')
+  const label=el('label','','hm-journal-sync-choice hm-remember')
   const box=el('input')
   box.type='checkbox'
   const text=el('span','I already have an OpenDoers folder in this Drive')
@@ -1048,7 +1048,7 @@ export function mountGoogleStart(root,{
     content.append(el('h2',title))
     if(fresh){
       const setup=el('div')
-      const option=el('label','','hm-journal-sync-choice')
+      const option=el('label','','hm-journal-sync-choice hm-remember')
       const readable=el('input')
       readable.type='checkbox'
       const text=el('span','Store readable photos once in Drive')

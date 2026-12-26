@@ -296,7 +296,7 @@ The header credit opens the [OpenDoers homepage](https://weopendoers.org/) separ
 
 ## Private Drive folder selection
 
-On baseline `28764aa`, replaced automatic creation of the outer **OpenDoers** folder with [explicit selection](drive.md#reusing-folders) when the connected app lacks access. Encrypted journals and readable photos use the same folder checks. Background jobs pause for manual retry. Older journal versions and JPEGs remain readable in place.
+On baseline `28764aa`, replaced automatic creation of the outer **OpenDoers** folder with [explicit selection](drive.md#reusing-folders) when the connected app lacks access. Encrypted journals and readable photos use the same folder checks. Background jobs pause for manual retry. Older journal versions and JPEGs remain readable in place. Since 0.13.2 a first setup creates the outer folder again, unless the person says that one exists. A recorded folder or a visible app folder still requires explicit selection.
 
 The five focused Node suites passed 127 tests with simulated Drive data. Checks included cancellation, reconnect, a fresh local setup, concurrent exports and competing folder IDs. Review exposed a folder substitution risk. New HairStills folders and journal setup now retain the original parent ID. A competing app folder or changed destination blocks the upload. Independent review confirmed both substitution checks after the fix. All 514 tests passed and 85 build files matched their checksums. A local simulation covered folder selection, cancellation and retry in the in-app browser at desktop and mobile sizes. The [live Google handoff checks](release.md) remain open, including installed phone apps.
 

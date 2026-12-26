@@ -226,6 +226,10 @@ Each session keeps its state in `.work/briefs/STATUS-*.md`, next to the full bri
 3. Release that as the next 0.x version by the same steps as 0.11.0 in [release.md](docs/release.md).
 4. Wave 3: code structure, leftovers and the deletion list for the owner.
 
+**0.13.1** is live since 2026-12-25 from `main` at `47e299e`. It splits the check-in page into smaller modules without a visible change.
+
+**0.13.2** creates the private OpenDoers folder on first setup, as the owner asked. Google hides folders made by other apps, so a checkbox lets the person pick an existing one instead. The folder picker does not work in the in-app browser pane, which is why this blocked the live test. After it is live: the owner types the test journal password and the AI key on the live site, then blind testers use that account in new sessions. Testers never type credentials, download files or touch existing Drive journals.
+
 **Fixed by the lead after the testers started on `a88eb94`:** the timeline repeats until paused, Delete data names what is stored separately, recent check-ins show how many photos they have, and a new journal shows its example pictures again. An older reading added later no longer leads as the current result in Trends.
 
 **0.12.0 phone tester:** reached every goal, no blocker, would keep using it. Both majors are fixed above. The backup file itself could not be checked. Minors left: no quick add under an older date for Part width, the lock and log out text is hard to read, the Capture tab does nothing while editing, “More topics” counts derived ratings, and Capture shows example heads instead of the last own photo.
