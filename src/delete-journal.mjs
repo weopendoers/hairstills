@@ -2,6 +2,7 @@ import { driveError } from './journal-sync.mjs'
 import { describe, inventory } from './privacy-center.mjs'
 import { button, element } from './ui.mjs'
 
+const reason = error => error?.code === 'REQUEST_FAILED' ? 'Google Drive did not answer. Check your connection.' : driveError(error, 'Google Drive did not answer.')
 export const trashLink = 'https://drive.google.com/drive/trash'
 const many = (count, one) => count + ' ' + one + (count === 1 ? '' : 's')
 const row = (...items) => {
@@ -53,7 +54,7 @@ export function mountDeleteJournal(root, ctx, signal, { backup, stepBack, only =
     panel.replaceChildren(element('strong', 'Not everything could be deleted'),
       element('p', 'Google did not let Hair Stills move ' + names + ' to Trash. Everything else is in Trash. This device still has your journal.'),
       hint('You can delete the rest yourself in Google Drive, in the folder OpenDoers / Hair Stills.'),
-      row(button('Try again', () => run('drive'), 'primary'), button('Delete here anyway', () => run('here'), 'danger')))
+      row(button('Try again', () => run('drive'), 'primary'), later()))
     say('')
   }
   function stopped(error) {
@@ -62,7 +63,7 @@ export function mountDeleteJournal(root, ctx, signal, { backup, stepBack, only =
       return say('Nothing was deleted on this device, because the journal changed. Reopen it and check it first.')
     }
     render(true)
-    say(info().erasing ? 'Deleting stopped. ' + driveError(error, 'Google Drive did not answer.') + ' What is already in Trash stays there.' :
+    say(info().erasing ? 'Deleting stopped. ' + reason(error) + ' What is already in Trash stays there.' :
       driveError(error, 'Could not delete. Check browser storage and try again.'))
   }
 
@@ -76,7 +77,7 @@ export function mountDeleteJournal(root, ctx, signal, { backup, stepBack, only =
         button('Keep my journal', async () => {
           await ctx.sync.stopErasing()
           if (!signal.aborted) render(true)
-        }), ...connected ? [] : [later()]))
+        }), later()))
   }
 
   // Deleted on another device, or kept here after all.
@@ -222,14 +223,14 @@ export function mountDeleteJournal(root, ctx, signal, { backup, stepBack, only =
 }
 
 // What a finished deletion leaves behind, in plain words.
-export function deletedText(mode, done, { linked, passkey } = {}) {
+export function deletedText(mode, done, { linked, partly, passkey } = {}) {
   const parts = []
   if (mode === 'drive') {
     parts.push('This journal is no longer on this device. Its check-ins and photos are in Google Drive Trash. Google keeps them there for up to 30 days. To remove them now, delete them in the Trash.')
     parts.push('The folders OpenDoers / Hair Stills stay, because Hair Stills cannot see what else is in them.' +
       (done.others ? ' ' + many(done.others, 'photo') + ' there ' + (done.others === 1 ? 'does' : 'do') + ' not belong to this journal, or can no longer be matched to it, and ' + (done.others === 1 ? 'stays' : 'stay') + ' too.' : ''))
     parts.push('A device that still has a copy asks what to do with it. Update Hair Stills there first. The small file “Hair Stills journal deleted” in My Drive tells those devices, so leave it there until each has asked.')
-  } else if (mode === 'later') parts.push('This journal is no longer on this device. It is still in Google Drive. To finish, continue with the same Google account in this browser.')
+  } else if (mode === 'later') parts.push('This journal is no longer on this device. ' + (partly ? 'Some of it can still be' : 'It is still') + ' in Google Drive. To finish, continue with the same Google account in this browser.')
   else parts.push('This journal is no longer on this device.' + (linked ? ' It is still in Google Drive. Continue with Google Drive to open it again.' : ''))
   if (passkey) parts.push('Your passkey for Hair Stills can still be in your password manager. You can delete it there.')
   return parts
@@ -253,8 +254,8 @@ export async function mountLeftover(root, { api, item, email, erase, done, signa
   }
   if (signal.aborted) return
   const last = Math.max(0, ...files.versions.map(file => Date.parse(file.createdTime) || 0))
-  text.textContent = 'You deleted a journal on this device on ' + day(item.at) + '. It is still in this Google Drive' +
-    (last ? ' and was last saved there on ' + day(last) : '') + '.' + (last > item.at ? ' Another device still uses it.' : '')
+  text.textContent = 'You deleted a journal on this device on ' + day(item.at) + '. ' +
+    (last ? 'It is still in this Google Drive and was last saved there on ' + day(last) : 'Its last files can still be in this Google Drive') + '.' + (last > item.at ? ' Another device still uses it.' : '')
   const remove = button('Delete it in Google Drive', async () => {
     remove.disabled = keep.disabled = true
     try {
@@ -272,7 +273,7 @@ export async function mountLeftover(root, { api, item, email, erase, done, signa
       actions.replaceChildren(button('Continue', () => done(!left), 'primary'), link)
     } catch (error) {
       if (signal.aborted) return
-      status.textContent = driveError(error, 'Google Drive did not answer.') + ' What is already in Trash stays there.'
+      status.textContent = reason(error) + ' What is already in Trash stays there.'
       remove.disabled = keep.disabled = false
       remove.textContent = 'Try again'
     }

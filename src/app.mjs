@@ -577,7 +577,7 @@ async function leaveErased(){
 async function eraseJournal(current,mode,report){
   const finish=beginTask()
   try{
-    const {accountId,erased}=current.sync.read()
+    const {accountId,erased,erasing}=current.sync.read()
     const done=mode==='drive'?await current.sync.eraseDrive(report):null
     if(done?.refusedPhotos||done?.refusedVersions)return done
     await current.store.settled()
@@ -600,7 +600,7 @@ async function eraseJournal(current,mode,report){
     }
     changes?.postMessage({erased:vaultDatabase(options)})
     await leaveErased()
-    message('Journal deleted',deletedText(mode,done,{linked:!!accountId&&!erased,passkey}).map(text=>'<p>'+esc(text)+'</p>').join('')+
+    message('Journal deleted',deletedText(mode,done,{linked:!!accountId&&!erased&&!erasing,partly:erasing,passkey}).map(text=>'<p>'+esc(text)+'</p>').join('')+
       (complete?'':'<p>Some settings could not be removed yet. Hair Stills tries again the next time you open it.</p>')+
       (mode==='drive'?'<p><a href="'+trashLink+'" target="_blank" rel="noopener noreferrer">Open Google Drive Trash</a></p>':''))
   }finally{finish()}
