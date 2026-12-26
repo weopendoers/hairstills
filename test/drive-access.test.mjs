@@ -377,6 +377,48 @@ test('proactive renewal waits through a transfer, coalesces retries and bounds t
   assert.ok(drive.connection.expires > Date.now())
 })
 
+test('a journal left open for hours renews on screen and reconnects after a hidden page returns', async t => {
+  environment(t)
+  const first = await enroll(t)
+  first.close()
+  const vault = await unlock(secret)
+  t.after(() => vault.close())
+  const old = Object.getOwnPropertyDescriptor(globalThis, 'document')
+  const page = Object.assign(new EventTarget(), { hidden: false })
+  Object.defineProperty(globalThis, 'document', { value: page, configurable: true })
+  t.after(() => old ? Object.defineProperty(globalThis, 'document', old) : delete globalThis.document)
+  const now = Date.now()
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now })
+  const hour = () => ({ ...grant(), expires: Date.now() + 3_600_000 })
+  const lifetime = new AbortController()
+  t.after(() => lifetime.abort())
+  const drive = { connection: hour() }
+  let requests = 0
+  const sync = {
+    read: () => ({ enabled: true, accountId }), busy: () => false, subscribe: visit => visit(),
+    connected: (connection, guard) => { if (guard()) drive.connection = connection },
+  }
+  const access = createDriveAccess({ vault, client, sync, drive, signal: lifetime.signal,
+    renew: async (_, saved) => { requests++; return { connection: hour(), ticket: saved } } })
+  await access.start(drive.connection)
+  for (let hours = 1; hours <= 3; hours++) {
+    t.mock.timers.tick(3_570_000)
+    await until(() => requests === hours && !access.reconnecting() && drive.connection.expires > Date.now() + 3_500_000)
+    await tick()
+  }
+  page.hidden = true
+  page.dispatchEvent(new Event('visibilitychange'))
+  t.mock.timers.tick(3_600_000 * 5)
+  await tick()
+  assert.equal(requests, 3)
+  // The sync coordinator drops an expired connection and shows Reconnect.
+  drive.connection = null
+  page.hidden = false
+  page.dispatchEvent(new Event('visibilitychange'))
+  await until(() => requests === 4 && drive.connection)
+  assert.ok(drive.connection.expires > Date.now())
+})
+
 test('a different account cannot replace the original enrollment while paused', async t => {
   const { rows, values } = environment(t)
   const prior = await enroll(t)

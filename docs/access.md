@@ -58,6 +58,20 @@ On a trusted device, check **Reconnect Drive after unlock** before **Connect Goo
 
 The optional offline exchange uses a separate sign-in proof. The service encrypts the renewal credential for the client, account and file scope. The [browser](../src/drive-access.mjs) seals the ticket again with the journal key in separate local storage. A local enrollment marker prevents reuse after disconnect. The service rechecks the Google account on each exchange. Revocation or a change of client secret can require fresh consent. No renewal ticket goes into a journal backup, export or Drive sync.
 
+## Automatic lock
+
+An open journal locks after 2 minutes without use, on screen or in the background. **Settings → Journal access** takes any whole number of minutes from 1 to 1440, or **Never lock automatically**. The choice belongs to this browser and applies to every journal and open tab at once. A missing or unknown stored value means 2 minutes.
+
+**Never lock automatically** sets no timer. The journal stays open until someone locks it, logs out or closes the page. Anyone who can use the browser can read it until then, so a dialog explains this and only **Never lock** saves the choice. Turning it off needs no dialog and brings back the last number of minutes.
+
+- Pointer, keyboard, text input and scrolling count as use.
+- A Chat reply, an AI review, a save or another `ctx.beginTask()` job counts as use while it runs. The full time starts again when it ends.
+- An open system file picker or its camera counts for up to 5 minutes.
+- A running Drive sync or transfer finishes first. It does not count as use, because sync checks Drive every 2 minutes.
+- Jobs and transfers stop counting 15 minutes after the journal would have locked. A device that slept through the deadline locks on waking, except within the 5 minutes for the picker.
+
+A lock keeps the saved draft of a check-in. It clears an unsent chat question, a temporary chat, an unsaved AI report and photos not yet added to a draft.
+
 ## Refresh without the password
 
 [reload.mjs](../src/reload.mjs) keeps an open journal open when the same tab is refreshed. It returns to the same main page.

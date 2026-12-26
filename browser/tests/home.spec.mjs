@@ -247,8 +247,8 @@ test('a choice can be canceled and a drop-down arrow keeps its distance from the
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByLabel(/^Check-in options/)).toHaveCount(1);
   await page.getByRole('button', { name: 'Settings' }).click();
-  await page.getByText('Journal access', { exact: true }).click();
-  await expect(page.locator('#lock-delay')).toHaveCSS('background-position', /calc\(100% - 12px\)|right 12px/);
+  await page.getByText('Check-in reminders', { exact: true }).click();
+  await expect(page.locator('#reminder-days')).toHaveCSS('background-position', /calc\(100% - 12px\)|right 12px/);
 });
 
 test('a new journal shows example pictures for its angles', async ({ page }) => {

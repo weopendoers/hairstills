@@ -128,15 +128,35 @@ export function signOut(options){
   try {localStorage.removeItem(key);return localStorage.getItem(key)===null} catch {return false}
 }
 const delayKey='hair-stills-lock-minutes'
-export function lockMinutes(){
-  try {
-    const minutes=Number(localStorage.getItem(delayKey))
-    if([1,5,15].includes(minutes))return minutes
-  } catch {}
-  return 5
+export const MAX_LOCK_MINUTES=1440
+const defaultMinutes=2
+// Whole minutes as someone types them. Null for anything else.
+export function lockMinutes(text){
+  const minutes=/^\d{1,6}$/.test(text)?Number(text):0
+  return minutes>=1&&minutes<=MAX_LOCK_MINUTES?minutes:null
 }
-export function setLockMinutes(minutes){
-  if(![1,5,15].includes(minutes))return false
-  try {localStorage.setItem(delayKey,String(minutes));return lockMinutes()===minutes}
-  catch {return false}
+// Stored as "15", or as "never 15" to keep the time for later.
+export function lockChoice(){
+  try {
+    const [,never,text]=/^(never )?(\d+)$/.exec(localStorage.getItem(delayKey))??[]
+    const minutes=lockMinutes(text)
+    if(minutes)return {never:!!never,minutes}
+  } catch {}
+  return {never:false,minutes:defaultMinutes}
+}
+export function setLockChoice({never=false,minutes}){
+  if(lockMinutes(String(minutes))!==minutes)return false
+  try {
+    localStorage.setItem(delayKey,(never?'never ':'')+minutes)
+    const saved=lockChoice()
+    return saved.never===never&&saved.minutes===minutes
+  } catch {return false}
+}
+export function lockDelay(){
+  const {never,minutes}=lockChoice()
+  return never?Infinity:minutes*60000
+}
+// Another tab can change the choice. An empty key means that all storage was cleared.
+export function onLockChoice(changed,win=window){
+  win.addEventListener('storage',event=>{if(event.key===delayKey||event.key===null)changed()})
 }

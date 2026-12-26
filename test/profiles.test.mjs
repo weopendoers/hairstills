@@ -163,7 +163,7 @@ test('only opaque slot hints survive restart, invalid or unavailable pointers fa
 })
 
 test('offline selectors contain no account details and logout only pauses the selected shortcut',async t=>{
-  const {knownSlots,signedOut,signOut,lockMinutes,setLockMinutes}=await import('../src/profiles.mjs')
+  const {knownSlots,signedOut,signOut}=await import('../src/profiles.mjs')
   const storage=Object.getOwnPropertyDescriptor(globalThis,'localStorage')
   t.after(()=>{if(storage)Object.defineProperty(globalThis,'localStorage',storage);else delete globalThis.localStorage})
   const data=new Map()
@@ -178,10 +178,45 @@ test('offline selectors contain no account details and logout only pauses the se
   assert.equal(signedOut(b),false)
   rememberProfile(a)
   assert.equal(signedOut(a),false)
-  assert.equal(lockMinutes(),5)
-  assert.equal(setLockMinutes(1),true)
-  assert.equal(setLockMinutes(0),false)
-  assert.equal(lockMinutes(),1)
+})
+
+test('the lock choice defaults to 2 minutes, keeps a saved choice and never guesses Never',async t=>{
+  const {lockMinutes,lockChoice,lockDelay,setLockChoice,onLockChoice}=await import('../src/profiles.mjs')
+  const storage=Object.getOwnPropertyDescriptor(globalThis,'localStorage')
+  t.after(()=>{if(storage)Object.defineProperty(globalThis,'localStorage',storage);else delete globalThis.localStorage})
+  const key='hair-stills-lock-minutes',data=new Map()
+  let refused=false
+  const fail=()=>{if(refused)throw Error('Simulated storage failure')}
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
+    getItem:k=>{fail();return data.get(k)??null},setItem:(k,v)=>{fail();data.set(k,v)}
+  }})
+  assert.deepEqual(lockChoice(),{never:false,minutes:2})
+  assert.equal(lockDelay(),120000)
+  for(const minutes of [1,5,15,1440]){
+    data.set(key,String(minutes))
+    assert.deepEqual(lockChoice(),{never:false,minutes})
+    assert.equal(lockDelay(),minutes*60000)
+  }
+  // Browsers fire a longer timer at once.
+  assert.ok(lockDelay()<2**31)
+  for(const unknown of ['','0','-1','1441','2.5','99999999999','NaN','Infinity','Never','never','never 0','null','1e9','{}']){
+    data.set(key,unknown)
+    assert.equal(lockDelay(),120000,unknown)
+  }
+  for(const text of ['','0','00','-5','2.5','2,5','1e2','1441','abc','5 min'])assert.equal(lockMinutes(text),null,text)
+  assert.deepEqual(['1','015','1440'].map(lockMinutes),[1,15,1440])
+  assert.equal(setLockChoice({never:true,minutes:15}),true)
+  assert.equal(lockDelay(),Infinity)
+  for(const minutes of [0,1.5,1441,Infinity,undefined,'5'])assert.equal(setLockChoice({minutes}),false)
+  assert.deepEqual(lockChoice(),{never:true,minutes:15})
+  refused=true
+  assert.equal(lockDelay(),120000)
+  assert.equal(setLockChoice({never:true,minutes:2}),false)
+  const tab=new EventTarget()
+  let changed=0
+  onLockChoice(()=>changed++,tab)
+  for(const name of [key,null,'other'])tab.dispatchEvent(Object.assign(new Event('storage'),{key:name}))
+  assert.equal(changed,2)
 })
 
 test('passkeys require positive browser state and logout works even at quota',async t=>{
