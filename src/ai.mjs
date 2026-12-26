@@ -3,7 +3,7 @@ import { bindSelection, reviewNames } from './ai-selection.mjs'
 import { EFFORTS, MODELS, OPENAI_ENDPOINT, hasKeys, invalidReply, structuredOutput, postOpenAI, ProviderError, ReplyError, usageSummary } from './ai-provider.mjs'
 import { MAX_JPEG_CHARS, PHOTO_URL, photoCaption, photoReview, sessionTitles } from './ai-photos.mjs'
 import { button, checkbox, element, panel, selectField } from './ai-ui.mjs'
-import { isCurrent, reviewControls, sessionFor, trackRequest } from './ai-settings.mjs'
+import { isCurrent, reviewControls, saveDefaults, sessionFor, trackRequest } from './ai-settings.mjs'
 export { OPENAI_ENDPOINT } from './ai-provider.mjs'
 export { redactionGeometry } from './ai-photos.mjs'
 import { VIEWS, newestFirst, today, uid } from './shared.mjs'
@@ -557,6 +557,18 @@ export function mountAI(root, ctx) {
       return
     }
 
+    for (const result of session.unsaved) {
+      const kept = panel('You have a report that is not saved', result.plan.photos.length +
+        (result.plan.photos.length === 1 ? ' photo' : ' photos') + ' · Locking the journal removes it.')
+      const actions = element('div', '', 'row')
+      actions.append(button('Open report', () => showResult(result), 'primary'), button('Discard report', () => {
+        dropUnsaved(result)
+        kept.remove()
+      }))
+      kept.append(actions)
+      page.append(kept)
+    }
+
     // Say this before anyone spends time choosing photos.
     if (!ctx.demo && !session.key && !session.device) {
       const needs = panel('Before you start', 'This is optional. It needs your own OpenAI key, a paid access code from an OpenAI account. OpenAI charges that account for each request, and you see an estimate before you send. Compare and Trends work without it.')
@@ -822,15 +834,24 @@ export function mountAI(root, ctx) {
     const controls = review.controls = reviewControls(ctx, { model, effort }, outputLimit(plan), next => {
       model = next.model
       effort = next.effort
+      if (!ctx.demo && (session.model !== model || session.effort !== effort)) {
+        Object.assign(session, { model, effort })
+        void saveDefaults(ctx, session)
+      }
       refreshReview(true)
     }, () => {
       retry.input.checked = false
       refreshAction()
     })
-    const finish = (findings, usage, demo) => showResult({
-      plan, copies: new Map(review.copies), findings, usage, demo, previous, local: onlyLimits && !demo,
-      framing: structuredClone(editSettings), model, effort, answerDrafts: new Map(),
-    })
+    const finish = (findings, usage, demo) => {
+      const result = {
+        plan, copies: new Map(review.copies), findings, usage, demo, previous, local: onlyLimits && !demo,
+        framing: structuredClone(editSettings), model, effort, answerDrafts: new Map(),
+      }
+      // This answer cost money. Keep it until it is saved, discarded or the journal locks.
+      if (!demo && !onlyLimits) session.unsaved.push(result)
+      showResult(result)
+    }
     const sendText = ctx.demo ? previous ? 'View sample follow-up' : 'View sample report'
       : onlyLimits ? 'See comparison limits' : previous ? 'Send follow-up for analysis' : 'Send for analysis'
     const send = button(sendText, () => {
@@ -1060,6 +1081,11 @@ export function mountAI(root, ctx) {
     return { details, refresh }
   }
 
+  function dropUnsaved(result) {
+    const index = session.unsaved.indexOf(result)
+    if (index >= 0) session.unsaved.splice(index, 1)
+  }
+
   function showResult(result) {
     clearStage()
     const { plan, copies, findings, usage, demo, previous, local } = result
@@ -1137,6 +1163,7 @@ export function mountAI(root, ctx) {
           })
           if (!active || !isCurrent(ctx, session)) return
           result.saved = true
+          dropUnsaved(result)
           const updatedCoverage = coveragePanel(plan, findings)
           updatedCoverage.open = coverage.open
           coverage.remove()
@@ -1161,6 +1188,7 @@ export function mountAI(root, ctx) {
         }
       }, 'primary')
       save.hidden = !!result.saved
+      if (!result.saved) status.textContent = 'Not saved yet. Until you save it, this report stays under AI review and is removed when the journal locks.'
       actions.append(save, go)
     }
     actions.append(back)
@@ -1169,7 +1197,7 @@ export function mountAI(root, ctx) {
       navigation.push(earlier)
       actions.append(earlier)
     }
-    page.append(results, evidence, status, actions, coverage)
+    page.append(status, actions, results, evidence, coverage)
   }
 
   function cleanup() {

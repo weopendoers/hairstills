@@ -147,8 +147,14 @@ test('AI review records a missing hair condition, keeps its photos and saves a r
   }));
   await page.getByRole('button', { name: 'Prepare photo preview' }).click();
   await page.getByLabel(/project key/i).fill('sk-test-0123456789abcdefghijklmnop');
+  await page.getByRole('combobox', { name: /^Model/ }).selectOption('gpt-6-luna');
   await page.getByRole('button', { name: 'Send for analysis' }).click();
   await expect(page.getByRole('heading', { name: 'AI review report' })).toBeVisible();
+  // Leaving without saving must not lose an answer that cost money.
+  await visit(page, 'Trends');
+  await visit(page, 'Overview');
+  await page.locator('#review').click();
+  await page.getByRole('button', { name: 'Open report' }).click();
   await page.getByRole('button', { name: 'Save report' }).click();
   await expect(page.getByText('Saved to Trends.')).toBeVisible();
   // The saved date is the person's own day, also in the evening.
@@ -156,6 +162,12 @@ test('AI review records a missing hair condition, keeps its photos and saves a r
   await visit(page, 'Trends');
   await page.getByText('Saved AI reviews (1)').click();
   await expect(page.getByText('Review saved ' + day)).toBeVisible();
+  // The cheaper model is remembered for the next review.
+  await visit(page, 'Overview');
+  await page.locator('#review').click();
+  await expect(page.getByText('You have a report that is not saved')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Prepare photo preview' }).click();
+  await expect(page.getByRole('combobox', { name: /^Model/ })).toHaveValue('gpt-6-luna');
   await visit(page, 'Journal');
   await expect(page.locator('#records')).toContainText('Dry hair');
 });
