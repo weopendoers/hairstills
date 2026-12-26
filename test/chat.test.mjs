@@ -1111,3 +1111,22 @@ test('the fixed rules ask for a direct answer and allow general facts about grow
   assert.match(instructions, /Do not diagnose/)
   assert.deepEqual(instructions.match(/^\d+(?=\. )/gm), ['1', '2', '3', '4', '5', '6', '7', '8'])
 })
+
+test('an unfinished question is kept for a saved chat only, and photos left after an answer are not', async t => {
+  const privateData = savedChats({ limit: 20 })
+  const writes = []
+  privateData.chatDraft = { read: async () => writes.at(-1) ?? null, save: async value => { writes.push(value); return true } }
+  const settled = () => new Promise(resolve => setTimeout(resolve, 200))
+  const { root } = mount(t, { privateData, aiSession: {} })
+  await flush()
+  type(find(root, 'textarea'), 'Unfinished')
+  await settled()
+  assert.equal(writes.at(-1).text, 'Unfinished')
+  const again = mount(t, { privateData, aiSession: {} })
+  await flush()
+  assert.equal(find(again.root, 'textarea').value, 'Unfinished')
+  setTemporary(again.root, true)
+  await flush()
+  await settled()
+  assert.equal(writes.at(-1), null)
+})

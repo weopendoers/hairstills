@@ -1121,3 +1121,24 @@ test('an unlock is recorded after the first read only while the log is on', asyn
   assert.equal(await unlock(tab()), true)
   assert.deepEqual((await first.activity()).rows.map(row => row.action), ['unlock'])
 })
+
+test('an unfinished question is kept only while chats are saved, and clearing them clears it', async t => {
+  const { first: data, second } = await setup(t)
+  const draft = { id: crypto.randomUUID(), text: 'Is my part wider?', photos: ['PHOTO_SOURCE'] }
+  assert.equal(await data.chatDraft.save(draft), false)
+  assert.equal(await data.chatDraft.read(), null)
+  await data.setHistoryLimit(20, (await data.history()).revision)
+  assert.equal(await data.chatDraft.save(draft), true)
+  assert.deepEqual(await second.chatDraft.read(), draft)
+  for (const clear of [
+    async () => data.clearHistory((await data.history()).revision),
+    async () => data.setHistoryLimit(0, (await data.history()).revision),
+  ]) {
+    await data.setHistoryLimit(20, (await data.history()).revision)
+    await data.chatDraft.save(draft)
+    await clear()
+    await data.setHistoryLimit(20, (await data.history()).revision)
+    assert.equal(await data.chatDraft.read(), null)
+  }
+  await assert.rejects(data.chatDraft.save({ ...draft, photo: undefined, photos: [{ blob: 1 }] }))
+})

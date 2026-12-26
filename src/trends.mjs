@@ -231,7 +231,7 @@ export function chartSummary(series) {
     return summary
   }
   summary.latest = kind === 'length' ? number(value) + ' cm' : kind === 'percent' ? number(value) + '%' : reading(entry)
-  summary.meaning = kind === 'ordinal' ? value + ' of 5' : kind === 'length' ? '' : GRID_FEATURE[id]
+  summary.meaning = kind === 'ordinal' ? 'Level ' + value + ' of 5' : kind === 'length' ? '' : GRID_FEATURE[id]
     ? capital(GRID_FEATURE[id]) + ' at ' + entry.measure.points.length + ' of 25 dots'
     : DISTANCE_FEATURE[id][0] + ' as a share of ' + DISTANCE_FEATURE[id][1].toLowerCase()
   const first = points[0]

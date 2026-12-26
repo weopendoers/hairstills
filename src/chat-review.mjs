@@ -22,7 +22,7 @@ function detailText({ photos, hair, lengthCm, lengthsCm = [], notes }) {
 
 // Shows one request exactly as it will be sent. onStart runs once it is on its
 // way and gets {signal} control from the caller. onCancel returns to the draft.
-export function openReview({ page, ctx, session, settings, request, framing, approval, saves, run, onStart, onCancel }) {
+export function openReview({ page, ctx, session, settings, request, framing, approval, saves, run, onPrepared, onStart, onCancel }) {
   const { question, earlier, photos, checkIns, events = [], unseen } = request
   const stage = { controller: new AbortController(), prepared: null, waiting: false, dispatched: false }
   let open = true
@@ -122,6 +122,7 @@ export function openReview({ page, ctx, session, settings, request, framing, app
       status.textContent = 'Check your question, settings and photos.'
       return
     }
+    onPrepared?.()
     photoShare.textContent = 'The ' + (photos.length === 1 ? 'photo' : photos.length + ' photos') + ' can add ' + photoCost(photos, settings.model) + ' to the cost. Fewer photos cost less.'
     protocol.textContent = OPENAI_ENDPOINT + '\n' + stage.prepared.preview
     refreshAction()

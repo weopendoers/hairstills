@@ -1130,3 +1130,53 @@ test('two topics with the same sentence about the same photos share one finding'
   assert.equal(saved.summary, summarize(plan, findings))
   assert.equal(savedReview({ text: 'An early report without findings' }), undefined)
 })
+
+test('a model chosen in a review ends with it, unless it is made the default', async t => {
+  const aiSession = {}
+  const screen = mountFixture(t, { aiSession })
+  const modelField = root => all(root, node => node.tag === 'select' && node.children.some(option => option.value === 'gpt-6-luna'))[0]
+  const pick = value => {
+    const field = modelField(screen.root)
+    field.value = value
+    field.dispatchEvent(new Event('change'))
+  }
+  await preview(screen.root)
+  pick('gpt-6-luna')
+  assert.equal(aiSession.readAI().model, model)
+  assert.ok(withText(screen.root, 'p', 'For this review only. Your default stays GPT 6.2 Sol · medium.'))
+  screen.cleanup()
+  const next = mountFixture(t, { aiSession })
+  await preview(next.root)
+  const field = modelField(next.root)
+  assert.equal(field.children.find(option => option.selected).value, model)
+  field.value = 'gpt-6-luna'
+  field.dispatchEvent(new Event('change'))
+  withText(next.root, 'button', 'Make this my default').click()
+  assert.equal(aiSession.readAI().model, 'gpt-6-luna')
+})
+
+test('Settings returns to the prepared photos with their edits, model and nothing else', async t => {
+  const aiSession = {}
+  let ctx
+  const options = { sessionIds: ['JAN'], views: ['crown'] }
+  const mount = (root, value) => mountAI(root, ctx = value)
+  const first = mountScreen(t, mount, { initial: journalFixture(), options, aiSession })
+  await preview(first.root)
+  const framing = all(first.root, node => node.tag === 'select' && node.children.some(option => option.value === 'cover'))[0]
+  framing.value = 'cover'
+  framing.dispatchEvent(new Event('change'))
+  await tick()
+  const kept = ctx.snapshot()
+  first.cleanup()
+  const again = mountScreen(t, mount, { initial: first.journal(), options: kept, aiSession })
+  await tick()
+  assert.ok(withText(again.root, 'h1', 'Review photos'))
+  assert.equal(all(again.root, node => node.tag === 'img')[0].src, jpeg('COVERED_COPY'))
+  withText(again.root, 'button', 'Edit selection').click()
+  assert.ok(withText(again.root, 'h1', 'AI review'))
+  // Another account never sees it.
+  const stale = ctx.snapshot()
+  stale.resume = kept.resume
+  const other = mountScreen(t, mount, { initial: first.journal(), options: stale, aiSession: {} })
+  assert.ok(withText(other.root, 'h1', 'AI review'))
+})

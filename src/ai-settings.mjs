@@ -419,7 +419,8 @@ export function mountAIUsage(root, ctx) {
   return () => controller.abort()
 }
 
-export function reviewControls(ctx, values, limit, change, keyChanged) {
+// once: a model chosen here ends with this review. Chat keeps its own choice.
+export function reviewControls(ctx, values, limit, change, keyChanged, { once = false } = {}) {
   const node = element('div', '', 'ai-panel')
   const state = sessionFor(ctx)
   const { keyRevision } = state
@@ -445,8 +446,23 @@ export function reviewControls(ctx, values, limit, change, keyChanged) {
     key.focus()
   }
   key.addEventListener('input', keyChanged)
+  const scopeNote = element('p', '', 'hint')
+  scopeNote.setAttribute('role', 'status')
+  const makeDefault = button('Make this my default', () => {
+    if (!current()) return
+    Object.assign(state, { model: values.model, effort: values.effort })
+    void saveDefaults(ctx, state)
+    scope('Saved as your default for AI review and Chat.')
+  }, 'quiet')
+  function scope(text) {
+    const changed = once && (values.model !== state.model || values.effort !== state.effort)
+    makeDefault.hidden = !changed
+    scopeNote.textContent = text ?? (!once ? 'Kept for Chat on this device.' : changed ? 'For this review only. Your default stays ' + MODELS[state.model][0] + ' · ' + state.effort + '.' :
+      'Your default from Settings. A change here is for this review only.')
+  }
+  scope()
   if (!ctx.demo) {
-    node.append(modelFields(values, refresh), element('p', 'Your choice is kept for next time.', 'hint'), cost,
+    node.append(modelFields(values, () => { scope(); refresh() }), scopeNote, makeDefault, cost,
       element('p', 'Hair Stills asks OpenAI not to store this request. OpenAI may still keep data under its API policies. Prices can change. Check billing even after a failed or stopped request.', 'hint'),
       policies())
     if (sessionKey) node.append(keyStatus, alternate)

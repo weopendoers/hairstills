@@ -425,6 +425,38 @@ export function createPrivateData(vault, signal) {
     }
   }
 
+  // An unfinished question and the photos picked for it, by reference. It follows
+  // the choice to save chats: without that choice nothing is written, and clearing
+  // saved chats clears it too.
+  const draftRecord = privateSetting('chat-draft', 64 * 1024)
+  const validDraft = value => uuid(value?.id) && typeof value.text === 'string' && value.text.length <= 4000 &&
+    Array.isArray(value.photos) && value.photos.length <= 8 && value.photos.every(source => typeof source === 'string' && source.length <= 200)
+  let draftTail = Promise.resolve()
+  async function changeDraft(value) {
+    for (let attempt = 0; ; attempt++) {
+      const { revision } = await draftRecord.read()
+      if (value && !(await list('conversations')).limit) return false
+      try {
+        await draftRecord.save(revision, value)
+        return true
+      } catch (error) {
+        if (error.code !== 'CHANGED' || attempt > 4) throw error
+      }
+    }
+  }
+  const chatDraft = {
+    async read() {
+      const { value } = await draftRecord.read()
+      return validDraft(value) && (await list('conversations')).limit ? value : null
+    },
+    save(value) {
+      if (value !== null && !validDraft(value)) return Promise.reject(unavailable())
+      const job = draftTail.then(() => changeDraft(value))
+      draftTail = job.catch(() => {})
+      return job
+    },
+  }
+
   // One list for the page. A conversation continued from an older saved
   // exchange keeps its ID and replaces it here.
   const revisions = (...values) => values.some(Boolean) ? values.map(value => value ?? '').join('/') : null
@@ -467,7 +499,7 @@ export function createPrivateData(vault, signal) {
   }
 
   return {
-    signal, events, record, beginChat, exportHistory,
+    signal, events, record, beginChat, exportHistory, chatDraft,
     aiDefaults: privateSetting('ai-defaults'),
     chatSettings: privateSetting('chat-settings', 64 * 1024),
     aiKey: privateSetting('ai-key'),
@@ -496,15 +528,18 @@ export function createPrivateData(vault, signal) {
     }),
     clearActivity: revision => change('activity', revision, state => { state.rows = [] }),
     // Turning history off deletes everything, including older saved exchanges.
-    setHistoryLimit: (limit, revision) => changeHistory(revision, {
-      conversations: state => {
-        if (!limits.includes(limit)) throw unavailable()
-        state.limit = limit
-        state.temporary = false
-        state.rows = state.rows.slice(0, limit)
-      },
-      chats: limit === 0 && (state => { state.rows = [] }),
-    }),
+    async setHistoryLimit(limit, revision) {
+      await changeHistory(revision, {
+        conversations: state => {
+          if (!limits.includes(limit)) throw unavailable()
+          state.limit = limit
+          state.temporary = false
+          state.rows = state.rows.slice(0, limit)
+        },
+        chats: limit === 0 && (state => { state.rows = [] }),
+      })
+      if (!limit) await chatDraft.save(null)
+    },
     // Whether new chats start temporary while saved chats stay.
     setNewChats: ({ temporary }, revision) => changeHistory(revision, { conversations: state => {
       if (typeof temporary !== 'boolean') throw unavailable()
@@ -515,18 +550,24 @@ export function createPrivateData(vault, signal) {
       const [saved, older] = [await list('conversations'), await list('chats')].map(({ rows }) => rows.some(row => row.id === id))
       if (!saved && !older) throw changed()
       await changeHistory(revision, { conversations: saved && remove, chats: older && remove })
+      if ((await chatDraft.read())?.id === id) await chatDraft.save(null)
     },
-    clearHistory: revision => changeHistory(revision, {
-      conversations: state => { state.rows = [] }, chats: state => { state.rows = [] },
-    }),
+    async clearHistory(revision) {
+      await changeHistory(revision, {
+        conversations: state => { state.rows = [] }, chats: state => { state.rows = [] },
+      })
+      await chatDraft.save(null)
+    },
     async resetDamaged(kind, revision) {
       if (!['activity', 'chats', 'conversations'].includes(kind)) throw unavailable()
       try {
         await read(kind)
       } catch (error) {
         if (error.code !== 'DAMAGED' || error.revision !== revision) throw error
-        return write(kind, { revision, generation: crypto.randomUUID(), rows: [],
+        await write(kind, { revision, generation: crypto.randomUUID(), rows: [],
           ...(kind === 'activity' ? { enabled: false } : { limit: 0 }) })
+        if (kind === 'conversations') await chatDraft.save(null)
+        return
       }
       throw changed()
     },

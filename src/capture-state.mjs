@@ -100,7 +100,6 @@ export function createCaptureState({ ctx, journal, original, draft, target, sign
     }
   }
   const angles = state.allAngles()
-  state.selected = target ?? (original && !journal.draft ? angles.find(view => draft.photos[view]) : undefined) ??
-    angles.find(view => !draft.photos[view]) ?? angles[0]
+  state.selected = target ?? angles.find(view => draft.photos[view]) ?? angles[0]
   return state
 }

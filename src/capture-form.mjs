@@ -223,7 +223,7 @@ export function createCaptureForm(state, page) {
     save.hidden = !count && !needsPhoto
     firstShotHint.hidden = page.cameraCovers() || count > 0 || needsPhoto
     footer.hidden = !count && !page.hasMessage() && !warnings.length
-    discard.hidden = !original && !page.draftEdited() && !state.journal.draft && date.validity.valid && length.validity.valid
+    discard.hidden = !page.draftEdited() && !state.journal.draft && date.validity.valid && length.validity.valid
   }
 
   function validateDate() {

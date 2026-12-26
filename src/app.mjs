@@ -268,7 +268,7 @@ function header(page){
     sync.subscribe(refreshBadge,controller.signal)
     account.access?.subscribe(refreshBadge,controller.signal)
   }
-  if(account) byId('lock').onclick=()=>leave(lock)
+  if(account) byId('lock').onclick=()=>askReport(()=>leave(lock))
 }
 
 function clearView(){
@@ -887,6 +887,8 @@ window.addEventListener('pageshow',event=>{
   if(event.persisted)claimReload()
   void refreshOpening()
 })
+// Refreshing or closing would drop a paid answer. Nothing else asks here.
+window.addEventListener('beforeunload',event=>{if(account?.aiSession.readAI?.().unsaved.length)event.preventDefault()})
 window.addEventListener('pagehide',()=>{
   steps.pause()
   if(account){
@@ -905,6 +907,17 @@ function conflict(){
   account?.sync?.invalidate?.()
   refreshBadge()
   renderJournalNotice()
+}
+// A paid answer lives only in memory until it is saved, so a lock asks first.
+function askReport(action){
+  const report=account?.aiSession.readAI?.().unsaved.at(-1)
+  if(!report)return action()
+  message('Your AI report is not saved','<p>Locking removes it, and getting it again would cost another request.</p>','Lock without saving',action)
+  const open=document.createElement('button')
+  open.className='primary'
+  open.textContent='Open report'
+  open.onclick=()=>{dialog.close();go('ai',{report})}
+  byId('msg-body').append(open)
 }
 async function leave(action){
   const signal=controller.signal
@@ -971,7 +984,7 @@ function showPage(page,options,{entry,...how}={}){
     counts:current.demo?null:counts,
     assertCurrent,drive:current.drive,sync:current.sync,access:current.access,
     vault:current.vault,settled:current.store.settled,aiSession:current.aiSession,resumeSlot:profile.slot,
-    lock:()=>leave(lock),logOut:()=>leave(()=>finishLogout(current.access?.forget())),
+    lock:()=>askReport(()=>leave(lock)),logOut:()=>askReport(()=>leave(()=>finishLogout(current.access?.forget()))),
     async openMerged({vault,options},connection){
       if(signal.aborted||account!==current||connection!==current.drive.connection){vault.close();return}
       const remembered=await preferDriveTarget(connection.accountId,vault.journalId,options)
@@ -983,7 +996,7 @@ function showPage(page,options,{entry,...how}={}){
       changes?.postMessage('changed')
       notify(remembered?'Merge saved here. Check Drive sync before switching devices.':'Merge saved here. Choose the merged journal from Drive next time.')
     },
-    switchAccount:GOOGLE_CLIENT_ID?()=>leave(()=>{lock();forgetAlignments();googleStart()}):null,
+    switchAccount:GOOGLE_CLIENT_ID?()=>askReport(()=>leave(()=>{lock();forgetAlignments();googleStart()})):null,
     openAccess:(root,changed)=>accessPanel(root,ctx,changed),openAISettings:root=>mountAISettings(root,ctx),
     beginTask,sessionNotice:text=>{if(account===current)notify(text)},
     privateData:current.privateData,

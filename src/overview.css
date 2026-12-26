@@ -14,7 +14,7 @@
 .overview-info label { font-weight: 550; display: grid; gap: 4px; font-size: .9rem; }
 .overview-info select { width: 100%; font-weight: 400; }
 .overview-photos { display: flex; gap: 12px; }
-.overview-photos button { display: grid; grid-template-rows: 1fr auto; align-items: stretch; justify-content: stretch; background: transparent; padding: 0; border: none; flex: 1; text-align: left; overflow-wrap: anywhere; }
+.overview-photos button { display: grid; align-content: start; justify-content: stretch; background: transparent; padding: 0; border: none; flex: 1; text-align: left; overflow-wrap: anywhere; }
 .overview-photos img,.overview-photos strong { display: grid; place-items: center; background: var(--mint); width: 100%; aspect-ratio: 4 / 3; max-height: 320px; border-radius: 16px; object-fit: contain; }
 .overview-photos img { background: #edf0ea; }
 .overview-photos button:hover img { filter: brightness(.96); }

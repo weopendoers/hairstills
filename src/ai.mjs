@@ -4,7 +4,7 @@ import { bindSelection, reviewNames } from './ai-selection.mjs'
 import { EFFORTS, MODELS, OPENAI_ENDPOINT, hasKeys, invalidReply, structuredOutput, postOpenAI, ProviderError, ReplyError, usageSummary } from './ai-provider.mjs'
 import { MAX_JPEG_CHARS, PHOTO_URL, photoCaption, photoReview, sessionTitles } from './ai-photos.mjs'
 import { button, checkbox, element, panel, selectField } from './ai-ui.mjs'
-import { isCurrent, reviewControls, saveDefaults, sessionFor, trackRequest } from './ai-settings.mjs'
+import { isCurrent, reviewControls, sessionFor, trackRequest } from './ai-settings.mjs'
 export { OPENAI_ENDPOINT } from './ai-provider.mjs'
 export { redactionGeometry } from './ai-photos.mjs'
 import { photoSource, samePhoto, VIEWS, newestFirst, today, uid } from './shared.mjs'
@@ -404,15 +404,19 @@ export function mountAI(root, ctx) {
   // An unchanged selection keeps its object, and with it the check of its photos.
   ctx.snapshot = () => {
     const kept = { sessionIds: [...selectedSessions], views: [...selectedViews], metrics: [...selectedMetrics], baselineId }
-    if (!kept.sessionIds.length || !kept.views.length) return options
+    if (!kept.sessionIds.length || !kept.views.length) return Object.assign(options, { resume: step })
     const same = incoming && ['sessionIds', 'views'].every(key => options[key].join() === kept[key].join())
-    return same ? Object.assign(options, { metrics: kept.metrics, baselineId }) : kept
+    return Object.assign(same ? options : kept, { metrics: kept.metrics, baselineId, resume: step })
   }
-  const framing = new Map()
+  const { resume } = options
+  delete options.resume
+  const framing = resume?.framing ?? new Map()
   const recordedHere = new Set()
   const session = sessionFor(ctx)
   let { model, effort } = session
   let stage
+  // The prepared photos or the report on screen, so a visit to Settings returns here.
+  let step
   let active = true
 
   function heading(title, description, focus) {
@@ -547,15 +551,20 @@ export function mountAI(root, ctx) {
       () => ctx.go('capture', retakeOptions(plan, {
         ...target, view: check.view, metrics, peerId: peer?.sessionId,
       })))
+    // Only while the findings could still be lost.
+    const reminder = element('p', 'Save this report first if you want to keep the findings.', 'hint')
+    reminder.hidden = !warnBeforeLeaving
     details.append(element('summary', 'Questions before a retake'), guidance,
       element('p', (current ? 'This retakes ' + target.title + ' · ' + check.viewName + '.'
-        : 'The photo from ' + target.title + ' stays in your journal. A new photo has its own date.') +
-        (warnBeforeLeaving ? ' Save this report first if you want to keep the findings.' : ''), 'hint'), retake)
-    return { details, retake }
+        : 'The photo from ' + target.title + ' stays in your journal. A new photo has its own date.'), 'hint'), reminder, retake)
+    return { details, retake, reminder }
   }
 
   function selectAnalysis(focus = true) {
     clearStage()
+    // A model chosen inside a review ends with it.
+    if (step?.result) ({ model, effort } = session)
+    step = undefined
     ctx.onBack?.(null)
     const saved = ctx.get()
     const sessions = newestFirst(saved)
@@ -750,13 +759,15 @@ export function mountAI(root, ctx) {
     page.append(status, actions, gaps, coverage)
   }
 
-  function reviewAnalysis(plan, previous, approval) {
+  function reviewAnalysis(plan, previous, approval, edits) {
     if (!active || !isCurrent(ctx, session)) {
       ctx.notify?.('Reopen analysis after an account change.')
       return
     }
-    const editSettings = previous ? structuredClone(previous.framing) : framing
+    const editSettings = edits ?? (previous ? structuredClone(previous.framing) : framing)
     clearStage()
+    if (previous && !edits) ({ model, effort } = previous)
+    step = { session, plan, previous, framing: editSettings, model, effort }
     const review = {
       controller: new AbortController(), attempt: null, prepared: null,
     }
@@ -851,15 +862,12 @@ export function mountAI(root, ctx) {
     const controls = review.controls = reviewControls(ctx, { model, effort }, outputLimit(plan), next => {
       model = next.model
       effort = next.effort
-      if (!ctx.demo && (session.model !== model || session.effort !== effort)) {
-        Object.assign(session, { model, effort })
-        void saveDefaults(ctx, session)
-      }
+      Object.assign(step, { model, effort, own: true })
       refreshReview(true)
     }, () => {
       retry.input.checked = false
       refreshAction()
-    })
+    }, { once: true })
     const finish = (findings, usage, demo) => {
       const result = {
         plan, copies: new Map(review.copies), findings, usage, demo, previous, local: onlyLimits && !demo,
@@ -1087,7 +1095,7 @@ export function mountAI(root, ctx) {
     if (choice.skip && session.key && !session.stale) {
       actions.append(send)
       navigation.push(send)
-      actions.append(element('p', 'OpenAI · ' + MODELS[model][0] + ' · Sends the prepared photos and selected answers. Charges may apply.', 'hint'))
+      actions.append(element('p', 'OpenAI · ' + MODELS[result.model][0] + ' · Sends the prepared photos and selected answers. Charges may apply.', 'hint'))
     }
     details.append(element('summary', 'Answer optional questions' + (topic ? ' · ' + topic : '')),
       element('p', 'Answer what you know. Your previous findings stay available.'), fields, status, actions)
@@ -1111,6 +1119,7 @@ export function mountAI(root, ctx) {
 
   function showResult(result) {
     clearStage()
+    step = { session, result }
     const { plan, copies, findings, usage, demo, previous, local } = result
     const title = demo ? previous ? 'Sample follow-up' : 'Sample report'
       : local ? 'Comparison limits' : previous ? 'Follow-up report' : 'AI review report'
@@ -1151,6 +1160,7 @@ export function mountAI(root, ctx) {
     if (!local) results.append(element('p', summarize(plan, findings), 'ai-summary'))
     const navigation = []
     const clarifications = []
+    const reminders = []
     for (const { sentence, topics, details, rows } of groupFindings(plan.checks, findings)) {
       const [{ check, finding }] = rows
       const item = element('article', '', 'ai-finding')
@@ -1164,8 +1174,9 @@ export function mountAI(root, ctx) {
       item.append(sources)
       const issues = [...new Set(rows.flatMap(row => row.finding.issues))]
       if (issues.length) {
-        const guide = retakeGuide(plan, check, rows.map(row => row.check.metric), issues, !demo && !local)
+        const guide = retakeGuide(plan, check, rows.map(row => row.check.metric), issues, !demo && !local && !result.saved)
         navigation.push(guide.retake)
+        reminders.push(guide.reminder)
         item.append(guide.details)
         // A follow-up asks about one topic, so each keeps its own questions.
         for (const row of rows) {
@@ -1217,6 +1228,7 @@ export function mountAI(root, ctx) {
           go.hidden = false
           go.focus()
           save.hidden = true
+          for (const reminder of reminders) reminder.hidden = true
         } catch (error) {
           if (!active) return
           status.textContent = error.code === 'CONFLICT'
@@ -1245,6 +1257,16 @@ export function mountAI(root, ctx) {
     ctx.onBack?.(() => back.click())
   }
 
+  // Continue at the step that was open before Settings or another page.
+  function reopen() {
+    if (session.unsaved.includes(options.report)) return showResult(options.report)
+    if (resume?.session !== session) return selectAnalysis(false)
+    if (resume.result) return showResult(resume.result)
+    try { ensureCurrent(ctx.get(), resume.plan) } catch { return selectAnalysis(false) }
+    if (resume.own) ({ model, effort } = resume)
+    reviewAnalysis(resume.plan, resume.previous, undefined, resume.framing)
+  }
+
   function cleanup() {
     if (!active) return
     active = false
@@ -1258,7 +1280,7 @@ export function mountAI(root, ctx) {
   if (ctx.signal?.aborted) cleanup()
   else {
     ctx.signal?.addEventListener('abort', cleanup, { once: true })
-    selectAnalysis(false)
+    reopen()
   }
   return cleanup
 }

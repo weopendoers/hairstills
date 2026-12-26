@@ -459,16 +459,16 @@ export function mountCompare(root, ctx) {
     if (!sharedCondition) content.append(el('span', 'hint', conditions[condition]));
     if (frame.photo && frame.session.archivedIds?.includes(frame.photo.id))
       content.append(el('span', 'hint', 'Earlier photo version'));
-    if (copyLabel(frame.photo) && !hasFullInDrive(frame.photo)) {
-      content.append(el('span', 'hint', copyLabel(frame.photo)));
-    } else if (hasFullInDrive(frame.photo)) {
+    if (copyLabel(frame.photo) && !hasFullInDrive(frame.photo)) content.append(el('span', 'hint', copyLabel(frame.photo)));
+    // A pin outside these dates keeps its name. The earliest check-in only stands in for it.
+    if (isBaseline) content.append(el('span', 'compare-baseline',
+      savedBaseline && savedBaseline !== frame.session.id ? 'Earliest' : 'Baseline'));
+    // Last, so that the buttons of two photos share a line.
+    if (hasFullInDrive(frame.photo)) {
       const hd = button('Get full photo');
       hd.addEventListener('click', () => ctx.go('sync', {fileId: frame.photo.remote.fileId}));
       content.append(hd);
     }
-    // A pin outside these dates keeps its name. The earliest check-in only stands in for it.
-    if (isBaseline) content.append(el('span', 'compare-baseline',
-      savedBaseline && savedBaseline !== frame.session.id ? 'Earliest' : 'Baseline'));
     return content;
   }
 

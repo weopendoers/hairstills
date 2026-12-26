@@ -849,6 +849,11 @@ test("canceling a timer cannot leave a delayed shot behind", async context => {
   }
 })
 
+// A resumed draft opens on a photo it has. New photos start from an empty angle.
+function nextAngle(app) {
+  app.root.querySelectorAll("button").find(node => node.dataset.view && !node.getAttribute("aria-label")?.endsWith(", photo added")).click()
+}
+
 function chooseFiles(app, files, button = "Choose photos") {
   app.button(button).click()
   const picker = app.root.querySelectorAll("input").find(input => input.type === "file")
@@ -877,6 +882,7 @@ test("review multiple photos locally, preserve filled angles and undo the group 
     assert.equal(options.imageOrientation, "from-image")
     return { width: 2000, height: 4000, close() { closed++ } }
   }, encodes)
+  nextAngle(app)
   const dialog = chooseFiles(app, [file(), file(), file()])
   assert.equal(dialog.open, true)
   assert.equal(await app.leave(), false)
@@ -990,6 +996,7 @@ test("a broken file can be skipped and a failed batch write retries without repr
     calls++
     return { width: input === problem ? 0 : 3000, height: 1800, close() {} }
   })
+  nextAngle(app)
   const dialog = chooseFiles(app, [problem, file()])
   await tick()
   assert.ok(dialog.querySelectorAll("p").some(node => node.textContent.includes("Photo 1 could not be prepared")))
@@ -1255,6 +1262,7 @@ test("every readable file needs a decision and the exact date needs confirmation
   journal.draft = checkIn()
   const app = fixture(context, journal)
   mockLibraryCodec(context, app, async () => ({ width: 1900, height: 1600, close() {} }))
+  nextAngle(app)
   const dialog = chooseFiles(app, [file(), file()])
   await tick()
   const [date, check] = dialog.querySelectorAll("input")
@@ -2144,4 +2152,17 @@ test("a length starts at the area measured last and moves with its area", async 
   app.updates[0].commit()
   assert.equal(await leaving, true)
   assert.deepEqual(app.journal().draft.observations, [{ metric: "32", view: "ends", value: 31.5 }])
+})
+
+test("a resumed draft opens on an angle that has a photo, and an untouched edit offers nothing to discard", context => {
+  const journal = emptyJournal()
+  const saved = checkIn()
+  journal.draft = { ...saved, photos: { back: saved.photos.front } }
+  assert.equal(fixture(context, journal).activeAngle(), "back")
+
+  const unchanged = emptyJournal()
+  unchanged.sessions = [checkIn()]
+  const edit = fixture(context, unchanged, false, { editId: unchanged.sessions[0].id })
+  const discard = edit.root.querySelectorAll("details").find(node => node.className === "capture-discard")
+  assert.equal(discard.hidden, true)
 })
