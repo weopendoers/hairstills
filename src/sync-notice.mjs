@@ -29,7 +29,7 @@ function noticeText({ kind, photos }, journal) {
   if (kind === 'folder') return 'Hair Stills could no longer find its folder in your Google Drive. It made a new one' +
     (count ? ' and saved your ' + checkIns(count) + ' there again.' : '.') + ' You do not need to do anything.'
   if (kind === 'deleted') return 'You deleted all check-ins on another device. They were removed here too.'
-  if (kind === 'empty') return count ? '' : 'This copy has no check-ins. Did you expect some? Open Hair Stills on your other device, or check that you chose the right Google account.'
+  if (kind === 'empty') return count ? '' : 'This copy has no check-ins. Did you expect some? Open Hair Stills on your other device and leave this page open. They appear here by themselves. Or check that you chose the right Google account.'
   if (kind === 'missing') return missingPhotos(journal)
   if (kind === 'smaller') return smallerPhotos(journal, photos ?? [])
   return ''

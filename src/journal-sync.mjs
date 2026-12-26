@@ -7,6 +7,8 @@ import { reconcileJournal } from './journal-sync-engine.mjs';
 import { addNotice, checkpoint, initialCheckpoint, JournalSyncError, withSyncSettings } from './journal-sync-state.mjs';
 
 const pollInterval = 60_000;
+// Someone waits for a journal that another device still has to save again.
+const waitingInterval = 15_000;
 const editDelay = 8000;
 const retryDelays = [15_000, 60_000, 180_000];
 // After those, keep trying for as long as the journal is on screen.
@@ -350,7 +352,10 @@ export function createJournalSync({
           } else if (!photoJob && !globalThis.document?.hidden) {
             if (retryAt) schedule();
             else if (again) schedule(Math.max(150, editedAt + editDelay - Date.now()));
-            else if (['synced', 'conflict', 'trashed'].includes(result.kind)) schedule(pollInterval);
+            else if (['synced', 'conflict', 'trashed'].includes(result.kind)) {
+              const waits = !store.get().sessions.length && state.notices?.some(item => item.kind === 'empty');
+              schedule(waits ? waitingInterval : pollInterval);
+            }
           }
         }
         emit();

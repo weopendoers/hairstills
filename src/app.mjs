@@ -896,7 +896,7 @@ function showPage(page,options){
   clearView()
   const current=account,signal=controller.signal
   const revision=current.remoteRevision
-  activeView={page,revision,options,returns,back}
+  activeView={page,revision,options,returns,back,empty:!current.store.get().sessions.length}
   const changedHere=()=>revision!==current.remoteRevision
   const outdated=()=>Object.assign(new Error('Refresh this view to load the latest synced check-ins.'),{code:'VIEW_STALE'})
   async function assertCurrent({finishOnNavigation=false}={}){
@@ -1044,6 +1044,11 @@ function renderJournalNotice(){
   const notice=byId('journal-change')
   if(!notice||!account||!activeView?.page)return
   const changed=activeView.revision!==account.remoteRevision&&!activeView.follow
+  // An empty page has nothing to lose. Show the first check-ins as they arrive.
+  if(changed&&!stale&&activeView.empty&&['overview','journal'].includes(activeView.page)&&account.store.get().sessions.length){
+    queueMicrotask(()=>{if(activeView?.empty&&['overview','journal'].includes(activeView.page))showPage(activeView.page,{})})
+    return
+  }
   if(!stale)activeView.follow?.()
   notice.hidden=!stale&&!changed
   if(notice.hidden)return
