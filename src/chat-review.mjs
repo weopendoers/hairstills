@@ -180,13 +180,14 @@ export function openReview({ page, ctx, session, settings, request, framing, app
           onText: text => run.onText(text),
           onUsage: usage => run.onUsage(usage, model, complete),
         })
-        // Starting the conversation closes this review.
+        // Starting the conversation closes this review. It shows what was sent.
+        const copies = new Map(stage.copies)
         close()
         if (keep?.input.checked) {
           Object.assign(session, { key, device: false, keyRevision: Symbol() })
           session.events.dispatchEvent(new Event('change'))
         }
-        onStart()
+        onStart(copies)
         return pending
       })
       run.onDone(reply)

@@ -1,4 +1,3 @@
-import { withoutCopyLabel } from './photo-copies.mjs'
 import { reviewChoice } from './ai-review.mjs'
 import { bindSelection } from './ai-selection.mjs'
 import { button, checkbox, element, selectField } from './ai-ui.mjs'
@@ -13,6 +12,8 @@ import {
 } from './chat-request.mjs'
 import { openReview } from './chat-review.mjs'
 import { sampleTurns } from './chat-sample.mjs'
+import { messagePhotos, photoFinder, photoPicker, refOf } from './chat-photos.mjs'
+import { showGallery } from './journal-gallery.mjs'
 import { mountPrivateData } from './private-data.mjs'
 import { followSwipe, sideDrawer } from './chat-swipe.mjs'
 
@@ -26,6 +27,8 @@ const minute = () => Math.floor(Date.now() / 60000) * 60000
 const emptyChat = (draft = '') => ({
   id: crypto.randomUUID(), draft, turns: [], notice: '', photos: [], refs: new Map(), lastRef: 0,
   details: false, temporary: undefined, stored: false, removed: [], saver: null, run: null,
+  // The copies each question sent, by turn. Only in memory, never in a saved chat.
+  sent: new Map(),
 })
 
 const icons = {
@@ -35,6 +38,7 @@ const icons = {
   photo: 'M20 12v6q0 2-2 2H6q-2 0-2-2V6q0-2 2-2h7M4 17l5-5 4 4 3-3 4 4M18 3v6m-3-3h6M10 8a1 1 0 1 1-2 0 1 1 0 1 1 2 0',
   send: 'M12 20V4M5 11l7-7 7 7',
   stop: 'M7 7h10v10H7Z',
+  temporary: 'M8 20.2 4 21l.9-3.9A9 9 0 1 1 8 20.2Z',
 }
 
 // Only static paths enter the SVG. Journal and message text always use textContent.
@@ -94,7 +98,7 @@ const outcomeText = ({ status, reason }) => status === 'failed'
   ? (failures[reason] ?? 'No complete reply arrived.') + ' OpenAI may still charge for this question.' : outcomes[status] ?? ''
 
 // One question and its reply. update() redraws the reply while it streams.
-function exchange(turn, askAgain) {
+function exchange(turn, askAgain, photos) {
   const node = element('article', '', 'chat-exchange')
   node.tabIndex = -1
   const notes = element('div', '', 'chat-notes')
@@ -102,8 +106,8 @@ function exchange(turn, askAgain) {
   const outcome = element('p', '', 'hint chat-outcome')
   const again = button('Edit and ask again', () => askAgain?.(turn), 'chat-again')
   const usage = element('p', '', 'hint chat-usage')
-  node.append(element('p', turn.question, 'chat-question'))
-  if (turn.photos.length) node.append(element('p', turn.photos.join('\n'), 'hint chat-text chat-sources'))
+  const question = element('p', turn.question, 'chat-question')
+  node.append(...(photos ? [photos] : []), question)
   node.append(element('h3', turn.demo ? 'Example reply' : 'Reply from OpenAI'), notes, answer, outcome, again, usage)
   function update() {
     notes.replaceChildren(...safetyNotes(turn.question, turn.answer).map(text => element('p', text, 'chat-caution')))
@@ -116,7 +120,25 @@ function exchange(turn, askAgain) {
     usage.hidden = !usage.textContent
   }
   update()
-  return { node, update }
+  return { node, question, update }
+}
+
+// Splits the photos of a message into the ones to show and the ones the
+// conversation already shows as the same picture.
+function splitPhotos(turns, sent, find) {
+  const before = new Map(), result = new Map()
+  for (const turn of turns) {
+    const copies = sent.get(turn.id)
+    const photos = [], again = []
+    for (const [index, text] of turn.photos.entries()) {
+      const copy = copies?.[index]?.copy, ref = refOf(text)
+      if (before.get(ref) === (copy ?? text)) again.push(ref)
+      else photos.push({ text, copy, photo: copy ? undefined : find(text) })
+      before.set(ref, copy ?? text)
+    }
+    result.set(turn, { photos, again })
+  }
+  return result
 }
 
 export function mountChat(root, ctx) {
@@ -168,6 +190,7 @@ export function mountChat(root, ctx) {
   let active = true
   let review = null
   let view = null
+  let drawing = new AbortController()
   const current = () => active && isCurrent(ctx, session)
 
   function photoURL(photo) {
@@ -252,6 +275,9 @@ export function mountChat(root, ctx) {
     const choices = photoChoices(ctx.get())
     if (row) openSaved(id)
     chat.draft = text
+    // The question of a failed reply came back to the box. Show it only there.
+    const last = chat.turns.at(-1)
+    if (last?.status === 'failed' && !last.answer && last.question === text) dropTurn(chat, last)
     chat.temporary = false
     chat.photos = picked.length ? picked : photos.map(source => choices.find(item => item.source === source)).filter(Boolean)
     compose()
@@ -283,7 +309,7 @@ export function mountChat(root, ctx) {
   function persist(target) {
     if (target.temporary !== false || !data || !target.turns.length) return Promise.resolve(false)
     const turns = target.turns.map(turn => ({ ...turn, status: turn.status === 'waiting' ? 'stopped' : turn.status }))
-    const removed = target.removed
+    const removed = [...target.removed]
     target.saver ??= data.beginChat({ temporary: false, id: target.id, known: target.stored })
     const end = ctx.beginTask?.()
     return target.saver.then(save => save ? save({ turns, removed }) : false).catch(() => false).then(saved => {
@@ -366,14 +392,24 @@ export function mountChat(root, ctx) {
     guard(next)
   }
 
+  function dropTurn(target, turn) {
+    target.turns = target.turns.filter(item => item !== turn)
+    target.sent.delete(turn.id)
+    target.removed.push(turn.id)
+  }
+  // Puts a question and its photos back in the box. It never sends anything.
+  function takeBack(target, turn) {
+    const sources = target.sent.get(turn.id)?.map(photo => photo.source) ?? []
+    const choices = sources.length ? photoChoices(ctx.get()) : []
+    const photos = sources.map(source => choices.find(photo => photo.source === source)).filter(Boolean)
+    target.photos = [...photos, ...target.photos.filter(photo => !sources.includes(photo.source))].slice(0, MAX_IMAGES)
+    // Keep a partial reply in the conversation. Otherwise the question moves back.
+    if (!turn.answer.trim()) dropTurn(target, turn)
+    target.draft = [turn.question, target.draft].filter(text => text.trim()).join('\n\n')
+  }
   function askAgain(turn) {
     if (chat.run) return
-    // Keep a partial reply in the conversation. Otherwise the question moves back.
-    if (!turn.answer.trim()) {
-      chat.turns = chat.turns.filter(item => item !== turn)
-      chat.removed.push(turn.id)
-    }
-    chat.draft = [turn.question, chat.draft].filter(text => text.trim()).join('\n\n')
+    takeBack(chat, turn)
     compose('question')
   }
 
@@ -406,6 +442,11 @@ export function mountChat(root, ctx) {
       return
     }
     followPhotos()
+    drawing.abort()
+    drawing = new AbortController()
+    // Photos the conversation already holds. They go along as one quiet line.
+    const find = photoFinder(ctx.get())
+    const seen = new Set(chat.turns.flatMap(turn => (chat.sent.get(turn.id) ?? turn.photos.map(find)).flatMap(photo => photo?.source ?? [])))
     page.className = 'chat-page chat-composing' + (chat.turns.length ? ' chat-started' : '')
 
     const thread = element('div', '', 'chat-thread')
@@ -413,13 +454,17 @@ export function mountChat(root, ctx) {
     thread.setAttribute('role', 'region')
     thread.tabIndex = 0
     const items = new Map()
+    const pictures = splitPhotos(chat.turns, chat.sent, find)
     for (const turn of chat.turns) {
-      const item = exchange(turn, askAgain)
+      const item = exchange(turn, askAgain, turn.photos.length ? messagePhotos({ ...pictures.get(turn), url: photoURL, signal: drawing.signal,
+        enlarge: (items, index) => showGallery(page, ctx, 'Photos in this message', items, index) }) : null)
       items.set(turn, item)
       thread.append(item.node)
     }
     const setup = element('section', '', 'chat-setup')
     const setupCost = element('p')
+    const firstNote = element('p', 'This chat is temporary. It clears when you lock or reload. Tap the dashed speech bubble above to save it.', 'chat-first')
+    firstNote.hidden = true
     if (!chat.turns.length) {
       const welcome = element('div', '', 'chat-welcome')
       const illustration = element('img')
@@ -429,7 +474,7 @@ export function mountChat(root, ctx) {
         element('p', 'A key is like a password. It lets Hair Stills use your own OpenAI account to answer you.'), setupCost,
         button('Add a key', () => ctx.go('settings', { section: 'ai' }), 'primary'))
       welcome.append(illustration, element('h1', 'Ask about your hair photos'),
-        element('p', 'An AI model from OpenAI answers. It can be wrong, and it can’t diagnose or recommend treatment.'), setup)
+        element('p', 'An AI model from OpenAI answers. It can be wrong, and it can’t diagnose or recommend treatment.'), setup, firstNote)
       thread.append(welcome)
     }
 
@@ -483,21 +528,18 @@ export function mountChat(root, ctx) {
 
     // On keeps this chat out of storage and off saves it. New chats start the
     // way it was last set, so nothing is saved after someone chose temporary.
-    const temporary = checkbox('Temporary chat', true, value => { void setTemporary(value) })
-    temporary.input.className = 'hs-switch'
-    temporary.input.setAttribute('role', 'switch')
-    temporary.label.className = 'chat-temporary'
-    const temporaryNote = element('p', '', 'hint')
-    temporaryNote.id = 'chat-temporary-note'
-    temporary.input.setAttribute('aria-describedby', temporaryNote.id)
-    const mode = element('div', '', 'chat-mode')
-    mode.append(temporary.label, temporaryNote)
-    header.append(mode)
+    const temporary = button('', () => { void setTemporary(chat.temporary === false) }, 'chat-temporary')
+    temporary.append(icon('temporary'))
+    temporary.setAttribute('aria-label', 'Temporary chat')
+    header.append(temporary)
+    // Only for something that needs attention.
+    const problem = element('p', '', 'problem chat-problem')
+    problem.setAttribute('role', 'status')
 
     async function setTemporary(value) {
       const target = chat
       if (!data || !history) return false
-      temporary.input.disabled = true
+      temporary.disabled = true
       try {
         await ctx.assertCurrent()
         if (value) {
@@ -512,6 +554,7 @@ export function mountChat(root, ctx) {
           target.saver = null
           const { revision, limit, temporary } = await data.history()
           if (limit && !temporary) await data.setNewChats({ temporary: true }, revision)
+          ctx.notify?.('Temporary chat is on. This chat clears when you lock or reload.')
           return true
         }
         const { revision, limit, temporary: before } = await data.history()
@@ -521,10 +564,10 @@ export function mountChat(root, ctx) {
         target.temporary = false
         target.saver = null
         if (target.turns.length && !await persist(target)) return false
-        if (first || before) {
-          target.notice = 'Saved. New chats are saved too, up to the latest ' + (limit || DEFAULT_LIMIT) + ', until you turn Temporary on again.'
+        if (first) {
+          target.notice = 'Temporary chat is off. This chat and new ones are saved on this device, up to the latest ' + DEFAULT_LIMIT + '. Encrypted, text only, no photos.'
           view?.showNotice()
-        }
+        } else ctx.notify?.('Temporary chat is off. This chat and new ones are saved on this device, without photos.')
         return true
       } catch {
         target.notice = 'Could not change this. Check browser storage and try again.'
@@ -584,26 +627,31 @@ export function mountChat(root, ctx) {
       refresh()
     })
 
-    const picker = photoPicker()
+    const picker = photoPicker({ ctx, dialog: sheet('Photos'), look: session.photoLook ??= {}, url: photoURL,
+      get: () => chat.photos, set(photos) { chat.photos = photos; showNotice(''); refresh() } })
     const context = contextSheet()
     const controls = element('div', '', 'chat-controls')
     controls.append(tool('photo', 'Photos', picker.open), tool('context', 'What to share', context.open), action)
-    // Reopening a chat restores only its text. Offer the photos its latest
-    // question used, unless the person removed them during this visit.
-    function earlierPhotos() {
-      const used = chat.turns.findLast(turn => turn.photos.length)?.photos
-      if (!used || chat.refs.size) return null
-      const plain = text => withoutCopyLabel(text.replace(/^P\d+ · /, ''))
-      const names = used.map(plain)
-      const place = photo => names.indexOf(plain(described(photo)))
-      return { found: photoChoices(ctx.get()).filter(photo => place(photo) >= 0).sort((a, b) => place(a) - place(b)) }
-    }
-    const attach = button('', () => {
-      chat.photos = earlierPhotos().found
+    // One quiet line for photos the conversation already shows.
+    const along = element('div', '', 'chat-along')
+    const alongText = element('span')
+    const alongSwitch = button('', () => {
+      const going = chat.photos.filter(photo => seen.has(photo.source))
+      chat.photos = going.length ? chat.photos.filter(photo => !going.includes(photo)) : earlierPhotos()
       refresh()
-      input.focus()
-    }, 'chat-attach')
-    composer.append(strip, stripNote, attach, input, controls)
+    }, 'quiet')
+    along.append(icon('photo'), alongText, alongSwitch)
+    // The photos of the latest question that had any, as the journal has them now.
+    function earlierPhotos() {
+      const turn = chat.turns.findLast(item => item.photos.length)
+      if (!turn) return null
+      const sent = chat.sent.get(turn.id)
+      if (!sent) return turn.photos.map(find).filter(Boolean)
+      const choices = photoChoices(ctx.get())
+      return sent.map(({ source }) => choices.find(photo => photo.source === source)).filter(Boolean)
+    }
+    let shownStrip
+    composer.append(strip, stripNote, along, input, controls)
     const footer = element('div', '', 'chat-note')
     footer.append(costs, preview, addKey)
 
@@ -630,81 +678,51 @@ export function mountChat(root, ctx) {
         '. Photos and long chats add a little. The rest of Hair Stills works without a key.'
       costs.textContent = (sending ? 'Goes straight to OpenAI. ' + (request.unseen && !running ? 'The AI won’t see earlier messages. ' : '') : 'You check it first. ') +
         'Costs ' + limit + ' (' + MODELS[settings.model][0] + ').' + (session.key ? '' : ' Needs an OpenAI key.')
-      strip.hidden = !kind
-      const before = kind || running ? null : earlierPhotos()
-      stripNote.hidden = !kind && !before
-      stripNote.classList.toggle('chat-missing', !!before)
-      attach.hidden = !before?.found.length
-      strip.replaceChildren(...attached().map(photo => {
+      const added = attached().filter(photo => !seen.has(photo.source))
+      const going = kind - added.length
+      const earlier = kind ? null : earlierPhotos()
+      along.hidden = !going && !earlier
+      along.classList.toggle('chat-off', !going)
+      const one = (going || earlier?.length) === 1
+      alongText.textContent = going ? added.length ? count(going, 'earlier photo') + ' go' + (one ? 'es' : '') + ' along too' : 'Your ' + (one ? 'photo goes' : going + ' photos go') + ' along'
+        : earlier?.length ? 'Your earlier ' + (one ? 'photo doesn’t' : 'photos don’t') + ' go along' : 'Earlier photos were not found in your journal'
+      alongSwitch.hidden = !going && !earlier?.length
+      alongSwitch.textContent = going ? 'Leave out' : one ? 'Send it along' : 'Send them along'
+      strip.hidden = stripNote.hidden = !added.length
+      // Typing refreshes the page often. Draw the pictures only when they change.
+      const drawn = JSON.stringify(added.map(photo => [photo.id, photoCaption(photo)]))
+      if (drawn !== shownStrip) strip.replaceChildren(...added.map(photo => {
         const item = element('figure')
         const image = element('img')
         image.src = photoURL(photo)
         image.alt = ''
-        showPhoto(image, photo, ctx.signal)
+        showPhoto(image, photo, drawing.signal)
         const remove = button('×', () => {
           chat.photos = chat.photos.filter(row => row.id !== photo.id)
           showNotice('')
           refresh()
           ;(strip.children[0]?.children[2] ?? input).focus()
         }, 'chat-remove')
-        remove.disabled = running
         label(remove, 'Remove ' + photoCaption(photo))
         const caption = element('figcaption')
         caption.append(element('span', photo.ref + ' · ' + photo.viewName), element('span', photo.title, 'chat-taken'))
         item.append(image, caption, remove)
         return item
       }))
-      stripNote.textContent = !before ? 'Cropped copies go with every question until you remove them.' +
+      shownStrip = drawn
+      stripNote.textContent = 'Cropped copies are sent, also with your follow-up questions.' +
         (kind && !chat.details && (checkInDetails(ctx.get(), attached()).some(row => row.lengthCm !== undefined || row.lengthsCm || row.notes) || eventDetails(ctx.get(), attached()).length)
-          ? ' Your recorded lengths, notes and events stay here. Tap What to share to include them.' : '') :
-        'No photos attached. The photos from earlier in this chat won’t go with your next question.'
-      attach.textContent = before?.found.length === 1 ? 'Attach that photo again' : 'Attach those ' + (before?.found.length ?? 0) + ' photos again'
-      temporary.input.checked = chat.temporary !== false
-      temporary.input.disabled = !data || !history
-      // A small screen hides the usual note once a chat has started, but never a problem.
-      temporaryNote.classList.toggle('chat-problem', history !== undefined && !history || chat.temporary === false && !!session.draftFailed)
-      temporaryNote.textContent = history === undefined ? 'Checking saved chats…' :
-        !history ? 'This browser could not open saved chats, so this chat is temporary.' :
-        chat.temporary === false ? session.draftFailed ? 'Your messages are saved, but this unfinished question could not be. Send it or copy it before you leave.' :
-          'Saved on this device as you go, with your unfinished question. Encrypted, no photos.' :
-        'Clears when you lock or reload, with your unfinished question. Turn off to keep it.'
-    }
-
-    function photoPicker() {
-      const dialog = sheet('Photos')
-      const note = element('p', '', 'hint')
-      const list = element('div', '', 'chat-photos')
-      dialog.append(element('p', 'Choose up to ' + MAX_IMAGES + '. You can crop each copy before it is sent.', 'hint'), note, list)
-      function status(text) {
-        note.textContent = text || chat.photos.length + ' of ' + MAX_IMAGES + ' chosen'
-      }
-      note.setAttribute('role', 'status')
-      return { dialog, open() {
-        const photos = photoChoices(ctx.get())
-        status()
-        list.replaceChildren(...photos.map(photo => {
-          const field = checkbox(photo.viewName, chat.photos.some(item => item.source === photo.source), checked => {
-            if (checked && chat.photos.length >= MAX_IMAGES) {
-              field.input.checked = false
-              return status(MAX_IMAGES + ' photos is the limit. Uncheck one first.')
-            }
-            chat.photos = checked ? [...chat.photos, photo] : chat.photos.filter(item => item.source !== photo.source)
-            status()
-            refresh()
-          })
-          field.input.setAttribute('aria-label', photo.title + ' · ' + photo.viewName)
-          const image = element('img')
-          image.loading = 'lazy'
-          image.alt = ''
-          image.src = photoURL(photo)
-          showPhoto(image, photo, ctx.signal)
-          field.caption.append(element('small', photo.title))
-          field.label.append(image)
-          return field.label
-        }))
-        if (!photos.length) list.append(element('p', 'No photos in your journal yet. Add some in Capture, or ask without photos.', 'hint'))
-        dialog.showModal()
-      } }
+          ? ' Your recorded lengths, notes and events stay here. Tap What to share to include them.' : '')
+      const on = chat.temporary !== false
+      temporary.disabled = !data || !history
+      temporary.setAttribute('aria-pressed', String(on))
+      temporary.title = history === undefined ? 'Checking saved chats…' : on ? 'Temporary chat is on. This chat clears when you lock or reload.'
+        : 'Temporary chat is off. This chat is saved on this device, without photos.'
+      // Until someone has saved a chat, say what temporary means before they write.
+      firstNote.hidden = !history || !!history.limit || !on
+      problem.textContent = history === null ? 'This browser could not open saved chats, so this chat is temporary.' :
+        chat.temporary === false && session.draftFailed ? 'Your messages are saved, but this unfinished question could not be. Send it or copy it before you leave.' : ''
+      problem.hidden = !problem.textContent
     }
 
     function contextSheet() {
@@ -738,12 +756,16 @@ export function mountChat(root, ctx) {
 
     view = { refresh, showNotice, items, thread, live,
       get drawer() { return openHistory.disabled ? null : drawer } }
-    page.replaceChildren(header, thread, notice, live, composer, footer, historySheet, restart, picker.dialog, context.dialog)
+    page.replaceChildren(header, problem, thread, notice, live, composer, footer, historySheet, restart, picker.dialog, context.dialog)
     refresh()
     showNotice()
     // Focusing the field would raise a phone keyboard over the reply.
     if (focus === 'reply') items.get(chat.turns.at(-1)).node.focus({ preventScroll: true })
     else if (focus === 'question') input.focus()
+    else if (focus === 'notice') {
+      notice.tabIndex = -1
+      notice.focus({ preventScroll: true })
+    }
     if (chat.turns.length) thread.scrollTop = thread.scrollHeight
   }
 
@@ -775,6 +797,12 @@ export function mountChat(root, ctx) {
       turn.status = status
       if (reason) turn.reason = reason
       void persist(target)
+      // Nothing arrived, so the question and its photos come back for another
+      // try. A new draft in the box stays, and the message offers it instead.
+      if (status === 'failed' && !turn.answer.trim() && !target.draft.trim()) {
+        takeBack(target, turn)
+        target.notice = outcomeText(turn) + ' Your question ' + (turn.photos.length ? 'and ' + (turn.photos.length === 1 ? 'photo' : 'photos') + ' are' : 'is') + ' back in the box.'
+      }
       session.chatView?.(target, turn, true)
     }
     const lock = () => {
@@ -813,12 +841,18 @@ export function mountChat(root, ctx) {
         target.notice = message
         if (active) compose('question')
       },
-      onStart() {
+      onStart(copies) {
         review = null
         ctx.onBack?.(null)
         keepSettings()
         target.run = run
         target.turns.push(turn)
+        // The conversation shows these copies. One that went before is kept once.
+        const before = [...target.sent.values()].flat()
+        if (request.photos.length) target.sent.set(turn.id, request.photos.map(({ ref, source }) => {
+          const copy = copies.get(ref)
+          return { source, copy: before.find(item => item.copy === copy)?.copy ?? copy }
+        }))
         target.draft = target.notice = ''
         watch()
         end = ctx.beginTask?.()
@@ -836,12 +870,22 @@ export function mountChat(root, ctx) {
   // The latest mounted view draws replies, including one that began earlier.
   const draw = session.chatView = (target, turn, finished) => {
     if (!active || target !== chat || !view) return
+    if (!chat.turns.includes(turn)) {
+      // The question went back to the box. Wait for an open sheet first.
+      const open = page.querySelector?.('dialog[open]')
+      if (!open) return compose('notice')
+      view.refresh()
+      open.addEventListener('close', () => { if (active && target === chat && !chat.run && !review) compose('notice') }, { once: true })
+      return
+    }
     const { thread, items } = view
     const near = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 80
     const item = items.get(turn)
     item?.update()
     // Follow the reply until its question reaches the top, so it reads from the start.
-    if (near && item) thread.scrollTop = Math.min(thread.scrollHeight, item.node.offsetTop - thread.offsetTop - 5)
+    // Where pictures would take much of the space, stop at the question instead.
+    const start = item && (item.question.offsetTop - item.node.offsetTop > thread.clientHeight * 0.4 ? item.question : item.node)
+    if (near && item) thread.scrollTop = Math.min(thread.scrollHeight, start.offsetTop - thread.offsetTop - 5)
     if (!finished) return
     view.live.textContent = turn.status === 'done' ? 'Reply finished.' : outcomeText(turn)
     view.refresh()
@@ -856,6 +900,7 @@ export function mountChat(root, ctx) {
   function cleanup() {
     if (!active) return
     active = false
+    drawing.abort()
     review?.close()
     if (session.chatView === draw) delete session.chatView
     listening.abort()
@@ -884,12 +929,20 @@ function mountSample(root, ctx) {
   const page = element('div', '', 'chat-page chat-composing')
   root.append(page)
   let shown = 0
+  const urls = new Map()
+  const photoURL = photo => {
+    if (!urls.has(photo.id)) urls.set(photo.id, URL.createObjectURL(photo.blob))
+    return urls.get(photo.id)
+  }
+  const pictures = splitPhotos(sampleTurns, new Map(), photoFinder(ctx.get()))
   function draw() {
     const thread = element('div', '', 'chat-thread')
     thread.setAttribute('role', 'region')
     thread.setAttribute('aria-label', 'Example conversation')
     thread.tabIndex = 0
-    for (const turn of sampleTurns.slice(0, shown)) thread.append(exchange({ ...turn, status: 'done', demo: true }).node)
+    for (const turn of sampleTurns.slice(0, shown)) thread.append(exchange({ ...turn, status: 'done', demo: true }, null,
+      turn.photos.length ? messagePhotos({ ...pictures.get(turn), sample: true, url: photoURL, signal: ctx.signal,
+        enlarge: (items, index) => showGallery(page, ctx, 'Photos in this message', items, index) }) : null).node)
     if (!shown) {
       const welcome = element('div', '', 'chat-welcome')
       const illustration = element('img')
@@ -915,6 +968,7 @@ function mountSample(root, ctx) {
   }
   function cleanup() {
     ctx.signal?.removeEventListener('abort', cleanup)
+    for (const url of urls.values()) URL.revokeObjectURL(url)
     page.remove()
   }
   ctx.signal?.addEventListener('abort', cleanup, { once: true })

@@ -162,7 +162,7 @@ test('Settings goes back from a section to its list and then to the page before'
 test('Chat closes its sheets and drawer before the page', async ({ page }) => {
   await createJournal(page);
   await visit(page, 'Chat');
-  await expect(page.getByRole('switch', { name: 'Temporary chat' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Temporary chat' })).toBeEnabled();
   for (const name of ['History', 'Photos', 'What to share']) {
     await page.getByRole('button', { name, exact: true }).click();
     await expect(open(page)).toHaveCount(1);
@@ -182,7 +182,7 @@ test('a swipe opens History inside the page, while the edge stays free for Back'
   test.skip(info.project.name !== 'phone', 'needs touch');
   await createJournal(page);
   await visit(page, 'Chat');
-  await expect(page.getByRole('switch', { name: 'Temporary chat' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Temporary chat' })).toBeEnabled();
   const swipe = from => fingers(page, [[from, 300]], [[from + 240, 300]]);
   await swipe(4);
   await expect(open(page)).toHaveCount(0);
