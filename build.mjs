@@ -97,8 +97,8 @@ function nameByContent(output) {
 // Keep the public version independent of journal formats and build identifiers.
 export function validateAppVersion(metadata, source) {
   const exported = /^export const APP_VERSION\s*=\s*(['"])([^'"]+)\1;?$/m.exec(source)?.[2];
-  if (!/^0\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(exported) || exported !== metadata.version) {
-    throw new Error('Expected matching prelaunch 0.x.y versions in package.json and APP_VERSION.');
+  if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(exported) || exported !== metadata.version) {
+    throw new Error('Expected the same version, such as 1.0.0, in package.json and APP_VERSION.');
   }
   return exported;
 }

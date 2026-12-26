@@ -4,7 +4,7 @@ const updatePath = 'src/update.mjs';
 const privacyPath = 'src/privacy.html';
 const notesPattern = /^export const RELEASE_NOTES = \[\n((?: {2}(?:'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"),\n)+)\];?$/m;
 
-const versionPattern = /^export const APP_VERSION = '(0\.\d+\.\d+)';?$/m;
+const versionPattern = /^export const APP_VERSION = '(\d+\.\d+\.\d+)';?$/m;
 
 const isShipped = path => /^(?:src|functions)\//.test(path) || path === 'build.mjs';
 
@@ -13,7 +13,7 @@ const isShipped = path => /^(?:src|functions)\//.test(path) || path === 'build.m
 export function readRelease(files, label = 'a revision') {
   const source = files.get(updatePath)?.text ?? '';
   const version = versionPattern.exec(source)?.[1];
-  check(version, `Cannot read APP_VERSION in ${label}. Expected a prelaunch 0.x.y version in ${updatePath}.`);
+  check(version, `Cannot read APP_VERSION in ${label}. Expected a version such as 1.0.0 in ${updatePath}.`);
   const notes = notesPattern.exec(source)?.[1];
   check(notes && source.match(/RELEASE_NOTES/g).length === 1,
     `Cannot read RELEASE_NOTES in ${label}. Keep one quoted note per line in ${updatePath}.`);

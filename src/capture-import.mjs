@@ -155,11 +155,13 @@ function reviewImports({ dialog, files, angles, existing, date, prepare, signal,
     }
     const remaining = rows.length - chosen.length - skipped
     const failed = files.length - rows.length
+    const full = existing.length + chosen.length > MAX_VIEWS
     const summary = [chosen.length + " selected", skipped + " skipped"]
     if (failed) summary.push(failed + " unreadable")
     if (remaining) summary.push(remaining + " to review")
-    status.textContent = conflict ? "Choose each empty angle only once." : summary.join(" · ")
-    confirm.disabled = !valid || conflict || !chosen.length || remaining > 0
+    status.textContent = conflict ? "Choose each empty angle only once." :
+      full ? "A check-in holds up to " + MAX_VIEWS + " photos. Skip some." : summary.join(" · ")
+    confirm.disabled = !valid || conflict || full || !chosen.length || remaining > 0
     add.disabled = confirm.disabled || !confirm.checked || confirmedDate !== localDate.value
     return add.disabled ? [] : chosen
   }
@@ -316,7 +318,7 @@ export function createLibrary(state, { importButton, shotStatus }, page) {
     }
     reviewImports({
       dialog, files, date: page.readDate(),
-      angles: new Map(state.allAngles().filter(view => !draft.photos[view]).map(view => [view, state.name(view)])),
+      angles: new Map(state.importAngles().map(view => [view, state.name(view)])),
       existing: Object.entries(draft.photos).map(([view, photo]) => ({ label: state.name(view), blob: photo.blob })),
       prepare: (file, signal) => prepareWithThumbnail(file, readQuality, signal), signal: state.signal,
       accept: (batch, batchDate) => void page.startPhoto(() => ({ batch, batchDate }))

@@ -377,3 +377,17 @@ test('a temporary block never replaces a worker failure or leaves a cancelled at
   assert.equal(reloads(),0)
   assert.equal(waiting.requests.length,2)
 })
+
+test('offers a version after 0.x and tells the worker that this page can read it', async t => {
+  const app = fixture(t)
+  const asked = []
+  const { postMessage } = app.waiting
+  app.waiting.postMessage = function (message, ports) {
+    asked.push(message)
+    postMessage.call(this, message, ports)
+  }
+  app.waiting.info = { current: { ...current, version: '0.21.1' }, offered: { ...offered, version: '1.0.0' }, offlineReady: true }
+  await app.update.start()
+  assert.equal(app.state().pending.version, '1.0.0')
+  assert.equal(asked[0].anyVersion, true)
+})

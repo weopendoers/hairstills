@@ -11,7 +11,7 @@
 
 ### Photo angles
 
-The user picks the areas they want to follow from one list and the app remembers the choice. Each of the 11 standard angles has a plain description. The list starts with four views: front, top, crown and back. Custom angles can be added, renamed and reordered.
+The user picks the areas they want to follow from one list and the app remembers the choice. Each of the 11 standard angles has a plain description. A new journal starts with front and top, which are the easiest to take alone. Existing journals keep the angles they have. Custom angles can be added, renamed and reordered.
 
 One list replaced the Quick, Standard and Full templates, a separate editor and a list of 26 tracking goals. People think of an area, such as the crown and hairline. Presets named by size and technical goals both had to be translated back into angles.
 
@@ -21,7 +21,7 @@ The four-view default is a product hypothesis. Test whether users can reproduce 
 
 ### Repeatability
 
-Capture uses an instant shutter with an import fallback. Each built-in angle includes example photos of a woman and a man, which stay available under **Guide** as the camera advances. The camera offers framing guides and an adjustable overlay from the previous matching check-in, starting photo or photo being replaced. The overlay starts off for each angle and retake. Raise the opacity to show it. A single import stays on its preview. The camera and reviewed batches advance to the next unfilled angle. Review or undo the last shot, or select any angle to retake it. Local checks can suggest better light, a focus check or a check of an unusually narrow frame. Check the target area against the guide. You can save any usable frame.
+Capture uses an instant shutter with an import fallback. Each built-in angle includes example photos of a woman and a man, which stay available under **Guide** as the camera advances. The camera offers framing guides and an adjustable overlay from the previous matching check-in, starting photo or photo being replaced. The overlay starts off for each angle and retake. Raise the opacity to show it. A single import stays on its preview, and the camera shows each photo until you choose **Use photo** or **Retake**. After that, and after a reviewed batch, Capture moves to the next unfilled angle. Select any angle to retake it. Local checks can suggest better light, a focus check or a check of an unusually narrow frame. Check the target area against the guide. You can save any usable frame.
 
 A retake keeps the previous saved photo with its original date, condition and linked reports. Replacing or removing a photo clears its manual photo observations when you save. Undo restores both the photo and its observations before saving. Removing a photo or changing the recorded date or condition can remove affected reports. Capture a new check-in for a historical retake so both dates stay visible.
 

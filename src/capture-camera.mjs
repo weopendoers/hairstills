@@ -3,12 +3,16 @@ import { field, selectOptions } from "./capture-fields.mjs"
 import { showExamples } from "./angle-photos.mjs"
 import { lensError, openLens, permissionDenied, rememberLens, stopTracks } from "./capture-lens.mjs"
 import { PHOTO_QUALITY, prepareCapture } from "./capture-photo.mjs"
+import { createShotReview } from "./capture-review.mjs"
 import { showPhoto } from "./photo-loader.mjs"
 import { button, element } from "./ui.mjs"
 
 const CAMERA_PAUSED = "Camera paused. Wait for the preview or choose Library."
+// Long enough to look closely. After that the camera light and battery matter more.
+const STANDBY = 30_000
 
-// The viewfinder: camera stream, timer, framing guide and reference overlay.
+// The viewfinder: camera stream, timer, framing guide, reference overlay and
+// the check of each photo.
 // The elements in the second argument move between the page and the viewfinder.
 // `page` holds what the camera asks of the page around it.
 export function createCamera(state, { shotStatus, shotFeedback, recovery, angleSlot, angleList }, page) {
@@ -38,7 +42,13 @@ export function createCamera(state, { shotStatus, shotFeedback, recovery, angleS
   let delay = "0"
   let framing = "outline"
   let cancelCountdown
+  let standby
 
+  const review = createShotReview({
+    isBusy: () => state.busy,
+    use: () => page.useShot(),
+    retake: () => page.retakeShot()
+  })
   const liveGuide = element("details", "", "capture-live-guide")
   const liveGuideSummary = element("summary")
   const liveExamples = element("div", "", "camera-examples")
@@ -55,9 +65,13 @@ export function createCamera(state, { shotStatus, shotFeedback, recovery, angleS
     if (cancelCountdown) cancelCountdown()
     else closeAndReview()
   })
+  viewfinder.addEventListener("keydown", event => {
+    // Holding Enter on the shutter must not accept the photo as well.
+    if (event.repeat && event.key === "Enter") event.preventDefault()
+  })
 
   function previewReady() {
-    return ctx.demo || (!waitingForVideo && !video.paused && video.readyState >= 2 &&
+    return ctx.demo || (Boolean(stream) && !waitingForVideo && !video.paused && video.readyState >= 2 &&
       video.videoWidth > 0 && video.videoHeight > 0 &&
       stream.getVideoTracks().some(track => !track.muted && track.readyState !== "ended"))
   }
@@ -73,7 +87,7 @@ export function createCamera(state, { shotStatus, shotFeedback, recovery, angleS
   function refreshControls() {
     if (!cameraSource) return
     cameraCapture.disabled = state.busy || (!cancelCountdown && !previewReady())
-    cameraAngle.textContent = (draft.photos[state.selected] ? "Retake " : "") + state.name(state.selected)
+    cameraAngle.textContent = (draft.photos[state.selected] && !review.active ? "Retake " : "") + state.name(state.selected)
     const count = Object.keys(draft.photos).length
     cameraCount.textContent = count ? count + (count === 1 ? " photo" : " photos") : ""
     cameraDone.disabled = state.busy || !count
@@ -81,6 +95,7 @@ export function createCamera(state, { shotStatus, shotFeedback, recovery, angleS
     cameraSkip.disabled = state.busy
     cameraLibrary.disabled = state.busy
     flip.disabled = state.busy
+    review.refresh()
   }
 
   function showGuide(text) {
@@ -110,11 +125,7 @@ export function createCamera(state, { shotStatus, shotFeedback, recovery, angleS
     referenceUrl = undefined
   }
 
-  function stop(switching = false) {
-    cancelCountdown?.()
-    if (shotStatus.textContent === CAMERA_PAUSED) shotStatus.textContent = ""
-    clearTimeout(noticeTimer)
-    cameraVersion += 1
+  function releaseLens() {
     cameraEvents?.abort()
     cameraEvents = undefined
     if (video) {
@@ -125,6 +136,23 @@ export function createCamera(state, { shotStatus, shotFeedback, recovery, angleS
     stopTracks(stream)
     stream = undefined
     waitingForVideo = false
+  }
+
+  function endReview() {
+    clearTimeout(standby)
+    review.close()
+    delete camera.dataset.review
+  }
+
+  function stop(switching = false) {
+    // The photo is in the draft since the shutter, however the check ends.
+    const unanswered = review.active && !switching ? state.lastPhotoChange : undefined
+    endReview()
+    cancelCountdown?.()
+    if (shotStatus.textContent === CAMERA_PAUSED) shotStatus.textContent = ""
+    clearTimeout(noticeTimer)
+    cameraVersion += 1
+    releaseLens()
     releaseReference()
     if (sampleUrl) URL.revokeObjectURL(sampleUrl)
     sampleUrl = undefined
@@ -149,6 +177,31 @@ export function createCamera(state, { shotStatus, shotFeedback, recovery, angleS
     page.showReview()
     page.refreshInstructions()
     page.refreshActions()
+    if (unanswered && state.working() && draft.photos[unanswered.view]) {
+      shotStatus.textContent = [state.name(unanswered.view) + " photo is in your draft.",
+        unanswered.previous && "Undo brings back the earlier one.", unanswered.hint].filter(Boolean).join(" ")
+    }
+  }
+
+  // Hold the new photo over the camera. The camera stays ready for a retake.
+  function showShot(blob) {
+    if (!cameraSource) return
+    liveGuide.open = overlayTool.open = false
+    review.open({ blob, name: state.name(state.selected) })
+    camera.dataset.review = "true"
+    clearTimeout(standby)
+    standby = setTimeout(releaseLens, STANDBY)
+    refreshControls()
+  }
+
+  // Back to the live camera, for a retake or the next angle.
+  function resume() {
+    endReview()
+    if (!ctx.demo && !stream) return void start(facing, true)
+    followAngle()
+    refreshControls()
+    if (!previewReady()) shotStatus.textContent = CAMERA_PAUSED
+    cameraCapture.focus({ preventScroll: true })
   }
 
   function setSamplePreview(image) {
@@ -235,7 +288,7 @@ export function createCamera(state, { shotStatus, shotFeedback, recovery, angleS
     countdown.setAttribute("role", "status")
     countdown.setAttribute("aria-atomic", "true")
     frame.dataset.lens = ctx.demo ? "sample" : facing
-    frame.append(source, referenceLayer, imageArea, countdown, shotStatus)
+    frame.append(source, referenceLayer, imageArea, review.still, countdown, shotStatus)
     const timer = selectOptions([["0", "Off"], ["3", "3 seconds"], ["5", "5 seconds"], ["10", "10 seconds"]])
     timer.value = delay
     timer.dataset.delay = delay
@@ -347,7 +400,7 @@ export function createCamera(state, { shotStatus, shotFeedback, recovery, angleS
     }
     tools.append(field("Timer", timer), field("Framing", lines), liveGuide, overlayTool)
     shotFeedback.replaceChildren()
-    camera.append(header, frame, tools, rail, recovery, controls)
+    camera.append(header, frame, tools, rail, recovery, controls, review.panel)
     showReference(referenceOpacity)
     page.refreshInstructions()
     page.refreshAngles()
@@ -364,7 +417,7 @@ export function createCamera(state, { shotStatus, shotFeedback, recovery, angleS
         if (ready) {
           started = true
           if (shotStatus.textContent === CAMERA_PAUSED) shotStatus.textContent = ""
-        } else if (started && !state.processing) shotStatus.textContent = CAMERA_PAUSED
+        } else if (started && !state.processing && !review.active) shotStatus.textContent = CAMERA_PAUSED
         page.refreshActions()
         if (!capture.disabled && document.activeElement === close) capture.focus()
       }
@@ -399,7 +452,7 @@ export function createCamera(state, { shotStatus, shotFeedback, recovery, angleS
       } else stop()
       return
     }
-    const opening = element("p", previous ? "Switching camera…" : "Waiting for camera access…", "camera-opening")
+    const opening = element("p", restore ? "Opening camera…" : previous ? "Switching camera…" : "Waiting for camera access…", "camera-opening")
     opening.setAttribute("role", "status")
     const cancel = button("Cancel", () => closeAndReview(), "camera-cancel")
     camera.append(opening, cancel)
@@ -423,6 +476,8 @@ export function createCamera(state, { shotStatus, shotFeedback, recovery, angleS
       shotStatus.textContent = result.notice
       const stopped = () => {
         if (!current()) return
+        // The photo waiting for an answer does not need the camera.
+        if (review.active) return releaseLens()
         stop()
         shotStatus.textContent = "The camera stopped. Reopen it or choose a photo."
         page.focusLibrary()
@@ -456,6 +511,10 @@ export function createCamera(state, { shotStatus, shotFeedback, recovery, angleS
     refreshControls,
     showGuide,
     announce,
+    showShot,
+    askAboutShot: review.ask,
+    resume,
+    get reviewing() { return review.active },
     // Changes whenever the camera opens, switches or closes.
     get version() { return cameraVersion },
     // A picture is in the viewfinder.

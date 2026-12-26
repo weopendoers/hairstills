@@ -64,6 +64,13 @@ export function createCaptureState({ ctx, journal, original, draft, target, sign
       return [...new Set([...planned.filter(view => visible.has(view)), ...photographed])]
     },
 
+    // Empty angles for photos from the library. Those this person follows come
+    // first, and any other can take a photo too.
+    importAngles() {
+      const others = state.focused ? [] : Object.keys(state.angleLabels())
+      return [...new Set([...state.allAngles(), ...others])].filter(view => !draft.photos[view])
+    },
+
     sampleFor(view) {
       return newestFirst(journal).find(session => session.photos[view])?.photos[view]
     },

@@ -164,8 +164,13 @@ async function windowsInScope() {
     .filter(client => client.url.startsWith(scope));
 }
 
-function identity(build) {
-  return build && { id: build.version, version: build.manifest?.appVersion };
+// Pages up to 0.21.1 only accept versions that start with 0 and would never offer
+// a later one. They get a stand-in in the same order, such as 0.100.0 for 1.0.0.
+// It is only a label. The build ID decides what is installed.
+function identity(build, anyVersion) {
+  const label = build?.manifest?.appVersion;
+  const [major, minor, patch] = anyVersion ? [] : String(label).split('.').map(Number);
+  return build && { id: build.version, version: major > 0 ? `0.${major * 100 + minor}.${patch}` : label };
 }
 
 // An interrupted switch expires with the worker. An ordinary reopen cannot consume it.
@@ -183,8 +188,9 @@ async function handleMessage(data, source) {
         : state.previous && usable(state.previous, repair),
     ]);
     return {
-      current: identity(state.current), previous: previousReady ? identity(state.previous) : undefined,
-      offered: identity(offered), offlineReady, updateReady, previousReady, recovered: !!state.recovered,
+      current: identity(state.current, data.anyVersion),
+      previous: previousReady ? identity(state.previous, data.anyVersion) : undefined,
+      offered: identity(offered, data.anyVersion), offlineReady, updateReady, previousReady, recovered: !!state.recovered,
     };
   }
   // Only the very first installer lacks a selected build. Its preloaded

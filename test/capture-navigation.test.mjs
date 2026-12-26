@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { mountCapture } from "../src/capture.mjs"
-import { emptyJournal, uid } from "../src/shared.mjs"
+import { STANDARD_VIEWS, VIEWS, emptyJournal as newJournal, uid } from "../src/shared.mjs"
 import { validate } from "../src/vault.mjs"
 
 class TestNode extends EventTarget {
@@ -44,6 +44,13 @@ class TestNode extends EventTarget {
   querySelector(selector) {
     return this.querySelectorAll(selector)[0]
   }
+}
+
+// Most of these tests need more angles than a new journal starts with.
+function emptyJournal() {
+  const journal = newJournal()
+  journal.prefs.views = [...STANDARD_VIEWS]
+  return journal
 }
 
 function checkIn() {
@@ -117,6 +124,18 @@ function fixture(context, initial = emptyJournal(), demo = false, options = {}) 
 }
 
 const tick = () => new Promise(resolve => setImmediate(resolve))
+
+// Answer the check after a camera shot. It opens a moment later, so a double tap cannot answer it.
+async function answer(app, label) {
+  const control = app.button(label)
+  for (let wait = 0; control.disabled && wait < 100; wait++) await new Promise(resolve => setTimeout(resolve, 10))
+  assert.equal(control.disabled, false)
+  control.click()
+  await tick()
+}
+const shown = (app, text) => app.root.querySelectorAll("p").some(node => node.textContent.includes(text))
+const still = app => app.root.querySelectorAll("div").find(node => node.className === "gallery-stage capture-still")
+const decision = app => app.root.querySelectorAll("p").find(node => node.className === "capture-decision-summary").children.map(node => node.textContent)
 
 test("navigation flushes note debounce and waits for the draft write", async context => {
   const app = fixture(context)
@@ -297,7 +316,7 @@ test("successful save and discard let the guard leave without resurrecting a dra
   }
 })
 
-test("the shutter saves immediately, waits before advancing, and allows deletion from review", async context => {
+test("the shutter saves immediately, shows the photo and advances only after Use photo", async context => {
   const journal = emptyJournal()
   journal.sessions.push(checkIn())
   const app = fixture(context, journal, true)
@@ -319,8 +338,18 @@ test("the shutter saves immediately, waits before advancing, and allows deletion
   assert.equal(app.activeAngle(), "front")
   assert.equal(guide.firstElementChild.getAttribute("aria-label"), "Front guide")
   assert.equal(app.updates.length, 1)
+  assert.equal(still(app).hidden, false)
+  assert.equal(app.button("Use photo").disabled, true)
   app.updates[0].commit()
   await tick()
+  // The photo is already in the draft while it waits for an answer.
+  assert.ok(app.journal().draft.photos.front)
+  assert.equal(app.activeAngle(), "front")
+  assert.equal(still(app).firstElementChild.alt, "Front photo")
+  assert.deepEqual(decision(app), ["Next: Top", "This photo is small, so fine detail may be hard to see. You can still use it."])
+  await answer(app, "Use photo")
+  assert.equal(still(app).hidden, true)
+  assert.equal(app.updates.length, 1)
   assert.equal(app.activeAngle(), "top")
   assert.equal(app.button("Take photo"), shutter)
   assert.equal(guide.open, false)
@@ -329,7 +358,8 @@ test("the shutter saves immediately, waits before advancing, and allows deletion
   assert.match(guide.querySelector("p").textContent, /directly above/)
   assert.equal(app.document.focused, shutter)
 
-  app.button("Review Front").click()
+  app.button("Front").click()
+  app.button("Done").click()
   assert.equal(app.activeAngle(), "front")
   assert.ok(app.button("Add sample photo"))
   assert.ok(!app.root.querySelectorAll("details").includes(guide))
@@ -656,7 +686,7 @@ test("one shot reveals the primary save action without opening optional settings
   assert.deepEqual(Object.keys(app.journal().sessions.find(row => row.id !== journal.sessions[0].id).photos), ["front"])
 })
 
-test("a timed shutter takes exactly one photo, then offers a live retake with matching guides", async context => {
+test("a timed shutter takes one photo, waits for an answer, and a later retake keeps the earlier photo until then", async context => {
   context.mock.timers.enable({ apis: ["setInterval"] })
   const journal = emptyJournal()
   journal.sessions.push(checkIn())
@@ -684,10 +714,14 @@ test("a timed shutter takes exactly one photo, then offers a live retake with ma
   app.updates[0].commit()
   await tick()
   const first = app.journal().draft.photos.front.id
+  context.mock.timers.tick(60000)
+  assert.equal(app.activeAngle(), "front")
+  assert.equal(app.updates.length, 1)
+  await answer(app, "Use photo")
   assert.equal(app.activeAngle(), "top")
   assert.equal(app.button("Take in 3s"), shutter)
   shutter.click()
-  app.button("Retake Front").click()
+  app.button("Front").click()
   context.mock.timers.tick(12000)
   await tick()
   assert.equal(app.updates.length, 1)
@@ -702,8 +736,13 @@ test("a timed shutter takes exactly one photo, then offers a live retake with ma
   app.updates[1].commit()
   await tick()
   assert.notEqual(app.journal().draft.photos.front.id, first)
-  app.button("Undo change to Front").click()
+  assert.deepEqual(app.journal().draft.history.map(entry => [entry.view, entry.photo.id]), [["front", first]])
+  await answer(app, "Use photo")
   app.updates[2].commit()
+  await tick()
+  assert.equal(app.journal().draft.history, undefined)
+  app.button("Undo change to Front").click()
+  app.updates[3].commit()
   await tick()
   assert.equal(app.journal().draft.photos.front.id, first)
 })
@@ -733,7 +772,7 @@ test("retakes start clear even after using the overlay on another angle or reope
   assert.equal(overlay(), undefined)
 })
 
-test("delete after automatic advance cancels the timer, keeps shooting available and allows undo", async context => {
+test("deleting a photo in the camera cancels the timer, keeps shooting available and allows undo", async context => {
   context.mock.timers.enable({ apis: ["setInterval"] })
   const journal = emptyJournal()
   journal.sessions.push(checkIn())
@@ -746,7 +785,9 @@ test("delete after automatic advance cancels the timer, keeps shooting available
   app.updates[0].commit()
   await tick()
   const id = app.journal().draft.photos.front.id
+  await answer(app, "Use photo")
   assert.equal(app.activeAngle(), "top")
+  app.button("Front").click()
   selectField(app, "Timer", "3")
   app.button("Take in 3s").click()
   const remove = finder.querySelectorAll("button").find(node => node.textContent === "Delete Front")
@@ -758,10 +799,10 @@ test("delete after automatic advance cancels the timer, keeps shooting available
   assert.equal(app.updates.length, 2)
   assert.deepEqual(app.journal().draft.photos, {})
   assert.equal(finder.open, true)
-  assert.equal(app.activeAngle(), "top")
+  assert.equal(app.activeAngle(), "front")
   assert.equal(app.button("Done").disabled, true)
-  assert.equal(app.document.focused, app.button("Undo change to Front"))
-  app.button("Undo change to Front").click()
+  assert.equal(app.document.focused, app.button("Undo"))
+  app.button("Undo").click()
   app.updates[2].commit()
   await tick()
   assert.equal(app.journal().draft.photos.front.id, id)
@@ -897,7 +938,8 @@ test("review multiple photos locally, preserve filled angles and undo the group 
   assert.equal(add.disabled, true)
   const choices = dialog.querySelectorAll("select")
   assert.deepEqual(choices.map(node => node.value), ["", "", ""])
-  assert.deepEqual(choices[0].children.map(node => node.value), ["", "crown", "back", "skip"])
+  assert.deepEqual(choices[0].children.map(node => node.value), ["", "crown", "back",
+    ...Object.keys(VIEWS).filter(view => !STANDARD_VIEWS.includes(view)), "skip"])
   selectField(app, "Angle for photo 1", "front")
   add.click()
   assert.equal(app.updates.length, 0)
@@ -1080,7 +1122,7 @@ test("personal camera keeps portrait dimensions, requests no audio and stops on 
   await tick()
   assert.deepEqual(encodes, [[1080, 1920, 0.9]])
   app.updates[0].commit()
-  await tick()
+  await answer(app, "Use photo")
   assert.equal(app.activeAngle(), "top")
   assert.equal(app.root.querySelector("video"), video)
   Object.assign(video, { videoWidth: 1920, videoHeight: 1080 })
@@ -1227,7 +1269,8 @@ test("restored duplicate angle labels stay distinct from each other and Skip wit
   assert.ok(!normalized.includes(""))
   assert.equal(choices[1].textContent, "Crown")
   assert.equal(choices[2].textContent, "Crown · Custom 1")
-  for (const option of choices.slice(1, -1)) assert.equal(app.button(option.textContent).dataset.view, option.value)
+  // The angles of this journal come first and have a button. The rest are only offered here.
+  for (const option of choices.slice(1, 7)) assert.equal(app.button(option.textContent).dataset.view, option.value)
   selectField(app, "Angle for photo 1", "crown")
   selectField(app, "Angle for photo 2", custom[0].id)
   confirmDate(app)
@@ -1519,10 +1562,10 @@ test("flip, skip and retake keep the viewfinder usable without a stale timed exp
   app.button("Take photo").click()
   await tick()
   app.updates[0].commit()
-  await tick()
+  await answer(app, "Use photo")
   assert.equal(app.activeAngle(), "back")
   assert.equal(app.journal().draft.photos.crown.blob.type, "image/jpeg")
-  app.button("Retake Crown").click()
+  app.button("Crown").click()
   assert.equal(app.activeAngle(), "crown")
   assert.equal(finder.querySelector("video"), video)
   app.button("Done").click()
@@ -2166,4 +2209,260 @@ test("a resumed draft opens on an angle that has a photo, and an untouched edit 
   const edit = fixture(context, unchanged, false, { editId: unchanged.sessions[0].id })
   const discard = edit.root.querySelectorAll("details").find(node => node.className === "capture-discard")
   assert.equal(discard.hidden, true)
+})
+
+// Two saved draft photos and a camera that shows its state.
+function retakeFront(context, initial) {
+  const journal = initial ?? emptyJournal()
+  if (!initial) {
+    journal.draft = checkIn()
+    journal.prefs.views = ["front", "top"]
+  }
+  const app = fixture(context, journal)
+  mockLibraryCodec(context, app, () => assert.fail("Unexpected library decode"), [])
+  const track = mockPreview(context, app)
+  return {
+    app, track,
+    async shoot() {
+      app.button("Front").click()
+      app.button("Retake with camera").click()
+      await tick()
+      app.button("Take photo").click()
+      await tick()
+      app.updates.at(-1).commit()
+      await tick()
+    }
+  }
+}
+
+test("Retake right after a shot brings the earlier photo back with the camera ready", async context => {
+  const { app, track, shoot } = retakeFront(context)
+  const earlier = app.journal().draft.photos.front
+  await shoot()
+  assert.notEqual(app.journal().draft.photos.front.id, earlier.id)
+  const video = app.root.querySelector("video")
+  await answer(app, "Retake")
+  app.updates.at(-1).commit()
+  await tick()
+  assert.deepEqual(app.journal().draft.photos.front, earlier)
+  assert.equal(app.journal().draft.history, undefined)
+  assert.equal(still(app).hidden, true)
+  assert.equal(app.root.querySelector("video"), video)
+  assert.equal(track.stopped, 0)
+  assert.equal(app.document.focused, app.button("Take photo"))
+  app.button("Done").click()
+  assert.equal(track.stopped, 1)
+})
+
+test("Retake of a new angle leaves it empty until the next shot", async context => {
+  const app = fixture(context)
+  mockLibraryCodec(context, app, () => assert.fail("Unexpected library decode"), [])
+  mockPreview(context, app)
+  app.button("Take photo").click()
+  await tick()
+  app.button("Take photo").click()
+  await tick()
+  app.updates[0].commit()
+  await answer(app, "Retake")
+  app.updates[1].commit()
+  await tick()
+  assert.deepEqual(app.journal().draft.photos, {})
+  assert.equal(app.activeAngle(), "front")
+  assert.equal(app.button("Done").disabled, true)
+})
+
+test("leaving the check without an answer keeps the new photo and the earlier one", async context => {
+  for (const way of ["close", "done", "escape", "hide", "lock"]) {
+    await context.test(way, async child => {
+      const { app, track, shoot } = retakeFront(child)
+      const earlier = app.journal().draft.photos.front
+      await shoot()
+      const taken = app.journal().draft.photos.front
+      if (way === "close") app.button("Close camera").click()
+      if (way === "done") app.button("Done").click()
+      if (way === "escape") app.root.querySelectorAll("dialog").find(node => node.open)
+        .dispatchEvent(new Event("cancel", { cancelable: true }))
+      if (way === "hide") {
+        app.document.visibilityState = "hidden"
+        app.document.dispatchEvent(new Event("visibilitychange"))
+      }
+      if (way === "lock") assert.equal(await app.leave({ locking: true }), true)
+      else {
+        assert.equal(track.stopped, 1)
+        assert.equal(app.root.querySelectorAll("dialog").some(node => node.open), false)
+        assert.equal(app.activeAngle(), "front")
+        assert.ok(shown(app, "Front photo is in your draft. Undo brings back the earlier one."))
+      }
+      const { draft } = app.journal()
+      assert.deepEqual(draft.photos.front, taken)
+      assert.deepEqual(draft.history.map(entry => entry.photo.id), [earlier.id])
+      if (way === "lock") return
+      app.button("Undo").click()
+      app.updates.at(-1).commit()
+      await tick()
+      assert.deepEqual(app.journal().draft.photos.front, earlier)
+      assert.equal(app.journal().draft.history, undefined)
+    })
+  }
+})
+
+test("a saved check-in keeps its photo until the retake is used, and Retake leaves the edit unchanged", async context => {
+  const journal = emptyJournal()
+  const original = checkIn()
+  original.observations = [{ metric: "01", view: "top", value: 2 }]
+  journal.sessions.push(original)
+  const app = fixture(context, journal, false, { editId: original.id })
+  mockLibraryCodec(context, app, () => assert.fail("Unexpected library decode"), [])
+  mockPreview(context, app)
+  app.button("Top").click()
+  app.button("Retake with camera").click()
+  await tick()
+  app.button("Take photo").click()
+  await tick()
+  app.updates[0].commit()
+  await tick()
+  assert.deepEqual(app.journal().draft.history.map(entry => entry.photo.id), [original.photos.top.id])
+  assert.equal(app.journal().draft.observations, undefined)
+  await answer(app, "Retake")
+  app.updates[1].commit()
+  await tick()
+  assert.deepEqual(app.journal().draft, original)
+  assert.deepEqual(app.journal().sessions, [original])
+})
+
+test("the last angle returns to the check-in, and the next angle is named before that", async context => {
+  const { app, track, shoot } = retakeFront(context)
+  await shoot()
+  assert.equal(decision(app)[0], "Last angle")
+  await answer(app, "Use photo")
+  assert.equal(track.stopped, 1)
+  assert.equal(app.root.querySelectorAll("dialog").some(node => node.open), false)
+  assert.equal(app.activeAngle(), "front")
+  assert.equal(shown(app, "is in your draft"), false)
+})
+
+test("a long check releases the camera, keeps the photo and reopens the same lens for the next shot", async context => {
+  context.mock.timers.enable({ apis: ["setTimeout"] })
+  const app = fixture(context)
+  mockLibraryCodec(context, app, () => assert.fail("Unexpected library decode"), [])
+  const track = mockPreview(context, app)
+  app.button("Take photo").click()
+  await tick()
+  app.button("Take photo").click()
+  await tick()
+  app.updates[0].commit()
+  await tick()
+  context.mock.timers.tick(349)
+  assert.equal(app.button("Use photo").disabled, true)
+  context.mock.timers.tick(1)
+  assert.equal(app.button("Use photo").disabled, false)
+  assert.equal(app.document.focused, app.button("Use photo"))
+  context.mock.timers.tick(29000)
+  assert.equal(track.stopped, 0)
+  context.mock.timers.tick(1000)
+  assert.equal(track.stopped, 1)
+  assert.equal(still(app).hidden, false)
+  assert.ok(app.journal().draft.photos.front)
+  app.button("Use photo").click()
+  await tick()
+  assert.equal(app.activeAngle(), "top")
+  assert.equal(app.root.querySelectorAll("dialog").some(node => node.open), true)
+  assert.equal(app.button("Take photo").disabled, false)
+  assert.equal(track.stopped, 1)
+})
+
+test("a camera that stops during the check leaves the question open", async context => {
+  const { app, track, shoot } = retakeFront(context)
+  await shoot()
+  track.dispatchEvent(new Event("ended"))
+  assert.equal(track.stopped, 1)
+  assert.equal(still(app).hidden, false)
+  await answer(app, "Retake")
+  assert.equal(still(app).hidden, true)
+  assert.equal(app.button("Take photo").disabled, false)
+})
+
+test("a photo that cannot be saved leaves the check and stays on the page to retry", async context => {
+  const { app } = retakeFront(context)
+  app.button("Front").click()
+  app.button("Retake with camera").click()
+  await tick()
+  app.button("Take photo").click()
+  await tick()
+  assert.equal(still(app).hidden, false)
+  app.updates[0].reject(new DOMException("Full", "QuotaExceededError"))
+  await tick()
+  assert.equal(app.root.querySelectorAll("dialog").some(node => node.open), false)
+  assert.ok(shown(app, "Front photo is waiting to be saved."))
+  app.button("Retry draft save").click()
+  app.updates[1].commit()
+  await tick()
+  assert.equal(app.journal().draft.history.length, 1)
+})
+
+test("a new journal starts with Front and Top, and every other angle is one tick away", async context => {
+  const app = fixture(context, newJournal())
+  const shownAngles = () => app.root.querySelectorAll("button").filter(node => node.dataset.view).map(node => node.dataset.view)
+  assert.deepEqual(shownAngles(), ["front", "top"])
+  assert.equal(angleChoice(app, "Crown").checked, false)
+  chooseAngle(app, "Crown")
+  app.updates[0].commit()
+  await tick()
+  assert.deepEqual(shownAngles(), ["front", "top", "crown"])
+  assert.deepEqual(app.journal().prefs.views, ["front", "top", "crown"])
+})
+
+test("an existing journal keeps its four angles, with or without photos of them", context => {
+  const app = fixture(context, emptyJournal())
+  assert.deepEqual(app.root.querySelectorAll("button").filter(node => node.dataset.view).map(node => node.dataset.view),
+    ["front", "top", "crown", "back"])
+  assert.equal(app.updates.length, 0)
+})
+
+test("library photos can go to any angle in a journal that starts with Front and Top", async context => {
+  const app = fixture(context, newJournal())
+  mockLibraryCodec(context, app, async () => ({ width: 2000, height: 1500, close() {} }))
+  const input = app.root.querySelectorAll("input").find(node => node.type === "file")
+  assert.equal(input.multiple, true)
+  chooseFiles(app, [file(), file(), file()])
+  await tick()
+  selectField(app, "Angle for photo 1", "front")
+  selectField(app, "Angle for photo 2", "crown")
+  selectField(app, "Angle for photo 3", "back")
+  confirmDate(app)
+  app.button("Add to draft").click()
+  await tick()
+  app.updates[0].commit()
+  await tick()
+  assert.deepEqual(Object.keys(app.journal().draft.photos), ["front", "crown", "back"])
+  // One photo at a time does not decide which angles this person follows.
+  assert.deepEqual(app.journal().prefs.views, ["front", "top"])
+  app.button("Top").click()
+  assert.equal(input.multiple, true, "several photos still fit when Top is the only listed angle left")
+})
+
+test("library photos beyond sixteen in a check-in have to be skipped", async context => {
+  const journal = newJournal()
+  journal.prefs.custom = Array.from({ length: 6 }, (_, index) => ({ id: "custom-" + uid(), label: "Spot " + index }))
+  const angles = [...Object.keys(VIEWS), ...journal.prefs.custom.map(item => item.id)]
+  const session = checkIn()
+  const [photo] = Object.values(session.photos)
+  session.photos = Object.fromEntries(angles.slice(0, 14).map(view => [view, { ...photo, id: uid() }]))
+  journal.draft = session
+  journal.prefs.views = [angles[14]]
+  const app = fixture(context, journal)
+  mockLibraryCodec(context, app, async () => ({ width: 2000, height: 1500, close() {} }))
+  nextAngle(app)
+  const dialog = chooseFiles(app, [file(), file(), file()])
+  await tick()
+  for (const index of [0, 1, 2]) selectField(app, "Angle for photo " + (index + 1), angles[14 + index])
+  const confirm = dialog.querySelectorAll("input").find(node => node.type === "checkbox")
+  assert.equal(confirm.disabled, true)
+  selectField(app, "Angle for photo 3", "skip")
+  confirmDate(app)
+  app.button("Add to draft").click()
+  await tick()
+  app.updates[0].commit()
+  await tick()
+  assert.equal(Object.keys(app.journal().draft.photos).length, 16)
 })
