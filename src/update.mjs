@@ -1,6 +1,7 @@
 export const APP_VERSION = '0.18.1'
 
 export const RELEASE_NOTES = [
+  'In Capture, the page no longer moves under your finger after you open the length and notes fields, so a tap lands on the button you meant.',
   'AI review is shorter to set up. It tells you before you pay when two dates show the same photo or cannot be compared, and offers a better choice.',
   'A paid AI report you have not saved yet comes back after a lock or a refresh, until you save or discard it.',
   'Photos in Google Drive are now ordinary pictures that you can open without Hair Stills, each saved once. Your notes stay encrypted. Journals with encrypted photos ask you first.',
