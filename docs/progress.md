@@ -8,6 +8,12 @@ Prepared for 0.13.7 from `9d2ef9b`. The owner asked for a 2-minute default, minu
 
 The shorter default would have cut off slow replies in the background, AI reviews, long Drive transfers and an open photo picker. These now hold the lock within limits. The unit tests simulate hours of idle, hidden and sleeping time. Browser tests with a fake clock cover the default, typed and invalid minutes, confirming and canceling Never, a refresh, switching back, a second tab, the picker and a slow Chat reply. Another test covers Drive access that expires while the page stays open or hidden. Checked at 375 × 812 and 1280 × 800. Physical phones, system pickers and live Google Drive remain unverified.
 
+## Optional usage counts · 0.14.0
+
+Starting from `4c58d92`, added a browser-wide choice in **Settings → Who can see your data**. Sharing starts off. Only an unlocked personal journal at the official address can send generic labels to the same-origin collector. A confirmed check-in save, a failed local write and a baseline pinned in Compare produce separate labels. Drafts and camera actions stay outside the counts. See the [privacy policy](../src/privacy.html#usage-counts) for retention and withdrawal.
+
+Synthetic checks cover consent, paused sharing, blocked storage, clearing local records on withdrawal, confirmed deletion, failed save and retry, and successful or conflicting pins. The release check compares the payload builder and both browser storage keys with the disclosure. The collector uses a separate Worker route. Verify its configuration, independent review, browser behavior and live totals in the release record before accepting rollout.
+
 ## Making every feature real · from 0.10.0
 
 The [handoff](../HANDOFF.md) holds the findings, plan and status. Work is on the local branch `fix/real-features`. Nothing is published.

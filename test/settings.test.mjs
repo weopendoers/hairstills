@@ -6,6 +6,7 @@ import { mountSettings, settingsBusy } from '../src/settings.mjs'
 import { mountDeviceSettings } from '../src/access-device.mjs'
 import { mountBackupImport } from '../src/backup-import.mjs'
 import { emptyJournal, writer } from '../src/shared.mjs'
+import { createCounts } from '../src/counts.mjs'
 
 class Element extends EventTarget {
   children = []
@@ -291,14 +292,65 @@ test('every setting has one home in four groups without links between sections',
   assert.doesNotMatch(plain(root), /Privacy center/)
 })
 
+test('usage counts start off and can be withdrawn even after browser tracking protection changes', t => {
+  const items = new Map(), requests = []
+  const w = Object.assign(new EventTarget(), {
+    navigator: {}, AbortSignal, location: new URL('https://hairstills.weopendoers.org/#fictional'),
+    document: Object.assign(new EventTarget(), { visibilityState: 'visible', referrer: '' }),
+    localStorage: { getItem: k => items.get(k) ?? null, setItem: (k, v) => items.set(k, v), removeItem: k => items.delete(k) },
+    fetch: (url, options) => { requests.push({ url, ...options }); throw Error('Unavailable') },
+  })
+  let unlocked = true
+  const counts = createCounts({ product: 'hairstills', allowed: () => unlocked }, w)
+  counts.start()
+  const { byId, root } = page(t, { section: 'privacy', counts })
+  const input = byId('counts-enabled')
+  assert.match(plain(root), /Cloudflare.*90 days.*180 days.*Share usage counts/)
+  assert.equal(input.attributes['aria-describedby'], 'counts-scope counts-retention counts-status')
+  counts.record('workflow_complete')
+  assert.deepEqual([input.checked, items.size, requests.length], [false, 0, 0])
+  input.checked = true
+  input.onchange()
+  counts.start()
+  counts.record('workflow_complete')
+  assert(input.checked)
+  assert.deepEqual(requests.map(r => r.body.split(' ')[0]), ['page_view', 'workflow_complete'])
+  assert.equal(requests[0].url, 'https://hairstills.weopendoers.org/_od/count')
+  assert.equal(requests[0].credentials, 'omit')
+  assert.equal(requests[0].referrerPolicy, 'no-referrer')
+  assert.equal(requests[0].headers['X-OD-Count'], '1')
+  assert.deepEqual([...items.keys()].sort(), ['od.counts.days.v1', 'od.counts.v1'])
+  assert.doesNotMatch(JSON.stringify([requests, ...items]), /fictional/)
+  unlocked = false
+  counts.record('workflow_complete')
+  unlocked = true
+  w.navigator.doNotTrack = '1'
+  counts.record('workflow_complete')
+  const remove = w.localStorage.removeItem
+  w.localStorage.removeItem = () => { throw Error('Storage unavailable') }
+  input.checked = false
+  input.onchange()
+  assert(input.checked && !input.disabled)
+  assert.match(byId('counts-status').textContent, /paused.*turn this off again/)
+  w.localStorage.removeItem = remove
+  input.checked = false
+  input.onchange()
+  assert(!input.checked && input.disabled)
+  assert.equal(items.size, 0)
+  assert.equal(requests.length, 2)
+})
+
 test('deletion requires a second action and cancel is safe', async t => {
-  const { ctx, root, button, link } = page(t, { section: 'delete' })
+  let revoked = 0
+  const { ctx, root, button, link } = page(t, { section: 'delete', counts: { clear() { revoked++ } } })
   button('Delete all entries…').click()
   assert.equal(document.activeElement, button('Cancel'))
   button('Cancel').click()
   assert.ok(ctx.get().draft)
+  assert.equal(revoked, 0)
   button('Delete all entries…').click()
   await button('Delete all entries').click()
+  assert.equal(revoked, 1)
   assert.equal(ctx.get().draft, null)
   assert.match(plain(root), /Entries deleted here/)
   assert.ok(button('Delete all entries…').disabled)

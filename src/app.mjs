@@ -37,6 +37,7 @@ import {selectionSource,openSelection} from './compare-selection.mjs'
 import {mountOverview,filterCheckIns} from './overview.mjs'
 import {mountInsights} from './insights.mjs'
 import {sample} from './sample.mjs'
+import {createCounts} from './counts.mjs'
 import {GOOGLE_CLIENT_ID} from './config.mjs'
 import {APP_VERSION,RELEASE_NOTES,createAppUpdates,updateBlock} from './update.mjs'
 
@@ -62,6 +63,7 @@ const icon=name=>'<svg aria-hidden="true" class="hm-symbol" viewBox="0 0 24 24">
 const dateLabel=date=>new Date(date+'T12:00:00').toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'})
 let profile=previousProfile()
 let account,controller,cleanup,existing=false,toastTimer,loginBusy=false
+const counts=createCounts({product:'hairstills',allowed:()=>!!account?.vault&&!account.lifetime.signal.aborted&&!stale})
 let hiddenAt
 // The system photo picker hides the page or keeps every event to itself.
 const PICKER_LIMIT=300000
@@ -177,6 +179,7 @@ byId('privacy').onclick=privacy
 bindEntryLinks({byId,message,checkUpdate:()=>updates.check({manual:true}),updateNow:updates.updateNow,getUpdates:()=>updateState,whatsNew})
 function privacy(){message('Your photos and data',
   '<p><strong>On this device</strong><br>Hair Stills stores an encrypted journal in this browser. You can use it without an account. The hosting service receives web requests when you load or update the app.</p>'+
+  '<p><strong>Usage counts</strong><br>Sharing counts with OpenDoers starts off. Review or change this choice in Settings → Who can see your data. Counts exclude photos and journal details.</p>'+
   '<p>Keep your password. Google and OpenDoers cannot reset it. Clearing site data, changing the web address or losing this device can make the journal unavailable. Keep an encrypted backup elsewhere.</p>'+
   '<p><strong>Google Drive</strong><br>Optional journal sync stores encrypted journal versions in your Google Drive. They can include saved photos, notes and reviews. Drafts stay in this browser until saved or discarded. Your journal password unlocks them. Deletions sync to other devices, and older Drive versions can still contain deleted data.</p>'+
   '<p>On a trusted device, you can save encrypted Drive access separately for this journal. Anyone who unlocks it here can sync. Disconnect or log out to forget that access.</p>'+
@@ -677,6 +680,7 @@ function enter(vault,journal,connection,resumeSync=false,next=null,page='overvie
     if(!resumeSync)void current.access.start(connection,ticket)
   }
   idle.start(hiddenAt)
+  if(vault)counts.start()
   const destination=()=>go('settings',next)
   if(!resumeSync)return next?destination():go(page)
   clearView()
@@ -896,6 +900,7 @@ function showPage(page,options){
     window.addEventListener('focus',recheck,{signal})
   }
   const ctx={demo:current.demo,signal,options,revision,get:current.store.get,
+    counts:current.demo?null:counts,
     assertCurrent,drive:current.drive,sync:current.sync,access:current.access,
     vault:current.vault,settled:current.store.settled,aiSession:current.aiSession,resumeSlot:profile.slot,
     lock:()=>leave(lock),logOut:()=>leave(()=>finishLogout(current.access?.forget())),

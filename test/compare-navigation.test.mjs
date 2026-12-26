@@ -227,7 +227,9 @@ test('saved evidence has no history shortcuts or review actions and uses the arc
 });
 
 test('a concurrent pin survives and a failed pin restores the last displayed selection', async t => {
-  const { root, journal, notices, navigation } = fixture(t);
+  const { root, journal, notices, navigation, ctx } = fixture(t);
+  const labels = [];
+  ctx.counts = { record: (...args) => labels.push(args) };
   journal.prefs.baseline = 'apr';
   const baseline = root.querySelectorAll('select')[1];
   baseline.change('jan');
@@ -237,14 +239,18 @@ test('a concurrent pin survives and a failed pin restores the last displayed sel
   assert.equal(journal.prefs.baseline, 'apr');
   assert.equal(baseline.value, 'jul');
   assert.ok(notices[0].includes('Refresh Compare'));
+  assert.deepEqual(labels, []);
   assert.deepEqual(navigation, []);
 });
 
 test('changing the baseline saves only an explicit pin and updates the AI reference', async t => {
-  const { root, journal, navigation } = fixture(t);
+  const { root, journal, navigation, ctx } = fixture(t);
+  const labels = [];
+  ctx.counts = { record: (...args) => labels.push(args) };
   root.querySelectorAll('select')[1].change('jan');
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(journal.prefs.baseline, 'jan');
+  assert.deepEqual(labels, [['feature_used']]);
   root.button('Review').click();
   root.button('AI review').click();
   assert.deepEqual(navigation, [['ai', { sessionIds: ids, views: [custom], baselineId: 'jan' }]]);
