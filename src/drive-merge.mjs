@@ -20,9 +20,13 @@ function stop(message) {
 export async function discoverVersions(api, signal, sourceId) {
   const {files, incomplete} = api.discoverJournals ? await api.discoverJournals() :
     {files:await api.listJournals(), incomplete:new Set()}
+  // A journal that was deleted on purpose is not offered, even if some of its
+  // files are still on their way to Trash.
+  const erased = new Set((await api.listErased?.() ?? []).map(({ journalId }) => journalId))
+  for (const id of erased) incomplete.delete(id)
   const groups = new Map()
   for (const file of files) {
-    if (file.journalId === sourceId) continue
+    if (file.journalId === sourceId || erased.has(file.journalId)) continue
     if (!groups.has(file.journalId)) groups.set(file.journalId, [])
     groups.get(file.journalId).push(file)
   }
@@ -55,18 +59,18 @@ export async function discoverVersions(api, signal, sourceId) {
     }
     snapshots.push(...versions)
   }
-  return {files, current, snapshots, incomplete, hasObjectHistory, choices, unavailable, graphs}
+  return {files: files.filter(({ journalId }) => !erased.has(journalId)), current, snapshots, incomplete, hasObjectHistory, choices, unavailable, graphs, erased}
 }
 
 // The newest version of each journal that is no longer in the normal list, if
 // it is newer than everything the list shows. Older gaps do not matter.
-export async function findLost(api, { graphs, incomplete }) {
+export async function findLost(api, { graphs, incomplete, erased = new Set() }) {
   if (!api.lostJournals) return []
   const { latest, trashed } = await api.lostJournals()
   const lost = new Map()
   for (const file of [...latest.values(), ...trashed]) {
     const { id, journalId, created } = file
-    if (incomplete.has(journalId)) continue
+    if (incomplete.has(journalId) || erased.has(journalId)) continue
     const graph = graphs.get(journalId)
     if (graph && (graph.ancestors(...graph.heads.map(head => head.id)).has(shortId(id)) ||
         graph.heads.some(head => head.created >= created))) continue

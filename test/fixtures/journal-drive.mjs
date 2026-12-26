@@ -16,6 +16,8 @@ export function memoryDatabase() {
     photoRows() {
       return [...databases.values()].flatMap(stores=>[...(stores.get('photos')?.values() ?? [])]);
     },
+    names: () => [...databases.keys()],
+    deleteDatabase(name) { databases.delete(name); return {}; },
     open(name) {
       const request = {};
       queueMicrotask(() => {
@@ -43,6 +45,8 @@ export function memoryDatabase() {
                 return {
                   get: id => enqueue(store => store.get(id)),
                   getAll: () => enqueue(store => [...store.values()]),
+                  getAllKeys: () => enqueue(store => [...store.keys()]),
+                  clear: () => enqueue(store => store.clear()),
                   count: () => enqueue(store => store.size),
                   delete: id => enqueue(store => store.delete(id)),
                   put: (value, id) => enqueue(store => store.set(id, structuredClone(value))),

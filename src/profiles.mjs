@@ -143,6 +143,16 @@ export async function savedJournals(current,connection,{exists,originalId,checkp
     return {options,name,detail:link?syncedText(link,shared):options.slot?'Saved here. Sync is off.':'No account'}
   })
 }
+// After its journal was deleted, nothing here points to this storage any more.
+export function forgetProfile(options){
+  const {slot}=options
+  signedOutHere.delete(signedOutKey(options))
+  localStorage.removeItem(signedOutKey(options))
+  if((localStorage.getItem(last)??undefined)===slot)localStorage.removeItem(last)
+  if(!slot)return
+  localStorage.setItem(registered,JSON.stringify(knownSlots().filter(known=>known!==slot)))
+  for(const key of Object.keys(localStorage))if(key.startsWith(preference(''))&&localStorage.getItem(key)===slot)localStorage.removeItem(key)
+}
 const signedOutKey = options => 'hair-stills-signed-out-'+vaultDatabase(options)
 const signedOutHere = new Set()
 export function signedOut(options){

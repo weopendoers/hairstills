@@ -1,4 +1,5 @@
 import { copyLabel } from './photo-copies.mjs'
+import { pictureChoice } from './delete-pictures.mjs'
 import { showPhoto } from './photo-loader.mjs'
 import { TOPICS, isTopic, resultName, reviewScales, scaleName, topicName, topicOf } from './topics.mjs'
 import { METRICS, METRIC_BY_ID, metricApplies, validObservationValue, measuredPercent, validMeasure, GRID_FEATURE, DISTANCE_FEATURE, DISTANCE_VIEWS } from './metrics.mjs'
@@ -324,7 +325,7 @@ export function mountInsights(root, ctx) {
     content.querySelector('.hm-insights-photos')?.append(...entry.frames.map(frame => photoFigure(frame, entry.report)))
   }
 
-  function confirm(title, explanation, label, action) {
+  function confirm(title, explanation, label, action, extra) {
     const content = node('div', undefined, 'stack')
     const error = node('p', '', 'problem')
     error.setAttribute('role', 'alert')
@@ -333,7 +334,7 @@ export function mountInsights(root, ctx) {
       await action(text => { error.textContent = text })
       remove.disabled = false
     }, 'danger')
-    content.append(node('p', explanation), error, node('div', undefined, 'row'))
+    content.append(node('p', explanation), ...extra ? [extra] : [], error, node('div', undefined, 'row'))
     content.lastChild.append(remove, button('Cancel', () => dialog.close()))
     popup(title, content)
   }
@@ -393,10 +394,14 @@ export function mountInsights(root, ctx) {
     actions.append(button('Remove earlier photo', () => {
       const count = data.reports.filter(report => report.photoIds.includes(frame.photo.id)).length
       const impact = count ? ' It also deletes ' + count + (count === 1 ? ' saved review' : ' saved reviews') + ' that used it.' : ''
+      const pictures = pictureChoice(ctx, next => removeHistoryPhoto(next, frame.sessionId, currentPhotoId(next, frame.photo)))
       confirm('Remove earlier photo?', 'This permanently removes this photo from the journal.' + impact,
-        'Remove photo', onError => save(next => {
-          if (!removeHistoryPhoto(next, frame.sessionId, currentPhotoId(next, frame.photo))) throw Error('Earlier photo changed.')
-        }, 'Earlier photo removed.', 'photo-history', onError))
+        'Remove photo', async onError => {
+          try { await pictures?.save() } catch { return onError('Could not save your choice. Try again.') }
+          return save(next => {
+            if (!removeHistoryPhoto(next, frame.sessionId, currentPhotoId(next, frame.photo))) throw Error('Earlier photo changed.')
+          }, 'Earlier photo removed.' + (pictures?.text() ?? ''), 'photo-history', onError)
+        }, pictures?.root)
     }, 'danger'))
     content.append(actions)
     popup(viewName(frame.view) + ' · Earlier photo', content, true)

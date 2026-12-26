@@ -53,13 +53,15 @@ function noticeText({ kind, photos }, journal) {
   if (kind === 'empty') return count ? '' : 'This copy has no check-ins. Did you expect some? Open Hair Stills on your other device and leave this page open. They appear here by themselves. Or check that you chose the right Google account.'
   if (kind === 'ordinary') return 'You chose ordinary pictures on another device. ' + ordinaryPhotos
   if (kind === 'missing') return missingPhotos(journal)
+  if (kind === 'refused') return 'Google did not let Hair Stills move ' + (photos.length === 1 ? '1 deleted photo' : photos.length + ' deleted photos') +
+    ' to Drive Trash. You can delete ' + (photos.length === 1 ? 'it' : 'them') + ' yourself in Google Drive, in OpenDoers / Hair Stills / Photos.'
   if (kind === 'smaller') return smallerPhotos(journal, photos ?? [])
   return ''
 }
 
 // One quiet line on every page for what a person should know or decide about
 // the copy in Drive. Everything else stays on the Drive sync page.
-export function mountSyncNotice(root, { sync, get, signal, review, reconnecting = () => false }) {
+export function mountSyncNotice(root, { sync, get, signal, review, erase, reconnecting = () => false }) {
   if (!sync?.read) return
   const box = document.createElement('aside')
   box.id = 'sync-notice'
@@ -87,9 +89,11 @@ export function mountSyncNotice(root, { sync, get, signal, review, reconnecting 
   }
   sync.subscribe(() => {
     if (signal.aborted) return
-    const { result, notices = [], putting, question, unsaved, stuck, stale, gone = [], asksPhotos, readable, inventory, keepsOld, moving } = sync.read()
+    const { result, notices = [], putting, question, unsaved, stuck, stale, gone = [], asksPhotos, readable, inventory, keepsOld, moving, erased, erasing, apart } = sync.read()
     // Another tab went on with this journal and says how sync is going.
     if (stale) return show('')
+    if (erasing) return show(erase ? 'Deleting this journal is not finished.' : '', 'See what is left', erase)
+    if (erased) return show(apart || !erase ? '' : 'This journal was deleted from Google Drive. Your copy on this device is still here. Choose what to do with it.', 'Choose', erase)
     if (question && review) {
       const { length } = question.checkIns
       return show((length === 1 ? 'A check-in was' : length + ' check-ins were') +
@@ -138,7 +142,7 @@ export function mountPhotoNotice(root, { photos, sync, signal, connect, reconnec
   signal.addEventListener('abort', () => clearTimeout(timer), { once: true })
   function render(slow) {
     if (signal.aborted) return
-    const found = sync.read().stale ? null : photos.status()
+    const found = sync.read().stale || sync.read().erased || sync.read().erasing ? null : photos.status()
     const reason = found?.reason === 'connect' && (reconnecting() || sync.read().result.kind === 'loading') ? 'loading' : found?.reason
     if (reason !== 'loading') {
       clearTimeout(timer)

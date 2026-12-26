@@ -42,6 +42,17 @@ function clearAbandoned(rows) {
 
 const forget = id => transact('readwrite', rows => { rows.delete(id) }).catch(() => {})
 
+// A deleted journal leaves no wrapped key, not even one of a crashed tab.
+export const forgetReloads = options => transact('readwrite', rows => {
+  const request = rows.openCursor()
+  request.onsuccess = () => {
+    const cursor = request.result
+    if (!cursor) return
+    if (cursor.value.options?.slot === options.slot) cursor.delete()
+    cursor.continue()
+  }
+})
+
 // One per unlocked journal. Every failure only means that a refresh asks for the password.
 export function createReload(vault, options) {
   const id = crypto.randomUUID()

@@ -39,6 +39,8 @@ export function storageMode(ctx, compact = false) {
   if (info?.stale) return compact ? 'Reopen' : 'Reopen this journal before syncing'
   if (info?.result.kind === 'loading') return compact ? 'Checking…' : 'Checking sync…'
   if (info?.result.kind === 'error') return compact ? (info.unsaved ? 'Not backed up' : 'Sync stopped') : 'Drive sync stopped'
+  if (info?.erasing) return compact ? 'Not finished' : 'Deleting is not finished'
+  if (info?.erased) return compact ? 'Deleted in Drive' : info.apart ? 'Only in this browser. Deleted from Google Drive' : 'Deleted from Google Drive'
   if (info?.paused && !info.enabled) return compact ? 'Paused' : 'Drive sync paused'
   if (!info?.enabled) return compact ? 'Local only' : 'Journal sync off'
   if (info.result.kind === 'offline') return compact ? 'Offline' : 'Drive sync offline'
