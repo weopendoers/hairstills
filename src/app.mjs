@@ -363,7 +363,7 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
         '<li>Try other passwords you use. There is no limit. Capitals, spaces and dashes count.</li>'+
         '<li>A backup opens with the password you had when you made it. If you remember that one, open Hair Stills in a different browser or on another device and choose More ways to open a journal, then Open a backup file.</li>'+
         '<li>To start again with a new journal, use a different browser. This one stays here in case you remember, as long as you keep this browser’s data.</li>'+
-        '<li>If your photos are ordinary pictures in Google Drive, you can still open them there, in the folder OpenDoers / HairStills / Photos.</li></ul>')
+        '<li>If your photos are ordinary pictures in Google Drive, you can still open them there, in the folder OpenDoers / Hair Stills / Photos.</li></ul>')
       if(device){
         const action=document.createElement('button')
         action.className='primary'

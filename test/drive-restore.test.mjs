@@ -106,7 +106,7 @@ test('an empty journal is never called synced, and a stopped backup says so', as
   await engine.run();
   stop?.();
   assert.ok(seen.some(({ result, statusText }) => result.kind === 'busy' && /Last backup: \w+ \d+, \d{4}/.test(statusText)));
-  Object.assign(cloud.folders.get('publisher'), { name: 'Old' });
+  for (const item of cloud.folders.values()) item.shared = true;
   await engine.run();
   assert.equal(syncBadge(engine.read())[0], 'Sync stopped');
   await add(first, '02', 'two');

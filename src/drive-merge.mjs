@@ -180,7 +180,7 @@ export async function previewMerge(ctx, api, file, password, signal, {checkpoint
         if (saving) stop('A merge is already in progress.')
         saving = true
         try {
-          const publisherId = await api.prepareParent(previous?.publisherId)
+          const {id: publisherId} = await api.checkFolder({known: previous?.publisherId, journalId: file.journalId})
           await verifyHead()
           return await withSyncSettings(storageId, signal, async () => {
             const currentSource = await checkpoint(ctx.vault.storageId).read()

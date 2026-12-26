@@ -1,5 +1,6 @@
 import { startBench } from '../drive-bench/bench.mjs';
 import { Device } from '../drive-bench/device.mjs';
+import { FOLDER } from '../drive-bench/drive.mjs';
 import { expect, importPhotos, password, syntheticPhoto, test as base, visit } from './helpers.mjs';
 
 // The bench replaces the preview server, so each worker gets ports of its own.
@@ -39,7 +40,7 @@ test('signs in, syncs and shows the files in the simulated Drive', async ({ page
   const drive = await context.newPage();
   await drive.goto(bench.drive);
   await drive.getByRole('link', { name: 'OpenDoers' }).click();
-  await expect(drive.getByRole('link', { name: 'HairStills', exact: true })).toBeVisible();
+  await expect(drive.getByRole('link', { name: 'Hair Stills', exact: true })).toBeVisible();
   await drive.getByRole('link', { name: 'My Drive' }).first().click();
   await drive.getByText('More actions for OpenDoers').click();
   await drive.getByRole('button', { name: 'Move to trash' }).click();
@@ -48,6 +49,70 @@ test('signs in, syncs and shows the files in the simulated Drive', async ({ page
   await drive.getByRole('button', { name: 'Restore' }).click();
   await drive.getByRole('link', { name: 'My Drive' }).click();
   await expect(drive.getByRole('link', { name: 'OpenDoers' })).toBeVisible();
+});
+
+async function startJournal(page) {
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByLabel('Confirm password').fill(password);
+  await page.getByRole('button', { name: 'Create and sync journal' }).click();
+}
+const badge = page => page.locator('#global-sync');
+
+test('two devices that start a journal together share one, without a question about folders', async ({ page, bench, browser }) => {
+  const other = await browser.newContext({ viewport: { width: 1280, height: 800 }, baseURL: bench.app + '/' });
+  const laptop = await other.newPage();
+  for (const device of [page, laptop]) {
+    // Google asks for consent only once per account.
+    if (device === page) await signIn(device);
+    else {
+      await device.goto('./');
+      await device.getByRole('button', { name: 'Continue with Google Drive' }).click();
+      await device.getByRole('button', { name: 'Robin Vale' }).click();
+    }
+    await expect(device.getByText('Everything is in the folder OpenDoers / Hair Stills in My Drive.')).toBeVisible();
+    await expect(device.getByText(/already have an OpenDoers folder/)).toHaveCount(0);
+  }
+  await Promise.all([startJournal(page), startJournal(laptop)]);
+  // One made the journal. The other waits for it and opens it.
+  const joins = device => device.getByText('Your other device just started this journal.', { exact: false });
+  await expect(async () => expect(await joins(page).count() + await joins(laptop).count()).toBe(1)).toPass({ timeout: 30_000 });
+  const later = await joins(page).count() ? page : laptop, first = later === page ? laptop : page;
+  await later.getByLabel('Drive journal password').fill(password);
+  await later.getByRole('button', { name: 'Restore and sync journal' }).click();
+  for (const device of [first, later]) await expect(badge(device)).toHaveAccessibleName(/Synced|No check-ins yet/, { timeout: 20_000 });
+  const [drive] = bench.google.drives.values();
+  const files = [...drive.files.values()];
+  // Both can have made a folder. Only one of them is in use.
+  const saved = files.filter(file => file.appProperties?.journalId);
+  expect(new Set(saved.map(file => file.appProperties.journalId)).size).toBe(1);
+  expect(new Set(saved.map(file => file.parent)).size).toBe(1);
+  expect(drive.path(saved[0])).toMatch(/^OpenDoers\/Hair Stills\/Journals\//);
+  await other.close();
+});
+
+test('an OpenDoers folder the app cannot see leads to a second one, never to a question', async ({ page, bench }) => {
+  const [drive] = bench.google.drives.values();
+  const made = drive.create({ name: 'OpenDoers', mimeType: FOLDER }, undefined, false);
+  await signIn(page);
+  await startJournal(page);
+  await expect(badge(page)).toHaveAccessibleName(/No check-ins yet/, { timeout: 20_000 });
+  expect(drive.children(drive.root).map(file => file.name)).toEqual(['OpenDoers', 'OpenDoers']);
+  expect(drive.children(made.id)).toEqual([]);
+});
+
+test('the folder goes back from Trash by itself and its earlier name changes', async ({ page, bench }) => {
+  await signIn(page);
+  await startJournal(page);
+  await expect(badge(page)).toHaveAccessibleName(/No check-ins yet/, { timeout: 20_000 });
+  const [drive] = bench.google.drives.values();
+  drive.change(drive.find('OpenDoers/Hair Stills'), { name: 'HairStills' });
+  drive.trash(drive.find('OpenDoers').id);
+  await badge(page).click();
+  await page.getByRole('button', { name: 'Sync now' }).click();
+  await expect(page.locator('#sync-notice')).toContainText('It is back in its place', { timeout: 20_000 });
+  await expect(page.getByRole('button', { name: 'Put it back' })).toHaveCount(0);
+  expect([...drive.files.values()].filter(file => file.mimeType === FOLDER && !drive.trashed(file)).map(file => drive.path(file)).sort())
+    .toEqual(['OpenDoers', 'OpenDoers/Hair Stills', 'OpenDoers/Hair Stills/Journals']);
 });
 
 test('a page never asks to be refreshed for a change made here', async ({ page, bench }) => {

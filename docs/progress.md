@@ -2,6 +2,16 @@
 
 The owner requested a standalone application with familiar Menumoir workflows. The baseline is 9dc6f32. Keep app versions in the 0.x series until the owner declares the formal launch. Existing data identifiers, including internal format revisions, are compatibility contracts.
 
+## The Drive folder sets itself up · 2026-12-26
+
+The owner decided that nobody has to choose a Drive folder. The path is now `My Drive/OpenDoers/Hair Stills/`. The [rules](drive.md#the-drive-folder) cover finding, several folders, the earlier name, two devices that start together and Trash.
+
+- **One place in the code.** `checkFolder` in [cloud.mjs](../src/cloud.mjs) finds or creates the folder for sync, setup, restore, merge and photo upload. It goes by private marks and identifiers, not by name or place.
+- **Rename.** The app folder keeps its identifier, so no file moves. The checks were a lost reply, two devices at once, both names in Drive, no internet, and a device that still runs the previous build beside an updated one.
+- **Stored in Drive.** While a first journal starts, the app folder also carries a random identifier and the time. The privacy page says so. No journal format changed.
+- **Removed.** The folder picker with its dialog, return page and second Google grant, the checkbox about an existing folder, the question about a folder in Trash, and the Google Picker API from the setup guide.
+- **To check with a real account.** Renaming under the file-only permission, how soon a new folder and a mark show on a second device, and taking a folder out of Trash.
+
 ## Ratings in Journal, clearer charts and one rule for photos · 2026-12-26
 
 Changes after the seventh blind test. No stored format changed, and nothing new is stored.

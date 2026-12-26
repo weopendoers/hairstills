@@ -26,13 +26,11 @@ export function chooseAccount(drives, action, fields, reason = 'to continue to H
     ${drives.map(drive => post(action, drive.name + ' · ' + drive.email, { ...fields, email: drive.email })).join('')}</div>`);
 }
 
-export function consent(drive, action, cancel, fields, { granular, folders }) {
-  const picker = folders ? `<fieldset><legend>Select a folder</legend>${folders.map(file =>
-    `<label><input type="radio" name="picked" value="${file.id}"> ${esc(file.name)}</label>`).join('<br>') || 'No folders in My Drive'}</fieldset>` : '';
+export function consent(drive, action, cancel, fields, { granular }) {
   return page('Sign in – Google Accounts', `<div class="card"><h1>Hair Stills wants access to your Google Account</h1><p>${esc(drive.email)}</p>
     <form method="post" action="${action}">${hidden({ ...fields, email: drive.email })}
     ${granular ? '<label><input type="checkbox" name="allow" value="yes">' : '<p>'} See, edit, create and delete only the specific Google Drive files that you use with this app${granular ? '</label>' : '</p>'}
-    ${picker}<button class="main">Continue</button></form><form method="post" action="${cancel}">${hidden(fields)}<button>Cancel</button></form></div>`);
+    <button class="main">Continue</button></form><form method="post" action="${cancel}">${hidden(fields)}<button>Cancel</button></form></div>`);
 }
 
 const frame = (drive, title, body, notice) => page(title + ' – Google Drive', `<nav><strong>Google Drive</strong><a href="/drive/my-drive">My Drive</a>

@@ -37,7 +37,8 @@ export function mockDrive({ initial = [], pageSize = 1000 } = {}) {
 
     if (url.searchParams.has('q')) {
       const q = url.searchParams.get('q');
-      assert.match(q, /^trashed = false and \(/);
+      assert.match(q, /^trashed = (?:false|true) and \(/);
+      const wanted = q.startsWith('trashed = true');
       const queries = q.split(' or ').map(part => {
         const name = part.match(/name = '([^']+)'/)?.[1];
         const parent = part.match(/'([^']+)' in parents/)?.[1];
@@ -47,7 +48,7 @@ export function mockDrive({ initial = [], pageSize = 1000 } = {}) {
           (!parent || file.parents?.includes(parent)) && (!type || file.mimeType === type);
       });
       const start = Number(url.searchParams.get('pageToken') || 0);
-      const result = [...files.values()].filter(file => !file.trashed && !state.hidden.has(file.id) &&
+      const result = [...files.values()].filter(file => Boolean(file.trashed) === wanted && !state.hidden.has(file.id) &&
         queries.some(matches => matches(file)));
       const cursor = start + pageSize;
       return Response.json({
@@ -65,14 +66,14 @@ export function mockDrive({ initial = [], pageSize = 1000 } = {}) {
       }
       return Response.json(record(current));
     }
-    // The empty outer folder of a first setup holds nothing from the journal.
-    const setup = method === 'POST' && typeof options.body === 'string' && JSON.parse(options.body).name === 'OpenDoers';
+    // The empty folders of a first setup and their name hold nothing from the journal.
+    const setup = typeof options.body === 'string' && ['OpenDoers', 'Hair Stills'].includes(JSON.parse(options.body).name);
     if (!setup) assert.equal(state.events.at(-2), 'verify', 'each Drive write follows explicit verification');
 
     if (method === 'PATCH') {
       assert.ok(current);
       const body = JSON.parse(options.body);
-      assert.deepEqual(Object.keys(body), ['appProperties']);
+      assert.ok(['appProperties', 'name'].includes(Object.keys(body).join()));
       state.writes.push({ method, body });
       Object.assign(current, body);
       return Response.json(record(current));
@@ -104,11 +105,11 @@ export function mockDrive({ initial = [], pageSize = 1000 } = {}) {
     assert.equal(url.pathname, '/drive/v3/files');
     const body = JSON.parse(options.body);
     assert.equal(body.mimeType, folderType);
-    const marker = { OpenDoers: 'publisher-folder-v1', HairStills: 'app-folder-v1', Photos: 'photo-folder-v2' }[body.name];
+    const marker = { OpenDoers: 'publisher-folder-v1', 'Hair Stills': 'app-folder-v1', Photos: 'photo-folder-v2' }[body.name];
     const properties = { 'hair-stills': marker ?? 'photo-export-v1' };
-    if (body.name === 'HairStills') properties.publisherId = body.parents[0];
+    if (body.name === 'Hair Stills') properties.publisherId = body.parents[0];
     assert.deepEqual(body.appProperties, properties);
-    if (setup) assert.deepEqual(body.parents, ['root']);
+    if (body.name === 'OpenDoers') assert.deepEqual(body.parents, ['root']);
     state.writes.push({ method, body });
     const entry = { ...base, ...body };
     files.set(entry.id, entry);

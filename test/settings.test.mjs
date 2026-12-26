@@ -665,10 +665,10 @@ test('help for bad moments promises only what the open journal can do', t => {
   let info = { enabled: false, result: { kind: 'off' } }, listener
   const { root } = page(t, { section: 'help', sync: { read: () => info, subscribe(next) { listener = next } } })
   assert.match(plain(root), /lost together with this device/)
-  assert.doesNotMatch(plain(root), /Put it back|ordinary pictures/)
+  assert.doesNotMatch(plain(root), /puts it back|ordinary pictures/)
   info = { enabled: true, result: { kind: 'synced' } }
   listener()
-  assert.match(plain(root), /Choose Put it back.*Pick the same Google account.*Nobody can reset it/)
+  assert.match(plain(root), /puts it back by itself.*Pick the same Google account.*Nobody can reset it/)
   assert.doesNotMatch(plain(root), /ordinary pictures/)
   info = { ...info, readable: true }
   listener()

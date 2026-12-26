@@ -181,10 +181,9 @@ export class Google {
       granular: false, refuseRestore: false, codes: new Map(), access: new Map(), refresh: new Map(), uploads: new Map(), log: [] });
   }
 
-  authorize(email, request, { allowed = true, picked } = {}) {
+  authorize(email, request, { allowed = true } = {}) {
     const drive = this.drives.get(email);
     if (allowed) drive.granted = true;
-    if (picked) drive.files.get(picked).app = true;
     const code = id();
     this.codes.set(code, { email, allowed, ...request });
     return code;
@@ -280,7 +279,7 @@ export class Google {
     if (method === 'GET') return reply(file);
     if (method !== 'PATCH') throw failure(405, 'methodNotAllowed');
     if (headers['if-match'] && headers['if-match'] !== '"' + file.version + '"') throw failure(412, 'conditionNotMet');
-    const { trashed, appProperties, ...rest } = JSON.parse(body);
+    const { trashed, appProperties, name, ...rest } = JSON.parse(body);
     if (Object.keys(rest).length) throw failure(400, 'badRequest', 'Unsupported change');
     if (trashed) drive.trash(fileId);
     if (trashed === false) {
@@ -288,7 +287,10 @@ export class Google {
       if (this.refuseRestore) throw failure(403, 'insufficientFilePermissions');
       drive.restore(fileId);
     }
-    if (appProperties) drive.change(file, { appProperties: { ...file.appProperties, ...appProperties } });
+    if (name) drive.change(file, { name });
+    // Google keeps the other properties and removes those set to null.
+    if (appProperties) drive.change(file, { appProperties: Object.fromEntries(
+      Object.entries({ ...file.appProperties, ...appProperties }).filter(([, value]) => value !== null)) });
     return reply(file);
   }
 

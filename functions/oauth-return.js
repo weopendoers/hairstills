@@ -7,8 +7,6 @@ export function onRequest({ request, env }) {
   const url = new URL(request.url);
   const query = url.searchParams;
   const state = query.get('state');
-  if (url.origin + url.pathname === callback && query.getAll('state').length === 1 &&
-      /^hs-folder-[a-f0-9]{64}$/.test(state)) return configured(env) ? folderReturn() : fail(503);
   if (url.origin + url.pathname !== callback || query.getAll('state').length !== 1 || !nonce(state)) return fail(400);
   if (!configured(env)) return fail(503);
   const code = query.get('code');
@@ -17,27 +15,4 @@ export function onRequest({ request, env }) {
   const destination = new URL('/', origin);
   destination.hash = new URLSearchParams({ hsreturn: state, code: canceled ? '' : code }).toString();
   return new Response(null, { status: 303, headers: { ...headers, Location: destination.href } });
-}
-
-// The picker is a separate tab. Keep the code out of storage and never
-// interpolate callback parameters into HTML. Only the caller has the verifier.
-function folderReturn() {
-  const nonce = crypto.randomUUID()
-  return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Drive folder</title></head>
-<body><p>Return to Hair Stills to finish choosing your Drive folder. You can close this tab.</p>
-<script nonce="${nonce}">
-const q = new URLSearchParams(location.search)
-history.replaceState(null, '', '/oauth-return')
-const state = q.get('state')
-const channel = new BroadcastChannel(state)
-const ok = !q.has('error') && q.getAll('code').length === 1 && q.getAll('picked_file_ids').length === 1
-channel.postMessage({ state, code: ok ? q.get('code') : '', id: ok ? q.get('picked_file_ids') : '' })
-channel.close()
-window.close()
-</script></body></html>`, { headers: {
-    'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store',
-    'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff',
-    'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; script-src 'nonce-" + nonce + "'"
-  } })
 }

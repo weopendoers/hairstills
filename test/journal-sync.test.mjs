@@ -390,7 +390,8 @@ test('revoked consent in shared storage interrupts a stale tab before it uploads
       vault: local.vault, store: local.store, persistence: local.persistence, state,
       signal: signal(), progress() {}, onRemoteChange() {},
       api: { ...api, async reserveJournalId() {
-        await local.persistence.write(state, { ...state, enabled: false });
+        const now = await local.persistence.read();
+        await local.persistence.write(now, { ...now, enabled: false });
         return api.reserveJournalId();
       } },
     }), { code: 'CHECKPOINT_CHANGED' });
@@ -476,7 +477,7 @@ test('a partial directory setup leaves the legacy journal recoverable and retrie
     cloud.denyFolder(false);
     for (let i = 0; i < 2; i++) assert.equal((await local.sync()).kind, 'synced');
     assert.deepEqual([...cloud.folders.values()].map(item => item.name),
-      ['Hair Stills Journals', 'OpenDoers', 'HairStills', 'Journals']);
+      ['Hair Stills Journals', 'OpenDoers', 'Hair Stills', 'Journals']);
     assert.deepEqual(structuredClone(previous), original);
     assert.deepEqual(await savedCounts(cloud, local.vault), [2, 1]);
     assert.equal([...cloud.files.values()].at(-1).appProperties.parent1, first.id);
@@ -485,8 +486,8 @@ test('a partial directory setup leaves the legacy journal recoverable and retrie
   }
 });
 
-test('rejects a shared or moved journal folder before writing encrypted bytes', async () => {
-  for (const change of [{ shared: true }, { parents: ['fixture-other-folder'] }]) {
+test('rejects a shared journal folder before writing encrypted bytes', async () => {
+  for (const change of [{ shared: true }]) {
     const cloud = simulatedDrive();
     const database = globalThis.indexedDB = memoryDatabase();
     const local = await device(await create(password, emptyJournal()), database, cloud, null);
@@ -1375,7 +1376,7 @@ test('a folder denial sends no journal and never leaves a phantom reservation bl
   const db = globalThis.indexedDB = memoryDatabase();
   const local = await device(await create(password, pairOfSessions()), db, cloud, null);
   try {
-    cloud.denyFolder(true);
+    cloud.denyFolder('Journals');
     await assert.rejects(local.sync(), { status: 403 });
     assert.equal(cloud.puts.length, 0);
     assert.equal((await local.persistence.read()).pending.dispatched, false);
@@ -1688,66 +1689,40 @@ for(const reason of ['invalidate','disconnect','expiry','account switch']){
   })
 }
 
-test('first journal sync waits for an explicit parent selection and reuses it after a local reset', async t => {
-  let picks = 0;
-  const cloud = simulatedDrive({ pickParent: async () => {
-    if (++picks === 1) throw Error('Folder selection canceled.');
-    cloud.folders.set('shared-parent', {
-      id: 'shared-parent', name: 'OpenDoers', parents: ['fixture-my-drive'],
-      mimeType: 'application/vnd.google-apps.folder', ownedByMe: true, shared: false, trashed: false,
-    });
-    return 'shared-parent';
-  } });
+test('first journal sync makes its folder by itself and a second journal reuses it', async () => {
+  const cloud = simulatedDrive();
   cloud.folders.clear();
-  const db = globalThis.indexedDB = memoryDatabase();
-  const local = await device(await create(password, emptyJournal()), db, cloud, null);
-  const engine = createJournalSync({ ...local, drive: { connection: owner }, connect: cloud.api });
-  try {
-    await t.waitFor(() => assert.equal(engine.read().result.kind, 'error'));
-    assert.match(engine.read().statusText, /Sync now/);
-    assert.equal(picks, 0);
-    const pending = (await local.persistence.read()).pending;
-    assert.equal(pending.dispatched, false);
-    await engine.run();
-    assert.match(engine.read().statusText, /canceled/);
-    assert.equal(picks, 1);
-    assert.equal(cloud.puts.length, 0);
-    assert.equal(cloud.folders.size, 0);
-    await engine.run();
-    assert.equal(engine.read().result.kind, 'synced');
-    assert.equal(cloud.puts[0].id, pending.record.id);
-    assert.deepEqual(await savedCounts(cloud, local.vault), [0]);
-  } finally {
-    engine.close();
-    local.vault.close();
-  }
-  const nextDB = globalThis.indexedDB = memoryDatabase();
-  const next = await device(await create(password, emptyJournal()), nextDB, cloud, null);
-  try {
-    await cloud.api().prepareParent();
-    assert.equal((await next.sync()).kind, 'synced');
-    assert.equal(picks, 2);
-    assert.equal(cloud.folders.size, 3);
-    const app = [...cloud.folders.values()].find(item => item.name === 'HairStills');
-    assert.deepEqual(app.parents, ['shared-parent']);
-    assert.equal(cloud.puts.length, 2);
-  } finally {
-    next.vault.close();
-  }
+  const database = globalThis.indexedDB = memoryDatabase();
+  const local = await device(await create(password, emptyJournal()), database, cloud, null);
+  assert.equal((await local.sync()).kind, 'synced');
+  assert.deepEqual([...cloud.folders.values()].map(item => item.name), ['OpenDoers', 'Hair Stills', 'Journals']);
+  const other = globalThis.indexedDB = memoryDatabase();
+  const next = await device(await create(password, emptyJournal()), other, cloud, null);
+  assert.equal((await next.sync()).kind, 'synced');
+  assert.equal(cloud.folders.size, 3);
+  assert.equal(cloud.puts.length, 2);
+  local.vault.close();
+  next.vault.close();
 });
 
-test('disconnect while choosing a parent leaves the existing local journal unlinked', async () => {
+test('disconnect while looking for the folder leaves the existing local journal unlinked', async () => {
   const started = Promise.withResolvers(), finish = Promise.withResolvers();
-  const cloud = simulatedDrive({ pickParent: async () => { started.resolve(); return finish.promise; } });
+  const cloud = simulatedDrive();
   cloud.folders.clear();
+  const connect = (token, signal) => ({ ...cloud.api(token, signal), async checkFolder() {
+    started.resolve();
+    const folder = await finish.promise;
+    signal.throwIfAborted();
+    return folder;
+  } });
   const db = globalThis.indexedDB = memoryDatabase();
   const local = await device(await create(password, emptyJournal()), db, cloud);
-  const engine = createJournalSync({ ...local, drive: { connection: owner }, connect: cloud.api });
+  const engine = createJournalSync({ ...local, drive: { connection: owner }, connect });
   try {
     const opening = engine.configure(true);
     await started.promise;
     engine.disconnect();
-    finish.resolve('late-folder');
+    finish.resolve({ id: 'late-folder' });
     await assert.rejects(opening, { name: 'AbortError' });
     assert.equal(await local.persistence.read(), null);
     assert.equal(cloud.folders.size, 0);
@@ -1758,7 +1733,7 @@ test('disconnect while choosing a parent leaves the existing local journal unlin
   }
 });
 
-test('a new sync checkpoint pins the selected parent before the first upload', async () => {
+test('a new sync checkpoint keeps the folder it found before the first upload', async () => {
   const cloud = simulatedDrive();
   const db = globalThis.indexedDB = memoryDatabase();
   const local = await device(await create(password, emptyJournal()), db, cloud);
@@ -1770,15 +1745,9 @@ test('a new sync checkpoint pins the selected parent before the first upload', a
     cloud.folders.set('replacement', { ...publisher, id: 'replacement', appProperties: {} });
     publisher.name = 'Archived';
     await engine.run();
-    assert.match(engine.read().statusText, /another name now\. Rename it back/);
-    assert.equal(cloud.puts.length, 0);
-    assert.equal(cloud.folders.size, 2);
-    cloud.folders.delete('replacement');
-    publisher.name = 'OpenDoers';
-    await engine.run();
     assert.equal(engine.read().result.kind, 'synced');
     assert.equal(cloud.puts.length, 1);
-    assert.equal([...cloud.folders.values()].find(file => file.name === 'HairStills').appProperties.publisherId, 'publisher');
+    assert.equal([...cloud.folders.values()].find(file => file.name === 'Hair Stills').appProperties.publisherId, 'publisher');
   } finally {
     engine.close();
     local.vault.close();

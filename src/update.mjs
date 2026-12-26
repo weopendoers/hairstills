@@ -1,6 +1,7 @@
 export const APP_VERSION = '0.21.0'
 
 export const RELEASE_NOTES = [
+  'Hair Stills now sets up its Google Drive folder by itself, in My Drive under OpenDoers / Hair Stills. You no longer choose a folder. The folder “HairStills” you may already have gets the new name, and your journal and photos stay in it. Update your other devices too.',
   'The first screen is simpler: continue with Google Drive, or use only this browser. Backup files and other journals saved here are together under “More ways to open a journal”, each with a clear name.',
   'Your ratings now appear under their check-in in Journal, and search finds them by topic. Long charts open on your newest reading and say how many earlier dates there are. A Front photo can be rated for Hairline and a Back photo for Thinning, and an AI review follows the same rule and says what it looks at before you pay. Capture and Compare stand out in the menu, and every built-in angle shows an example photo of a woman and of a man.',
   'Trends could show “Thinning · Possibly less” when a review had found less hair coverage, which is the opposite. Every change now says what there is more or less of, such as “Possibly less visible coverage”, and so does the first line of an AI report. Your saved reviews and readings were correct and stay as they are.',

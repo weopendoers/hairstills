@@ -1,5 +1,5 @@
 import { angleNames } from './shared.mjs'
-import { hasFullInDrive, isAbsent, isMissing, photoIdentity } from './photo-copies.mjs'
+import { isAbsent, isMissing, photoIdentity } from './photo-copies.mjs'
 import { waitText } from './photo-loader.mjs'
 import { pictures } from './linked-photos.mjs'
 import { dateText } from './trends.mjs'
@@ -48,6 +48,7 @@ function noticeText({ kind, photos }, journal) {
   const count = journal.sessions.length
   if (kind === 'folder') return 'Hair Stills could no longer find its folder in your Google Drive. It made a new one' +
     (count ? ' and saved your ' + checkIns(count) + ' there again.' : '.') + ' You do not need to do anything.'
+  if (kind === 'restored') return 'The Hair Stills folder was in your Google Drive Trash. It is back in its place, so your journal and photos stay safe. To stop saving to Google Drive, pause sync.'
   if (kind === 'deleted') return 'You deleted all check-ins on another device. They were removed here too.'
   if (kind === 'empty') return count ? '' : 'This copy has no check-ins. Did you expect some? Open Hair Stills on your other device and leave this page open. They appear here by themselves. Or check that you chose the right Google account.'
   if (kind === 'ordinary') return 'You chose ordinary pictures on another device. ' + ordinaryPhotos
@@ -89,16 +90,6 @@ export function mountSyncNotice(root, { sync, get, signal, review, reconnecting 
     const { result, notices = [], putting, question, unsaved, stuck, stale, gone = [], asksPhotos, readable, inventory, keepsOld, moving } = sync.read()
     // Another tab went on with this journal and says how sync is going.
     if (stale) return show('')
-    if (result.kind === 'trashed') {
-      const journal = get(), all = [...pictures(journal)]
-      const full = all.filter(({ photo }) => hasFullInDrive(photo)).length, absent = all.filter(({ photo }) => isAbsent(photo)).length
-      const choice = journal.sessions.length ? 'You can also leave it there and make a new copy from this device.' +
-        (full ? ' That copy would have only smaller versions of ' + full + (full === 1 ? ' photo.' : ' photos. To keep the full ones, put the folder back.') : '') +
-        (absent ? ' ' + (absent === 1 ? '1 photo is' : absent + ' photos are') + ' only in that folder and would be missing from the new copy. To keep ' + (absent === 1 ? 'it' : 'them') + ', put the folder back.' : '') :
-        'You can also leave it there and start with a new folder.'
-      return show(putting ? 'Putting the folder back…' : result.text + ' ' + choice, 'Put it back', () => sync.putBack(), putting,
-        { label: journal.sessions.length ? 'Make a new copy from this device' : 'Use a new folder', run: () => sync.newCopy() })
-    }
     if (question && review) {
       const { length } = question.checkIns
       return show((length === 1 ? 'A check-in was' : length + ' check-ins were') +
