@@ -2,6 +2,10 @@
 
 The owner requested a standalone application with familiar Menumoir workflows. The baseline is 9dc6f32. Keep app versions in the 0.x series until the owner declares the formal launch. Existing data identifiers, including internal format revisions, are compatibility contracts.
 
+## Refresh with the offline copy · 2026-12-26
+
+A lock test failed now and then because the page stayed at “Opening Hair Stills…”. The app was at fault, not the lock. The [service worker](../src/sw.js) checked a clone of each cached file and sent the original. In Chrome 159 about one refresh in five then lost its scripts, also on the start page. The worker now reads the bytes once, checks them and sends those bytes. The journal stayed locked throughout, and another refresh opened it. A device gets this fix after it accepts the update, because the old worker serves the page until then.
+
 ## Typed and paid work stays · 2026-12-26
 
 Prepared from `40ccce1` after the sixth blind round. Forms in Trends no longer lose or move a typed reading, a model chosen in a review stays in that review, Settings returns to the prepared photos, an unsaved report asks before a lock, and saved chats keep an unfinished question. The new private record `chat-draft` follows the existing choice to save chats. Journal, backup and sync formats are unchanged.

@@ -86,13 +86,16 @@ async function download(url, integrity) {
   return response;
 }
 
-async function matches(response, integrity) {
-  if (!response || response.status !== 200 || response.redirected) return false;
+async function checkedBytes(response, integrity) {
+  if (!response || response.status !== 200 || response.redirected) return null;
   try {
-    const hash = await digest(await response.arrayBuffer());
-    return 'sha256-' + btoa(String.fromCharCode(...hash)) === integrity;
-  } catch { return false; }
+    const data = await response.arrayBuffer();
+    const hash = await digest(data);
+    return 'sha256-' + btoa(String.fromCharCode(...hash)) === integrity ? data : null;
+  } catch { return null; }
 }
+
+const matches = async (response, integrity) => !!await checkedBytes(response, integrity);
 
 async function verify(build, repair = false) {
   const urls = await validate(build);
@@ -373,7 +376,16 @@ async function asset(request) {
   if (!integrity) return fetch(request);
   const cache = await caches.open(prefix + build.version);
   const cached = await cache.match(request.url);
-  if (cached && await matches(cached.clone(), integrity)) return cached;
+  // Check and send the same bytes. Chrome can abort the second half of a cloned
+  // stream, which leaves a refreshed page without its scripts.
+  const bytes = cached && await checkedBytes(cached, integrity);
+  if (bytes) {
+    const response = new Response(bytes, { headers: cached.headers });
+    // These describe the transfer from the server, not the stored bytes.
+    response.headers.delete('content-encoding');
+    response.headers.delete('content-length');
+    return response;
+  }
   const response = await download(request.url, integrity);
   await cache.put(request.url, response.clone());
   return response;

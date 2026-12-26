@@ -23,6 +23,18 @@ test('a refresh keeps the journal open on the same page, again and again', async
   }
 });
 
+test('the offline copy opens at every refresh', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+  await page.reload();
+  expect(await page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+  // One refresh in five once stopped at “Opening Hair Stills…”.
+  for (let i = 0; i < 25; i++) {
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Start a journal' })).toBeVisible();
+  }
+});
+
 test('lock, a new visit and another tab still need the password', async ({ page, context }) => {
   await createJournal(page);
   await expect.poll(() => saved(page)).toBe(1);
