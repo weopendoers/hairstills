@@ -5,7 +5,7 @@ import { mergeJournals } from '../src/journal-sync-merge.mjs';
 import { onlySmaller } from '../src/photo-copies.mjs';
 import { create, restore, validate } from '../src/vault.mjs';
 import { emptyJournal } from '../src/shared.mjs';
-import { device, jpeg, memoryDatabase, owner, password, session, simulatedDrive } from './fixtures/journal-drive.mjs';
+import { device, hash, jpeg, memoryDatabase, owner, password, session, simulatedDrive } from './fixtures/journal-drive.mjs';
 
 const notes = item => item.store.get().sessions.map(row => row.notes).sort();
 const edit = (item, change) => item.store.update(change);
@@ -144,3 +144,43 @@ test('keeping both makes a second check-in when dates or scores differ', () => {
     assert.deepEqual(mergeJournals(base, ...sides, { choices: { [row.id]: 'both' } }).journal.sessions, left.sessions);
   }
 });
+
+// Up to 0.15.1 a conflict was answered with one whole version.
+async function useWholeVersion(cloud, item) {
+  const { head } = await item.persistence.read();
+  const api = cloud.api(), files = await api.listJournals(item.vault.journalId);
+  const other = files.filter(file => file.id !== head && !files.some(child => child.parents.includes(file.id)));
+  assert.equal(other.length, 1);
+  const { blob, revision } = await item.vault.committedBackup();
+  const record = { id: 'whole-version-' + files.length, journalId: item.vault.journalId, revision, parents: [head, other[0].id],
+    size: blob.size, sha256: hash(Buffer.from(await blob.arrayBuffer())) };
+  await api.publishJournal(record, blob, async start => start?.());
+  return record.id;
+}
+
+for (const later of [false, true]) {
+  test('a whole version chosen on 0.15.1 removes nothing else here' + (later ? ', even with newer edits' : ''), async t => {
+    const { cloud, items: [a, b, c] } = await group(t, 3, session('01', 'base'), session('02', 'same'), session('03', 'delete me'));
+    const [{ id }, same, gone] = a.store.get().sessions;
+    await note(b, id, 'from old');
+    await add(b, '04', 'new on old');
+    await settle(b);
+    await note(a, id, 'from new');
+    await note(a, same.id, 'edited on new');
+    await edit(a, next => { next.sessions = next.sessions.filter(row => row.id !== gone.id); });
+    await add(a, '05', 'new on new');
+    assert.equal((await settle(a)).kind, 'conflict');
+    await useWholeVersion(cloud, b);
+    if (later) await add(a, '06', 'later on new');
+    for (let round = 0; round < 3; round++) { await settle(a); await settle(c); }
+    const wanted = ['edited on new', 'from old', ...later ? ['later on new'] : [], 'new on new', 'new on old'];
+    for (const item of [a, c]) {
+      assert.deepEqual(notes(item), wanted);
+      assert.equal((await settle(item)).kind, 'synced');
+    }
+    // A later deletion stays a deletion.
+    await edit(a, next => { next.sessions = next.sessions.filter(row => row.notes !== 'new on new'); });
+    await each(a, c);
+    for (const item of [a, c]) assert.ok(!notes(item).includes('new on new'));
+  });
+}
