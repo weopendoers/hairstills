@@ -205,6 +205,10 @@ export function photoPicker({ ctx, dialog, look, url, get, set }) {
     return pressed
   }
 
+  // The last bit of scrolling may not have been reported yet.
+  dialog.addEventListener('beforetoggle', event => {
+    if (event.target === dialog && event.newState === 'closed') look.top = list.scrollTop
+  })
   dialog.addEventListener('close', () => {
     life.abort()
     trayLife.abort()
