@@ -957,7 +957,7 @@ export function mountInsights(root, ctx) {
       actions.append(button('Compare source photos', () => showEvidence(frames, 'Source photos')),
         button('Prepare AI review', () => openSelection(ctx, rendered, 'ai', [first, second], [selectedView],
           { metrics: [topicId], baselineId: first.id })))
-      if (ctx.chat !== false) actions.append(button('Ask in chat', () =>
+      actions.append(button('Ask in chat', () =>
         openSelection(ctx, rendered, 'chat', [first, second], [selectedView])))
       result.append(actions)
     }

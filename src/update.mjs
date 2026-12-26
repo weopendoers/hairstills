@@ -13,7 +13,7 @@ const ACTIVATION_TIMEOUT = 12_000
 
 export function updateBlock({ page, draft, saving, signingIn, dialogOpen, syncing, demo, entering, chatDraft, chatBusy, activeTask }) {
   if (chatBusy) return 'Wait for the chat reply or stop the request before updating.'
-  if (chatDraft) return 'Finish your chat draft before updating.'
+  if (chatDraft) return 'Send or clear your question, and save or close your temporary chat, before updating.'
   if (page === 'chat') return 'Finish your chat and return to Journal or Settings.'
   if (activeTask) return 'Finish the current task before updating.'
   if (saving) return 'Wait for the current save or backup to finish.'
