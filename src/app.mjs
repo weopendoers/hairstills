@@ -1093,7 +1093,7 @@ function mountJournal(root,ctx){
     }).join('')
     const length=s.observations?.find(item=>item.metric==='32'&&item.view==='')?.value
     const areas=(s.observations??[]).filter(item=>item.metric==='32'&&item.view)
-    const facts=[length===undefined?'':length+' cm long',
+    const facts=[length===undefined?'':length+' cm long · Overall',
       ...areas.map(({view,value})=>value+' cm long · '+(labels(j)[view]??'Custom angle')),
       s.condition==='unknown'?'':s.condition[0].toUpperCase()+s.condition.slice(1)+' hair'].filter(Boolean).join(' · ')
     el.innerHTML=`<div class="record-heading">
@@ -1156,7 +1156,9 @@ function mountJournal(root,ctx){
         const heading=el.querySelector('h2')
         heading.tabIndex=-1
         heading.focus({preventScroll:true})
-        heading.scrollIntoView({block:savedId?'nearest':'center'})
+        // After a save, show the whole check-in with its photo, clear of the phone's menu.
+        if(savedId)el.scrollIntoView({block:'nearest'})
+        else heading.scrollIntoView({block:'center'})
       })
     }
   }

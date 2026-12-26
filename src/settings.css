@@ -31,6 +31,7 @@ body:has(.hs-settings){min-height:0;height:100vh;height:100dvh;padding-bottom:0;
 .hs-setting-panel .stack>button{justify-self:start}
 .hs-setting-panel button:not(.primary){justify-self:start}
 .hs-setting-block,.hs-setting-panel details>.stack{gap:12px}
+.hs-setting-block ol{display:grid;gap:6px;margin:0;padding-left:1.35rem}
 .hs-setting-block+.hs-setting-block,.hs-setting-panel details{border-top:1px solid var(--line);padding-top:16px}
 .hs-setting-panel details>summary{font-weight:550;color:var(--green);padding-block:10px}
 .hs-setting-panel details{padding-top:6px}

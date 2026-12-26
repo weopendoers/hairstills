@@ -13,6 +13,12 @@ Open **Settings → About & updates → Offline files and versions** to verify f
 - **Verify offline files** checks the chosen copy, previous build and any offered update. Damaged choices stay hidden until verification succeeds. A repair contacts the app host for missing or altered files and accepts only matching bytes. A withdrawn build may be impossible to repair.
 - A local rollback changes app files only. It leaves journal data, encrypted photos, backups, Drive and server deployments alone. Follow the [release procedure](release.md) for a corrective deployment.
 
+## File names in a build
+
+Cloudflare tells browsers to reuse stylesheets and pictures for four hours, even though `_headers` asks for `no-cache`. New scripts could then run with old styles. The [build](../build.mjs) therefore puts a digest of the content in each `.css`, `.jpg`, `.png` and `.svg` name, such as `style.0d570acc93a0.css`, and rewrites the links in pages, scripts, stylesheets and the web manifest. A changed file gets a new address at once. An unchanged file keeps its address.
+
+Write each link in `src/` in full, such as `'./guide-long.jpg'`. The build cannot follow a name put together at run time. It stops when a link has no file. Pages, scripts, the web manifest and `sw.js` keep their names. Cloudflare leaves `no-cache` on the first three, and the browser checks `sw.js` without its cache because the app registers it with `updateViaCache: 'none'`. A build from before this change lists its own file names, so it still updates, opens offline and can be restored.
+
 ## Upgrading to 0.9
 
 Finish sync and update all devices before enabling readable backups. Close other Hair Stills windows when switching to 0.9. Older versions cannot read some offline photo choices or resume linked uploads. The app keeps serving your selected build until you confirm the upgrade. After switching, rollback and offline recovery require another format 3 build.

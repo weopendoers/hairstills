@@ -475,12 +475,12 @@ export function mountCompare(root, ctx) {
     return date;
   }
 
-  function photoCard(frame, view, baseline, usedUrls, sharedCondition) {
+  function photoCard(frame, view, baseline, usedUrls, sharedCondition, date = dateOn(frame)) {
     const figure = el('figure', 'compare-card');
     const label = el('figcaption');
     label.append(caption(frame, frame.session === baseline, sharedCondition));
     const shown = picture(frame, view, usedUrls);
-    if (usable(frame)) shown.append(dateOn(frame));
+    if (usable(frame)) shown.append(date);
     figure.append(label, shown);
     return figure;
   }
@@ -548,6 +548,7 @@ export function mountCompare(root, ctx) {
       let target, shown;
       const below = el('div', 'compare-below');
       const complete = usable(base) && usable(other);
+      const otherDate = dateOn(other);
       if (mode === 'split' && complete) {
         const figure = el('figure', 'compare-card');
         const label = el('figcaption', 'compare-pair');
@@ -558,18 +559,19 @@ export function mountCompare(root, ctx) {
         const divider = el('span', 'compare-split-divider');
         divider.dataset.divider = '';
         divider.setAttribute('aria-hidden', 'true');
-        stage.append(divider, dateOn(base), dateOn(other));
+        stage.append(divider, dateOn(base), otherDate);
         figure.append(label, stage);
         shown = figure;
       } else {
         const pair = el('div', mode === 'stacked' ? 'stack compare-stacked' : 'compare-pair');
-        target = photoCard(other, view, baseline, usedUrls, sharedCondition);
+        target = photoCard(other, view, baseline, usedUrls, sharedCondition, otherDate);
         pair.append(photoCard(base, view, baseline, usedUrls, sharedCondition), target);
         shown = pair;
       }
       section.append(shown, below);
       if (complete) {
-        below.append(alignPhoto(target, alignmentFor(base.photo, other.photo), dateLabels.get(other.session.id)));
+        below.append(alignPhoto(target, alignmentFor(base.photo, other.photo), dateLabels.get(other.session.id),
+          mode === 'stacked' ? 'lower photo' : 'photo on the right', otherDate));
       }
       addScene(shown, view, mode === 'split' && !complete ? 'pairs' : mode, [base, other], base, below);
     }

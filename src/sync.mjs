@@ -829,9 +829,8 @@ function mountJournalControls(root,ctx,run,cloud){
   managed.append(hint('Download the last synced version with full photos. Drafts stay here. Review downloads older versions and photos without changing Drive. Use Wi-Fi for large journals.'),
     full,cleanup,progress,preview)
   readable.append(details,managed)
-  root.append(el('h2','Encrypted journal sync'),connected,
-    hint('Sync saved check-ins, photos, preferences and reports. Drafts stay here. Changes to a draft’s source wait until you finish or discard it. Keep your password to unlock the files.'),
-    hint('On a new phone or computer: open Hair Stills, choose Connect Google Drive with this Google account, then enter your journal password.'),
+  root.append(el('h2','Journal sync'),connected,
+    hint('Sync saved check-ins, photos, preferences and reports. Drafts stay here. Changes to a draft’s source wait until you finish or discard it. You need your password to open the journal again.'),
     mode,
     status,storage,mergeBox,readable,check,folder.label,actions,mergeHelp,review)
   actions.append(enable,retry,pause)

@@ -3,6 +3,7 @@ import { EVENT_FIRST_DAY, EVENT_NOTE_LIMIT, fitsNote, nearestCheckIn, savedEvent
 import { evidenceJournal } from './compare.mjs'
 import { openSelection, selectionSource } from './compare-selection.mjs'
 import { today, removeHistoryPhoto, uid } from './shared.mjs'
+import { describeOutcome, findingDetail, savedFinding, savedReview } from './ai-findings.mjs'
 import { directionFor, metricApplies } from './ai-observations.mjs'
 import {
   EVENT_NAMES, contextBetween, insightsData,
@@ -22,12 +23,6 @@ const countLabel = (n, noun) => n + ' ' + noun + (n === 1 ? '' : 's')
 const createdLabel = created => {
   const date = new Date(created)
   return Number.isFinite(date.valueOf()) ? dateText(today(date)) : 'Date unavailable'
-}
-const comparabilityLabels = { matched: 'Matched photos', limited: 'Limited comparison', unusable: 'Cannot compare', single: 'Single photo' }
-const issues = {
-  lighting: 'Different lighting or glare', framing: 'Different framing, scale or tilt',
-  styling: 'Different styling or hair position', focus: 'Blurry or low-detail image',
-  hidden: 'Area hidden or outside frame', condition: 'Different hair conditions', unclear: 'Unclear appearance',
 }
 const hasValue = item => item.value !== null
 const clarificationLabel = entry => 'Hair condition clarified for this review · ' + conditions[entry.clarifiedCondition]
@@ -268,10 +263,11 @@ export function mountInsights(root, ctx) {
       return
     }
     const paired = entry.frames.length === 2
+    const saved = entry.report && metric.source === 'photo' && savedFinding(entry)
     const content = node('div', undefined, 'stack')
     content.append(node('p', pointCaption(entry) + ' · ' + viewName(entry.view)),
-      node('strong', reading(entry, paired)), node('p', (sourceNames[entry.source] ?? entry.source) +
-        (paired && metric.source === 'photo' && hasValue(entry) ? ' · ' + directionFor(metric.id) : ''), 'hint'))
+      node('strong', saved ? describeOutcome(saved, saved) : reading(entry, paired)),
+      node('p', sourceNames[entry.source] ?? entry.source, 'hint'))
     if (entry.measure) {
       const { points, span, reference } = entry.measure
       content.append(node('p', measuredPercent(metric.id, entry.measure) + '% · ' + (points
@@ -279,9 +275,7 @@ export function mountInsights(root, ctx) {
         : span + ' / ' + reference + ' · ' + DISTANCE_FEATURE[metric.id].join(' / '))))
     }
     if (entry.report) {
-      const quality = [comparabilityLabels[entry.comparability], entry.uncertainty + ' uncertainty',
-        ...entry.issues.map(issue => issues[issue] ?? issue)]
-      content.append(node('p', quality.filter(Boolean).join(' · '), 'hint'))
+      content.append(node('p', findingDetail(entry), 'hint'))
       if (entry.clarifiedCondition) content.append(node('p', clarificationLabel(entry), 'hint'))
       if (entry.report.model) content.append(node('p', entry.report.model, 'hint'))
     }
@@ -328,7 +322,21 @@ export function mountInsights(root, ctx) {
     if (frames.some(frame => frame.archived)) {
       content.append(node('p', 'This review uses earlier photo versions. Their original dates and conditions are shown with the source photos.'))
     }
-    content.append(node('p', report.text, 'hm-text'))
+    const review = savedReview(report)
+    if (review) {
+      content.append(node('p', review.summary))
+      for (const { sentence, topics, details: notes, rows: [{ check }] } of review.groups) {
+        const dates = check.photoIds.map(id => data.photos.get(id)).filter(Boolean).map(frameName).join(' → ')
+        const finding = node('article')
+        finding.append(node('h3', viewName(check.view) + ' · ' + topics), node('p', sentence),
+          ...notes.map(note => node('p', [dates, note].filter(Boolean).join(' · '), 'hint')))
+        content.append(finding)
+      }
+      // The saved text also holds answers and usage. It stays exactly as it was.
+      const original = node('details')
+      original.append(node('summary', 'Report text as saved'), node('p', report.text, 'hm-text'))
+      content.append(original)
+    } else content.append(node('p', report.text, 'hm-text'))
     const actions = node('div', undefined, 'row')
     if (frames.length) {
       actions.append(evidenceButton(frames.length > 1 ? 'Compare source photos' : 'View source photo', frames, report))

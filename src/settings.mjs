@@ -357,14 +357,38 @@ function backupDetails(root, ctx, signal, summaries) {
     ...(counts.previews ? [node('p', ctx.sync?.read().readable ? 'This download includes smaller photo copies. For full photos without drafts, choose Download full Drive backup in Drive sync.' : 'Some photos here are smaller copies. To back up the full photos, download them from Drive sync first.', 'problem')] : []),
     encrypted, progress,
     disclosure('Verify a downloaded backup', hint('Choose a file from this journal. Verification checks its contents locally without replacing anything.'), picker),
-    verified,
-    disclosure('Open your journal on another device', node('p', 'With Drive sync: open Hair Stills there, choose Connect Google Drive, pick the same Google account and enter your journal password. No file is needed.'),
-      node('p', 'With a backup file: use a fresh browser profile or device. Choose Restore a local backup and enter the original password. Check your photos and notes before removing the old copy.')), added),
+    verified, added),
   block('Readable copies', node('p', 'Anyone with these files can read them. Choose a private destination.'),
     disclosure('Export readable data', hint('Choose CSV to open the list in a spreadsheet, or JSON for other software. Both include all saved dates, observations, events, review findings and photo references. They omit images, drafts and settings. They cannot restore your journal.'),
       include, row(json, csv), readable),
     photoExport(ctx, 'Export photos')))
   return extension(added, ctx.openBackupImport)
+}
+
+function deviceDetails(root, ctx, signal) {
+  const steps = (...items) => {
+    const list = node('ol')
+    list.append(...items.map(item => node('li', item)))
+    return list
+  }
+  const first = node('li')
+  const drive = steps()
+  drive.append(first, node('li', 'On the new phone or computer, open Hair Stills and choose Connect Google Drive.'),
+    node('li', 'Pick the same Google account and enter your journal password.'))
+  const refresh = () => {
+    first.textContent = ctx.sync?.read().enabled ? 'Drive sync is on here. Wait until Storage & sync says Synced.'
+      : 'On this device, turn on Drive sync under Storage & sync. Wait until it says Synced.'
+  }
+  refresh()
+  ctx.sync?.subscribe(refresh, signal)
+  root.append(node('p', 'Bring your journal along in one of two ways.'))
+  if (ctx.sync) root.append(block('With Google Drive', drive))
+  root.append(block('With a backup file', steps('On this device, download an encrypted backup under Backups & export.',
+    'Send the file to the new phone or computer.',
+    'Open Hair Stills there, choose Restore a local backup and enter the password you use now.')),
+  block('What does not move', node('p', 'Saved chats stay on this device. You can download them under Chat history.'),
+    node('p', 'An unfinished check-in stays here too, unless you use a backup file.')),
+  hint('Keep Hair Stills on this device until you have seen your photos and notes on the new one.'))
 }
 
 function privacyDetails(root, ctx, signal) {
@@ -385,7 +409,7 @@ function privacyDetails(root, ctx, signal) {
   policy.href = './privacy.html'
   policy.target = '_blank'
   policy.rel = 'noopener noreferrer'
-  root.append(node('p', 'Only you, unless you share a copy. These are all the places your photos and notes can be.'),
+  root.append(node('p', 'These are all the places your photos and notes can be, and who can see them there.'),
     block('This device', node('p', 'Anyone who can unlock this journal, or who picks up the device while it is open.'),
       hint('Photos, earlier versions, notes, drafts and any chats you save are encrypted here with your password. Saved chats stay on this device.')),
     google,
@@ -645,6 +669,7 @@ const paths = {
   reminders: 'M4 17h16c-2-2-2-4-2-7a6 6 0 0 0-12 0c0 3 0 5-2 7M10 20q2 3 4 0M12 2v2',
   ai: 'M10 4c1 7 2 8 9 9-7 1-8 2-9 9-1-7-2-8-9-9 7-1 8-2 9-9ZM19 2v6m-3-3h6',
   usage: 'M3 3v18h18M8 16v-5m5 5V6m5 10V9',
+  device: 'M7 2h10v20H7ZM11 18h2',
   delete: 'M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6m4-6v6',
   activity: 'M4 6h.1M4 12h.1M4 18h.1M9 6h11M9 12h11M9 18h11',
   chats: 'M4 4h16v12H10l-5 4v-4H4ZM8 8h8M8 12h5',
@@ -665,6 +690,7 @@ function symbol(name) {
 const sections = [
   ['Data & backup', 'storage', 'Storage & sync'],
   ['Data & backup', 'backups', 'Backups & export'],
+  ['Data & backup', 'device', 'Set up a new phone'],
   ['Data & backup', 'delete', 'Delete data'],
   ['Access & privacy', 'access', 'Journal access'],
   ['Access & privacy', 'privacy', 'Who can see your data'],
@@ -805,6 +831,8 @@ export function mountSettings(root, ctx) {
       storageDetails(content, ctx, detail)
     } else if (id === 'backups') {
       cleanup = backupDetails(content, ctx, detail, summaries)
+    } else if (id === 'device') {
+      deviceDetails(content, ctx, detail)
     } else if (id === 'delete') {
       deleteDetails(content, ctx, detail, summaries)
     } else if (id === 'privacy') {

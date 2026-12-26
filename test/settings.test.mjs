@@ -278,7 +278,7 @@ test('every setting has one home in four groups without links between sections',
   assert.deepEqual(nav.children.map(group => group.children[0].textContent), ['Data & backup', 'Access & privacy', 'AI', 'App'])
   const rows = walk(nav).filter(el => el.className === 'hs-setting-link')
   const names = rows.map(el => el.children[1].textContent)
-  assert.equal(new Set(names).size, 12)
+  assert.equal(new Set(names).size, 13)
   let news = 0
   for (const name of names) {
     link(name).click()

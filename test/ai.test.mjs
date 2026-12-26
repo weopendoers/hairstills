@@ -4,8 +4,9 @@ import { sessionFor, clearAISession, mountAIUsage, mountAISettings } from '../sr
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  OPENAI_ENDPOINT, makeReport, mountAI, planAnalysis, prepareRequest, readAnalysis, redactionGeometry, requestAnalysis, retakeOptions, summarize,
+  OPENAI_ENDPOINT, makeReport, mountAI, planAnalysis, prepareRequest, readAnalysis, redactionGeometry, requestAnalysis, retakeOptions,
 } from '../src/ai.mjs'
+import { groupFindings, savedReview, summarize } from '../src/ai-findings.mjs'
 import { emptyJournal, VIEWS } from '../src/shared.mjs'
 import { comparisonBlocker, followUpPlan } from '../src/ai-clarifications.mjs'
 import { metricCoverage, PHOTO_METRICS } from '../src/ai-observations.mjs'
@@ -1091,4 +1092,41 @@ test('a report counts limited findings as assessed and only abstentions as gaps'
     .filter(row => ['01', '02'].includes(row.metric.id)).map(row => row.status)
   assert.deepEqual(status('possibly_more'), ['available', 'available'])
   assert.deepEqual(status('cannot_assess'), ['gap', 'gap'])
+})
+
+test('two topics with the same sentence about the same photos share one finding', () => {
+  const journal = journalFixture()
+  const plan = planAnalysis(journal, { ...selection, sessionIds: ['JAN', 'JUL'], metrics: ['03', '05', '11'] })
+  const findings = plan.checks.map(check => ({ check: check.ref, evidence: check.evidence, outcome: 'possibly_less',
+    comparability: 'limited', uncertainty: 'moderate', issues: ['lighting'] }))
+  const names = id => PHOTO_METRICS.find(metric => metric.id === id).name
+  const both = names('05') + ', ' + names('11')
+  const shared = groupFindings(plan.checks, findings).filter(({ sentence }) => sentence.includes('sparse-looking'))
+  assert.equal(shared.length, 1)
+  assert.equal(shared[0].topics, both)
+  assert.equal(shared[0].details.length, 1)
+
+  const report = makeReport(plan, findings, model, 'low', '')
+  assert.equal(report.text.match(/Possibly less extent of sparse-looking areas/g).length, 1)
+  assert.ok(report.text.includes(both))
+  assert.equal(report.findings.length, plan.checks.length, 'each topic is still saved on its own')
+
+  // Different certainty stays visible under the shared sentence.
+  findings.at(-1).uncertainty = 'low'
+  const apart = groupFindings(plan.checks, findings).find(({ sentence }) => sentence.includes('sparse-looking'))
+  assert.deepEqual(apart.details.map(detail => detail.split(': ')[0]), [names('05'), names('11')])
+  // Topics that share a reason share its line too.
+  const reasons = ['lighting', 'lighting', 'framing']
+  const [first] = plan.checks
+  const unclear = groupFindings(['03', '05', '11'].map(metric => ({ ...first, metric })), reasons.map(issue =>
+    ({ outcome: 'cannot_assess', comparability: 'unusable', uncertainty: 'high', issues: [issue] })))
+  assert.equal(unclear.length, 1)
+  assert.deepEqual(unclear[0].details.map(detail => detail.split(': ')[0]), [names('03') + ', ' + names('05'), names('11')])
+
+  // A saved review reads the same as the new report did, from its stored findings alone.
+  const saved = savedReview(report)
+  assert.deepEqual(saved.groups.map(({ sentence, topics }) => [sentence, topics]),
+    groupFindings(plan.checks, findings).map(({ sentence, topics }) => [sentence, topics]))
+  assert.equal(saved.summary, summarize(plan, findings))
+  assert.equal(savedReview({ text: 'An early report without findings' }), undefined)
 })

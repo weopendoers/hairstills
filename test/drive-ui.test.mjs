@@ -544,7 +544,8 @@ test('export review through real cloud upload keeps selection, receipts and conf
   }
   t.after(() => close?.());
   await reconnect();
-  assert.match(text(root), /Encrypted journal sync/);
+  assert.match(text(root), /Journal sync/);
+  assert.doesNotMatch(text(root), /Encrypted journal sync/, 'readable photos are not encrypted');
   assert.match(text(root), /Readable JPEG exports/);
   assert.ok(button(root, 'Upload 3 photos'));
   const exclude = walk(root).filter(node => node.type === 'checkbox' && node.checked).at(-1);
