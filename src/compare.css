@@ -273,6 +273,17 @@
   font-size: .95rem;
 }
 
+/* Beside each other, both buttons share a line however long the captions are. */
+.compare-pair > .compare-caption,
+.compare-pair > .compare-card .compare-caption {
+  align-content: space-between;
+  block-size: 100%;
+}
+
+.compare-caption > button {
+  flex: 1 0 100%;
+}
+
 /* In the split view the two dates name the sides, wherever the divider is. */
 figcaption.compare-pair > .compare-caption:last-child {
   justify-content: flex-end;

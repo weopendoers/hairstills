@@ -38,7 +38,7 @@ body:has(.hs-settings){min-height:0;height:100vh;height:100dvh;padding-bottom:0;
 .hs-setting-panel details[open]>summary{margin-bottom:8px}
 .hs-setting-panel details+details{margin-top:-10px}
 .hs-setting-panel .ai-status{font-weight:560}
-.hs-setting-panel .ai-settings{grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:10px}
+.hs-setting-panel .ai-settings{grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:10px}
 .hs-setting-panel .ai-settings select{min-height:44px;font-weight:400}
 .hs-setting-panel .ai-key-actions button{flex:1 1 auto}
 .hs-setting-panel .ai-panel h3{margin-top:8px}
