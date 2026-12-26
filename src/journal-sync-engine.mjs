@@ -2,7 +2,9 @@ import { adoptPhotos, downloadVersion, resolveIndex, localize, linkPhotos, local
 import { JOURNAL_LIMIT, OLDER_LIMIT, sha256 } from './cloud.mjs';
 import { commonBase, describeGraph, journalGraph, replacementIds, replacementLimit, shortId } from './journal-graph.mjs';
 import { equivalent, mergeJournals, normalized } from './journal-sync-merge.mjs';
-import { JournalSyncError, withSyncSettings } from './journal-sync-state.mjs';
+import { JournalSyncError, addNotice, withSyncSettings } from './journal-sync-state.mjs';
+import { photoIdentity, smallerId } from './photo-copies.mjs';
+import { cloneJournal, removeSession } from './shared.mjs';
 
 export { describeGraph, journalGraph, mergeJournals };
 
@@ -65,6 +67,14 @@ async function reconcile({
     await verify();
     if (state.revision !== vault.revision) return { kind: 'again' };
     await remember();
+    // Say that the journal was emptied on purpose before forgetting it.
+    if (state.emptied) {
+      await api.noteDeletion?.(journalId, state.emptied, verifySettings);
+      await save({ emptied: null });
+    }
+    if (state.notices?.some(item => item.waiting)) {
+      await save({ notices: state.notices.map(({ waiting, ...item }) => item) });
+    }
     if (state.readable && !store.get().draft) {
       const revision = vault.revision;
       const source = store.get();
@@ -115,7 +125,8 @@ async function reconcile({
     const covered = new Set(replacementIds(saved));
     const superseded = (state.superseded ?? []).filter(item => !covered.has(item.id));
     const rotation = state.pending.passwordChange;
-    await save({ ...(rotation ? {passwordChange:rotation} : {}), head: saved.id, equivalentHead: null, revision, fingerprint, superseded,
+    const emptied = state.count > 0 && !local().sessions.length && await pendingMatches();
+    await save({ ...(rotation ? {passwordChange:rotation} : {}), ...(emptied ? { emptied: saved.id } : {}), head: saved.id, equivalentHead: null, revision, fingerprint, superseded,
       republish: false, pending: null, mergeParents: null, lastSynced: Date.now() });
   }
   async function pendingMatches() {
@@ -207,6 +218,34 @@ async function reconcile({
       Object.assign(value, next);
     }, signal);
     onRemoteChange();
+    const photos = repairs.filter(({ kind }) => kind === 'smaller').map(({ photo }) => smallerId(photoIdentity(photo)));
+    if (photos.length) await save({ notices: addNotice(state.notices, { kind: 'smaller', photos, waiting: true }) });
+    return true;
+  }
+  // Every check-in was deleted on purpose on another device, and that version
+  // is gone as well. Remove what was synced before. Keep what is new here.
+  async function followDeletion(revision) {
+    const notes = await api.listDeletions?.(journalId) ?? [];
+    const past = graph.ancestors(state.head);
+    const unread = notes.filter(id => !past.has(shortId(id)));
+    if (!unread.length || !state.base) return false;
+    if (store.get().draft) throw new JournalSyncError('DRAFT', 'Finish or discard your draft to continue syncing.');
+    const synced = new Map((await recall()).sessions.map(row => [row.id, row]));
+    const next = cloneJournal(local());
+    // A check-in that was edited here afterwards is new work, not an old copy.
+    const removed = next.sessions.filter(row => synced.has(row.id) && equivalent(synced.get(row.id), row));
+    for (const { id } of removed) removeSession(next, id);
+    await verify();
+    if (removed.length) {
+      await store.update(value => {
+        signal.throwIfAborted();
+        if (vault.revision !== revision || value.draft) throw localEdit();
+        Object.assign(value, next);
+      }, signal);
+      onRemoteChange();
+    }
+    await save({ seen: [...unread.map(shortId), ...(state.seen ?? [])], count: 0,
+      notices: removed.length ? addNotice(state.notices, { kind: 'deleted', waiting: true }) : state.notices });
     return true;
   }
   // Rows of lost JPEGs stay in the index, so the photo returns if its file does.
@@ -336,7 +375,7 @@ async function reconcile({
     const journal = normalized(local());
     const content = await vault.sealPrivate('sync-base', journal);
     if (vault.revision !== revision) return;
-    await save({ seen: [...graph.ancestors(head)].slice(1, 1 + 3 * OLDER_LIMIT), base: { head, content } });
+    await save({ seen: [...graph.ancestors(head)].slice(1, 1 + 3 * OLDER_LIMIT), base: { head, content }, count: journal.sessions.length });
   }
   async function recall() {
     return adoptPhotos(await vault.openPrivate('sync-base', state.base.content), local());
@@ -413,6 +452,21 @@ async function reconcile({
   }
   if (!rotating() && !checkRemote && store.get().draft && !state.pending && !state.mergeParents && !state.superseded?.length &&
       (!canUpload() || state.fingerprint === await journalFingerprint(local(), journalId))) return { kind: 'draft' };
+  // A device that has synced before replaces a folder that is gone. A first
+  // setup still asks the person for the folder.
+  if (api.checkFolder && (state.publisherId || state.head)) {
+    progress('Checking your Drive folder…');
+    let folder;
+    try { folder = await api.checkFolder(state.publisherId); }
+    catch (error) {
+      if (error.code !== 'SELECT_PARENT' || !interactive) throw error;
+      folder = { id: await api.prepareParent(state.publisherId) };
+    }
+    if (folder.id !== state.publisherId) {
+      await verify();
+      await save({ publisherId: folder.id, ...(folder.replaced ? { notices: addNotice(state.notices, { kind: 'folder', waiting: true }) } : {}) });
+    }
+  }
   progress('Checking for journal changes…');
   // A lost reply can hide a committed parent from the listing. Check the
   // reserved ID before deciding whether the pending bytes are still needed.
@@ -535,7 +589,9 @@ async function reconcile({
   }
   // The last version of this device was deleted in Drive. Follow a version
   // that came after it, or save the whole journal from this device again.
-  if (rotating() || revision !== state.revision || state.republish || (lost() && !graph.heads.some(follows))) {
+  const orphan = lost() && !graph.heads.some(follows);
+  if (orphan && !resolve && await followDeletion(revision)) return { kind: 'again' };
+  if (rotating() || revision !== state.revision || state.republish || orphan) {
     if (resolve) throw localEdit();
     if (!canUpload()) return { kind: 'draft' };
     // Save offline edits against their actual base, including deletions. Other

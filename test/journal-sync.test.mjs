@@ -497,7 +497,8 @@ test('rejects a shared or moved journal folder before writing encrypted bytes', 
       await local.store.update(next => { next.prefs.quality = 'compact'; });
       // Change the folder after a safe listing and before the write check.
       cloud.changeOnFolderRead(change);
-      await assert.rejects(local.sync(), { code: 'JOURNAL_FOLDER' });
+      const api = { ...cloud.api(), checkFolder: undefined };
+      await assert.rejects(local.sync(undefined, { api }), { code: 'JOURNAL_FOLDER' });
       await assert.rejects(local.sync(), { code: 'JOURNAL_FOLDER' });
       assert.equal(cloud.puts.length, 1);
       assert.equal(cloud.folders.size, 3);
@@ -660,7 +661,7 @@ for (const accepted of [false, true]) {
         return api.publishJournal(...args);
       } } });
       assert.deepEqual(await savedCounts(cloud, local.vault), accepted ? [0, 1, 0] : [0]);
-      assert.equal(cloud.requests[offset].id, record.id);
+      assert.equal(cloud.requests.slice(offset).find(item => item.pathname.includes('/files/')).id, record.id);
       assert.ok(!attempts.includes(record.id));
       assert.equal(step.kind, 'synced');
       const state = await local.persistence.read();
@@ -1730,7 +1731,7 @@ test('a new sync checkpoint pins the selected parent before the first upload', a
     cloud.folders.set('replacement', { ...publisher, id: 'replacement', appProperties: {} });
     publisher.name = 'Archived';
     await engine.run();
-    assert.match(engine.read().statusText, /OpenDoers folder changed/);
+    assert.match(engine.read().statusText, /another name now\. Rename it back/);
     assert.equal(cloud.puts.length, 0);
     assert.equal(cloud.folders.size, 2);
     cloud.folders.delete('replacement');

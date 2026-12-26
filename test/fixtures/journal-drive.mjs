@@ -103,7 +103,14 @@ export function simulatedDrive({ beforeMultipart, afterMultipart, pickParent } =
     appProperties: { 'hair-stills': 'publisher-folder-v1' },
     ownedByMe: true, shared: false, trashed: false };
   folders.set(publisher.id, publisher);
-  const metadata = ({bytes,...file}) => file;
+  const notes = [];
+  let refuseRestore = false;
+  // A trashed folder also marks everything inside it as trashed.
+  function trashed(file) {
+    for (let item = file; item; item = folders.get(item.parents[0])) if (item.trashed) return true;
+    return false;
+  }
+  const metadata = ({bytes,...file}) => ({ ...file, trashed: trashed(file) });
   function save(file, bytes) {
     const entry = { ...file, bytes, ownedByMe: true, shared: false, trashed: false,
       createdTime: new Date(1000 * reserved).toISOString(), size: String(bytes.length), sha256Checksum: hash(bytes) };
@@ -136,6 +143,10 @@ export function simulatedDrive({ beforeMultipart, afterMultipart, pickParent } =
     if (id === 'generateIds') return Response.json({ ids: ['reserved-' + ++reserved] });
     if (searchParams.has('q')) {
       const query = searchParams.get('q');
+      const wanted = query.startsWith('trashed = true');
+      if (query.includes('journal-deleted-v1')) {
+        return Response.json({ files: notes.filter(file => query.includes(file.appProperties.journalId) && !wanted) });
+      }
       if (query.includes(folderType) || query.includes('-folder-v')) {
         if (changeOnFolderRead && query.includes(' or ') && query.includes("name = 'OpenDoers'")) {
           Object.assign(folders.get('publisher'), changeOnFolderRead);
@@ -150,11 +161,11 @@ export function simulatedDrive({ beforeMultipart, afterMultipart, pickParent } =
             (!marker || folder.appProperties?.['hair-stills'] === marker);
         });
         return Response.json({ files: [...folders.values()].filter(folder =>
-          !folder.trashed && queries.some(matches => matches(folder))) });
+          trashed(folder) === wanted && queries.some(matches => matches(folder))).map(metadata) });
       }
       const journalId = query.match(/key='journalId' and value='([^']+)'/)?.[1];
       return Response.json({ files: [...files.values()].filter(file =>
-        !file.trashed && !unavailable.has(file.id) && (!journalId || file.appProperties.journalId === journalId),
+        trashed(file) === wanted && !unavailable.has(file.id) && (!journalId || file.appProperties.journalId === journalId),
       ).map(metadata) });
     }
     if (method === 'GET') {
@@ -164,7 +175,7 @@ export function simulatedDrive({ beforeMultipart, afterMultipart, pickParent } =
           Object.assign(folder, changeOnFolderRead);
           changeOnFolderRead = undefined;
         }
-        return Response.json(folder);
+        return Response.json(metadata(folder));
       }
       if (!files.has(id) || unavailable.has(id)) return new Response('', { status: 404 });
       const file = files.get(id);
@@ -172,6 +183,12 @@ export function simulatedDrive({ beforeMultipart, afterMultipart, pickParent } =
         return new Response(file.bytes, { headers: { 'Content-Type': binary } });
       }
       return Response.json(metadata(file), {headers:{etag:'"'+file.sha256Checksum+'"'}});
+    }
+    if (method === 'PATCH' && folders.has(id)) {
+      assert.deepEqual(JSON.parse(options.body), { trashed: false });
+      if (refuseRestore) return new Response('', { status: 403 });
+      folders.get(id).trashed = false;
+      return Response.json({ id, trashed: false });
     }
     if (method === 'PATCH') {
       const file = files.get(id);
@@ -184,7 +201,7 @@ export function simulatedDrive({ beforeMultipart, afterMultipart, pickParent } =
     if (pathname === '/drive/v3/files' && method === 'POST') {
       const folder = JSON.parse(options.body);
       if (denyFolder === true || denyFolder === folder.name) return new Response('', { status: 403 });
-      const marker = { HairStills: 'app-folder-v1', Journals: 'journal-folder-v2' }[folder.name];
+      const marker = { OpenDoers: 'publisher-folder-v1', HairStills: 'app-folder-v1', Journals: 'journal-folder-v2' }[folder.name];
       assert.ok(marker);
       const appProperties = { 'hair-stills': marker };
       if (folder.name === 'HairStills') appProperties.publisherId = folder.parents[0];
@@ -221,6 +238,12 @@ export function simulatedDrive({ beforeMultipart, afterMultipart, pickParent } =
     const file = JSON.parse(buffer.subarray(jsonStart, mediaBoundary));
     const mediaStart = buffer.indexOf('\r\n\r\n', mediaBoundary) + 4;
     const mediaEnd = buffer.indexOf('\r\n--' + boundary, mediaStart);
+    if (file.appProperties['hair-stills'] === 'journal-deleted-v1') {
+      assert.deepEqual([file.mimeType, file.parents], ['text/plain', ['root']]);
+      const entry = { ...file, id: 'note-' + notes.length, ownedByMe: true, shared: false, trashed: false };
+      notes.push(entry);
+      return Response.json(entry);
+    }
     puts.push({ id: file.id, size: mediaEnd - mediaStart });
     beforeMultipart?.(file);
     const entry = save(file, buffer.subarray(mediaStart, mediaEnd));
@@ -233,7 +256,14 @@ export function simulatedDrive({ beforeMultipart, afterMultipart, pickParent } =
     return Response.json(metadata(entry));
   }
   return {
-    files, folders, puts, requests,
+    files, folders, puts, requests, notes,
+    refuseRestore: value => { refuseRestore = value; },
+    // Deleting a folder for good also deletes everything inside it.
+    removeFolder(id) {
+      for (const folder of [...folders.values()]) if (folder.parents[0] === id) this.removeFolder(folder.id);
+      for (const file of [...files.values()]) if (file.parents[0] === id) files.delete(file.id);
+      folders.delete(id);
+    },
     denyFolder: value => { denyFolder = value; },
     changeOnFolderRead: change => { changeOnFolderRead = change; },
     api: (token = owner.token, pending = signal()) => createCloud(token, pending, request, pickParent),

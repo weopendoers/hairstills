@@ -245,9 +245,9 @@ export function createCloud(token, signal, request = fetch, pickParent = chooseP
     }
   }
 
-  async function find(query, fields, invalid = invalidResponse) {
+  async function find(query, fields, invalid = invalidResponse, trashed = false) {
     const params = new URLSearchParams({
-      q: 'trashed = false and (' + query + ')',
+      q: 'trashed = ' + trashed + ' and (' + query + ')',
       fields: 'nextPageToken,incompleteSearch,files(' + fields + ')',
       corpora: 'user',
       spaces: 'drive',
@@ -300,6 +300,8 @@ export function createCloud(token, signal, request = fetch, pickParent = chooseP
   }
 
   const fileURL = (id, params) => FILES + '/' + id + '?' + new URLSearchParams(params);
+  const marked = name => `appProperties has { key='hair-stills' and value='${FOLDER_MARKERS.get(name)}' }`;
+  const inFolder = (name, parent) => `name = '${name}' and '${parent}' in parents and mimeType = '${FOLDER}'`;
 
   // Folder names come only from our constants, validated dates and UUIDs.
   // Drive resolves 'root' to an actual parent ID. Pin that ID on the first
@@ -335,19 +337,26 @@ export function createCloud(token, signal, request = fetch, pickParent = chooseP
       validate(fresh, name, parent, id);
     }
 
-    const marked = name => `appProperties has { key='hair-stills' and value='${FOLDER_MARKERS.get(name)}' }`;
     function byName(name, parent) {
-      const path = `name = '${name}' and '${parent}' in parents and mimeType = '${FOLDER}'`;
+      const path = inFolder(name, parent);
       // Include a moved app folder. Its marker must still resolve to the
       // same ID and parent as the visible HairStills child.
       return name === 'HairStills' && write ? `(${path}) or ${marked(name)}` : path;
+    }
+    // Two devices can replace a deleted folder at the same moment. Each uses
+    // the one it recorded and leaves the other set of folders alone.
+    function ofThisSet(file, publisher) {
+      const props = file?.appProperties;
+      if (publisherId && file?.name === 'OpenDoers' && file.id !== publisherId && props?.['hair-stills'] === FOLDER_MARKERS.get('OpenDoers')) return false;
+      return props?.['hair-stills'] !== FOLDER_MARKERS.get('HairStills') || props.publisherId == null ||
+        props.publisherId === publisher || file.parents?.[0] === publisher;
     }
     async function verifyWritePath(chain) {
       // Check the pinned IDs and detect competing folders in a single list
       // before sending data. Restrict the results to these exact paths.
       const query = chain.map(({ name, parent }, index) =>
         '(' + byName(name, index === 0 ? 'root' : parent) + ')').join(' or ');
-      const files = await find(query, fields, journalError);
+      const files = (await find(query, fields, journalError)).filter(file => ofThisSet(file, chain[0].id));
       if (files.length !== chain.length) throw journalError?.() ?? conflict();
       for (const { id, name, parent } of chain) {
         const current = files.find(file => file?.id === id);
@@ -364,7 +373,7 @@ export function createCloud(token, signal, request = fetch, pickParent = chooseP
         path += '/' + name;
         if (!cache.has(path)) {
           const query = byName(name, parent);
-          let matches = created ? [] : await find(query, fields, journalError);
+          let matches = created ? [] : (await find(query, fields, journalError)).filter(file => ofThisSet(file, parent));
           // drive.file may hide another app's root. An empty page never
           // authorizes creation, even after an account reset or a lost grant.
           if (name === 'OpenDoers' && !matches.length) {
@@ -411,8 +420,10 @@ export function createCloud(token, signal, request = fetch, pickParent = chooseP
             if (!write) return null;
             const marker = FOLDER_MARKERS.get(name) ?? FOLDER_MARKER;
             // Never replace a moved app or journal folder with a new tree.
-            if (journalError && name !== 'HairStills' && (await find(marked(name), fields, journalError)).length) {
-              throw journalError?.() ?? conflict();
+            if (journalError && name !== 'HairStills') {
+              const elsewhere = await find([marked(name), marked('HairStills')].join(' or '), fields, journalError);
+              const others = new Set(elsewhere.filter(file => file.name === 'HairStills' && file.id !== parent).map(file => file.id));
+              if (elsewhere.some(file => file.name !== 'HairStills' && !others.has(file.parents?.[0]))) throw journalError();
             }
             // A new parent was validated on creation. An existing parent may
             // have been moved or shared while looking up a child.
@@ -439,6 +450,113 @@ export function createCloud(token, signal, request = fetch, pickParent = chooseP
     return names => (write || interactive) && globalThis.navigator?.locks ?
       navigator.locks.request('hair-stills-drive-directories', { signal }, () => resolve(names)) :
       resolve(names);
+  }
+
+  const FOLDERS = ['OpenDoers', 'HairStills', 'Journals', 'Photos'];
+  const folderChanged = message => new CloudError('JOURNAL_FOLDER', message + ' Your photos and notes are safe on this device.');
+  const inTrash = file => Object.assign(new CloudError('FOLDER_TRASHED', 'The folder ' + file.name +
+    ' is in your Google Drive Trash. Your photos and notes are safe on this device, but new ones are not backed up.'),
+  { folder: { id: file.id, name: file.name } });
+  const readFolder = id => call(fileURL(id, { fields: BASE_FIELDS + ',createdTime' }), {},
+    response => response.status === 404 ? null : response.json(), [404]);
+
+  // Look at the folders before anything else. A deleted one is replaced, one in
+  // Trash waits for the person, and one that only moved is never copied.
+  async function checkFolder(publisherId) {
+    const fields = BASE_FIELDS + ',createdTime';
+    const invalid = () => new CloudError('REQUEST_FAILED', 'Google Drive returned an incomplete folder list. Your photos and notes are safe on this device.');
+    const inRoot = inFolder('OpenDoers', 'root');
+    const oldest = (a, b) => String(a.createdTime ?? '').localeCompare(String(b.createdTime ?? '')) || a.id.localeCompare(b.id);
+    const search = '(' + inRoot + ') or ' + FOLDERS.map(marked).join(' or ');
+    const live = await find(search, fields, invalid);
+    if (live.some(file => !fileId(file?.id))) throw invalid();
+    const [top, app] = FOLDERS;
+    const is = (file, name) => file.appProperties?.['hair-stills'] === FOLDER_MARKERS.get(name) || file.name === name;
+    // Only the folders in the top level of My Drive answer this query.
+    const tops = async () => (await find(inRoot, fields, invalid)).filter(privateOwned).sort(oldest);
+    let folder = publisherId && live.find(file => file.id === publisherId);
+    const known = publisherId && (folder || await readFolder(publisherId));
+    if (known) {
+      if (known.trashed) throw inTrash(known);
+      if (known.name !== top) throw folderChanged('The folder OpenDoers in Google Drive has another name now. Rename it back to OpenDoers.');
+      if (!privateOwned(known)) throw folderChanged('The folder OpenDoers in Google Drive is shared. Stop sharing it to continue.');
+      if (!(await tops()).some(file => file.id === known.id)) {
+        throw folderChanged('The folder OpenDoers was moved. Put it back at the top level of My Drive.');
+      }
+      folder = known;
+    } else {
+      // Drive hides folders of other apps. A visible HairStills folder in a
+      // hidden parent means that only the access to the parent is missing.
+      const apps = live.filter(file => is(file, app) && file.appProperties?.publisherId === file.parents?.[0]);
+      if (apps.some(file => (!publisherId || file.parents[0] === publisherId) && !live.some(item => item.id === file.parents[0]))) {
+        throw new CloudError('SELECT_PARENT', 'Open Drive sync and choose Sync now to select your private OpenDoers folder.');
+      }
+      const candidates = await tops();
+      folder = candidates.find(file => apps.some(item => item.parents[0] === file.id)) ?? candidates[0];
+      const unusable = live.find(file => file.appProperties?.['hair-stills'] === FOLDER_MARKERS.get(top));
+      if (!folder && unusable) {
+        throw folderChanged(privateOwned(unusable) ? 'The folder OpenDoers was moved or renamed. Put it back at the top level of My Drive.' :
+          'The folder OpenDoers in Google Drive is shared. Stop sharing it to continue.');
+      }
+      if (!folder) {
+        const [lost] = publisherId ? [] : (await find(marked(top), fields, invalid, true)).sort(oldest);
+        if (lost) throw inTrash(lost);
+        const made = await call(FILES + '?' + new URLSearchParams({ fields }), {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: top, parents: ['root'], mimeType: FOLDER, appProperties: { 'hair-stills': FOLDER_MARKERS.get(top) } }),
+        });
+        if (!fileId(made?.id) || !privateOwned(made)) throw invalid();
+        // Another device can have replaced the folder at this moment. Use the
+        // older one on both.
+        folder = (await tops())[0] ?? made;
+        return { id: folder.id, replaced: true };
+      }
+    }
+    let parent = folder;
+    const lost = [];
+    for (const name of [app, 'Journals', 'Photos']) {
+      const under = name === app ? folder : parent;
+      const child = live.filter(file => is(file, name) && file.parents?.[0] === under.id).sort(oldest)[0];
+      if (child && child.name !== name) throw folderChanged('The folder ' + name + ' in Google Drive has another name now. Rename it back to ' + name + '.');
+      if (child && !privateOwned(child)) throw folderChanged('The folder ' + name + ' in Google Drive is shared. Stop sharing it to continue.');
+      if (!child) {
+        const sets = new Set(live.filter(file => is(file, app)).map(file => file.id));
+        if (live.some(file => file.appProperties?.['hair-stills'] === FOLDER_MARKERS.get(name) &&
+            (name === app ? file.appProperties.publisherId === folder.id : !sets.has(file.parents?.[0])))) {
+          throw folderChanged('The folder ' + name + ' was moved. Put it back into ' + under.name + ' in Google Drive.');
+        }
+        lost.push([name, under]);
+      }
+      if (name === app) {
+        if (!child) break;
+        parent = child;
+      }
+    }
+    if (lost.length) {
+      const trashed = await find(lost.map(([name]) => marked(name)).join(' or '), fields, invalid, true);
+      for (const [name, under] of lost) {
+        const file = trashed.find(item => is(item, name) && item.parents?.[0] === under.id);
+        if (file) throw inTrash(file);
+      }
+    }
+    return { id: folder.id, replaced: folder.id !== publisherId && Boolean(publisherId) };
+  }
+
+  // Drive may refuse this to an app with access to its own files only. Say how to do it by hand then.
+  async function restoreFolder(id) {
+    if (!fileId(id)) throw invalidResponse();
+    const refused = () => new CloudError('RESTORE_REFUSED',
+      'Google Drive did not let Hair Stills put the folder back. Open Google Drive, choose Trash, select the folder and choose Restore. Then come back here.');
+    try {
+      await call(fileURL(id, { fields: 'id,trashed' }), {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: false }),
+      });
+    } catch (error) {
+      if (error.status === 403 || error.status === 400) throw refused();
+      throw error;
+    }
+    const file = await readFolder(id);
+    if (!file || file.trashed) throw refused();
   }
 
   async function prepareParent(publisherId, { create = false } = {}) {
@@ -630,11 +748,12 @@ export function createCloud(token, signal, request = fetch, pickParent = chooseP
     }
   }
 
-  return { list, upload, download, verifyFile, photoExists, photoFolderId, prepareParent, ...journalCloud({ call, find, fileURL, signal, directoryResolver }) };
+  return { list, upload, download, verifyFile, photoExists, photoFolderId, checkFolder, restoreFolder, prepareParent, ...journalCloud({ call, find, fileURL, signal, directoryResolver }) };
 }
 
 const JOURNAL = 'application/octet-stream';
 const JOURNAL_MARKER = 'journal-snapshot-v1';
+const DELETION_MARKER = 'journal-deleted-v1';
 const JOURNAL_FIELDS = BASE_FIELDS + ',createdTime,size,sha256Checksum';
 export const JOURNAL_LIMIT = 256 * 1024 * 1024;
 const CHUNK = 8 * 1024 * 1024;
@@ -961,5 +1080,28 @@ function journalCloud({ call, find, fileURL, signal, directoryResolver }) {
     if (result?.id !== original.id || result.trashed !== true) throw journalError();
   }
 
-  return { listJournals, discoverJournals, journalFile, downloadJournal, reserveJournalId, publishJournal, trashOriginal };
+  // Deleting every check-in in the app is deliberate. This note stays outside
+  // the app folder, so another device that was offline cannot undo it later.
+  const noteQuery = journalId => "appProperties has { key='hair-stills' and value='" + DELETION_MARKER +
+    "' } and appProperties has { key='journalId' and value='" + journalId + "' }";
+  async function listDeletions(journalId) {
+    if (!JOURNAL_ID.test(journalId)) throw journalError();
+    const files = [...await find(noteQuery(journalId), BASE_FIELDS, journalError),
+      ...await find(noteQuery(journalId), BASE_FIELDS, journalError, true)];
+    return files.filter(file => file.ownedByMe === true && file.appProperties?.journalId === journalId &&
+      fileId(file.appProperties.version)).map(file => file.appProperties.version);
+  }
+  async function noteDeletion(journalId, version, verify) {
+    if (!fileId(version) || (await listDeletions(journalId)).includes(version)) return;
+    const text = 'All check-ins of a Hair Stills journal were deleted here on purpose.\n' +
+      'This note stops your other devices from putting them back.\n' +
+      'It holds no photos or notes. Delete it when no other device uses the journal any more.\n';
+    await verify();
+    const file = await call(UPLOAD + '?' + new URLSearchParams({ uploadType: 'multipart', fields: BASE_FIELDS }),
+      multipart({ name: 'Hair Stills journal deleted.txt', parents: ['root'], mimeType: 'text/plain',
+        appProperties: { 'hair-stills': DELETION_MARKER, journalId, version } }, new Blob([text], { type: 'text/plain' })));
+    if (file?.appProperties?.version !== version) throw journalError();
+  }
+
+  return { listDeletions, noteDeletion, listJournals, discoverJournals, journalFile, downloadJournal, reserveJournalId, publishJournal, trashOriginal };
 }
