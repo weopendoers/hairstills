@@ -173,6 +173,109 @@ test('open pages take in a photo swap silently and still ask for news from anoth
   await other.context().close();
 });
 
+test('a check-in changed on three devices is asked about, and one person settles it for all', async ({ page, bench, browser }) => {
+  test.setTimeout(240_000);
+  // Each device names its new check-ins here. Lists that grew from different
+  // versions then have a different order, which once kept sync busy forever.
+  const device = async (target, first) => {
+    target.setDefaultTimeout(15_000);
+    await target.addInitScript(() => {
+      const random = crypto.randomUUID.bind(crypto);
+      crypto.randomUUID = () => (window.first ?? '') + random().slice(window.first?.length ?? 0);
+    });
+    return Object.assign(target, { first });
+  };
+  const synced = target => expect(target.locator('#global-sync')).toHaveAccessibleName(/Synced/, { timeout: 40_000 });
+  const add = async (target, first, hue, date) => {
+    await visit(target, 'Capture');
+    await importPhotos(target, await syntheticPhoto(target, { hue }));
+    await target.getByLabel('Date', { exact: true }).fill(date);
+    await target.evaluate(value => { window.first = value; }, first);
+    await target.getByRole('button', { name: /^Save check-in/ }).click();
+    await expect(target).toHaveTitle(/Journal/);
+    await target.evaluate(() => { window.first = undefined; });
+  };
+  const change = async (target, text) => {
+    await visit(target, 'Journal');
+    await target.getByLabel(/^Check-in options · Jan 8/).click();
+    await target.getByRole('button', { name: /^Edit/ }).filter({ visible: true }).first().click();
+    const notes = target.getByLabel(/^Notes/);
+    if (!await notes.isVisible()) await target.getByText(/Add length or notes|Edit details/).first().click();
+    await notes.fill(text);
+    await target.getByRole('button', { name: 'Save changes', exact: true }).click();
+    await expect(target).toHaveTitle(/Journal/);
+  };
+  await device(page);
+  await signIn(page);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByLabel('Confirm password').fill(password);
+  await page.getByRole('button', { name: 'Create and sync journal' }).click();
+  await expect(page.locator('#global-sync')).toHaveAccessibleName(/No check-ins yet/, { timeout: 20_000 });
+  await add(page, '8', 30, '2026-01-08');
+  await synced(page);
+  const others = [];
+  for (let i = 0; i < 2; i++) {
+    const other = await device(await (await browser.newContext()).newPage());
+    await other.goto(bench.app + '/');
+    await other.getByRole('button', { name: 'Connect Google Drive' }).click();
+    await other.getByRole('button', { name: 'Robin Vale' }).click();
+    await other.getByLabel('Drive journal password').fill(password);
+    await other.getByRole('button', { name: 'Restore and sync journal' }).click();
+    await expect(other).toHaveTitle(/Overview/, { timeout: 30_000 });
+    await synced(other);
+    others.push(other);
+  }
+  const [tablet, laptop] = others, all = [page, tablet, laptop];
+  const wake = () => Promise.all(all.map(target => target.evaluate(() => window.dispatchEvent(new Event('focus')))));
+  await tablet.context().setOffline(true);
+  await change(tablet, 'Seen on the tablet');
+  await change(page, 'First look');
+  await add(page, 'f', 90, '2026-03-08');
+  await synced(page);
+  await expect(async () => {
+    await wake();
+    await visit(laptop, 'Overview');
+    await visit(laptop, 'Journal');
+    await expect(laptop.locator('#records')).toContainText('Mar 8, 2026', { timeout: 2_000 });
+  }).toPass({ timeout: 40_000 });
+  for (const target of [page, laptop]) await target.context().setOffline(true);
+  await change(laptop, 'Seen on the laptop');
+  await change(page, 'Seen on the phone');
+  await add(page, '0', 150, '2026-05-08');
+  for (const target of all) await target.context().setOffline(false);
+
+  // Every device asks. No device is busy without end.
+  const notice = target => target.locator('#sync-notice');
+  await expect(async () => {
+    await wake();
+    for (const target of all) await expect(notice(target)).toContainText('changed on two devices', { timeout: 2_000 });
+  }).toPass({ timeout: 90_000 });
+  // The phone answers until nothing is left to choose.
+  await expect(async () => {
+    if (/changed on two devices/.test(await notice(page).innerText())) {
+      await notice(page).getByRole('button', { name: 'Choose' }).click();
+      const question = page.getByRole('group', { name: 'Check-in of Jan 8, 2026' });
+      await question.getByText('Keep both').click();
+      await page.getByRole('button', { name: 'Save', exact: true }).filter({ visible: true }).click();
+      await visit(page, 'Journal');
+    }
+    await expect(page.locator('#global-sync')).toHaveAccessibleName(/Synced/, { timeout: 3_000 });
+    await expect(notice(page)).toBeHidden({ timeout: 1_000 });
+  }).toPass({ timeout: 60_000 });
+  await expect(async () => {
+    await wake();
+    for (const target of all) {
+      await expect(notice(target)).toBeHidden({ timeout: 2_000 });
+      await visit(target, 'Overview');
+      await visit(target, 'Journal');
+      const text = await target.locator('#records').innerText();
+      for (const words of ['Seen on the phone', 'Seen on the tablet', 'Seen on the laptop']) expect(text.split(words)).toHaveLength(2);
+      await expect(target.locator('#records .hm-record')).toHaveCount(3);
+    }
+  }).toPass({ timeout: 60_000 });
+  for (const other of others) await other.context().close();
+});
+
 test('returns to the app when sign-in is canceled', async ({ page }) => {
   await page.goto('./');
   await page.getByRole('button', { name: 'Connect Google Drive' }).click();

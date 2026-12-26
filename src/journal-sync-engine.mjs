@@ -1,7 +1,7 @@
 import { adoptPhotos, downloadVersion, resolveIndex, localize, linkPhotos, localEdge, repairLinks, smallerLocalCopy } from './linked-photos.mjs';
 import { JOURNAL_LIMIT, OLDER_LIMIT, sha256 } from './cloud.mjs';
 import { commonBase, describeGraph, journalGraph, replacementIds, replacedVersions, replacementLimit, shortId } from './journal-graph.mjs';
-import { equivalent, mergeJournals, normalized } from './journal-sync-merge.mjs';
+import { equivalent, mergeJournals, normalized, unordered } from './journal-sync-merge.mjs';
 import { JournalSyncError, addNotice, withSyncSettings } from './journal-sync-state.mjs';
 import { photoIdentity, smallerId } from './photo-copies.mjs';
 import { cloneJournal, removeSession } from './shared.mjs';
@@ -22,6 +22,10 @@ function checkVersion(saved, record) {
     throw new JournalSyncError('JOURNAL_REMOTE', 'The Drive version differs from the expected upload. Check the encrypted files before retrying.');
   }
 }
+
+// How often a device may return to the same state while a question is open,
+// and how many states it remembers. Undoing a change is one return.
+const returnLimit = 2, takenLimit = 50;
 
 export function journalFingerprint(journal, journalId) {
   // The local checkpoint keeps a salted content fingerprint instead of a
@@ -68,6 +72,7 @@ async function reconcile({
     await verify();
     if (state.revision !== vault.revision) return { kind: 'again' };
     await remember();
+    if (state.taken) await save({ taken: null });
     // Say that the journal was emptied on purpose before forgetting it.
     if (state.emptied) {
       await api.noteDeletion?.(journalId, state.emptied, verifySettings);
@@ -458,6 +463,8 @@ async function reconcile({
     await verify();
     if (vault.revision !== expected) throw localEdit();
     if (!protectsDraft(store.get(), next)) return false;
+    // The order of the lists here can differ. The fingerprint includes it.
+    if (equivalent(local(), next)) next = local();
     const fingerprint = await journalFingerprint(next, journalId);
     if (vault.revision !== expected) throw localEdit();
     if (equivalent(local(), next)) {
@@ -709,7 +716,11 @@ async function reconcile({
       }
       // Take over everything else now, as an ordinary change on this device.
       // Its version of the open check-ins stays until the person answers.
-      if (!equivalent(left, next)) {
+      // Stop when the same state comes round again and again. Two devices
+      // could otherwise hand each other a deletion without end.
+      const mark = journal => journalFingerprint(unordered(normalized(journal)), journalId);
+      const taken = state.taken ?? [await mark(left)], now = await mark(next);
+      if (!equivalent(left, next) && taken.filter(item => item === now).length <= returnLimit) {
         if (!protectsDraft(store.get(), next)) return { kind: 'draft' };
         await verify();
         await store.update(value => {
@@ -717,6 +728,7 @@ async function reconcile({
           if (vault.revision !== revision || !protectsDraft(value, next)) throw localEdit();
           Object.assign(value, next, { draft: value.draft });
         }, signal);
+        await save({ taken: [...taken, now].slice(-takenLimit) });
         onRemoteChange();
         return { kind: 'again' };
       }
@@ -734,6 +746,8 @@ async function reconcile({
     }
     const applied = await apply(next, revision, { parents });
     if (!applied || !canUpload()) return { kind: 'draft' };
+    // An answer starts from a newer shared version, so count from here.
+    if (resolve && state.taken) await save({ taken: null });
     await upload(state.mergeParents, vault.revision);
     // Another device may have published while this merge was transferring.
     return { kind: 'again' };

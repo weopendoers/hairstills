@@ -13,8 +13,23 @@ export function normalized(value) {
   return value;
 }
 
+// The order of check-ins, reviews, angles and earlier photos means nothing.
+// Merges that start from different versions list them differently. Taking that
+// for a change made devices send each other a new order without end.
+const nameIn = item => item?.id ?? item?.photo?.id ?? (item?.metric && item.metric + ':' + item.view);
+export function unordered(value) {
+  if (Array.isArray(value)) {
+    const items = value.map(unordered), names = new Map(items.map(item => [item, nameIn(item)]));
+    return items.every(item => typeof names.get(item) === 'string') ?
+      items.sort((a, b) => names.get(a) < names.get(b) ? -1 : names.get(a) > names.get(b) ? 1 : 0) : items;
+  }
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, unordered(item)]));
+  return value;
+}
+
 export function equivalent(left, right) {
-  return left === right || JSON.stringify(normalized(left)) === JSON.stringify(normalized(right));
+  const text = value => JSON.stringify(unordered(normalized(value)));
+  return left === right || text(left) === text(right);
 }
 
 const conflict = Symbol();
@@ -120,20 +135,36 @@ function archive(session, other) {
   return added.length ? { ...session, history: [...session.history ?? [], ...added] } : session;
 }
 
+// Lines that are not in the first note yet. Blank lines between them stay,
+// because they separate paragraphs.
+function newLines(lines, more) {
+  const blank = line => !line.trim(), added = [];
+  more.forEach((line, i) => {
+    if (blank(line) ? !added.length || !blank(added.at(-1)) || blank(more[i - 1]) : !lines.includes(line)) added.push(line);
+  });
+  while (added.length && blank(added.at(-1))) added.pop();
+  return added;
+}
+
 // Joining is enough when only text, events or photos of an angle compete.
 // Otherwise the other version becomes a check-in of its own.
 function keepBoth(before, left, right) {
   try {
     const joined = mergeSession(before ?? { photos: {} }, left, right, {
       notes: settled(null, (a, b) => {
-        const text = [a, b].filter(Boolean).join('\n');
+        // An answer about a third device can bring text that is here already.
+        const [lines, more] = [a, b].map(notes => notes ? notes.split('\n') : []);
+        const text = [...lines, ...newLines(lines, more)].join('\n');
         if (text.length > TEXT_LIMIT) throw conflict;
         return text;
       }),
       events: settled(null, (a, b) => [...a, ...b.filter(item => !a.some(other => equivalent(other, item)))]),
       photos: (was, a, b) => fields(was, a, b, Object.fromEntries(Object.keys({ ...a, ...b }).map(view => [view, settled(first => first)]))),
     });
-    return [archive(joined, right)];
+    // The current photo here can already be an earlier one on the other device.
+    const { history = [], ...current } = joined;
+    const earlier = history.filter(({ photo }) => !kept(current, photo));
+    return [archive({ ...current, ...(earlier.length ? { history: earlier } : {}) }, right)];
   } catch (error) {
     if (error !== conflict) throw error;
   }
