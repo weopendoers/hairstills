@@ -491,6 +491,7 @@ export function mountChat(root, ctx) {
     temporary.input.setAttribute('aria-describedby', temporaryNote.id)
     const mode = element('div', '', 'chat-mode')
     mode.append(temporary.label, temporaryNote)
+    header.append(mode)
 
     async function setTemporary(value) {
       const target = chat
@@ -626,8 +627,8 @@ export function mountChat(root, ctx) {
       addKey.hidden = !!session.key || !setup.hidden && !chat.turns.length
       setupCost.textContent = 'OpenAI charges your account for each question. Each costs ' + limit + ' with ' + MODELS[settings.model][0] +
         '. Photos and long chats add a little. The rest of Hair Stills works without a key.'
-      costs.textContent = (sending ? 'Goes straight to OpenAI. ' + (request.unseen && !running ? 'The AI won’t see earlier messages. ' : '') : 'You check everything before it goes to OpenAI. ') +
-        'This question costs ' + limit + ' with ' + MODELS[settings.model][0] + '.' + (session.key ? '' : ' Needs an OpenAI key.')
+      costs.textContent = (sending ? 'Goes straight to OpenAI. ' + (request.unseen && !running ? 'The AI won’t see earlier messages. ' : '') : 'You check it first. ') +
+        'Costs ' + limit + ' (' + MODELS[settings.model][0] + ').' + (session.key ? '' : ' Needs an OpenAI key.')
       strip.hidden = !kind
       const before = kind || running ? null : earlierPhotos()
       stripNote.hidden = !kind && !before
@@ -658,6 +659,8 @@ export function mountChat(root, ctx) {
       attach.textContent = before?.found.length === 1 ? 'Attach that photo again' : 'Attach those ' + (before?.found.length ?? 0) + ' photos again'
       temporary.input.checked = chat.temporary !== false
       temporary.input.disabled = !data || !history
+      // A small screen hides the usual note once a chat has started, but never a problem.
+      temporaryNote.classList.toggle('chat-problem', history !== undefined && !history || chat.temporary === false && !!session.draftFailed)
       temporaryNote.textContent = history === undefined ? 'Checking saved chats…' :
         !history ? 'This browser could not open saved chats, so this chat is temporary.' :
         chat.temporary === false ? session.draftFailed ? 'Your messages are saved, but this unfinished question could not be. Send it or copy it before you leave.' :
@@ -732,7 +735,7 @@ export function mountChat(root, ctx) {
 
     view = { refresh, showNotice, items, thread, live,
       get drawer() { return openHistory.disabled ? null : drawer } }
-    page.replaceChildren(header, mode, thread, notice, live, composer, footer, historySheet, restart, picker.dialog, context.dialog)
+    page.replaceChildren(header, thread, notice, live, composer, footer, historySheet, restart, picker.dialog, context.dialog)
     refresh()
     showNotice()
     // Focusing the field would raise a phone keyboard over the reply.

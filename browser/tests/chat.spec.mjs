@@ -305,7 +305,7 @@ test('attaches what fits from a large comparison and says what was left out', as
   await page.getByRole('button', { name: /^Dates/ }).click();
   for (const box of await page.getByRole('checkbox', { name: /Check-in \d/ }).all()) await box.check();
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: /^Review/ }).first().click();
+  await page.getByRole('button', { name: 'Ask AI', exact: true }).first().click();
   await page.getByRole('button', { name: 'Ask in chat' }).click();
   await expect(page).toHaveTitle('Hair Stills · Chat');
   await expect(page.getByRole('button', { name: /^Remove P/ })).toHaveCount(8);
@@ -755,4 +755,31 @@ test('long titles and many chats fit the drawer, and its chats still open and de
   await expect(history(page)).toBeHidden();
   await page.getByRole('button', { name: 'Continue without saving' }).click();
   await expect(thread(page).getByText(/^Question number/)).toBeVisible();
+});
+
+test('a phone leaves room to read an answer with two photos attached, and still says what it costs', async ({ page }, info) => {
+  test.skip(info.project.name !== 'phone', 'phone layout');
+  await mockProvider(page, () => 'The later crown photo shows a little more scalp near the whorl. '.repeat(12));
+  await createJournal(page);
+  await savePhotos(page, ['Front', 'Crown']);
+  await addKey(page);
+  await expect(page.getByText(/Clears when you lock or reload/)).toBeInViewport();
+  await page.getByRole('button', { name: 'Photos', exact: true }).click();
+  const picker = page.getByRole('dialog', { name: 'Photos' });
+  for (const box of await picker.getByRole('checkbox').all()) await box.check();
+  await picker.getByRole('button', { name: 'Done' }).click();
+  await ask(page, 'What changed at the crown?');
+  await expect(thread(page).getByText(/^Cost about/)).toBeAttached();
+  for (const [width, height, room] of [[390, 844, 440], [320, 568, 160]]) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(async () => (await thread(page).boundingBox()).height).toBeGreaterThan(room);
+    await noOverflow(page);
+    for (const control of [page.getByRole('button', { name: 'History' }), page.getByRole('button', { name: 'New chat' }),
+      temporary(page), page.getByRole('button', { name: 'What to share' }), page.getByRole('button', { name: /^Remove P?.*Front/ }),
+      page.getByText(/You check it first\. Costs up to about \$[\d.]+ \(GPT 6\.2 Sol\)\./)]) await expect(control).toBeInViewport();
+    for (const name of ['History', 'New chat', 'Photos', 'What to share']) {
+      const box = await page.getByRole('button', { name, exact: true }).boundingBox();
+      expect(Math.min(box.width, box.height), name).toBeGreaterThanOrEqual(43.5);
+    }
+  }
 });

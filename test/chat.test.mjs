@@ -663,7 +663,7 @@ test('a key typed in a review is kept only when asked, and a model chosen in Cha
   assert.notEqual(mount(t, { aiSession }) && aiSession.readAI().chatSettings.model, 'gpt-6-luna')
 })
 
-test('Context choices survive a new chat and a lock, before anything can be sent directly', async t => {
+test('What to share survives a new chat and a lock, before anything can be sent directly', async t => {
   const { vault } = reviewStorage(t)
   let stored = { revision: null, value: null }
   const gate = Promise.withResolvers()
@@ -698,7 +698,7 @@ test('Context choices survive a new chat and a lock, before anything can be sent
   gate.resolve(stored)
   await tick()
   assert.ok(action(later.root, 'Send to OpenAI'))
-  assert.match(visible(later.root), /costs less than \$0\.01/)
+  assert.match(visible(later.root), /Costs less than \$0\.01/)
   assert.equal(contextChoice(later.root), '0')
 })
 
