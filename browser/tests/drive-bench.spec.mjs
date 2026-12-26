@@ -5,7 +5,7 @@ import { expect, password, test as base } from './helpers.mjs';
 // The bench replaces the preview server, so each worker gets ports of its own.
 const test = base.extend({
   bench: async ({}, use, info) => {
-    const bench = await startBench({ port: Number(process.env.HAIR_STILLS_PORT || 47700) + 30 + info.parallelIndex * 3 });
+    const bench = await startBench({ port: Number(process.env.HAIR_STILLS_PORT || 27700) + 30 + info.parallelIndex * 3 });
     await use(bench);
     await bench.close();
   },

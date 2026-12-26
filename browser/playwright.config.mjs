@@ -1,7 +1,8 @@
 import { defineConfig } from '@playwright/test';
 
 // Parallel checkouts need separate ports. Browser storage is also per origin.
-const port = process.env.HAIR_STILLS_PORT || '47700';
+// Linux hands out ports from 32768 to outgoing connections, so stay below.
+const port = process.env.HAIR_STILLS_PORT || '27700';
 const baseURL = `http://127.0.0.1:${port}/`;
 // Use installed Chrome locally. CI can set this to an empty value for Playwright's Chromium.
 const channel = process.env.HAIR_STILLS_BROWSER_CHANNEL ?? 'chrome';
