@@ -145,7 +145,7 @@ function policies() {
 const lowest = Math.min(...Object.values(MODELS).map(([, , output]) => output))
 export function relativeCost(model) {
   const times = Math.round(MODELS[model][2] / lowest)
-  return times === 1 ? 'lowest cost' : 'about ' + times + '× the lowest cost'
+  return times === 1 ? 'lowest cost' : times + '× the lowest cost'
 }
 
 export function modelFields(values, onChange) {
