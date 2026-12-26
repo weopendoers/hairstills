@@ -174,7 +174,7 @@ function keepAllPhotos(ctx, id, edge, signal) {
     input.checked = on
     const need = 'about ' + size(bytes)
     const text = failed ? 'Could not save this choice. Check this browser’s storage and try again.' :
-      !absent ? (total ? 'All ' + total + ' photos are on this device.' : '') :
+      !absent ? (total === 1 ? 'Your photo is on this device.' : total ? 'All ' + total + ' photos are on this device.' : '') :
       total - absent + ' of ' + total + ' photos are on this device. ' + (absent === 1 ? 'The other one' : 'The other ' + absent) +
         (on ? (ctx.drive?.connection ? ' will follow, ' : ' will follow when Google Drive is connected, ') + need + '.' : (absent === 1 ? ' needs ' : ' need ') + need + '.') +
         (bytes > free ? ' This device may not have enough space for that.' : '')
