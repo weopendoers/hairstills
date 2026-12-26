@@ -1,6 +1,7 @@
 export const APP_VERSION = '0.16.0'
 
 export const RELEASE_NOTES = [
+  'What you type stays put. A new reading in Trends keeps its value and date when you change the area, a saved chat keeps your unfinished question, and a paid AI report reminds you to save it before you lock.',
   'Drive sync now keeps going when files or the whole folder were deleted in Google Drive, and it tries again by itself after an outage.',
   'When two devices change the same check-in, Hair Stills asks only about that one, and you can keep both.',
   'A new device tells you if a newer copy of your journal is missing, and the status says when your last backup was.',

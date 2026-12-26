@@ -2,6 +2,12 @@
 
 The owner requested a standalone application with familiar Menumoir workflows. The baseline is 9dc6f32. Keep app versions in the 0.x series until the owner declares the formal launch. Existing data identifiers, including internal format revisions, are compatibility contracts.
 
+## Typed and paid work stays · 2026-12-26
+
+Prepared from `40ccce1` after the sixth blind round. Forms in Trends no longer lose or move a typed reading, a model chosen in a review stays in that review, Settings returns to the prepared photos, an unsaved report asks before a lock, and saved chats keep an unfinished question. The new private record `chat-draft` follows the existing choice to save chats. Journal, backup and sync formats are unchanged.
+
+The automatic lock still removes an unsaved report, because keeping it would need a stored copy nobody asked for. [Browser tests](../browser/tests/kept.spec.mjs) cover each path with the mock provider in Chrome. Phones can skip the browser's question before a refresh.
+
 ## Drive sync that survives real life · 2026-12-26
 
 Released with 0.16.0, prepared from `5160c67` after blind tests on a simulated Drive. Sync now continues without old versions, single photos or the whole folder, [combines devices](drive.md#changes-on-two-devices) without dropping check-ins, warns when a newer copy is missing, retries by itself and tolerates a wrong clock. Existing identifiers stay. New are the checkpoint fields for notices, a folder property that names the newest version and a deletion note in My Drive. Earlier versions ignore all three.
