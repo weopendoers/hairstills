@@ -52,8 +52,10 @@ async function fixture(t,{configured,existing=false,linked=false,install,photoFa
   const root=new Element()
   root.innerHTML=index
   const get=id=>root.find(id)
-  const doc=Object.assign(new EventTarget(),{getElementById:get,createElement:()=>new Element()})
+  const doc=Object.assign(new EventTarget(),{getElementById:get,createElement:()=>new Element(),querySelectorAll:()=>[]})
   const win=Object.assign(new EventTarget(),{scrollTo(){},setInterval(){},setTimeout(){}})
+  const history={state:null,go(){},pushState(state){this.state=state},replaceState(state){this.state=state}}
+  win.history=history
   const nav={onLine:!linked}
   let openedGoogle=0,openedSync=0,unlockCount=0,changeCount=0,account,googleFlow
   const subscriptions=new Set()
@@ -95,7 +97,7 @@ async function fixture(t,{configured,existing=false,linked=false,install,photoFa
     mountGoogleStart(root,options){openedGoogle++;googleFlow=options},
     mountSync(root,ctx){openedSync++;appFixture.syncOptions=ctx.options},
   }
-  const globals={document:doc,window:win,navigator:nav,BroadcastChannel:undefined,appFixture}
+  const globals={document:doc,window:win,navigator:nav,history,MutationObserver:class{observe(){}},BroadcastChannel:undefined,appFixture}
   if(device||remembered||refreshed){
     const data=new Map((device?.slots??[{}]).map(options=>['hair-stills-signed-out-'+vaultDatabase(options),'available']))
     if(remembered)data.set('hair-stills-drive-access-v1:fictional-id','fixture-enrollment')

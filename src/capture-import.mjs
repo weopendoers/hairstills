@@ -51,6 +51,7 @@ function reviewImports({ dialog, files, angles, existing, date, prepare, signal,
   const rows = []
   let ready = false
   let confirmedDate
+  let touched = false
 
   function close() {
     signal.removeEventListener("abort", close)
@@ -111,8 +112,11 @@ function reviewImports({ dialog, files, angles, existing, date, prepare, signal,
   dialog.showModal()
   title.focus()
   signal.addEventListener("abort", close, { once: true })
+  dialog.addEventListener("change", () => { touched = true }, options)
+  // Back and Escape slip easily. Cancel is a clear choice and does not ask.
   dialog.addEventListener("cancel", event => {
     event.preventDefault()
+    if (touched && !globalThis.confirm("Stop adding these photos? Your angle and date choices here will be lost.")) return
     close()
   }, options)
 

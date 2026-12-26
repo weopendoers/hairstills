@@ -4,9 +4,17 @@ The owner requested a standalone application with familiar Menumoir workflows. T
 
 ## Drive sync that survives real life · 2026-12-26
 
-Prepared from `5160c67` after blind tests on a simulated Drive. Sync now continues without old versions, single photos or the whole folder, [combines devices](drive.md#changes-on-two-devices) without dropping check-ins, warns when a newer copy is missing, retries by itself and tolerates a wrong clock. Existing identifiers stay. New are the checkpoint fields for notices, a folder property that names the newest version and a deletion note in My Drive. Earlier versions ignore all three.
+Released with 0.16.0, prepared from `5160c67` after blind tests on a simulated Drive. Sync now continues without old versions, single photos or the whole folder, [combines devices](drive.md#changes-on-two-devices) without dropping check-ins, warns when a newer copy is missing, retries by itself and tolerates a wrong clock. Existing identifiers stay. New are the checkpoint fields for notices, a folder property that names the newest version and a deletion note in My Drive. Earlier versions ignore all three.
 
 The whole-version choice **Use this version** and the stop after three failed tries are gone. Unit tests cover each failure on a simulated Drive, and the testers' situations were replayed on the [bench](../browser/drive-bench/bench.mjs) with two devices and a new one. Real Google behavior after restoring a trashed folder, removing access and permanent deletion still needs a check with the test account.
+
+## Back and Forward · 2026-12-25
+
+Released with 0.16.0, from `5160c67`. A blind tester lost the open journal with every browser Back. [Back](integration.md#back-and-forward) now closes the top layer, then returns to the page before. The first page asks for a second Back before it leaves.
+
+A prompt from the browser (`beforeunload`) was rejected for the first page: phones often skip it and it cannot say that the journal locks. Adding a new entry after every Back was rejected too, because it traps people and browsers skip such entries. Installed apps now keep the outer 24 pixels free of the Chat History swipe, since the phone uses them to go back.
+
+Unit tests cover the order of closing and the history entries. Browser tests cover each kind of layer, page order, drafts, lock, refresh, quick Backs and the first page at 390 × 844 and 1280 × 800 in Chrome. Real edge swipes, the Android Back button, Safari and the return from live Google sign-in remain unverified.
 
 ## Automatic lock with Never · 2026-12-25
 

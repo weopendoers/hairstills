@@ -85,6 +85,8 @@ export function mountInsights(root, ctx) {
   const initial = ctx.options?.metric
   if (METRIC_BY_ID[initial]) choices.set(initial, { view: ctx.options.view })
   let months = initial ? 0 : 12
+  // A topic someone opened here closes with Back. One from a link belongs to the page.
+  let opened = false
   let reviewMonth
   let metricId, detailGroup
   let view
@@ -113,6 +115,17 @@ export function mountInsights(root, ctx) {
     return { start: first, end: last > max ? last : max }
   }
 
+  // What Back and Forward bring back. The page keeps it in memory only.
+  const kept = ctx.options?.kept
+  if (kept) {
+    ;({ start, end, months, steps, anchor, custom, reviewMonth, metricId, detailGroup, view, visible } = kept)
+    for (const [id, choice] of kept.choices) choices.set(id, choice)
+  }
+  ctx.snapshot = () => ({ kept: { start, end, months, steps, anchor, custom, reviewMonth, metricId, detailGroup, view, visible,
+    choices: [...choices], sections: openSections() } })
+  const openSections = () => [...body.querySelectorAll('.hm-insights-disclosure[open] > summary[data-insights-focus]')]
+    .map(el => el.dataset.insightsFocus)
+
   const viewName = id => id ? viewNames[id] ?? id : 'Overall'
   const sessionName = session => sessionNames.get(session.id) ?? dateText(session.date)
   const frameName = frame => frame.archived ? dateText(frame.date) + ' · Earlier version' :
@@ -129,7 +142,16 @@ export function mountInsights(root, ctx) {
     return focus
   }
 
+  let typed = false
+  dialog.addEventListener('input', () => { typed = true })
+  // Back and Escape slip easily, so typed values need a second word.
+  dialog.addEventListener('cancel', event => {
+    if (event.target === dialog && typed && !confirmLeave()) event.preventDefault()
+  })
+  const confirmLeave = () => globalThis.confirm('Leave without saving? What you entered here will be lost.')
+
   function resetDialog() {
+    typed = false
     for (const url of dialogUrls) URL.revokeObjectURL(url)
     dialogUrls.clear()
     dialog.replaceChildren()
@@ -149,7 +171,7 @@ export function mountInsights(root, ctx) {
     dialog.classList.toggle('hm-insights-dialog-wide', wide)
     const titleEl = heading(title)
     titleEl.id = 'insights-dialog-title'
-    const close = button('Close', () => dialog.close(), 'quiet')
+    const close = button('Close', () => { if (!typed || confirmLeave()) dialog.close() }, 'quiet')
     dialog.append(node('div', undefined, 'hm-insights-dialog-head'))
     dialog.firstChild.append(titleEl, close)
     dialog.append(content)
@@ -1199,6 +1221,7 @@ export function mountInsights(root, ctx) {
   }
 
   function openTopic(id, angle, selected) {
+    opened = true
     detailGroup = selected
     metricId = id
     view = angle
@@ -1449,8 +1472,8 @@ export function mountInsights(root, ctx) {
   }
 
   function render(key, scroll = false) {
-    const opened = [...body.querySelectorAll('.hm-insights-disclosure[open] > summary[data-insights-focus]')]
-      .map(el => el.dataset.insightsFocus)
+    const sections = rendered ? openSections() : kept?.sections ?? []
+    ctx.onBack?.(opened && metricId ? () => closeDetail(metricId) : null)
     reload()
     const pending = pendingPanel()
     const recorded = [...readings.values()].some(Boolean)
@@ -1487,7 +1510,7 @@ export function mountInsights(root, ctx) {
     }
     body.replaceChildren(...parts)
     for (const el of body.querySelectorAll('summary[data-insights-focus]')) {
-      if (opened.includes(el.dataset.insightsFocus) || key === el.dataset.insightsFocus) el.parentElement.open = true
+      if (sections.includes(el.dataset.insightsFocus) || key === el.dataset.insightsFocus) el.parentElement.open = true
     }
     const focused = key && focusKey(key)
     if (scroll) body.querySelector('.hm-insights-detail')?.scrollIntoView({ block: 'start' })
@@ -1496,10 +1519,14 @@ export function mountInsights(root, ctx) {
 
   render()
   if (ctx.options?.customize && data.sessions.length) customize()
-  else if (METRIC_BY_ID[initial]) {
+  else if (!kept && METRIC_BY_ID[initial]) {
     const first = [...body.querySelectorAll('[data-insights-focus]')].find(el => el.dataset.insightsFocus === 'chart-' + initial)
     if (first) first.scrollIntoView({ block: 'start' })
-    else openTopic(initial, ctx.options.view)
+    else {
+      openTopic(initial, ctx.options.view)
+      opened = false
+      ctx.onBack?.(null)
+    }
   }
   return () => {
     dialogTrigger = undefined

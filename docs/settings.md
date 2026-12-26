@@ -9,7 +9,7 @@ Settings has four groups. Each task has one home, and sections do not link to ea
 | AI | Provider & model, Review before sending, Usage & cost, Chat history |
 | App | Check-in reminders, About & updates |
 
-On a phone, choose a section and use **Back to Settings** or Escape to return to the list. On wider screens, the list stays beside the details. Use Tab, arrow keys, Home or End in the list and Enter or Space to open a section. Escape closes Settings on desktop and from the phone list. Use the close button to return directly from any panel.
+On a phone, choose a section and use **Back to Settings** or Escape to return to the list. On wider screens, the list stays beside the details. Use Tab, arrow keys, Home or End in the list and Enter or Space to open a section. Escape closes Settings on desktop and from the phone list. Use the close button to return directly from any panel. The browser’s Back does the same as Escape.
 
 **Check-in reminders** sets the interval for this browser and shows the next date, counted from the latest check-in. The app cannot alert you while it is closed. **Add to calendar** saves an `.ics` file with a repeating event at 9:00 local time and an alert. The event is called “Photo check-in” and names neither hair nor the app. It repeats on fixed dates, so later check-ins do not move it. Change or delete it in the calendar. **About & updates** holds the version, release notes, update checks and installation help. **Provider & model**, **Usage & cost** and **Review before sending** explain how to [use AI](ai.md) and check possible charges.
 
