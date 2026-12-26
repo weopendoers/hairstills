@@ -1,6 +1,6 @@
 # Hair Stills
 
-An OpenDoers photo journal for revisiting the same angles over time. **0.13.6 is a development version of this local-first PWA.** Keep this repository private. The static client is delivered to visitors, who each create their own journal.
+An OpenDoers photo journal for revisiting the same angles over time. **0.14.0 is a development version of this local-first PWA.** Keep this repository private. The static client is delivered to visitors, who each create their own journal.
 
 See the [development and verification tracker](docs/progress.md) for planned work, independent review and remaining checks.
 
@@ -35,7 +35,8 @@ Hair Stills uses separate browser storage, Drive folders and encrypted backups f
 - [Separate photo exports](docs/drive.md) let you browse dated JPEGs. Connect Google, confirm the account and upload selected new photos. Browse Drive by metadata and use **Get HD** for individual images. With the default encrypted snapshot mode, **Replace full photos with previews** reduces journal size across synced devices. New backups, offline views and future analyses use the preview until you restore the saved JPEG with **Get HD**.
 - For an offline export, use **Export photos** to copy a folder or extract a ZIP. To restore notes, preferences, drafts and reports use the encrypted backup.
 - [AI review](docs/ai.md) is optional. Review cropped copies and costs before sending directly to OpenAI. Use your API key once, keep it until lock or choose **Save on this device** under **Settings → Provider & model** to encrypt it for this journal in this browser. Saved keys and model defaults stay out of exports, sync and backups. [Chat](docs/chat.md) starts with no context. Review each request by default. Choose **Don’t ask again** and send to skip similar reviews. Restore **Ask again** in [Settings → AI → Review before sending](docs/settings.md#review-before-sending). [Saved text and local activity](docs/private-data.md) are optional and stay in this browser. Health observations are uncertain and cannot diagnose hair loss. Answer optional questions or retake a photo, then choose whether to send a follow-up. Save reports in your encrypted journal. Changes that invalidate it can remove it.
-- The host receives normal app requests. No personal data service, tracking library or paid background task is included. In [Settings](docs/settings.md), check [offline readiness](docs/updates.md), see what changed and check for updates. Finish active work and close other Hair Stills tabs before switching builds. Keep a backup before updating.
+- The host receives normal app requests. [Usage counts](src/privacy.html#usage-counts) start off. In **Settings → Who can see your data**, you can opt in to share generic visit, installation, save outcome and Compare pin counts with OpenDoers. The choice covers this browser for 180 days. Turn it off at any time.
+- In [Settings](docs/settings.md), check [offline readiness](docs/updates.md), see what changed and check for updates. Finish active work and close other Hair Stills tabs before switching builds. Keep a backup before updating.
 
 ## Development boundaries
 

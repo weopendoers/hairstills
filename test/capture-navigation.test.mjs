@@ -58,6 +58,7 @@ function fixture(context, initial = emptyJournal(), demo = false, options = {}) 
   let journal = initial
   let beforeLeave
   const updates = []
+  const labels = []
   const destinations = []
   const navigation = []
   const root = new TestNode("root")
@@ -67,6 +68,7 @@ function fixture(context, initial = emptyJournal(), demo = false, options = {}) 
   globalThis.document = document
   const cleanup = mountCapture(root, {
     demo,
+    counts: demo ? null : { record: (...args) => labels.push(args) },
     options,
     get: () => journal,
     beforeLeave: handler => { beforeLeave = handler },
@@ -97,7 +99,7 @@ function fixture(context, initial = emptyJournal(), demo = false, options = {}) 
     else delete globalThis.document
   })
   return {
-    updates, destinations, navigation, root, document,
+    updates, destinations, navigation, root, document, labels,
     journal: () => journal,
     details: root.querySelectorAll("details").find(node => node.className === "capture-details"),
     detailsLabel: () => root.querySelectorAll("details").find(node => node.className === "capture-details")
@@ -250,6 +252,24 @@ test("navigation waits for a library photo to finish decoding and saving", async
   assert.equal(app.journal().draft.photos.front.blob.type, "image/jpeg")
 })
 
+test("a failed check-in reports only its outcome and a retry counts after commit", async context => {
+  const journal = emptyJournal()
+  journal.draft = checkIn()
+  const app = fixture(context, journal)
+  const save = () => app.root.querySelector("form").dispatchEvent(new Event("submit", { cancelable: true }))
+  save()
+  assert.deepEqual(app.labels, [])
+  app.updates[0].reject(Error("Fictional storage issue"))
+  await tick()
+  assert.deepEqual(app.labels, [["workflow_failed"]])
+  assert(app.journal().draft)
+  save()
+  app.updates[1].commit()
+  await tick()
+  assert.deepEqual(app.labels, [["workflow_failed"], ["workflow_complete"]])
+  assert.equal(app.journal().sessions.length, 1)
+})
+
 test("successful save and discard let the guard leave without resurrecting a draft", async context => {
   for (const action of ["save", "discard"]) {
     await context.test(action, async inner => {
@@ -272,6 +292,7 @@ test("successful save and discard let the guard leave without resurrecting a dra
       assert.equal(app.journal().draft, null)
       assert.equal(app.updates.length, 1)
       assert.equal(app.journal().sessions.length, action === "save" ? 1 : 0)
+      assert.deepEqual(app.labels, action === "save" ? [["workflow_complete"]] : [])
     })
   }
 })

@@ -5,7 +5,7 @@ const policyPath = 'src/privacy.html';
 
 // Modules that build what is sent to a service or stored outside the journal page.
 export const senders = ['ai', 'ai-clarifications', 'ai-observations', 'ai-photos', 'ai-provider', 'chat-request', 'choose-parent',
-  'cloud', 'drive-access', 'google', 'photo-sync', 'private-data-store', 'vault'].map(name => `src/${name}.mjs`);
+  'cloud', 'counts', 'drive-access', 'google', 'photo-sync', 'private-data-store', 'vault'].map(name => `src/${name}.mjs`);
 const isSender = path => path.startsWith('functions/') || senders.includes(path);
 
 const features = {

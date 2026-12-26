@@ -201,9 +201,12 @@ export function createDraftWriter(state, { camera, library, form, shotStatus, fi
     const joining = form.day && copySession(form.day)
     const { keep } = form
     const savedId = joining?.id ?? draft.id
+    let committed = false
     try {
       await ctx.update(nextJournal => joining ? commitToDay(nextJournal, snapshot, original, changes, joining, keep) :
         commitCapture(nextJournal, snapshot, original, changes))
+      committed = true
+      if (state.working()) ctx.counts?.record('workflow_complete')
       persisted = revision
       state.finished = true
       if (state.working()) {
@@ -229,6 +232,7 @@ export function createDraftWriter(state, { camera, library, form, shotStatus, fi
       }
       return true
     } catch (error) {
+      if (!committed && state.working()) ctx.counts?.record('workflow_failed')
       if (state.working()) message(errorText(error, "Could not save. Your draft is still open."), persisted < revision)
       return false
     } finally {

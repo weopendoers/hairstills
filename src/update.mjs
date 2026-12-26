@@ -1,6 +1,7 @@
-export const APP_VERSION = '0.13.6'
+export const APP_VERSION = '0.14.0'
 
 export const RELEASE_NOTES = [
+  'Usage counts start off. In Settings → Who can see your data, you can share counts of visits, installs, saves and Compare pins with OpenDoers. No photos or journal details are included.',
   'In Chat, swipe right to open History and swipe left to close it.',
   'After an update, pages show their new design right away.',
   'In Compare, the date stays on the part of the photo you can see, and Align says which photo you are moving.',

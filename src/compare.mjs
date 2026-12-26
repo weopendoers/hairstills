@@ -691,6 +691,7 @@ export function mountCompare(root, ctx) {
         next.prefs.baseline = id;
       });
       savedBaseline = ctx.get().prefs.baseline;
+      if (id && !signal.aborted) ctx.counts?.record('feature_used');
     } catch {
       if (!signal.aborted) ctx.notify('The baseline could not be saved. Refresh Compare and try again.');
     } finally {

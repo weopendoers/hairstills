@@ -391,6 +391,39 @@ function deviceDetails(root, ctx, signal) {
   hint('Keep Hair Stills on this device until you have seen your photos and notes on the new one.'))
 }
 
+function usageCounts(counts, signal) {
+  const scope = hint('Help OpenDoers improve Hair Stills by counting visits, returns, how you arrived, installs, successful or failed saves and use of the Compare baseline. No photos, notes, URLs or account IDs are sent.')
+  scope.id = 'counts-scope'
+  const retention = hint('Cloudflare handles requests and sees your IP address. OpenDoers keeps daily totals for 90 days. For 180 days this browser remembers your choice and activity times across all Hair Stills journals here. Turn this off to stop sharing and clear those local details.')
+  retention.id = 'counts-retention'
+  const input = node('input', '', 'hs-switch', 'counts-enabled')
+  input.type = 'checkbox'
+  input.setAttribute('role', 'switch')
+  const message = status('counts-status')
+  input.setAttribute('aria-describedby', 'counts-scope counts-retention counts-status')
+  const label = node('label', '', 'hs-review-row')
+  label.append(node('strong', 'Share usage counts'), input)
+  function refresh() {
+    input.checked = counts.optedIn()
+    const available = !counts.clearFailed() && counts.canEnable()
+    input.disabled = !input.checked && !available
+    message.textContent = counts.clearFailed() ? 'Sharing paused here. Check browser storage and turn this off again.' :
+      available ? (input.checked ? 'On in this browser.' : 'Off') :
+      input.checked ? 'Paused here. You can still turn off sharing for this browser.' :
+      'Sharing is unavailable on this page or with your browser settings.'
+  }
+  input.onchange = () => {
+    if (signal.aborted) return
+    const on = input.checked
+    const saved = counts.setEnabled(on)
+    refresh()
+    if (on && !saved) message.textContent = 'Could not turn on sharing. Check browser storage and privacy settings.'
+  }
+  globalThis.addEventListener?.('storage', refresh, { signal })
+  refresh()
+  return block('Usage counts', scope, retention, label, message)
+}
+
 function privacyDetails(root, ctx, signal) {
   const mode = node('p', '', '', 'privacy-drive'), drive = hint('')
   const google = block('Google Drive', mode, drive, hint('Older Drive versions can still hold entries you deleted.'))
@@ -418,8 +451,9 @@ function privacyDetails(root, ctx, signal) {
     block('OpenAI', node('p', 'Only what you send from Chat or for an AI review.'),
       hint('Nothing goes there unless you add a key and send. OpenAI may keep requests under its own policies.')),
     block('OpenDoers', node('p', 'We never receive your photos, notes or password.'),
-      hint('The hosting service receives normal web requests when you load or update the app.'), signIn),
-    policy)
+      hint('The hosting service receives normal web requests when you load or update the app.'), signIn))
+  if (ctx.counts) root.append(usageCounts(ctx.counts, signal))
+  root.append(policy)
 }
 
 function deleteDetails(root, ctx, signal, summaries) {
@@ -456,6 +490,7 @@ function deleteDetails(root, ctx, signal, summaries) {
         result.textContent = 'Deleting…'
         try {
           await deleteReviewed({ ...ctx, signal }, snapshot, scope)
+          if (all) ctx.counts?.clear()
           const text = receipt(ctx.vault, 'deletion', (all ? 'Entries' : 'Saved reviews') +
             ' deleted here.' + (drive ? ' Check sync status for other devices.' : ''))
           if (signal.aborted) return
@@ -472,7 +507,7 @@ function deleteDetails(root, ctx, signal, summaries) {
         result.focus()
       }, 'danger')
       confirmation.replaceChildren(node('strong', all ? 'Delete every entry in this journal?' : 'Delete every saved review?'),
-        node('p', all ? 'This removes check-ins, all photo versions, notes, events, observations, reviews and any draft. Your settings, custom angles and journal access remain.' :
+        node('p', all ? 'This removes check-ins, all photo versions, notes, events, observations, reviews and any draft. Usage counts turn off for this browser. Your other settings, custom angles and journal access remain.' :
           'Your photos, check-ins, observations and draft will stay.'),
         node('p', 'You cannot undo this. ' + (drive ? 'Deletions can sync to other devices. Older Drive versions remain. ' : '') +
           'Backups, exported files and anything sent to OpenAI remain.'),
