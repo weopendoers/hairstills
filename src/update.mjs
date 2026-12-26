@@ -1,6 +1,14 @@
 export const APP_VERSION = '0.13.5'
 
 export const RELEASE_NOTES = [
+  'After an update, pages show their new design right away.',
+  'In Compare, the date stays on the part of the photo you can see, and Align says which photo you are moving.',
+  'A new page in Settings, “Set up a new phone”, lists the steps and says what stays on this device.',
+  'After you save a check-in, Journal shows it together with its photo.',
+  'The length chart tells you when a date has a length for another area, and Journal names every area.',
+  'Chat starts with a direct answer and can use general facts, such as how fast hair usually grows.',
+  'AI reports no longer repeat a sentence for two topics, and saved reviews use the same words as new ones.',
+  'The pages about Drive sync and who can see your data are shorter and more exact.',
   'Refreshing the page keeps your journal open and Google Drive connected. Closing the page still locks it.',
   'Chat and AI review keep working while Google Drive backs up your photos.',
   'A hair length noted in Capture now says where you measured, so it joins the right chart.',
