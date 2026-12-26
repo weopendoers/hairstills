@@ -157,7 +157,7 @@ test('a check-in deleted while a question is open does not come and go without e
   await note(c, id, 'from c');
   await edit(c, next => { next.sessions = next.sessions.filter(row => row.id === id); });
   await note(a, id, 'from a');
-  for (let round = 0; round < 6; round++) for (const item of [c, a, b]) await item.sync();
+  for (let round = 0; round < 10; round++) for (const item of [c, a, b]) await item.sync();
   const uploads = cloud.puts.length;
   let last;
   for (let round = 0; round < 6; round++) for (const item of [c, a, b]) {
@@ -175,6 +175,48 @@ test('a check-in deleted while a question is open does not come and go without e
   }
 });
 
+test('a change that is undone after an answer is taken over while another question waits', async t => {
+  const { items: [a, b, c] } = await group(t, 3, session('01', 'base'), session('03', 'three'));
+  const [{ id }, { id: third }] = a.store.get().sessions;
+  await note(a, id, 'from a');
+  await note(a, third, 'changed on a');
+  await note(b, id, 'from b');
+  await note(c, id, 'from c');
+  await settle(b);
+  await settle(a);
+  const day3 = item => item.store.get().sessions.find(row => row.id === third).notes;
+  const question = await settle(c);
+  assert.equal(day3(c), 'changed on a');
+  // C answers about A. The question about B stays open.
+  let last = question;
+  for (let i = 0; i < 4 && last.checkIns[0].right.notes !== 'from b'; i++) {
+    await c.sync({ ...last, choices: { [id]: 'left' } });
+    last = await settle(c);
+  }
+  assert.equal(last.checkIns[0].right.notes, 'from b');
+  await note(a, id, 'from a again');
+  await note(a, third, 'three');
+  await a.sync();
+  assert.equal((await settle(c)).kind, 'conflict');
+  assert.equal(day3(c), 'three');
+});
+
+test('pausing sync forgets which states an open question already had', async t => {
+  const { cloud, items: [a, b] } = await group(t, 2, session('01', 'base'));
+  const [{ id }] = a.store.get().sessions;
+  await note(a, id, 'from a');
+  await add(a, '02', 'new on a');
+  await note(b, id, 'from b');
+  await settle(a);
+  assert.equal((await settle(b)).kind, 'conflict');
+  assert.ok((await b.persistence.read()).taken.length);
+  const engine = createJournalSync({ ...b, drive: { connection: owner }, connect: cloud.api });
+  t.after(() => engine.close());
+  await engine.run();
+  await engine.configure(false);
+  assert.equal((await b.persistence.read()).taken, null);
+});
+
 test('keeping both adds only note lines that are not there yet', () => {
   const row = session('01', 'base'), base = { ...emptyJournal(), sessions: [row] };
   const change = notes => ({ ...base, sessions: [{ ...row, notes }] });
@@ -182,6 +224,8 @@ test('keeping both adds only note lines that are not there yet', () => {
   assert.equal(text('from a\nfrom b', 'from b'), 'from a\nfrom b');
   assert.equal(text('from a\nfrom b', 'from b\nfrom c'), 'from a\nfrom b\nfrom c');
   assert.equal(text('dry\n\nlong', 'cut'), 'dry\n\nlong\ncut');
+  assert.equal(text('dry\n\nlong', 'wet\n\nshort'), 'dry\n\nlong\nwet\n\nshort');
+  assert.equal(text('dry\n\nlong', 'dry\n\nshort\n\nlong'), 'dry\n\nlong\n\nshort');
   assert.equal(text('', 'cut'), 'cut');
   assert.equal(text('cut', ''), 'cut');
 });

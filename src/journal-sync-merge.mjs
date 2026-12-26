@@ -135,6 +135,17 @@ function archive(session, other) {
   return added.length ? { ...session, history: [...session.history ?? [], ...added] } : session;
 }
 
+// Lines that are not in the first note yet. Blank lines between them stay,
+// because they separate paragraphs.
+function newLines(lines, more) {
+  const blank = line => !line.trim(), added = [];
+  more.forEach((line, i) => {
+    if (blank(line) ? !added.length || !blank(added.at(-1)) || blank(more[i - 1]) : !lines.includes(line)) added.push(line);
+  });
+  while (added.length && blank(added.at(-1))) added.pop();
+  return added;
+}
+
 // Joining is enough when only text, events or photos of an angle compete.
 // Otherwise the other version becomes a check-in of its own.
 function keepBoth(before, left, right) {
@@ -143,7 +154,7 @@ function keepBoth(before, left, right) {
       notes: settled(null, (a, b) => {
         // An answer about a third device can bring text that is here already.
         const [lines, more] = [a, b].map(notes => notes ? notes.split('\n') : []);
-        const text = [...lines, ...more.filter(line => !lines.includes(line))].join('\n');
+        const text = [...lines, ...newLines(lines, more)].join('\n');
         if (text.length > TEXT_LIMIT) throw conflict;
         return text;
       }),

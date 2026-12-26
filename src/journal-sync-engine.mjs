@@ -23,8 +23,9 @@ function checkVersion(saved, record) {
   }
 }
 
-// How many states one open question remembers.
-const takenLimit = 50;
+// How often a device may return to the same state while a question is open,
+// and how many states it remembers. Undoing a change is one return.
+const returnLimit = 2, takenLimit = 50;
 
 export function journalFingerprint(journal, journalId) {
   // The local checkpoint keeps a salted content fingerprint instead of a
@@ -715,11 +716,11 @@ async function reconcile({
       }
       // Take over everything else now, as an ordinary change on this device.
       // Its version of the open check-ins stays until the person answers.
-      // Never go back to a state from before while the question is open. Two
-      // devices could otherwise hand each other a deletion without end.
+      // Stop when the same state comes round again and again. Two devices
+      // could otherwise hand each other a deletion without end.
       const mark = journal => journalFingerprint(unordered(normalized(journal)), journalId);
       const taken = state.taken ?? [await mark(left)], now = await mark(next);
-      if (!equivalent(left, next) && !taken.includes(now)) {
+      if (!equivalent(left, next) && taken.filter(item => item === now).length <= returnLimit) {
         if (!protectsDraft(store.get(), next)) return { kind: 'draft' };
         await verify();
         await store.update(value => {
@@ -745,6 +746,8 @@ async function reconcile({
     }
     const applied = await apply(next, revision, { parents });
     if (!applied || !canUpload()) return { kind: 'draft' };
+    // An answer starts from a newer shared version, so count from here.
+    if (resolve && state.taken) await save({ taken: null });
     await upload(state.mergeParents, vault.revision);
     // Another device may have published while this merge was transferring.
     return { kind: 'again' };
