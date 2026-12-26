@@ -626,7 +626,7 @@ test('default scope includes every matching topic when it fits and respects a fo
   await t.test('with explicit focus and optional expansion', async sub => {
     const { root } = mountFixture(sub, { options: { sessionIds: ['JAN'], views: ['crown'], metrics: ['10'] } })
     await preview(root)
-    assert.ok(withText(root, 'li', 'Crown · Crown · P1'))
+    assert.ok(withText(root, 'li', 'Crown · P1'))
     withText(root, 'button', 'Edit selection').click()
     for (const label of all(root, node => node.tag === 'label' && TOPICS.some(({ name }) => all(node, item => item.textContent === name).length))) {
       const [box] = all(label, node => node.type === 'checkbox')

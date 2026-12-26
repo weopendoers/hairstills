@@ -30,11 +30,14 @@ export function describeOutcome(finding, { metric: id }) {
   if (finding.outcome === ABSTAIN) return 'Cannot assess from these photos.'
   const metric = METRIC_BY_ID[id]
   if (finding.comparability === 'single') return outcomeCodes(metric)[finding.outcome] + '.'
-  if (finding.outcome === 'similar') return 'No clear difference in ' + topicName(id).toLowerCase() + '.'
+  if (finding.outcome === 'similar') return 'No clear difference.'
   const direction = finding.outcome.endsWith('more') ? 'More ' : 'Less '
   return (finding.outcome.startsWith('possibly_') ? 'Possibly ' + direction.toLowerCase() : direction) +
     directionFor(id) + ' in the later photo.'
 }
+
+// The Crown topic on a Crown photo needs its name only once.
+export const findingTitle = (view, topics) => view === topics ? topics : view + ' · ' + topics
 
 export function findingDetail(finding) {
   const comparisons = { matched: 'Photos comparable', limited: 'Photos only partly comparable', unusable: 'Photos not comparable' }

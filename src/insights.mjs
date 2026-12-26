@@ -5,7 +5,7 @@ import { EVENT_FIRST_DAY, EVENT_NOTE_LIMIT, fitsNote, nearestCheckIn, savedEvent
 import { evidenceJournal } from './compare.mjs'
 import { currentEvidence, currentPhotoId, evidenceSources, isSamePhoto, openSelection, reportContent, selectionSource } from './compare-selection.mjs'
 import { today, removeHistoryPhoto, uid } from './shared.mjs'
-import { describeOutcome, findingDetail, ownLength, savedFinding, savedReview } from './ai-findings.mjs'
+import { describeOutcome, findingDetail, findingTitle, ownLength, savedFinding, savedReview } from './ai-findings.mjs'
 import { directionFor } from './ai-observations.mjs'
 import {
   EVENT_NAMES, contextBetween, insightsData,
@@ -357,7 +357,7 @@ export function mountInsights(root, ctx) {
       for (const { sentence, topics, details: notes, rows: [{ check }] } of review.groups) {
         const dates = check.photoIds.map(id => data.photos.get(id)).filter(Boolean).map(frameName).join(' → ')
         const finding = node('article')
-        finding.append(node('h3', viewName(check.view) + ' · ' + topics), node('p', sentence),
+        finding.append(node('h3', findingTitle(viewName(check.view), topics)), node('p', sentence),
           ...notes.map(note => node('p', [dates, note].filter(Boolean).join(' · '), 'hint')))
         content.append(finding)
       }

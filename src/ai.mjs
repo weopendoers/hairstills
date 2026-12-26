@@ -17,7 +17,7 @@ import { PHOTO_TOKENS, costLimit, textTokens } from './chat-request.mjs'
 import { showGallery } from './journal-gallery.mjs'
 import { METRIC_BY_ID } from './metrics.mjs'
 import { REVIEW_METRICS, TOPICS, reviewApplies, reviewScale, reviewScales, topicName } from './topics.mjs'
-import { ABSTAIN, ISSUES, OWN_LENGTH, groupFindings, lengthLines, ownLength, summarize } from './ai-findings.mjs'
+import { ABSTAIN, ISSUES, findingTitle, OWN_LENGTH, groupFindings, lengthLines, ownLength, summarize } from './ai-findings.mjs'
 import { CHANGE_CODES, lengthChanges, outcomeCodes, requestObservation, topicCoverage, topicViews } from './ai-observations.mjs'
 
 const MAX_PHOTOS = 12
@@ -311,7 +311,7 @@ export function makeReport(plan, findings, model, effort, usage, lengths = []) {
   }
   const groups = groupFindings(plan.checks, findings)
   const rows = groups.map(({ sentence, topics, details, rows: [{ check, finding }] }) =>
-    ['', check.viewName + ' · ' + topics, sentence,
+    ['', findingTitle(check.viewName, topics), sentence,
       ...details.map(detail => evidenceDates(plan, finding) + ' · ' + detail)].join('\n'))
   const footer = ['', 'Supporting photos', ...plan.photos.map(photoCaption)]
   if (plan.missing.length || plan.skipped.length) footer.push('Selection gaps · ' +
@@ -887,7 +887,7 @@ export function mountAI(root, ctx) {
       const checks = plan.checks.filter(check => check.view === view)
       const metrics = [...new Set(checks.map(check => topicName(check.metric)))]
       const pairs = [...new Set(checks.map(check => check.evidence.map(ref => ref.toUpperCase()).join(' → ')))]
-      scope.append(element('li', checks[0].viewName + ' · ' + metrics.join(', ') + ' · ' + pairs.join(', ')))
+      scope.append(element('li', findingTitle(checks[0].viewName, metrics.join(', ')) + ' · ' + pairs.join(', ')))
     }
     contextPanel.append(scope)
     if (previous) {
@@ -1207,7 +1207,7 @@ export function mountAI(root, ctx) {
           : ''
     }
     refresh()
-    return { form, refresh, name: check.viewName + ' · ' + topicName(check.metric) +
+    return { form, refresh, name: findingTitle(check.viewName, topicName(check.metric)) +
       (plan.mode === 'comparison' ? ' · ' + evidenceDates(plan, finding) : '') }
   }
 
@@ -1301,7 +1301,7 @@ export function mountAI(root, ctx) {
     for (const { sentence, topics, details, rows } of groupFindings(plan.checks, findings)) {
       const [{ check, finding }] = rows
       const item = element('article', '', 'ai-finding')
-      item.append(element('h3', check.viewName + ' · ' + topics), element('p', sentence),
+      item.append(element('h3', findingTitle(check.viewName, topics)), element('p', sentence),
         ...details.map(detail => element('p', evidenceDates(plan, finding) + ' · ' + detail, 'hint')))
       const sources = element('div', '', 'row ai-finding-sources')
       for (const ref of finding.evidence) {
