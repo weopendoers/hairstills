@@ -158,7 +158,9 @@ export async function linkPhotos(journal, api, { signal, upload, measure = photo
   const open = gone.filter(({ photoId }) => !left.includes(photoId))
   const lost = open.length > 0 && (lostFolder || (open.length > 1 && open.length === known - (gone.length - open.length)))
   // An interrupted upload must not make the rest look deleted on purpose.
-  if (lost) await onLost?.(open.map(({ photoId }) => photoId))
+  // Photos that never came here went with it. Another device can still have them.
+  const away = lost || lostFolder ? repairs?.filter(({ kind, row }) => kind === 'lose' && !row) ?? [] : []
+  if (lost || away.length) await onLost?.([...open.map(({ photoId }) => photoId), ...away.map(({ photo }) => source(photo))])
   for (const item of gone) {
     const { photo, photoId, held } = item
     // Another device already saved its smaller version after a yes.

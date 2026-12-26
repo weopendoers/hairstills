@@ -129,7 +129,7 @@ async function reconcile({
         if (!links) {
           const repairs = [];
           const found = await linkPhotos(source, api, {signal, measure, repairs, ...deletions()});
-          await askAbout(repairs);
+          if (await askAbout(repairs)) return { kind: 'again' };
           if (await repair(source, repairs, revision)) return { kind: 'again' };
           if (repairs.some(({ kind }) => kind === 'upload')) {
             await save({ republish: true });
@@ -311,17 +311,22 @@ async function reconcile({
   async function askAbout(repairs) {
     const gone = repairs.filter(({ asks }) => asks).map(({ photoId }) => photoId);
     const left = (state.left ?? []).filter(id => gone.includes(id));
-    // One answer counts for every device. The journal in Drive remembers it.
+    // One answer counts for every device. The journal in Drive remembers it,
+    // and also which photos went with a lost folder and need no question.
+    const returning = [];
     if (gone.length > left.length) {
       for (const head of graph.heads.filter(({ linked }) => linked)) {
-        for (const row of await vault.indexRows(await api.downloadJournal(head))) {
-          if (row.left === true && gone.includes(row.photoId) && !left.includes(row.photoId)) left.push(row.photoId);
+        for (const { photoId: id, left: stays, wanted } of await vault.indexRows(await api.downloadJournal(head))) {
+          if (!gone.includes(id) || left.includes(id) || returning.includes(id)) continue;
+          if (stays === true) left.push(id);
+          else if (wanted === true) returning.push(id);
         }
       }
     }
-    const next = { gone: gone.filter(id => !left.includes(id)), left,
-      restore: (state.restore ?? []).filter(id => repairs.some(({ photo }) => photoIdentity(photo) === id)) };
+    const next = { gone: gone.filter(id => !left.includes(id) && !returning.includes(id)), left,
+      restore: [...(state.restore ?? []).filter(id => repairs.some(({ photo }) => photoIdentity(photo) === id)), ...returning] };
     if (Object.entries(next).some(([key, list]) => !equivalent(list, state[key] ?? []))) await save(next);
+    return returning.length > 0;
   }
   // Rows of lost JPEGs stay in the index, so the photo returns if its file does.
   async function keepRows(repairs) {
@@ -342,7 +347,7 @@ async function reconcile({
       const digest = photo.remote?.sha256 ?? await sha256(photo.blob);
       links.set(photoId, { ...rows.get(fileId) ?? { fileId, sha256: digest, size: photo.blob.size, photoId,
         sessionId: session.id, viewId: view, date, created: session.created, edge: 1 },
-        ...(state.left?.includes(photoId) ? { left: true } : {}) });
+        ...(state.left?.includes(photoId) ? { left: true } : state.restore?.includes(photoId) ? { wanted: true } : {}) });
     }
   }
   async function linkedSnapshot(revision) {
@@ -376,8 +381,7 @@ async function reconcile({
           undefined, reservePhoto, state.publisherId, interactive)});
     });
     await guard();
-    await askAbout(repairs);
-    if (await repair(source, repairs, revision)) throw localEdit();
+    if (await askAbout(repairs) || await repair(source, repairs, revision)) throw localEdit();
     await keepRows(repairs);
     const id = crypto.randomUUID();
     return {revision:id, blob:await vault.linkedIndex(source, links, id)};
