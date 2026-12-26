@@ -73,13 +73,13 @@ export function syncBadge({ enabled, result, empty, unsaved, statusText, photoBu
   if (empty && result.kind === 'synced' && !syncing) return ['No check-ins yet', 'Connected to Google Drive']
   const labels = {
     loading: 'Checking', error: unsaved ? 'Not backed up' : 'Sync stopped', conflict: 'Review changes', offline: 'Offline',
-    trashed: 'Not backed up', reconnect: 'Reconnect', draft: 'Local draft', busy: 'Syncing', waiting: 'Pending',
+    trashed: 'Not backed up', reconnect: 'Reconnect', unanswered: 'No answer', draft: 'Local draft', busy: 'Syncing', waiting: 'Pending',
     synced: 'Synced', off: 'Local only',
   }
   if (!enabled && !['error','trashed','loading'].includes(result.kind)) return [labels.off, 'Set up encrypted Drive sync']
   if (result.kind === 'synced' && syncing) return ['Checking', 'Checking for Drive changes']
   const label = labels[result.kind] || 'Check sync'
-  return [label, ['error', 'trashed', 'reconnect', 'offline'].includes(result.kind) && statusText || result.text || label]
+  return [label, ['error', 'trashed', 'reconnect', 'offline', 'unanswered'].includes(result.kind) && statusText || result.text || label]
 }
 
 // Work in calendar days so a daylight saving change never moves the reminder.

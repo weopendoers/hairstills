@@ -9,6 +9,13 @@ import { addNotice, checkpoint, initialCheckpoint, JournalSyncError, withSyncSet
 const pollInterval = 120_000;
 const editDelay = 8000;
 const retryDelays = [15_000, 60_000, 180_000];
+// After those, keep trying for as long as the journal is on screen.
+const steadyRetry = 300_000;
+const minute = 60_000;
+// A change or a return to the app tries sooner, but never in quick succession.
+const retrySpacing = 30_000;
+// Only the person can solve these. Try again when something changes.
+const needsPerson = ['AUTH', 'PASSWORD_CHANGE', 'LINKED', 'TOO_LARGE', 'ACCOUNT'];
 const maxFollowUps = 8;
 const clockText = time => new Date(time).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 const noOp = () => {};
@@ -27,7 +34,7 @@ export function createJournalSync({
   let state, inventory, result = { kind: 'loading' }, job, photoJob, photoStatus = '', queued = false;
   let timer, expiry, editedAt = 0, configuring = false;
   let putting = false, question = null;
-  let failures = 0, retryAt = 0, followUps = 0;
+  let failures = 0, retryAt = 0, notBefore = 0, followUps = 0, unanswered = false;
   const channel = typeof BroadcastChannel === 'function' ?
     new BroadcastChannel('hair-stills-sync-settings-' + storageId) : null;
   let connectionController = new AbortController();
@@ -36,8 +43,8 @@ export function createJournalSync({
   function pendingResult() {
     if (pauseError) return { kind: 'error', text: 'Stopped here. Pause could not be saved. Retry before leaving this browser.' };
     if (!state?.enabled) return { kind: 'off' };
-    if (!drive.connection || drive.connection.accountId !== state.accountId) return { kind: 'reconnect' };
     if (!availability()) return { kind: 'offline' };
+    if (!drive.connection || drive.connection.accountId !== state.accountId) return unanswered ? { kind: 'unanswered', text: unanswered } : { kind: 'reconnect' };
     if (store.get().draft && !vault.committedBackup) return { kind: 'draft' };
     return { kind: 'waiting' };
   }
@@ -51,7 +58,7 @@ export function createJournalSync({
       if (!/safe (?:on this device|here)/.test(text)) text += ' Your photos and notes are safe on this device.';
       if (result.tried) text += ' Last try: ' + clockText(result.tried) + '.';
     }
-    if (state?.enabled && state.lastSynced && hasLocalChanges() && ['error', 'trashed', 'reconnect', 'offline'].includes(result.kind)) {
+    if (state?.enabled && state.lastSynced && hasLocalChanges() && ['error', 'trashed', 'reconnect', 'offline', 'unanswered'].includes(result.kind)) {
       text += ' Last backup: ' + new Date(state.lastSynced).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }) + '.';
     }
     return result.kind === 'busy' && queued && hasLocalChanges() ?
@@ -75,16 +82,21 @@ export function createJournalSync({
     return remove;
   }
   function resetRetries() {
-    failures = retryAt = followUps = 0;
+    failures = retryAt = notBefore = followUps = 0;
   }
-  function pausedAfterFailure() {
-    return failures > retryDelays.length || followUps > maxFollowUps;
-  }
-  function schedule(delay = 0) {
+  // soon: the person changed something or came back, so do not wait for the
+  // full delay. Bursts of these events still share one attempt.
+  function schedule(delay = 0, soon = false) {
     clearTimeout(timer);
-    if (stale || pauseError || active.aborted || pausedAfterFailure()) return;
-    // Focus, online events and local saves share the same retry deadline.
-    timer = setTimeout(() => { void runNow(); }, Math.max(delay, retryAt - Date.now()));
+    if (stale || pauseError || active.aborted) return;
+    const earliest = soon ? Math.min(notBefore, retryAt || Infinity) : retryAt;
+    timer = setTimeout(() => { void runNow(); }, Math.max(delay, earliest - Date.now()));
+  }
+  function failed(error) {
+    const wait = retryDelays[failures++] ?? steadyRetry;
+    const limited = error?.status === 429;
+    notBefore = Date.now() + (limited ? 2 * minute : retrySpacing);
+    retryAt = needsPerson.includes(error?.code) ? 0 : Date.now() + Math.max(wait, limited ? 2 * minute : 0);
   }
   function startExpiry() {
     clearTimeout(expiry);
@@ -100,7 +112,7 @@ export function createJournalSync({
     connectionController = new AbortController();
     drive.connection = null;
     inventory = undefined;
-    set(state?.enabled ? { kind: 'reconnect' } : { kind: 'off' });
+    set(pendingResult());
   }
   async function connected(account, guard) {
     active.throwIfAborted();
@@ -207,21 +219,22 @@ export function createJournalSync({
     }
   }
   function changed() {
-    if (!state?.enabled || pausedAfterFailure()) return;
+    if (!state?.enabled) return;
     editedAt = Date.now();
     if (job) queued = true;
-    set(pendingResult());
-    if (drive.connection && !job && !photoJob) schedule(editDelay);
+    // A backup that has stopped keeps saying so until it works again.
+    if (failures || ['trashed', 'conflict'].includes(result.kind)) emit();
+    else set(pendingResult());
+    if (drive.connection && !job && !photoJob) schedule(editDelay, true);
   }
   function resume() {
     if (!globalThis.document?.hidden) changedSoon();
   }
   function changedSoon() {
-    if (state?.enabled && drive.connection && !photoJob) schedule(Math.max(0, editedAt + editDelay - Date.now()));
+    if (state?.enabled && drive.connection && !photoJob) schedule(Math.max(0, editedAt + editDelay - Date.now()), true);
   }
   function online() {
-    if (pausedAfterFailure()) return;
-    set(pendingResult());
+    if (!failures) set(pendingResult());
     changedSoon();
   }
   async function reloadConsent() {
@@ -299,15 +312,12 @@ export function createJournalSync({
           set(pendingResult());
           queued = Boolean(state?.enabled);
         } else {
-          const retryable = error?.code === 'REQUEST_FAILED' &&
-            (error.status === undefined || error.status === 429 || error.status >= 500);
           queued = false;
-          if (retryable && failures < retryDelays.length) retryAt = Date.now() + retryDelays[failures++];
-          else failures = retryDelays.length + 1;
+          failed(error);
           const message = error.code === 'AUTH' ?
             'Drive needs a different journal password. In Settings → Journal access, choose Use latest Drive password.' :
             driveError(error, 'Could not sync the journal. Check your connection.');
-          set({ kind: 'error', text: retryAt ? message + ' Sync will retry automatically.' : message });
+          set({ kind: 'error', tried: Date.now(), text: retryAt ? message + ' Hair Stills keeps trying by itself.' : message });
         }
       }
     }
@@ -319,18 +329,24 @@ export function createJournalSync({
         if (locks) await locks.request('hair-stills-journal-' + vault.journalId, { signal: operation }, work);
         else await work();
       } catch (error) {
-        if (!operation.aborted) set({ kind: 'error', text: driveError(error, 'Journal sync could not start. Try again.') });
+        if (!operation.aborted) {
+          failed(error);
+          set({ kind: 'error', tried: Date.now(), text: driveError(error, 'Sync could not start. Hair Stills keeps trying by itself.') });
+        }
       } finally {
         job = null;
         const again = queued;
         queued = false;
         if (!operation.aborted && state?.enabled && drive.connection) {
           if (again && ++followUps > maxFollowUps) {
-            set({ kind: 'error', text: 'The journal keeps changing. Your changes are saved here. Choose Sync now to continue.' });
+            followUps = 0;
+            failed();
+            set({ kind: 'error', tried: Date.now(), text: 'Your journal keeps changing on several devices. Hair Stills tries again in a moment.' });
+            if (!globalThis.document?.hidden) schedule();
           } else if (!photoJob && !globalThis.document?.hidden) {
             if (retryAt) schedule();
             else if (again) schedule(Math.max(150, editedAt + editDelay - Date.now()));
-            else if (['synced', 'conflict'].includes(result.kind)) schedule(pollInterval);
+            else if (['synced', 'conflict', 'trashed'].includes(result.kind)) schedule(pollInterval);
           }
         }
         emit();
@@ -554,6 +570,13 @@ export function createJournalSync({
   }
 
   return {
+    // Google did not answer when saved access was renewed. That is no reason
+    // to ask the person to sign in again.
+    unanswered(value) {
+      if (unanswered === value) return;
+      unanswered = value;
+      if (state?.enabled && !drive.connection) set(pendingResult());
+    },
     invalidate() {
       if (stale) return;
       stale = true;
@@ -595,8 +618,9 @@ export function journalStatus(result, empty) {
     case 'error': return result.text;
     case 'loading': return 'Reading sync settings…';
     case 'waiting': return 'Journal sync is pending.';
-    case 'reconnect': return 'Reconnect Google Drive to sync this journal.';
-    case 'offline': return 'Changes are saved here. Journal sync resumes when you’re online.';
+    case 'reconnect': return 'Connect Google Drive again to back up this journal. Your photos are safe here.';
+    case 'offline': return 'No internet. Your check-ins are safe here and will be sent later.';
+    case 'unanswered': return typeof result.text === 'string' ? result.text : 'Google Drive is not answering. Your photos are safe here. Hair Stills keeps trying by itself.';
     case 'draft': return 'Draft saved on this device. Sync resumes after you save or discard it.';
     case 'conflict': return (result.checkIns.length === 1 ? 'One check-in was' : result.checkIns.length + ' check-ins were') +
       ' changed on two devices. Choose what to keep. Everything else is synced.';

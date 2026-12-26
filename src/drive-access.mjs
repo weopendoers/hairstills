@@ -6,6 +6,7 @@ const store = 'tickets'
 const reconnect = 'Reconnect Google Drive to keep syncing. Your journal is saved here.'
 const notSaved = 'Google is connected for now. Automatic reconnect could not be saved on this browser.'
 const delays = [15_000, 60_000, 180_000]
+const steadyRetry = 300_000
 const validTicket = value => typeof value === 'string' && /^v1\.[A-Za-z0-9_-]{39,2797}$/.test(value)
 
 // A hint for the locked screen only. The encrypted row and enabled checkpoint
@@ -67,7 +68,7 @@ export function createDriveAccess({ vault, signal, client, sync, drive, notify =
   const active = AbortSignal.any([signal, lifetime.signal])
   const events = new EventTarget()
   let timer, saving = false, pending, started = false, selected, blocked = false
-  let failures = 0, retryAt = 0, lastRenewal = 0
+  let failures = 0, retryAt = 0, lastRenewal = 0, triedAt = 0, asked = false, waiting = false
   // The marker carries no credential or account identity. Removing it
   // synchronously disables reuse even if the page closes during IDB cleanup.
   function marker() {
@@ -80,6 +81,7 @@ export function createDriveAccess({ vault, signal, client, sync, drive, notify =
   function changed() { events.dispatchEvent(new Event('change')) }
   function stop() {
     lifetime.abort()
+    sync.unanswered?.(false)
     sync.disconnect()
     changed()
   }
@@ -133,6 +135,7 @@ export function createDriveAccess({ vault, signal, client, sync, drive, notify =
         return
       }
       if (!eligible(accountId) || sync.busy() || navigator.onLine === false) return
+      asked = true
       request = renew(client, saved.ticket, accountId, active)
       request.catch(() => {})
     })
@@ -145,15 +148,35 @@ export function createDriveAccess({ vault, signal, client, sync, drive, notify =
     if (!guard()) return
     lastRenewal = Date.now()
     retryAt = 0
+    waiting = false
+    sync.unanswered?.(false)
     await sync.connected(connection, guard)
   }
 
+  // An outage is not missing access. Keep trying for as long as it lasts.
+  function outage(error) {
+    // Without a request the saved access itself is unusable.
+    if (!asked) return backoff()
+    retryAt = Date.now() + (delays[failures++] ?? steadyRetry)
+    waiting = true
+    sync.unanswered?.(error?.clock ? error.message : true)
+  }
+
+  // Drive refused fresh access again and again. Only a new sign-in helps.
   function backoff() {
     if (failures < delays.length) retryAt = Date.now() + delays[failures++]
     else {
       blocked = true
+      waiting = false
+      sync.unanswered?.(false)
       notify(reconnect)
     }
+  }
+
+  // Coming back to the app tries sooner, but not in quick succession.
+  function soon() {
+    if (waiting) retryAt = Math.min(retryAt, triedAt + 30_000)
+    plan()
   }
 
   function plan() {
@@ -174,6 +197,8 @@ export function createDriveAccess({ vault, signal, client, sync, drive, notify =
       timer = setTimeout(plan, delay)
       return
     }
+    triedAt = Date.now()
+    asked = false
     pending = navigator.locks.request(slot, { signal: active }, exchange).catch(async error => {
       if (!current()) return
       if (error?.permanent) {
@@ -183,8 +208,8 @@ export function createDriveAccess({ vault, signal, client, sync, drive, notify =
             const cleared = await forget()
             if (!signal.aborted) notify(cleared ? reconnect : 'Could not clear saved Drive access. Revoke access in Google.')
           })
-        } catch { if (current()) backoff() }
-      } else backoff()
+        } catch { if (current()) outage(error) }
+      } else outage(error)
     }).finally(() => {
       pending = null
       if (!active.aborted) {
@@ -235,9 +260,9 @@ export function createDriveAccess({ vault, signal, client, sync, drive, notify =
       }
     }
     if (!current()) return
-    globalThis.addEventListener?.('online', plan, { signal: active })
-    globalThis.addEventListener?.('focus', plan, { signal: active })
-    globalThis.document?.addEventListener?.('visibilitychange', plan, { signal: active })
+    globalThis.addEventListener?.('online', soon, { signal: active })
+    globalThis.addEventListener?.('focus', soon, { signal: active })
+    globalThis.document?.addEventListener?.('visibilitychange', soon, { signal: active })
     sync.subscribe(plan, active)
   }
 
