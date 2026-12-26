@@ -1,6 +1,6 @@
 import { copyLabel } from './photo-copies.mjs'
-import { TOPICS, chartName, isTopic, resultName, reviewScales, scaleName, topicName, topicOf } from './topics.mjs'
-import { METRICS, METRIC_BY_ID, metricApplies, validObservationValue, ratingViews, measuredPercent, validMeasure, GRID_FEATURE, DISTANCE_FEATURE } from './metrics.mjs'
+import { TOPICS, isTopic, resultName, reviewScales, scaleName, topicName, topicOf } from './topics.mjs'
+import { METRICS, METRIC_BY_ID, metricApplies, validObservationValue, measuredPercent, validMeasure, GRID_FEATURE, DISTANCE_FEATURE } from './metrics.mjs'
 import { EVENT_FIRST_DAY, EVENT_NOTE_LIMIT, fitsNote, nearestCheckIn, savedEvent } from './event-date.mjs'
 import { evidenceJournal } from './compare.mjs'
 import { currentEvidence, currentPhotoId, evidenceSources, isSamePhoto, openSelection, reportContent, selectionSource } from './compare-selection.mjs'
@@ -407,7 +407,7 @@ export function mountInsights(root, ctx) {
   }
 
   function canRecord(metric, angle, session) {
-    if (metric.source === 'photo') return ratingViews(metric).includes(angle) && !!session.photos[angle]
+    if (metric.source === 'photo') return metric.views.includes(angle) && !!session.photos[angle]
     return (metric.kind === 'length' || metric.source === 'self') && (angle === '' || metric.views.includes(angle))
   }
 
@@ -427,7 +427,7 @@ export function mountInsights(root, ctx) {
 
   function recordViews(metric) {
     if (metric.source !== 'photo') return ['', ...metric.views]
-    return ratingViews(metric).filter(view => data.sessions.some(session => session.photos[view]))
+    return metric.views.filter(view => data.sessions.some(session => session.photos[view]))
   }
 
   // After saving, show the period that holds the new reading.
@@ -1171,7 +1171,7 @@ export function mountInsights(root, ctx) {
     if (metric.id === '33') return [...new Set(range.sessions.flatMap(session => Object.keys(session.photos)))]
     const custom = Object.keys(viewNames).filter(id => id.startsWith('custom-'))
     const history = matchingTopics(metric).flatMap(id => METRIC_BY_ID[id].views)
-    return [...new Set([...ratingViews(metric), ...history, ...custom])]
+    return [...new Set([...metric.views, ...history, ...custom])]
   }
 
   function detailPanel(metric, charted) {
@@ -1484,7 +1484,7 @@ export function mountInsights(root, ctx) {
   // What a topic is about, and which photo a first entry needs.
   function purpose(id) {
     const metric = METRIC_BY_ID[id]
-    const missing = metric.source === 'photo' && !data.sessions.some(({ photos }) => ratingViews(metric).some(view => photos[view]))
+    const missing = metric.source === 'photo' && !data.sessions.some(({ photos }) => metric.views.some(view => photos[view]))
     return [purposes[id], missing && 'Needs a ' + viewName(metric.views[0]) + ' photo.'].filter(Boolean).join(' ')
   }
 
@@ -1559,8 +1559,8 @@ export function mountInsights(root, ctx) {
     const recorded = [...readings.values()].some(Boolean)
     const charted = ids.filter(id => hasChart(range, id))
     const elsewhere = ids.filter(id => !charted.includes(id) && hasChart(data, id))
-    // An AI review can start a topic on its other scale. Its card already carries the name.
-    const started = new Set([...charted, ...elsewhere].filter(id => chartName(id) !== topicName(id)).map(id => topicOf(id).id))
+    // A review of flakes has a card under that name already.
+    const started = new Set([...charted, ...elsewhere].filter(id => resultName(id) !== topicName(id)).map(id => topicOf(id).id))
     const unstarted = ids.filter(id => !hasChart(data, id) && !started.has(id))
 
     const title = node('div', undefined, 'tr-title')

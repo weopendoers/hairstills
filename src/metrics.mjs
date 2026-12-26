@@ -13,14 +13,15 @@ function metric(id, name, views, kind, labels, source = 'photo') {
 }
 
 // Every scale a journal can hold. topics.mjs says which of them people see.
+// `views` are the photos a scale can be used on, by a person or an AI review alike.
 export const METRICS = Object.freeze([
   metric('01', 'Apparent density', ['top', 'crown'], 'ordinal',
     ['Very sparse-looking', 'Sparse-looking', 'Moderately full', 'Full-looking', 'Very full-looking']),
-  metric('02', 'Scalp visibility', [...coverageViews, 'scalp'], 'ordinal',
+  metric('02', 'Scalp visibility', [...coverageViews, 'scalp', 'back'], 'ordinal',
     ['Scalp hidden', 'Small glimpses', 'Some scalp visible', 'Much scalp visible', 'Scalp dominates the area']),
   metric('03', 'Coverage', ['top', 'crown', 'back'], 'ordinal',
     ['Little visible coverage', 'Coverage in patches', 'Partial coverage', 'Mostly covered', 'Evenly covered']),
-  metric('04', 'Part width', ['part'], 'ordinal',
+  metric('04', 'Part width', ['part', 'top'], 'ordinal',
     ['Hair nearly meets', 'Narrow scalp line', 'Distinct scalp band', 'Broad scalp band', 'Very broad scalp band']),
   metric('05', 'Localized thinning appearance', ['top', 'crown', 'back', 'scalp'], 'ordinal',
     ['No visibly sparse area', 'Small sparse spot', 'Distinct sparse area', 'Broad sparse area', 'Most of the region looks sparse']),
@@ -29,7 +30,7 @@ export const METRICS = Object.freeze([
 
   metric('07', 'Frontal hairline', ['front'], 'category',
     ['Mostly straight', 'Rounded', 'Center peak', 'Corners set back', 'Mixed outline']),
-  metric('08', 'Temple contour', temples, 'ordinal',
+  metric('08', 'Temple contour', hairlineViews, 'ordinal',
     ['Smooth contour', 'Shallow indentation', 'Distinct indentation', 'Deep indentation', 'Very deep indentation']),
   metric('09', 'Hairline symmetry', ['front'], 'ordinal',
     ['Similar sides', 'Slight difference', 'Noticeable difference', 'Clear difference', 'Strong difference']),
@@ -134,10 +135,6 @@ export function validObservationValue(metric, value) {
   if (metric.kind === 'length') return value >= 0
   return Number.isInteger(value) && value >= 0 && value < metric.labels.length
 }
-
-// A photo from above usually shows the parting too, so a person can rate it there.
-// Measurements and reviews keep to metric.views. Older versions reject the rest.
-export const ratingViews = metric => metric.id === '04' ? ['part', 'top'] : metric.views
 
 // Optional manual measurements are stored alongside, never inferred from, a rating.
 // A 5×5 point count samples only the central half of the frame in each dimension.

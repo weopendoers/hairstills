@@ -1,6 +1,6 @@
 import { eventDate, eventNote } from './event-date.mjs'
 import { VIEWS, labels, sorted } from './shared.mjs'
-import { METRIC_BY_ID, comparedFeature, ratingViews, measuredPercent, DISTANCE_FEATURE, GRID_FEATURE } from './metrics.mjs'
+import { METRIC_BY_ID, comparedFeature, measuredPercent, DISTANCE_FEATURE, GRID_FEATURE } from './metrics.mjs'
 
 export function readingFields({ metric, value, measure }, paired = false) {
   const definition = METRIC_BY_ID[metric]
@@ -39,7 +39,7 @@ function* records(journal, includeText) {
     for (const entry of session.observations ?? []) {
       const definition = METRIC_BY_ID[entry.metric]
       // As in Trends, older entries with a missing or unrelated angle have no photo evidence.
-      const photo = definition.source === 'photo' && ratingViews(definition).includes(entry.view) && session.photos[entry.view]
+      const photo = definition.source === 'photo' && definition.views.includes(entry.view) && session.photos[entry.view]
       yield {
         type: 'observation', ...base, ...angle(entry.view), ...readingFields(entry),
         ...(photo ? { photoIds: [photo.id] } : {}),

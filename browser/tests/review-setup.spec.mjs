@@ -151,11 +151,11 @@ test('a review folds models and prices, keeps the cost by the send button, and s
   await expect(page.getByRole('heading', { name: 'Front · Hairline' })).toBeVisible();
   const [first, second] = await Promise.all([0, 1].map(index => page.locator('.ai-photo').nth(index).boundingBox()));
   expect(Math.abs(first.y - second.y)).toBeLessThan(2);
-  await page.getByText(/^What this report could assess/).click();
-  await expect(page.getByText(/^Exact scales in this report: .*Frontal hairline/)).toBeVisible();
+  await page.getByText(/^Not covered by this report/).click();
+  await expect(page.getByText(/^Exact scales in this report: .*Temple contour/)).toBeVisible();
 });
 
-test('less coverage is never shown as less thinning, from the report to Trends', async ({ page }, info) => {
+test('a finding says less of what, and a Back photo counts for Thinning everywhere', async ({ page }, info) => {
   await journal(page, [
     { date: '2026-07-05', photos: { back: 20 } },
     { date: '2026-07-25', photos: { back: 200 } },
@@ -168,22 +168,28 @@ test('less coverage is never shown as less thinning, from the report to Trends',
     return route.fulfill({ json: reply, headers: { 'Access-Control-Allow-Origin': '*' } });
   });
   await page.locator('#review').click();
+  await expect(page.getByText('The AI looks at Thinning (Back) in 2 photos.')).toBeVisible();
+  await page.screenshot({ path: info.outputPath('setup.png'), fullPage: true });
   await prepare(page).click();
   await page.getByLabel(/project key/i).fill('sk-test-0123456789abcdefghijklmnop');
   await page.getByRole('button', { name: 'Send for analysis' }).click();
-  await expect(page.locator('.ai-summary')).toHaveText('Possibly less visible coverage in the later photo (Thinning).');
+  await expect(page.locator('.ai-summary')).toHaveText('Possibly less visible scalp in the later photo (Thinning).');
   await page.screenshot({ path: info.outputPath('report.png'), fullPage: true });
   await page.getByRole('button', { name: 'Save report' }).click();
   await expect(page.getByText('Saved to Trends.')).toBeVisible();
   await visit(page, 'Trends');
-  await expect(page.getByRole('region', { name: 'Coverage', exact: true })).toContainText('Possibly less visible coverage');
+  await expect(page.getByRole('region', { name: 'Thinning', exact: true })).toContainText('Possibly less visible scalp');
   await page.locator('summary', { hasText: 'Month by month' }).click();
   await page.getByText('Readings and comparisons (1)').click();
-  await expect(page.locator('.hm-insights-month').getByText('Possibly less visible coverage', { exact: true })).toBeVisible();
+  await expect(page.locator('.hm-insights-month').getByText('Possibly less visible scalp', { exact: true })).toBeVisible();
   await expect(page.getByText(/Thinning · Possibly/)).toHaveCount(0);
+  // The same photo takes a rating of your own for the same topic.
+  await page.getByRole('button', { name: 'Add a reading · Thinning' }).click();
+  await expect(page.getByLabel('Description')).toBeEnabled();
+  await page.getByRole('button', { name: 'Close', exact: true }).last().click();
   await page.screenshot({ path: info.outputPath('trends.png'), fullPage: true });
   await visit(page, 'Overview');
-  await expect(page.locator('.reading-list')).toContainText('Possibly less visible coverage');
+  await expect(page.locator('.reading-list')).toContainText('Possibly less visible scalp');
   await page.locator('.reading-list').scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath('overview.png'), fullPage: true });
 });

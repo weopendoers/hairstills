@@ -1,6 +1,6 @@
 import { chronologicalSessions } from './compare-selection.mjs'
 import { eventDate, eventNote } from './event-date.mjs'
-import { METRIC_BY_ID, changeText, ratingViews, validObservationValue } from './metrics.mjs'
+import { METRIC_BY_ID, changeText, validObservationValue } from './metrics.mjs'
 import { topicName, topicOf } from './topics.mjs'
 
 export const EVENT_NAMES = { cut: 'Haircut', color: 'Color change', routine: 'Routine or product change', other: 'Other event' }
@@ -48,8 +48,8 @@ export function insightsData(journal) {
       const definition = METRIC_BY_ID[metric]
       if (!validObservationValue(definition, value) || definition.kind === 'change') continue
       const photo = session.photos[view]
-      if (definition.source === 'photo' && (!ratingViews(definition).includes(view) || !photo)) continue
-      if (view && !ratingViews(definition).includes(view)) continue
+      if (definition.source === 'photo' && (!definition.views.includes(view) || !photo)) continue
+      if (view && !definition.views.includes(view)) continue
       entries.push({
         metric, view, value, ...(measure ? { measure } : {}), session, source: definition.kind === 'length' ? 'Measured' :
           definition.source === 'self' ? 'Self-reported' : 'Manual',

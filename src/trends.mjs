@@ -1,6 +1,6 @@
 import { METRICS, METRIC_BY_ID, comparedFeature, measuredPercent, GRID_FEATURE, DISTANCE_FEATURE } from './metrics.mjs'
 import { insightsData, reading, startOfRange } from './insights-data.mjs'
-import { chartName, topicName } from './topics.mjs'
+import { resultName, topicName } from './topics.mjs'
 
 export const HISTORY_INPUTS = {
   '29': ['01', '02', '03', '04', '05', '06', '10'],
@@ -206,7 +206,7 @@ export function chartSeries(data, id) {
 
 // A chart holds one scale. One that only an AI review filled in goes by its topic.
 const seriesName = ({ id, points }) =>
-  points.length && points.every(({ entry }) => entry.report) ? chartName(id) : topicName(id)
+  points.length && points.every(({ entry }) => entry.report) ? resultName(id) : topicName(id)
 
 export function chartSummary(series) {
   const { id, view, kind, source, condition, event } = series

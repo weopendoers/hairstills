@@ -980,19 +980,19 @@ test('an AI finding goes by its topic, and names the exact scale once opened', t
   const journal = findingJournal()
   for (const session of journal.sessions) session.photos.front = { id: session.id + '-front', blob: new Blob(['fictional'], { type: 'image/jpeg' }) }
   journal.reports[0].photoIds.push('a-front', 'b-front')
-  journal.reports[0].findings.push({ metric: '07', view: 'front', value: 2, comparability: 'matched',
+  journal.reports[0].findings.push({ metric: '08', view: 'front', value: 2, comparability: 'matched',
     uncertainty: 'low', issues: [], photoIds: ['a-front', 'b-front'] })
   const before = structuredClone(journal.reports)
   const { root } = mountFixture(t, journal)
-  const card = find(root, item => item['aria-label'] === 'Hairline · Frontal hairline')[0]
+  const card = find(root, item => item['aria-label'] === 'Hairline')[0]
   assert.ok(labeled(card, 'h2', 'Hairline'))
-  assert.equal(find(root, item => item['aria-label'] === 'Add a reading · Hairline').length, 0, 'no second Hairline to start')
+  assert.equal(find(root, item => item['aria-label'] === 'Add a reading · Hairline').length, 1, 'only the card offers it')
   find(root.querySelector('.hm-insights-month'), item => item.tag === 'small' && item.textContent.startsWith('Hairline · '))[0].parentElement.dispatchEvent(new Event('click'))
   assert.ok(labeled(root.querySelector('dialog'), 'h2', 'Hairline'))
-  assert.ok(labeled(root.querySelector('dialog'), 'p', 'Scale · Frontal hairline'))
+  assert.ok(labeled(root.querySelector('dialog'), 'p', 'Scale · Temple contour'))
   click(root, 'Read saved review')
   assert.ok(labeled(root.querySelector('dialog'), 'h3', 'Front · Hairline'))
-  assert.ok(labeled(root.querySelector('dialog'), 'p', 'Scale · Frontal hairline'))
+  assert.ok(labeled(root.querySelector('dialog'), 'p', 'Scale · Temple contour'))
   assert.deepEqual(journal.reports, before)
 })
 

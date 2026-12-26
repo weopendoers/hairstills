@@ -1,7 +1,7 @@
 import { comparisonBlocker, matchingMoisture } from './ai-clarifications.mjs'
 import { contextBetween, insightsData } from './insights-data.mjs'
-import { METRIC_BY_ID, comparedFeature } from './metrics.mjs'
-import { TOPICS, reviewScale } from './topics.mjs'
+import { METRIC_BY_ID, comparedFeature, metricApplies } from './metrics.mjs'
+import { TOPICS } from './topics.mjs'
 import { VIEWS } from './shared.mjs'
 
 export const CHANGE_CODES = ['less', 'possibly_less', 'similar', 'possibly_more', 'more']
@@ -14,7 +14,7 @@ const guidanceFor = {
   '05': 'Judge only the visibly sparse region within the shared frame.',
   '06': 'Compare hair silhouette and lift with similar length and styling.',
   '07': 'Match framing, head tilt and hair tension. Single-photo categories describe shape only.',
-  '08': 'Keep left and right separate. Match head tilt and hair tension.',
+  '08': 'On a temple photo keep left and right separate. On a front photo judge both temples together. Match head tilt and hair tension.',
   '09': 'Use a straight-on view with both sides visible.',
   '10': 'Distinguish the natural whorl from exposure beyond the whorl.',
   '11': 'Describe the visible distribution without assigning a cause.',
@@ -51,43 +51,29 @@ function clarifiedPairs({ changes }) {
   }).map(entry => [entry.metric, entry.view, ...entry.photoIds].join(':')))
 }
 
-// What the selected check-ins hold for each topic people see.
+// Which topics a review covers, and in plain words why it leaves the others out.
 export function topicCoverage(journal, plan, findings) {
   const checks = plan?.checks ?? []
   const sessions = journal.sessions.filter(session => plan?.dates.some(date => date.id === session.id))
-  const data = insightsData({ ...journal, sessions })
-  const clarified = clarifiedPairs(data)
+  const clarified = clarifiedPairs(insightsData({ ...journal, sessions }))
   const photoIds = new Map(plan?.photos?.map(photo => [photo.ref, photo.id]))
-  const hasClarifiedEvidence = check => clarified.has([check.metric, check.view,
-    ...check.evidence.map(ref => photoIds.get(ref))].join(':'))
-  return TOPICS.map(topic => {
-    const { id, name, review } = topic
-    const result = (status, detail) => ({ id, name, status, detail })
-    const rows = checks.flatMap((check, index) => review.includes(check.metric) ? [{ check, finding: findings?.[index] }] : [])
-    if (rows.length) {
-      const usable = rows.filter(({ check, finding }) =>
-        !comparisonBlocker(plan, check) && (!finding || finding.outcome !== 'cannot_assess')).length
-      if (usable) return result('available', usable + ' of ' + rows.length + (findings ? ' assessed' : ' photo checks ready'))
-      if (!findings && rows.some(({ check }) => hasClarifiedEvidence(check)))
-        return result('available', 'A saved review says hair was equally dry or wet in this pair.')
-      return result('gap', rows.some(({ check }) => comparisonBlocker(plan, check) === 'unclear')
-        ? 'Hair needs to be equally dry or wet in both photos.' : 'A matching photo or more similar light and styling may help.')
-    }
-    if (id === '32') {
-      return lengthChanges(journal, sessions).length ? result('available', 'Measured on two dates.')
-        : result('gap', 'Record length in centimeters for the same area on at least two dates.')
-    }
-    if (METRIC_BY_ID[id].source === 'self') {
-      const count = sessions.filter(session => session.observations?.some(entry => entry.metric === id)).length
-      if (count) return result('available', 'Recorded on ' + count + (count === 1 ? ' selected check-in.' : ' selected check-ins.'))
-      return result('gap', 'Add how it feels or looks to you in Trends.')
-    }
-    return result('gap', plan?.views?.some(view => reviewScale(topic, view)) ? 'Choose this topic and check its photo slots.'
-      : 'Use ' + topicViews(topic).map(view => VIEWS[view]).join(', ') + ' photos.')
+  const isClarified = check => clarified.has([check.metric, check.view, ...check.evidence.map(ref => photoIds.get(ref))].join(':'))
+  return TOPICS.map(({ id, name, review }) => {
+    const result = (covered, detail = '') => ({ id, name, covered, detail })
+    if (id === '32') return result(false, lengthChanges(journal, sessions).length
+      ? 'The report adds the change you measured yourself.' : 'The AI does not measure. Add your own lengths in Trends.')
+    if (!review) return result(false, 'Only you can tell. Add it in Trends.')
+    const rows = checks.flatMap((check, index) => check.metric === review ? [{ check, finding: findings?.[index] }] : [])
+    if (rows.some(({ check, finding }) => (!comparisonBlocker(plan, check) || !finding && isClarified(check)) &&
+      finding?.outcome !== 'cannot_assess')) return result(true)
+    if (rows.length) return result(false, rows.some(({ check }) => comparisonBlocker(plan, check))
+      ? 'Hair needs to be equally dry or wet in both photos.' : 'The AI could not judge it from these photos.')
+    const metric = METRIC_BY_ID[review]
+    return result(false, plan?.views?.some(view => metricApplies(metric, view))
+      ? 'Not chosen, or its photo is missing on one of the dates.'
+      : 'Needs a photo of: ' + metric.views.map(view => VIEWS[view]).join(', ') + '.')
   })
 }
-
-export const topicViews = topic => [...new Set(topic.review.flatMap(id => METRIC_BY_ID[id].views))]
 
 // The person's own measurements on the first and last chosen date of each area.
 // They come from the journal and are never part of a request.

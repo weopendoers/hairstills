@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { emptyJournal } from '../src/shared.mjs'
 import { METRICS, METRIC_BY_ID, changeText, comparedFeature } from '../src/metrics.mjs'
-import { TOPICS, chartName, resultName, topicName, topicOf } from '../src/topics.mjs'
+import { TOPICS, resultName, topicName, topicOf } from '../src/topics.mjs'
 import { describeOutcome, groupFindings, savedReview, summarize } from '../src/ai-findings.mjs'
 import { CHANGE_CODES, requestObservation } from '../src/ai-observations.mjs'
 import { reading } from '../src/insights-data.mjs'
@@ -77,7 +77,7 @@ test('all scales say what there is more or less of, in both directions, on every
       journal.prefs.favorites = [id]
       const [shown] = trendSummaries(journal)
       assert.equal(shown.latest, text)
-      assert.equal(shown.name, chartName(id))
+      assert.equal(shown.name, resultName(id))
       assert.deepEqual(journal.reports, stored)
     }
   }
@@ -86,9 +86,9 @@ test('all scales say what there is more or less of, in both directions, on every
 test('a chart never carries a topic name that its levels contradict', () => {
   for (const scales of Object.values(TOPIC_DIRECTION)) for (const [id, direction] of Object.entries(scales)) {
     if (direction >= 0) continue
-    assert.notEqual(chartName(id), topicOf(id).name, id)
+    assert.notEqual(resultName(id), topicOf(id).name, id)
     assert.notEqual(topicName(id), topicOf(id).name, id)
-    assert.equal(chartName(id), METRIC_BY_ID[id].name)
+    assert.equal(resultName(id), METRIC_BY_ID[id].name)
   }
 })
 
@@ -96,7 +96,16 @@ test('the headline of good news says it is more coverage, and opposite angles st
   const finding = outcome => ({ outcome, comparability: 'matched', uncertainty: 'low', issues: [] })
   const checks = [['02', 'crown', 'Crown'], ['03', 'back', 'Back']].map(([metric, view, viewName]) => ({ metric, view, viewName }))
   assert.equal(summarize({ mode: 'comparison', checks: checks.slice(1) }, [finding('possibly_more')]),
-    'Possibly more visible coverage in the later photo (Thinning).')
+    'Possibly more visible coverage in the later photo (Coverage).', 'an older report')
   assert.equal(summarize({ mode: 'comparison', checks }, [finding('more'), finding('more')]),
-    'More visible scalp in the later photo (Crown · Thinning). More visible coverage in the later photo (Back · Thinning).')
+    'More visible scalp in the later photo (Thinning). More visible coverage in the later photo (Coverage).')
+})
+
+test('a topic takes the same photos in Trends and in an AI review, and names itself in both', () => {
+  for (const { id, name, review } of TOPICS) {
+    if (!review) { assert.notEqual(METRIC_BY_ID[id].source, 'photo'); continue }
+    assert.equal(resultName(review), name)
+    // Flakes asks how much they bother the person, which no photo shows.
+    if (id !== '23') assert.equal(review, id)
+  }
 })

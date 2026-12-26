@@ -4,13 +4,13 @@ People see ten topics. They were chosen for what people understand, can record r
 
 ## Ten topics
 
-| Shown as | New entries use | Earlier scales in this topic | AI review uses |
+| Shown as | New entries use | Other scales in this topic | AI review uses |
 | --- | --- | --- | --- |
 | Hair length | 32 | None | None. The report repeats your own measurements. |
-| Hairline | 08 | 07, 09, 30 | 08 for temples, 07 for Front |
+| Hairline | 08 | 07, 09, 30 | 08 |
 | Part line | 04 | None | 04 |
 | Crown | 10 | None | 10 |
-| Thinning | 02 | 01, 03, 05, 11, 29 | 02, or 03 for Back |
+| Thinning | 02 | 01, 03, 05, 11, 29 | 02 |
 | Gray hair | 16 | 31 | 16 |
 | Split ends and breakage | 19 | 20, 22 | 19 |
 | Dry or frizzy hair | 21 | 14, 17, 18 | None. This is how hair feels to you. |
@@ -24,7 +24,8 @@ These are no longer offered: 06 Volume, 12 Curl pattern, 13 Apparent strand thic
 - **Earlier topics** appears only when the journal holds readings for a topic that is no longer offered. A topic someone follows on Trends keeps its card and its **+ Add** button.
 - **Haircuts and other events** opens the before-and-after view when a routine change is recorded.
 - Flakes and Red scalp describe what is seen or noticed. They name no cause and give no treatment advice.
-- A Front photo alone supports no manual rating, because the Hairline scale needs a temple photo. An AI review can still use it.
+- One table of photos per scale, `views` in [metrics.mjs](../src/metrics.mjs), counts for your own ratings and an AI review. Hairline takes Front and both temples, Thinning also takes Back and Part line also takes Top.
+- Reviews from 0.19.0 and 0.20.x could use 07 for Front and 03 for Back. Those findings keep the names of their scales.
 
 In a first session, describe visible features only. Reserve words like "receding" for a comparison with usable prior evidence. Present the photo alongside every observation.
 
