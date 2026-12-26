@@ -237,7 +237,11 @@ Each session keeps its state in `.work/briefs/STATUS-*.md`, next to the full bri
 
 **3A code structure** runs in its own session on `refactor/capture-split`, branched from `fix/real-features`. It must not touch Chat files. Merge it only after 0.13.0 is live.
 
-**2A Chat.** `a62ace7` is merged into `fix/real-features` and Chat is shown again. The version is 0.13.0, not released. The Chat session is fixing the last tester round on `fix/chat-conversations` (missing replies in that tester's setup, charge warning, follow-ups without earlier messages, relative cost). Merge those commits, run both suites and the release check, send one new phone and one new desktop tester through all goals, then release by the steps in [release.md](docs/release.md).
+**0.13.0 candidate.** `fix/real-features` at `614135c` holds the finished Chat branch (`7b5e0ff`), reviewed by the lead. 875 unit and 152 browser tests and the release check pass. New phone and desktop testers are running. If neither finds a blocker or major, release by the steps in [release.md](docs/release.md). The missing replies of the earlier tester came from the test setup.
+
+**After that:** merge `refactor/capture-split` (`4d61a79`, 3A, done, 856 unit and 136 browser tests on its own base) as 0.13.1. It needs a `review` note for `src/photo-sync.mjs` in `scripts/data-flows.json`, a higher version and a release note.
+
+**Owner decision:** new journals start on GPT 6.2 Sol, about 20 times the price of the cheapest model. Chat and AI review share this default.
 
 **3C. Branches the owner can delete.** Checked 2026-12-25 against `origin/main` with `git cherry`. Nothing has been deleted. All worktrees below are clean.
 
