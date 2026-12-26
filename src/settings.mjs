@@ -374,7 +374,7 @@ function deviceDetails(root, ctx, signal, forgot) {
   }
   const first = node('li')
   const drive = steps()
-  drive.append(first, node('li', 'On the new phone or computer, open Hair Stills and choose Connect Google Drive.'),
+  drive.append(first, node('li', 'On the new phone or computer, open Hair Stills and choose Continue with Google Drive.'),
     node('li', 'Pick the same Google account and enter your journal password.'))
   const refresh = () => {
     first.textContent = ctx.sync?.read().enabled ? 'Drive sync is on here. Wait until Storage & sync says Synced.'
@@ -386,7 +386,7 @@ function deviceDetails(root, ctx, signal, forgot) {
   if (ctx.sync) root.append(block('With Google Drive', drive))
   root.append(block('With a backup file', steps('On this device, download an encrypted backup under Backups & export.',
     'Send the file to the new phone or computer.',
-    'Open Hair Stills there, choose Open a backup file and enter the password you use now.')),
+    'Open Hair Stills there, choose More ways to open a journal, then Open a backup file, and enter the password you use now.')),
   node('p', 'Both ways need your journal password.'), button('Forgot it?', forgot, 'quiet'),
   block('What does not move', node('p', 'Saved chats stay on this device. You can download them under Chat history.'),
     node('p', 'An unfinished check-in stays here too, unless you use a backup file.')),
@@ -406,9 +406,9 @@ function helpDetails(root, ctx, signal) {
           node('p', 'If you deleted only some photos, Hair Stills asks before it saves them there again.')] : []))
     }
     parts.push(block('Your phone is lost, or its browser data was cleared',
-      ...enabled ? [node('p', 'Open Hair Stills on another device and choose Connect Google Drive. Pick the same Google account and enter your journal password. Everything up to the last backup comes back.'),
+      ...enabled ? [node('p', 'Open Hair Stills on another device and choose Continue with Google Drive. Pick the same Google account and enter your journal password. Everything up to the last backup comes back.'),
         node('p', 'Saved chats and an unfinished check-in were only on the lost device.')] :
-        [node('p', 'This journal is not in Google Drive. Without a backup file, it is lost together with this device. With a backup file, open Hair Stills on another device and choose Open a backup file.')],
+        [node('p', 'This journal is not in Google Drive. Without a backup file, it is lost together with this device. With a backup file, open Hair Stills on another device and choose More ways to open a journal, then Open a backup file.')],
       node('p', 'Someone who finds the phone needs your journal password, or your phone’s own unlock if you set up Face ID or a passkey.')))
     const forgot = block('You forgot your password',
       node('p', 'Nobody can reset it or recover it, including Google and OpenDoers. Without it, this journal cannot be opened.'),

@@ -12,7 +12,7 @@ import {deviceAvailable} from './passkey.mjs'
 import {mountDevicePrompt} from './device-prompt.mjs'
 import {mountDeviceSettings} from './access-device.mjs'
 import {changedText,UNFINISHED} from './password-settings.mjs'
-import {knownSlots,signedOut,signOut,MAX_LOCK_MINUTES,lockMinutes,lockChoice,setLockChoice,lockDelay,onLockChoice,chooseProfile,driveTarget,preferDriveTarget,previousProfile,rememberProfile} from './profiles.mjs'
+import {knownSlots,signedOut,signOut,MAX_LOCK_MINUTES,lockMinutes,lockChoice,setLockChoice,lockDelay,onLockChoice,chooseProfile,driveTarget,preferDriveTarget,previousProfile,rememberProfile,journalName,syncedText,savedJournals} from './profiles.mjs'
 import {checkpoint} from './journal-sync-state.mjs'
 import * as vaultStore from './vault.mjs'
 import {customizeJournal,syncBadge,journalReminder,pageReturn,reviewReturns,comparisonReturn} from './journal-home.mjs'
@@ -90,7 +90,7 @@ const idle=idleLock(()=>{
   lock()
   // Whoever comes back later should still see why the journal closed.
   const info=byId('unlock-info')
-  if(info)info.textContent='Locked after a while without use. '+info.textContent
+  if(info)info.textContent=('Locked after a while without use. '+info.textContent).trim()
 },()=>account&&!account.demo,lockDelay,{
   working:asleep=>Date.now()<pickingUntil||!asleep&&pendingJobs>0,
   transferring:()=>!!account.sync?.busy(),
@@ -120,6 +120,8 @@ history.scrollRestoration='manual'
 const changes=typeof BroadcastChannel==='function'?new BroadcastChannel('hair-stills-change'):null
 let refreshBadge=()=>{}
 let priorGoogleSelection
+// The journal someone left for another one here, so a wrong tap costs one tap.
+let leftJournal=null
 // What the unlock page of each storage slot should say about its password.
 const passwordNotes=new Map()
 // Keep the optional return ticket out of the Drive client and discard it
@@ -283,29 +285,23 @@ function clearView(){
   main.replaceChildren()
   window.scrollTo(0,0)
 }
-function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,autoDevice=false,repairSource=connection,storageMode}={}){
+function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,autoDevice=false,repairSource=connection,addBackup=false,more={}}={}){
   clearView()
-  steps.gate(['create','restore'].includes(mode)||connection?()=>byId('back')?.click():null)
+  const returnTo=mode==='unlock'&&!connection&&leftJournal?.slot!==profile.slot?leftJournal:null
+  steps.gate(['create','restore','more'].includes(mode)||connection||returnTo?()=>byId('back')?.click():null)
   activeView={gate:mode}
   header()
   const viewSignal=controller.signal
-  const home=mode==='home', fresh=mode==='create', importing=mode==='restore'
-  const slots=knownSlots()
-  const number=slots.indexOf(profile.slot)+1
+  const fresh=mode==='create', importing=mode==='restore'
   main.innerHTML=entryView(mode,{
-    loggedOut:signedOut(profile),configured:!!GOOGLE_CLIENT_ID,slots,number,hasSlot:!!profile.slot,connection,resumeSync,repairSource,
+    ...more,name:journalName(profile,null,connection),loggedOut:signedOut(profile),configured:!!GOOGLE_CLIENT_ID,connection,repairSource,existing,addBackup,returnTo,
   })
-  const storage=byId('storage')
-  if(storage){
-    if(storageMode)storage.value=storageMode
-    storage.onchange=()=>{
-      const local=storage.value==='local'
-      byId('drive-start').hidden=local
-      byId('local-start').hidden=!local
-    }
-    storage.onchange()
+  // Notes about this journal share one line and never replace each other.
+  const addNote=text=>{
+    const info=byId('unlock-info')
+    info.textContent=(info.textContent+' '+text).trim()
   }
-  let addBackup=false,resumeSlot=null
+  let resumeSlot=null
   function opened(vault,recover=false){
     const next=recover?{section:'access',recoverPassword:true}:addBackup?{section:'backups',addBackup:true}:null
     enter(vault,vault.journal,connection?.expires>Date.now()?connection:null,resumeSync,next)
@@ -314,7 +310,7 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
     const selected=profile
     // Stays until this journal opens, even after a visit to another one.
     const passwordNote=passwordNotes.get(profile.slot)
-    if(passwordNote)byId('unlock-info').textContent=passwordNote+' '+byId('unlock-info').textContent
+    if(passwordNote)addNote(passwordNote)
     const logout=byId('logout-entry')
     // Resolve identity before offering logout. Confirmation must invalidate
     // saved access synchronously, even if the page closes on the next tick.
@@ -336,35 +332,25 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
       const link=await checkpoint(id).read().catch(()=>undefined)
       if(viewSignal.aborted)return
       const remembered=hasDriveChoice(id)
-      if(link!==undefined)byId('storage-current').textContent=link?'Google Drive':'This browser only'
+      byId('account-name').textContent=journalName(selected,link)
+      byId('account-detail').textContent=syncedText(link)
       if(!link&&!remembered)return
-      const note=!link?'Drive access saved here.':!link.enabled?'Sync paused.':
-        remembered?'Drive reconnects after unlock when available.':'Reconnect to sync across devices.'
-      byId('unlock-info').textContent+='. '+note
+      if(!link)addNote('Drive access is saved here.')
+      else if(!link.enabled)addNote('Sync is paused.')
+      else if(remembered)addNote('Google Drive reconnects after you unlock.')
       byId('linked-actions').hidden=false
       logout.hidden=signedOut(selected)&&!remembered
-      const reconnect=byId('drive-reconnect')
-      reconnect.hidden=false
-      byId('local-drive').hidden=true
-      if(byId('repair').hidden)reconnect.append(byId('google-login'))
+      byId('drive-reconnect').hidden=remembered||!link?.enabled
       if(link){
         resumeSlot=selected.slot??'browser'
         byId('google').textContent='Reconnect Google Drive'
       }
-      if(remembered&&!byId('remember-drive').checked)byId('remember-choice').hidden=true
     }).catch(()=>{if(!viewSignal.aborted&&connection)logout.hidden=true})
     if(byId('switch-account'))byId('switch-account').onclick=()=>{
       if(loginBusy)return
       forgetAlignments()
       googleStart()
     }
-    const showPassword=()=>{
-      activeView.prompt?.cancel()
-      byId('use-password').hidden=true
-      byId('auth').hidden=false
-      byId('password').focus()
-    }
-    byId('use-password').onclick=showPassword
     byId('forgot').onclick=()=>{
       if(loginBusy)return
       const device=!byId('device').hidden&&!signedOut(profile)
@@ -374,7 +360,7 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
         '<p>If not, only the password opens this journal. Nobody can reset it, including Google and OpenDoers.</p>')+
         '<p><strong>What you can try</strong></p><ul>'+
         '<li>Try other passwords you use. There is no limit. Capitals, spaces and dashes count.</li>'+
-        '<li>A backup opens with the password you had when you made it. If you remember that one, open Hair Stills in a different browser or on another device and choose Open a backup file.</li>'+
+        '<li>A backup opens with the password you had when you made it. If you remember that one, open Hair Stills in a different browser or on another device and choose More ways to open a journal, then Open a backup file.</li>'+
         '<li>To start again with a new journal, use a different browser. This one stays here in case you remember, as long as you keep this browser’s data.</li>'+
         '<li>If your photos are ordinary pictures in Google Drive, you can still open them there, in the folder OpenDoers / HairStills / Photos.</li></ul>')
       if(device){
@@ -385,58 +371,42 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
         byId('msg-body').append(action)
       }
     }
-    byId('add-backup').onclick=()=>{
-      if(loginBusy)return
-      activeView.prompt?.cancel()
-      addBackup=true
-      byId('restore-options').open=false
-      byId('backup-intent').hidden=false
-      byId(byId('auth').hidden?'device':'password').focus()
-    }
-    byId('cancel-backup').onclick=()=>{
+    if(addBackup)byId('cancel-backup').onclick=()=>{
       if(loginBusy)return
       activeView.prompt?.cancel()
       addBackup=false
       byId('backup-intent').hidden=true
-      byId(byId('auth').hidden?'device':'password').focus()
+      byId('password').focus()
     }
-  }
-  const journals=byId('journals')
-  if(journals){
-    slots.forEach((slot,index)=>{
-      if(slot===profile.slot)return
-      const button=document.createElement('button')
-      button.textContent='Journal '+(index+1)
-      button.onclick=()=>attempt(button,async()=>{
-        if(!await exists({slot}))return notify('Journal unavailable. Reconnect with Google or use a backup.')
-        viewSignal.throwIfAborted()
-        profile={slot}
-        existing=true
-        gate()
-      })
-      journals.append(button)
-    })
   }
   if(byId('drive-choose'))byId('drive-choose').onclick=()=>{
     if(!loginBusy)googleStart(connection,{browseOnly:true,returnSync:resumeSync})
   }
-  const copy=byId('drive-copy')
-  if(copy){
-    recoverySlot(connection.accountId).then(async slot=>{
-      const target={slot}
-      const saved=await exists(target)
-      if(viewSignal.aborted)return
-      if(saved)copy.textContent='Open recovered copy'
-      copy.hidden=false
-      copy.onclick=()=>attempt(copy,async()=>{
-        if(!saved)return googleStart(connection,{copyTarget:target})
-        profile=target
+  if(byId('more'))byId('more').onclick=()=>void openMore(connection,{resumeSync,repairSource})
+  if(mode==='more'){
+    more.journals.forEach(({options},index)=>{
+      const button=byId('journal-'+index)
+      button.onclick=()=>attempt(button,async()=>{
+        if(!await exists(options))return notify('Journal unavailable. Reconnect with Google or use a backup.')
+        viewSignal.throwIfAborted()
+        priorGoogleSelection=null
+        leftJournal=existing?profile:null
+        profile=options
         existing=true
-        // The recovery slot stays disconnected. Only the explicit repair
-        // action can use this account to read its matching snapshot.
-        gate('unlock',null,{repairSource:connection})
+        gate()
       })
-    }).catch(()=>{if(!viewSignal.aborted)notify('Could not check recovery storage.')})
+    })
+    if(byId('drive-open'))byId('drive-open').onclick=()=>{if(!loginBusy)googleStart()}
+    if(byId('add-backup'))byId('add-backup').onclick=()=>{if(!loginBusy)gate('unlock',connection,{resumeSync,repairSource,addBackup:true})}
+    const copy=byId('drive-copy')
+    if(copy)copy.onclick=()=>attempt(copy,async()=>{
+      if(more.recovery!=='saved')return googleStart(connection,{copyTarget:more.recoveryTarget})
+      profile=more.recoveryTarget
+      existing=true
+      // The recovery slot stays disconnected. Only the explicit repair
+      // action can use this account to read its matching snapshot.
+      gate('unlock',null,{repairSource:connection})
+    })
   }
   if(byId('device')&&!signedOut(profile)&&vaultStore.hasDeviceUnlock){
     const selected=profile
@@ -447,30 +417,21 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
       eligible:()=>profile===selected&&!signedOut(selected),
       blocked:()=>loginBusy||dialog.open||updateState.applying,
       unlock:signal=>vaultStore.unlockWithDevice({...selected,signal}),
-      onAvailable:preferred=>{
-        byId('auth').hidden=preferred
-        byId('use-password').hidden=!preferred
-      },
       onOpen:opened,
     })
     activeView.prompt=prompt
-    for(const id of ['entry-options','restore-options','local-drive'])byId(id)?.addEventListener('toggle',event=>{
-      if(event.target.open)prompt.cancel()
-    },{signal:viewSignal})
   }
-  if(home){
-    const open=step=>{if(!loginBusy)gate(step,null,{storageMode:storage?.value})}
-    byId('start').onclick=()=>open('create')
-    byId('restore').onclick=()=>open('restore')
+  // A journal without an account lives beside the others, never in their place.
+  // Back returns to the journal that was selected before.
+  const openLocal=step=>{
+    if(loginBusy)return
+    if(existing)priorGoogleSelection??={profile,existing}
+    if(existing){profile={};existing=false}
+    gate(step,null,{more:{from:mode}})
   }
+  if(byId('start'))byId('start').onclick=()=>openLocal('create')
+  if(byId('restore'))byId('restore').onclick=()=>openLocal('restore')
   if(byId('google'))byId('google').onclick=()=>{if(!loginBusy)googleStart(null,{remember:byId('remember-drive')?.checked===true,resumeSlot})}
-  if(byId('original'))byId('original').onclick=()=>attempt(byId('original'),async()=>{
-    const saved=await exists()
-    viewSignal.throwIfAborted()
-    profile={}
-    existing=saved
-    gate(undefined,null,{storageMode:'local'})
-  })
   if(fresh){
     const signal=controller.signal
     cleanup=mountPassword(byId('setup-password'),{signal,offerCounts:offerCounts(),onReady:async(password,skipCounts)=>{
@@ -487,8 +448,15 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
   }
   if(byId('back'))byId('back').onclick=()=>{
     if(loginBusy)return
+    if(returnTo){
+      leftJournal=null
+      profile=returnTo
+      return gate()
+    }
+    if(mode==='more'&&connection)return gate('unlock',connection,{resumeSync,repairSource})
     restoreSelection()
-    gate(undefined,null,{storageMode})
+    if(more.from==='more')return void openMore()
+    gate(undefined,null,mode==='more'?{repairSource}:{})
   }
   function showRepair(visible){
     layers.setPart(visible?()=>showRepair(false):null)
@@ -497,8 +465,7 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
     byId('repair-status').textContent=''
     // Keep a single consent control and the original password field through recovery.
     if(byId('repair-choice')){
-      const origin=byId('drive-reconnect').hidden?'login-choice':'drive-reconnect'
-      byId(visible?'repair-choice':origin).append(byId('google-login'))
+      byId(visible?'repair-choice':'drive-reconnect').append(byId('google-login'))
     }
     byId(visible?'repair-title':'password').focus()
   }
@@ -514,7 +481,7 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
       const status=byId('problem')
       if(e.photoFailure&&byId('repair'))return showRepair(true)
       const mismatch=e.code==='AUTH'&&connection
-      if(mismatch)byId('entry-options').open=true
+      if(mismatch)byId('drive-choose').hidden=false
       const text=mismatch?'Try the password for this browser’s journal or choose a journal from Drive.':
         ['AUTH','PASSWORD','INVALID_BACKUP','CORRUPT','REPAIR','EXISTS','MISMATCH','DEVICE','DEVICE_CANCELED'].includes(e.code)?e.message:
         'Could not open this journal. Check browser storage, the file and your password.'
@@ -581,6 +548,20 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
   main.focus({preventScroll:true})
 }
 
+// What this browser already holds decides which ways are worth showing.
+async function openMore(connection=null,{resumeSync=false,repairSource=connection}={}){
+  if(loginBusy)return
+  const view=controller.signal
+  activeView.prompt?.cancel()
+  const storage={exists,originalId:vaultStore.originalId,checkpoint}
+  const more={journals:await savedJournals(profile,connection,storage),canStartLocal:(!existing||!!profile.slot)&&!await exists().catch(()=>true)}
+  if(connection&&!resumeSync){
+    more.recoveryTarget={slot:await recoverySlot(connection.accountId)}
+    more.journals=more.journals.filter(({options})=>options.slot!==more.recoveryTarget.slot)
+    more.recovery=await exists(more.recoveryTarget).catch(()=>false)?'saved':'new'
+  }
+  if(!view.aborted&&!loginBusy)gate('more',connection,{resumeSync,repairSource,more})
+}
 function restoreSelection(){
   if(!priorGoogleSelection)return
   profile=priorGoogleSelection.profile

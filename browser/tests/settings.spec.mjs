@@ -98,8 +98,8 @@ async function restore(browser, info, baseURL, path, secret) {
   const page = await context.newPage();
   await keepBlobs(page);
   await page.goto('./');
-  await page.getByText('Open a backup file').click();
-  await page.getByRole('button', { name: 'Choose a backup' }).click();
+  await page.getByRole('button', { name: 'More ways to open a journal' }).click();
+  await page.getByRole('button', { name: /^Open a backup file/ }).click();
   await page.locator('input[type=file]').setInputFiles(path);
   const enter = async value => {
     await page.getByLabel('Backup password').fill(value);
@@ -244,7 +244,7 @@ test('the sample shows only settings that work there', async ({ page }, info) =>
   await expect(page).toHaveTitle('Hair Stills · Photo exports');
   await visit(page, 'Settings');
   await page.getByRole('button', { name: 'Exit sample' }).click();
-  await expect(page.getByRole('button', { name: 'Start a journal' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Use this browser only' })).toBeVisible();
 });
 
 test('setting up a new phone leads to the forgotten password answer', async ({ page }) => {

@@ -105,8 +105,8 @@ export async function chooseProfile(account, {exists, originalId, checkpoint}) {
   return {options, saved:false}
 }
 
-// Only opaque slot selectors are retained. Display stable, device-local numbers
-// so returning users can choose a journal even when Google is unreachable.
+// Only opaque slot selectors are retained, never an email. Returning users can
+// choose a journal even when Google is unreachable.
 const registered = 'hair-stills-profiles'
 export function knownSlots(){
   try {
@@ -114,6 +114,34 @@ export function knownSlots(){
     if(Array.isArray(slots))return [...new Set(slots.filter(id=>typeof id==='string'&&/^[a-f0-9]{64}$/.test(id)))]
   } catch {}
   return []
+}
+// Name a locked journal by where it lives. The email is known only while its
+// Google account is connected. The date of the last sync tells others apart.
+export function journalName(options,link,connection){
+  if(connection&&(!link||link.accountId===connection.accountId))return connection.email
+  return options.slot||link?'Google Drive':'This browser'
+}
+export function syncedText(link,time=false,now=new Date()){
+  if(!link)return ''
+  if(!link.lastSynced)return 'Not synced yet'
+  const date=new Date(link.lastSynced)
+  return 'Last synced '+date.toLocaleString('en-US',{month:'short',day:'numeric',
+    ...date.getFullYear()!==now.getFullYear()&&{year:'numeric'},...time&&{hour:'numeric',minute:'2-digit'}})
+}
+export async function savedJournals(current,connection,{exists,originalId,checkpoint}){
+  const found=[]
+  for(const options of [{},...knownSlots().map(slot=>({slot}))]){
+    if(options.slot===current.slot||!await exists(options).catch(()=>false))continue
+    // A damaged header or checkpoint still leaves a journal that can be repaired.
+    const id=await originalId(options).catch(()=>null)
+    const link=id&&await checkpoint(options.slot?vaultDatabase(options)+':'+id:id).read().catch(()=>null)
+    found.push({options,link,name:journalName(options,link,link&&connection)})
+  }
+  return found.map(({options,link,name})=>{
+    const day=syncedText(link)
+    const shared=link?.lastSynced&&found.some(other=>other.link!==link&&syncedText(other.link)===day)
+    return {options,name,detail:link?syncedText(link,shared):options.slot?'Saved here. Sync is off.':'No account'}
+  })
 }
 const signedOutKey = options => 'hair-stills-signed-out-'+vaultDatabase(options)
 const signedOutHere = new Set()

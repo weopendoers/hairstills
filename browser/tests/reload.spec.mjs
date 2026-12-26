@@ -31,7 +31,7 @@ test('the offline copy opens at every refresh', async ({ page }) => {
   // One refresh in five once stopped at “Opening Hair Stills…”.
   for (let i = 0; i < 25; i++) {
     await page.reload();
-    await expect(page.getByRole('button', { name: 'Start a journal' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Use this browser only' })).toBeVisible();
   }
 });
 

@@ -4,9 +4,19 @@ These are browser modules. The host owns navigation, Google account selection, u
 
 ## Entry screens
 
-The [entry view](../src/entry.mjs) offers storage selection on first use. On return, the storage summary is read-only and names where the journal is saved. A linked journal still opens without a connection. **Reconnect Google Drive** checks the selected journal and account on return. **Switch Google account** starts a separate choice without carrying over the saved-access checkbox. After sign-in, **Other Drive journals** opens automatically on password mismatch. **Back to saved journal** leaves the selection without changing the prior journal. **Log out** pauses device unlock and removes saved Drive access for this journal here.
+The [entry view](../src/entry.mjs) has three screens before a journal opens.
 
-**Explore with sample photos** opens a fictional journal in memory. **Open a backup file** opens file recovery in empty storage. With a saved journal, **Unlock to review backup** takes you to [Add from a backup](backup-import.md) after unlock. No file is opened automatically. To restore an entire backup independently, use another device or an empty browser profile. Keep the original journal until its replacement is verified.
+| Screen | What it offers |
+| --- | --- |
+| Start | **Continue with Google Drive** and **Use this browser only**, each with one line about what it means. The sample and **More ways to open a journal** are quieter. |
+| Unlock | The password, then Face ID or a passkey if set up. A linked journal that is not connected offers **Reconnect Google Drive** with the [saved-access choice](#google-selection). **Switch Google account** and **Log out** appear for linked journals. |
+| More ways to open a journal | One row for each way that applies: other journals saved here, a journal from Google Drive, a backup file, a separate journal without an account and the sample. |
+
+A journal is named by its Google email while that account is connected, otherwise by **Google Drive** or **This browser**. The email is never stored, so a locked Google journal also shows when it last synced, with the time if two share a day. After you choose another saved journal, **Back to the other journal** returns with one tap until the page closes. Never number journals. The order is not something a person can recognize.
+
+A linked journal still opens without a connection. **Reconnect Google Drive** checks the selected journal and account on return. **Switch Google account** starts a separate choice without saved access. If the password does not match after sign-in, **Choose a journal from Drive** appears beside the message. **Back to saved journal** leaves the selection without changing the prior journal. **Log out** pauses device unlock and removes saved Drive access for this journal here.
+
+**Explore with sample photos** opens a fictional journal in memory. **Open a backup file** and **Start a journal in this browser** use the storage for a journal without an account and appear only while it is empty, so a file never replaces a journal. **Add check-ins from a backup file** takes you to [Add from a backup](backup-import.md) after unlock. No file is opened automatically. To restore an entire backup independently, use another device or an empty browser profile. Keep the original journal until its replacement is verified.
 
 **Install & updates** offers installation help and update checks. The [public links](../src/entry-links.mjs) include product information and a user-initiated feedback email with a fixed subject. Keep photos, journal details and credentials out of feedback.
 
@@ -54,7 +64,7 @@ Never raise the limit for existing passwords. It would lock people out of journa
 
 Reconnecting from Drive sync waits for pending writes. The tab remembers the local slot for the return. A saved journal must be unlocked again. Each verified Google account can restore one separate Drive copy into its own recovery slot, even when both regular journals are occupied. A second visit offers **Open recovered copy**. Reconnect only with the same Google account. The copy retains the journal identity. It opens disconnected and can rejoin the original Drive history if the user enables sync later. A new device checks Drive before offering creation. A separate new journal has its own password and identity. See [release setup](release.md) for runtime bindings.
 
-On a trusted device, check **Reconnect Drive after unlock** before **Connect Google Drive** or **Reconnect Google Drive**. Consent applies to this journal in this browser. On later visits unlock directly with your password or device verification. Automatic reconnection requires enabled sync and Web Locks. Local use still works offline. Lock stops access until you unlock again. Pause stops automatic renewal. To forget access use **Disconnect** in Drive sync, **Forget Drive access** if disconnected, or **Log out**. Remove the connection in Google to revoke it across devices.
+On a trusted device, check **Stay connected on this device** beside **Reconnect Google Drive** on the unlock screen or **Connect Google Drive** in Drive sync. The start screen does not ask, because the choice means little before there is a journal. It is never on by default. Consent applies to this journal in this browser. On later visits unlock directly with your password or device verification. Automatic reconnection requires enabled sync and Web Locks. Local use still works offline. Lock stops access until you unlock again. Pause stops automatic renewal. To forget access use **Disconnect** in Drive sync, **Forget Drive access** if disconnected, or **Log out**. Remove the connection in Google to revoke it across devices.
 
 The optional offline exchange uses a separate sign-in proof. The service encrypts the renewal credential for the client, account and file scope. The [browser](../src/drive-access.mjs) seals the ticket again with the journal key in separate local storage. A local enrollment marker prevents reuse after disconnect. The service rechecks the Google account on each exchange. Revocation or a change of client secret can require fresh consent. No renewal ticket goes into a journal backup, export or Drive sync.
 
@@ -90,7 +100,7 @@ Hair Stills verifies both manifests and every source photo. It replaces only unr
 
 ## Change or reset the journal password
 
-On a device already set up for this journal, choose **Use password** if needed, then **Forgot password? → Verify with Face ID or passkey**. This unlocks the journal and opens the device option in Change password. A linked journal may need to reconnect first. Verify again when saving. Google sign-in alone provides no password recovery. If this device has no enrolled shortcut, try one that does.
+On a device already set up for this journal, choose **Forgot password? → Verify with Face ID or passkey**. This unlocks the journal and opens the device option in Change password. A linked journal may need to reconnect first. Verify again when saving. Google sign-in alone provides no password recovery. If this device has no enrolled shortcut, try one that does.
 
 1. Open the journal in its original browser. Keep your site data. If linked to Drive, reconnect the same Google account and finish syncing all devices first.
 2. Open **Settings → Journal access → Change password**. Enter the current journal password. If you forgot it, unlock with an enrolled passkey and choose **Use Face ID or passkey instead**. This requires fresh device verification even if you just unlocked. Without either method, Google and OpenDoers cannot recover the encrypted journal.
@@ -107,7 +117,7 @@ Open your journal with its current password or a passkey you previously set up o
 
 1. Finish any pending changes. Use **Get full photo** for photos you need at full quality.
 2. In **Settings → Journal access → Save a copy with a new password**, choose and confirm your new password. Download the encrypted copy. This creates a separate journal with a fresh identity. Your existing device, original backups and Drive journal keep their old credentials.
-3. In a fresh profile choose **Open a backup file → Choose a backup** and enter the new password. Verify check-ins, earlier photos, drafts, notes and reports. Keep the original until you have checked every item you need.
+3. In a fresh profile choose **More ways to open a journal → Open a backup file** and enter the new password. Verify check-ins, earlier photos, drafts, notes and reports. Keep the original until you have checked every item you need.
 
 The copy includes photos at the quality stored locally and preserves references to existing JPEG exports. It excludes device credentials, sync checkpoints, private chat history and API keys. Restoring the copy leaves sync off. It cannot be merged into the original with **Add from a backup**. Enabling sync later starts a separate history. Keep the password you used for earlier backups.
 

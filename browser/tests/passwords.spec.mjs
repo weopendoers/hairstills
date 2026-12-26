@@ -25,7 +25,7 @@ async function fits(page) {
 
 test('a new journal explains and checks the password while it is typed', async ({ page }, info) => {
   await page.goto('./');
-  await press(page, 'Start a journal');
+  await press(page, 'Use this browser only');
   await expect(page.getByText(/Nobody can reset this password/)).toBeVisible();
   await field(page, 'Password').pressSequentially('sample');
   await expect(page.getByText('6 of 15 characters')).toBeVisible();
@@ -60,7 +60,7 @@ test('a suggested password is saved, confirmed and opens the journal without bei
   const logs = [];
   page.on('console', message => logs.push(message.text()));
   await page.goto('./');
-  await press(page, 'Start a journal');
+  await press(page, 'Use this browser only');
   await press(page, 'Suggest a password');
   const shown = page.locator('#password-visible');
   await expect(shown).toHaveText(suggestion);
@@ -281,7 +281,8 @@ test('locking while a change is being saved says to try the new password first',
   await press(page, 'Close settings');
   await lock(page);
   await expect(page.locator('#unlock-info')).toContainText('Try it first, then the one before it.');
-  await press(page, 'Explore with sample photos');
+  await press(page, 'More ways to open a journal');
+  await page.getByRole('button', { name: /^Explore with sample photos/ }).click();
   await press(page, 'Exit sample');
   await expect(page.locator('#unlock-info')).toContainText('Try it first, then the one before it.');
   await unlock(page, longer);
@@ -304,8 +305,8 @@ test('a backup and journal with an earlier 6-character password still open and c
   const file = info.outputPath('earlier.enc');
   await writeFile(file, earlierBytes);
   await page.goto('./');
-  await page.getByText('Open a backup file').click();
-  await press(page, 'Choose a backup');
+  await press(page, 'More ways to open a journal');
+  await page.getByRole('button', { name: /^Open a backup file/ }).click();
   await page.locator('input[type=file]').setInputFiles(file);
   await field(page, 'Backup password').pressSequentially(earlierPassword);
   await press(page, 'Restore backup');
