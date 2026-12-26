@@ -42,7 +42,19 @@ export function memoryDatabase() {
                   });
                   return result;
                 }
+                function openCursor() {
+                  const result = {};
+                  let keys, index = 0;
+                  const next = () => tasks.push(() => {
+                    const store = copy.get(key), id = (keys ??= [...store.keys()])[index++];
+                    result.result = id === undefined ? null : { value: store.get(id), delete: () => store.delete(id), continue: next };
+                    result.onsuccess?.();
+                  });
+                  next();
+                  return result;
+                }
                 return {
+                  openCursor,
                   get: id => enqueue(store => store.get(id)),
                   getAll: () => enqueue(store => [...store.values()]),
                   getAllKeys: () => enqueue(store => [...store.keys()]),

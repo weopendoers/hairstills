@@ -29,7 +29,7 @@ const stopMessage = 'Drive transfer stopped. You can reconnect to check its prog
 
 export function createJournalSync({
   vault, store, drive, signal, notify = noOp, onRemoteChange = noOp, onPictures = noOp,
-  persistence = checkpoint(vault.storageId ?? vault.journalId), connect = createCloud,
+  persistence = checkpoint(vault.storageId ?? vault.journalId), connect = createCloud, measure, encode,
 }) {
   const storageId = vault.storageId ?? vault.journalId;
   const lifetime = new AbortController();
@@ -294,7 +294,7 @@ export function createJournalSync({
         if (photoJob && !resolution) return set({ kind: 'waiting' });
         set({ kind: 'busy', text: 'Checking for journal changes…' });
         const step = await reconcileJournal({
-          vault, store, reservePhoto: reserveFor(account, operation), api: connect(account.token, operation), persistence, state, signal: operation,
+          vault, store, measure, encode, reservePhoto: reserveFor(account, operation), api: connect(account.token, operation), persistence, state, signal: operation,
           progress: text => set({ kind: 'busy', text }), onRemoteChange, resolve: upToDate(resolution), asked: upToDate(question), checkRemote: true,
           onInventory: summary => { inventory = summary; emit(); },
         });
@@ -621,7 +621,7 @@ export function createJournalSync({
           for (const photo of list) {
             report('Getting your full photos · ' + ++count + ' of ' + list.length);
             let found;
-            try { found = await fetchPicture(api, await api.photoRow({ ...photo.remote, fromTrash: true }), { keep: true }); }
+            try { found = await fetchPicture(api, await api.photoRow({ ...photo.remote, fromTrash: true }), { keep: true, measure }); }
             catch (error) {
               if (!unavailable(error)) throw error;
               left++;
