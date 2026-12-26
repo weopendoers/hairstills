@@ -530,6 +530,8 @@
 .capture-details:has(+ .capture-discard[hidden]) { grid-column: 1 / -1; }
 .capture-layout > .capture-details:not([open]):not(:has(+ .capture-discard[hidden])) { grid-column: 1; }
 .capture-layout > .capture-details:not([open]) + .capture-discard:not([open]) { grid-column: 2; }
+/* Beside Discard, the line above the notes would stop halfway. */
+.capture-layout > .capture-details:not([open]):not(:has(+ .capture-discard[hidden])) { border-top: 0; }
 .capture-discard { align-self: center; margin-top: 8px; }
 .capture-details:not([open]) + .capture-discard:not([open]) { margin-left: 14px; }
 /* An action that asks first. It should not look like another section. */

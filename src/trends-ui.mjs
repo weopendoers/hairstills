@@ -402,6 +402,7 @@ export function trendCard({ id, range, choices, opened, actions }) {
     card.append(node('p', days.length > 2 ? 'Dots mark events. Open Haircuts and other events for their dates.' : days.map(date =>
       shortDate(date) + ': ' + marked.filter(event => event.date === date).map(event => EVENT_NAMES[event.type].toLowerCase()).join(', ')).join(' · '), 'tr-legend'))
   }
+  if (marked.length && group.kind === 'length') card.append(node('p', 'Bars are evenly spaced, so gaps do not show how much time passed.', 'tr-legend tr-legend-plain'))
   if (others.size) card.append(node('p', 'Lighter bars have a different or missing hair condition and are not part of the change.', 'tr-legend tr-legend-plain'))
   const open = button(opened ? 'Hide readings' : metric.kind === 'change' ? 'Compare dates' : 'View readings',
     () => opened ? actions.close(id) : actions.detail(id, view, group), 'quiet tr-open', 'open-' + id)

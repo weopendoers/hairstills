@@ -362,7 +362,9 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
     const showReceipt=()=>{receipt.textContent=view.receipt?'Last export to '+drive.connection.email+' · '+view.receipt:''}
     showReceipt()
     const downloads=[...previews,...available].sort(newest)
-    account.append(hint(full.length+' matching JPEGs · '+previews.length+' local previews · '+available.length+' only in Drive · '+pending.length+' ready to export'))
+    const counts=[[full.length,'saved here and in Drive'],[previews.length,'in Drive with a smaller copy here'],[available.length,'only in Drive'],[pending.length,'not in Drive yet']]
+      .filter(([count])=>count).map(([count,label])=>count+' '+label)
+    if(counts.length||!conflicts.length)account.append(hint(counts.length?'Photos · '+counts.join(' · '):'No photos here or in Drive yet.'))
     if(conflicts.length)account.append(hint(conflicts.length+' unavailable or conflicting photos skipped. Check your account, dates and retakes. No files were overwritten.'))
     if(full.length)account.append(verificationList(full,j,reviewedAccount,title))
     let downloadPanel

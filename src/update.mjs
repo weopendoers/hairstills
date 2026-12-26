@@ -1,6 +1,7 @@
-export const APP_VERSION = '0.13.3'
+export const APP_VERSION = '0.13.4'
 
 export const RELEASE_NOTES = [
+  'Photos you lined up in Compare stay lined up after you free up space.',
   'AI reports start with a short summary and name real dates. Saved reviews show which dates they compare.',
   'Chat can use the hair lengths, haircuts and product changes you recorded, and no longer cuts the ends off back photos.',
   'Setting up Google Drive is one step shorter: Hair Stills creates its private OpenDoers folder for you.',

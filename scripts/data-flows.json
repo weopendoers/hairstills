@@ -60,5 +60,9 @@
     "private data drive-access/": "Your browser encrypts that ticket again with your journal key and saves it separately here.",
     "private data drive-selection": "The browser temporarily keeps the sign-in verification details in this tab.",
     "scope drive.file": "Hair Stills uses Drive’s file-specific permission to work with files it creates or that you open with it."
+  },
+  "review": {
+    "version": "0.13.4",
+    "note": "AI review only gained a way back from a photo to its finding and a clearer label. What it sends and stores did not change."
   }
 }

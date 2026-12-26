@@ -562,7 +562,7 @@ test('export review through real cloud upload keeps selection, receipts and conf
   await activate(button(root, 'Upload 1 photo'));
   await t.waitFor(() => assert.ok(!walk(root).some(node => node.inert)));
   assert.match(text(root), /Last export to fictional@example.invalid · 1 of 1 JPEGs confirmed/);
-  assert.match(text(root), /2 matching JPEGs/);
+  assert.match(text(root), /Photos · 2 saved here and in Drive/);
   assert.equal(button(root, 'Upload 0 photos').disabled, true);
   assert.equal(store.get().sessions[0].photos.front.remote.preview, false);
   assert.equal(store.get().sessions[0].photos.top.remote, undefined);

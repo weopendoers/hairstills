@@ -160,6 +160,12 @@ test('AI review records a missing hair condition, keeps its photos and saves a r
   await expect(page.locator('.ai-finding').first()).toContainText(' → ');
   await expect(page.locator('.ai-finding').first()).not.toContainText('P1');
   await page.screenshot({ path: info.outputPath('report.png') });
+  // Looking at a photo leads back to the finding it came from.
+  const source = page.locator('.ai-finding-sources button').first();
+  await source.click();
+  await page.getByRole('button', { name: 'Back to finding' }).click();
+  await expect(source).toBeFocused();
+  await expect(source).toBeInViewport();
   // Leaving without saving must not lose an answer that cost money.
   await visit(page, 'Trends');
   await visit(page, 'Overview');

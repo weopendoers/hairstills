@@ -12,10 +12,13 @@ export function openAlignments(journalId) {
   owner = journalId;
 }
 
+// Freeing up space swaps a photo for a smaller copy with a new ID. It is still the same photo.
+const identity = photo => photo.remote?.sourceId ?? photo.id;
+
 export function alignmentsFor(journalId) {
   openAlignments(journalId);
   return (baseline, photo) => {
-    const pair = baseline.id + '/' + photo.id;
+    const pair = identity(baseline) + '/' + identity(photo);
     if (!kept.has(pair)) kept.set(pair, {});
     return kept.get(pair);
   };

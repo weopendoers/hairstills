@@ -271,10 +271,10 @@ export function mountAISettings(root, ctx) {
     forget.hidden = !state.key && !state.keyDamaged
     status.textContent = state.stale && !state.key ? 'Key changed in another tab. Check the saved key before continuing.' :
       state.keyDamaged ? 'Saved key unreadable. Clear it before saving another.' :
-      state.device ? 'Key saved here. Available each time you unlock this journal.' :
-      state.key ? 'Key in memory until you lock, reload or switch accounts.' :
+      state.device ? 'Key saved here. Available each time you unlock this journal. Clear it to turn AI off.' :
+      state.key ? 'Key in memory until you lock, reload or switch accounts. Clear it to turn AI off.' :
       state.keyUnavailable ? 'Could not check saved keys. Reopen Settings to try again.' :
-      'No key added. You can also enter a key once during review.'
+      'AI is off. Nothing is sent unless you add a key here or enter one during a review.'
   }
   state.events.addEventListener('change', refresh)
   refresh()

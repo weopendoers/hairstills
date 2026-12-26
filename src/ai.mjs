@@ -474,7 +474,7 @@ export function mountAI(root, ctx) {
     const rows = metricCoverage(ctx.get(), plan, findings)
     const covered = rows.filter(row => row.status === 'available').length
     const details = element('details', '', 'panel ai-details ai-coverage')
-    details.append(element('summary', 'Observation coverage · ' + covered + ' of ' + rows.length + ' with evidence'),
+    details.append(element('summary', (findings ? 'What this report could assess · ' : 'What these photos can show · ') + covered + ' of ' + rows.length + ' topics'),
       element('p', 'Check which observations have evidence in your selection. You can record personal observations and measurements in Trends.', 'hint'),
       button('Open Trends for missing inputs', () => ctx.go('insights')))
     for (const group of new Set(rows.map(({ metric }) => metric.group))) {
@@ -1153,6 +1153,7 @@ export function mountAI(root, ctx) {
     const evidence = panel('Supporting photos')
     const grid = element('div', '', 'ai-grid')
     const figures = new Map()
+    let origin
     for (const photo of plan.photos) {
       const figure = element('figure', '', 'ai-photo')
       figure.tabIndex = -1
@@ -1162,7 +1163,14 @@ export function mountAI(root, ctx) {
       image.src = copies.get(photo.ref)
       image.alt = photo.viewName + ' · ' + photo.title
       frame.append(image)
-      figure.append(frame, element('figcaption', photoCaption(photo)))
+      const back = button('Back to finding', () => origin?.focus())
+      back.hidden = true
+      figure.append(frame, element('figcaption', photoCaption(photo)), back)
+      figure.returnTo = source => {
+        origin = source
+        for (const other of figures.values()) other.lastChild.hidden = other !== figure
+        figure.focus()
+      }
       grid.append(figure)
     }
     evidence.append(grid)
@@ -1177,7 +1185,10 @@ export function mountAI(root, ctx) {
         element('p', describeOutcome(finding, check)),
         element('p', evidenceDates(plan, finding) + ' · ' + findingDetail(finding), 'hint'))
       const sources = element('div', '', 'row ai-finding-sources')
-      for (const ref of finding.evidence) sources.append(button('View ' + plan.photos.find(photo => photo.ref === ref).title, () => figures.get(ref).focus()))
+      for (const ref of finding.evidence) {
+        const view = button('View ' + plan.photos.find(photo => photo.ref === ref).title, () => figures.get(ref).returnTo(view))
+        sources.append(view)
+      }
       item.append(sources)
       if (finding.issues.length) {
         const guide = retakeGuide(plan, check, [check.metric], finding.issues, !demo && !local)
