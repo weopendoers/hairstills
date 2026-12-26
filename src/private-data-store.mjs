@@ -21,11 +21,13 @@ const textOnly = value => typeof value === 'string' && value.length <= 32000 && 
 // Earlier versions saved single exchanges under "chats" and reject a record of
 // any other shape. Keep reading those. Conversations live under their own key.
 export const turnStates = Object.freeze(['done', 'cut', 'stopped', 'failed'])
+// Why a reply failed, when known. Never provider text.
+export const failReasons = Object.freeze(['key', 'access', 'limit', 'offline', 'quiet'])
 const maxTurns = 200, maxListBytes = 20 * 1024 * 1024
 const validTurn = turn => uuid(turn?.id) && validTime(turn.at) && turnStates.includes(turn.status) &&
   textOnly(turn.question) && (turn.answer === '' ? turn.status !== 'done' : textOnly(turn.answer)) &&
   Array.isArray(turn.photos) && turn.photos.length <= 8 && turn.photos.every(text => textOnly(text) && text.length <= 400) &&
-  Object.keys(turn).length === 6
+  (Object.keys(turn).length === 6 || (Object.keys(turn).length === 7 && turn.status === 'failed' && failReasons.includes(turn.reason)))
 const validTurns = turns => Array.isArray(turns) && turns.length > 0 && turns.length <= maxTurns && turns.every(validTurn) &&
   new Set(turns.map(turn => turn.id)).size === turns.length
 const rowChecks = {
@@ -291,6 +293,20 @@ export function createPrivateData(vault, signal) {
   // Usage is a running record, so concurrent tabs merge instead of asking for
   // a review. A write that fails is reported and never delays the request.
   const usageRecord = privateSetting('ai-usage', 64 * 1024)
+  // Released versions reject a usage entry with any other field, so the most an
+  // unfinished request can cost has its own record, keyed by entry ID.
+  const limitRecord = privateSetting('usage-limits')
+  async function readLimits() {
+    const { revision, value } = await limitRecord.read()
+    return { revision, limits: new Map(Object.entries(value ?? {}).filter(([, limit]) => count(limit))) }
+  }
+  async function saveLimit(id, limit) {
+    const { rows } = await readUsage()
+    const { revision, limits } = await readLimits()
+    const kept = rows.filter(row => row.cost === undefined && limits.has(row.id)).map(row => [row.id, limits.get(row.id)])
+    await limitRecord.save(revision, Object.fromEntries([[id, limit], ...kept]))
+    events.dispatchEvent(new Event('ai-usage'))
+  }
   const damagedUsage = revision => Object.assign(unavailable(), { code: 'DAMAGED', revision })
   let usageTail = Promise.resolve(), usageMissed = false
   async function readUsage() {
@@ -323,7 +339,7 @@ export function createPrivateData(vault, signal) {
   }
   const usage = {
     // Record the attempt first. A lock or lost reply then leaves an unknown cost.
-    begin(feature, model) {
+    begin(feature, model, limit) {
       const row = { id: crypto.randomUUID(), at: minute(), feature, model }
       if (!validEntry(row)) return void queueUsage(() => { throw unavailable() })
       const month = usageMonth(row.at)
@@ -336,6 +352,8 @@ export function createPrivateData(vault, signal) {
         }
         total.requests++
       })
+      // Without it, the entry only says that the cost is unknown.
+      if (count(limit)) usageTail = usageTail.then(() => saveLimit(row.id, limit)).catch(() => {})
       return row.id
     },
     // Cost is in millionths of a US dollar.
@@ -355,10 +373,16 @@ export function createPrivateData(vault, signal) {
     },
     settled: () => usageTail,
     watch: (listener, signal) => events.addEventListener('ai-usage', listener, { signal }),
-    read: async () => ({ ...await readUsage(), missed: usageMissed }),
+    async read() {
+      const saved = await readUsage()
+      const { limits } = await readLimits().catch(() => ({ limits: new Map() }))
+      return { ...saved, missed: usageMissed,
+        rows: saved.rows.map(row => row.cost === undefined && limits.has(row.id) ? { ...row, limit: limits.get(row.id) } : row) }
+    },
     async clear(revision) {
       check()
       await usageRecord.save(revision, null)
+      await limitRecord.read().then(saved => saved.revision && limitRecord.save(saved.revision, null)).catch(() => {})
       usageMissed = false
       events.dispatchEvent(new Event('ai-usage'))
     },
@@ -376,7 +400,8 @@ export function createPrivateData(vault, signal) {
     known ||= state.rows.some(row => row.id === id)
     let saving = Promise.resolve()
     return ({ turns, removed = [] }) => {
-      const copy = turns.map(({ id, at, status, question, answer, photos }) => ({ id, at, status, question, answer, photos: [...photos] }))
+      const copy = turns.map(({ id, at, status, question, answer, photos, reason }) =>
+        ({ id, at, status, question, answer, photos: [...photos], ...(reason ? { reason } : {}) }))
       const drop = new Set(removed)
       const job = saving.then(async () => {
         check()
@@ -444,7 +469,7 @@ export function createPrivateData(vault, signal) {
   return {
     signal, events, record, beginChat, exportHistory,
     aiDefaults: privateSetting('ai-defaults'),
-    chatSettings: privateSetting('chat-settings'),
+    chatSettings: privateSetting('chat-settings', 64 * 1024),
     aiKey: privateSetting('ai-key'),
     usage,
     async dispatchWithKey(revision, start) {

@@ -57,7 +57,12 @@ export const stream = (text, usage) => [...events(text, usage)].map(frame).join(
 export async function answer(request, response, delay = 60) {
   let body = '';
   for await (const chunk of request) body += chunk;
-  const text = reply(readRequest(body));
+  let text;
+  try { text = reply(readRequest(body)); } catch {
+    response.writeHead(400);
+    response.end();
+    return;
+  }
   response.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store' });
   let open = true;
   response.on('close', () => { open = false; });

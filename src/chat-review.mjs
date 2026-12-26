@@ -4,7 +4,7 @@ import { photoReview } from './ai-photos.mjs'
 import { OPENAI_ENDPOINT, streamOpenAI } from './ai-provider.mjs'
 import { isCurrent, reviewControls, trackRequest } from './ai-settings.mjs'
 import { answerNodes } from './chat-answer.mjs'
-import { MAX_OUTPUT, checkInDetails, checkPhotos, costLimit, estimateCost, prepareChat } from './chat-request.mjs'
+import { MAX_OUTPUT, checkInDetails, checkPhotos, costLimit, estimateCost, photoCost, prepareChat } from './chat-request.mjs'
 
 const count = (n, noun) => n + ' ' + noun + (n === 1 ? '' : 's')
 
@@ -17,7 +17,7 @@ function detailText({ photos, hair, lengthCm, notes }) {
 // Shows one request exactly as it will be sent. onStart runs once it is on its
 // way and gets {signal} control from the caller. onCancel returns to the draft.
 export function openReview({ page, ctx, session, settings, request, framing, approval, saves, run, onStart, onCancel }) {
-  const { question, earlier, photos, checkIns } = request
+  const { question, earlier, photos, checkIns, unseen } = request
   const stage = { controller: new AbortController(), prepared: null, waiting: false, dispatched: false }
   let open = true
   const live = () => open
@@ -52,6 +52,7 @@ export function openReview({ page, ctx, session, settings, request, framing, app
     }
     context.append(list)
   }
+  if (unseen) context.append(element('p', unseen, 'chat-caution'))
   if (checkIns.length) {
     context.append(element('h3', 'Check-in details sent with it'))
     for (const row of checkIns) context.append(element('p', detailText(row), 'chat-text'))
@@ -70,6 +71,8 @@ export function openReview({ page, ctx, session, settings, request, framing, app
     photos.length ? count(photos.length, 'cropped photo') + ' with dates and angles' : 'No photos',
     ...(checkIns.length ? ['Check-in details'] : []),
   ].join(' · ') + '. Hair Stills adds its own fixed instructions.')
+  const photoShare = element('p', '', 'hint')
+  if (photos.length) outgoing.append(photoShare)
   const cost = element('p', '', 'hint chat-cost')
   const controls = reviewControls(ctx, settings, MAX_OUTPUT, refresh, refreshAction)
   // A key typed here is used once unless the person asks to keep it in memory.
@@ -107,6 +110,7 @@ export function openReview({ page, ctx, session, settings, request, framing, app
       status.textContent = 'Check your question, settings and photos.'
       return
     }
+    photoShare.textContent = 'The ' + (photos.length === 1 ? 'photo' : photos.length + ' photos') + ' can add ' + photoCost(photos, settings.model) + ' to the cost. Fewer photos cost less.'
     protocol.textContent = OPENAI_ENDPOINT + '\n' + stage.prepared.preview
     refreshAction()
   }
@@ -155,7 +159,7 @@ export function openReview({ page, ctx, session, settings, request, framing, app
         verify()
         direct?.check()
         if (skip) choice.remember()
-        const complete = trackRequest(ctx, 'Chat', model)
+        const complete = trackRequest(ctx, 'Chat', model, estimateCost(request, model))
         stage.dispatched = true
         clearTimeout(timeout)
         const pending = streamOpenAI(prepared, key, run.signal, {

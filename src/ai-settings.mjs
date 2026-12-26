@@ -103,13 +103,15 @@ function readSummary(text) {
 }
 
 // The session copy covers browsers that cannot open private storage.
-export function trackRequest(ctx, feature, model) {
+// Pass a limit in dollars when the most a request can cost is known.
+export function trackRequest(ctx, feature, model, limit) {
   const state = sessionFor(ctx)
-  const entry = { feature, model, usage: '' }
+  const cap = Number.isFinite(limit) ? Math.ceil(limit * 1_000_000) : undefined
+  const entry = { feature, model, usage: '', ...(cap === undefined ? {} : { limit: cap }) }
   state.usage.unshift(entry)
   state.usage.length = Math.min(state.usage.length, 20)
   const log = ctx.demo ? null : ctx.privateData?.usage
-  const id = log?.begin(feature, model)
+  const id = log?.begin(feature, model, cap)
   return usage => {
     entry.usage = usage
     const spent = readSummary(usage)
@@ -139,9 +141,16 @@ function policies() {
   return links
 }
 
+// How each model's list price compares with the cheapest one.
+const lowest = Math.min(...Object.values(MODELS).map(([, , output]) => output))
+export function relativeCost(model) {
+  const times = Math.round(MODELS[model][2] / lowest)
+  return times === 1 ? 'lowest cost' : times + '× the lowest cost'
+}
+
 export function modelFields(values, onChange) {
   const node = element('div', '', 'ai-settings')
-  const model = selectField('Model', Object.entries(MODELS).map(([id, [name]]) => [id, name]),
+  const model = selectField('Model', Object.entries(MODELS).map(([id, [name]]) => [id, name + ' · ' + relativeCost(id)]),
     values.model, value => { values.model = value; onChange() })
   const effort = selectField('Reasoning', EFFORTS.map(value => [value, value[0].toUpperCase() + value.slice(1)]),
     values.effort, value => { values.effort = value; onChange() })
@@ -292,16 +301,24 @@ function total(months) {
 }
 
 // A missing cost is unknown, never zero.
-function costText({ requests, priced, cost }) {
+const upTo = limit => limit === undefined ? '' : ', up to about ' + dollars(limit)
+function costText({ requests, priced, cost }, limit) {
   if (!requests) return 'No requests · $0'
   const unknown = requests - priced
-  return plural(requests, 'request') + ' · ' + (priced ? 'about ' + dollars(cost) : 'cost unknown') +
-    (priced && unknown ? ' plus ' + unknown + ' with unknown cost' : '')
+  return plural(requests, 'request') + ' · ' + (priced ? 'about ' + dollars(cost) : 'cost unknown' + upTo(limit)) +
+    (priced && unknown ? ' plus ' + unknown + ' with unknown cost' + upTo(limit) : '')
 }
 
-function usageTotal(title, sum) {
+// The most the unknown costs can add up to, only if every one has a limit.
+function unknownLimit(sum, rows) {
+  const open = rows.filter(row => row.cost === undefined)
+  return open.length && open.length === sum.requests - sum.priced && open.every(row => row.limit !== undefined)
+    ? open.reduce((total, row) => total + row.limit, 0) : undefined
+}
+
+function usageTotal(title, sum, rows) {
   const node = element('p', '', 'ai-usage-total')
-  node.append(element('strong', title), element('span', costText(sum)))
+  node.append(element('strong', title), element('span', costText(sum, unknownLimit(sum, rows))))
   return node
 }
 
@@ -327,8 +344,8 @@ export function mountAIUsage(root, ctx) {
 
   function sessionList() {
     scope.textContent = 'Requests since you unlocked, up to 20. This browser could not open saved usage, so locking clears this list.'
-    body.replaceChildren(...(state.usage.length ? state.usage.map(({ feature, model, usage }) =>
-      element('p', feature + ' · ' + modelName(model) + ' · ' + (usage || 'Cost unknown. Check OpenAI billing.'), 'hint')) :
+    body.replaceChildren(...(state.usage.length ? state.usage.map(({ feature, model, usage, limit }) =>
+      element('p', feature + ' · ' + modelName(model) + ' · ' + (usage || 'Cost unknown' + upTo(limit) + '. Check OpenAI billing.'), 'hint')) :
       [element('p', 'No requests yet.')]))
   }
 
@@ -363,14 +380,15 @@ export function mountAIUsage(root, ctx) {
     if (!live() || request !== version) return
     const { rows, months, revision, missed } = saved
     const month = usageMonth(Date.now())
-    body.replaceChildren(usageTotal('This month', total(months.filter(item => item.month === month))),
-      usageTotal('All time', total(months)))
+    const inMonth = name => rows.filter(row => usageMonth(row.at) === name)
+    body.replaceChildren(usageTotal('This month', total(months.filter(item => item.month === month)), inMonth(month)),
+      usageTotal('All time', total(months), rows))
     if (missed) body.append(element('p', 'Some requests could not be saved here. Check OpenAI billing for the full amount.', 'problem'))
     if (!rows.length) return
     const earlier = months.filter(item => item.month !== month)
     if (earlier.length) {
       const list = element('details', '', 'ai-details')
-      list.append(element('summary', 'Earlier months'), ...earlier.map(item => usageTotal(monthName(item.month), item)))
+      list.append(element('summary', 'Earlier months'), ...earlier.map(item => usageTotal(monthName(item.month), item, inMonth(item.month))))
       body.append(list)
     }
     const recent = element('details', '', 'ai-details')
@@ -378,7 +396,7 @@ export function mountAIUsage(root, ctx) {
       ...rows.map(row => element('p', new Date(row.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) +
         ' · ' + (row.feature === 'Chat' ? 'Chat' : 'AI review') + ' · ' + modelName(row.model) + ' · ' +
         (row.cost === undefined ? 'Cost unknown' : dollars(row.cost) + ' · ' + plural(row.input, 'input token') + ', ' +
-          plural(row.output, 'output token')), 'hint')))
+          plural(row.output, 'output token')) + upTo(row.limit), 'hint')))
     body.append(recent, clearButton('Clear usage history', revision,
       'Clear the totals and request list in this browser? This cannot be undone. OpenAI billing stays the same.'))
   }
