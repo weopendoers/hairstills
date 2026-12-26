@@ -97,7 +97,7 @@ export function saveDefaults(ctx, state) {
 export function aiSummary(ctx) {
   const state = sessionFor(ctx)
   const status = state.stale || state.keyDamaged || state.keyUnavailable ? 'Check key' :
-    state.device ? 'Key saved here' : state.key ? 'Session key' : 'No key'
+    state.device ? 'Key saved here' : state.key ? 'Key until you lock' : 'No key'
   return { status, model: MODELS[state.model][0] }
 }
 
@@ -135,10 +135,11 @@ export function trackRequest(ctx, feature, model, limit) {
 
 function pricing(model, limit) {
   const [name, input, output, cached] = MODELS[model]
-  return 'OpenAI charges by the token, a small piece of text or image. Prices for ' + name + ' per million tokens: $' +
-    input.toFixed(2) + ' sent, $' + cached.toFixed(2) + ' sent again soon after, $' + output.toFixed(2) + ' in replies.' +
+  return 'OpenAI charges for what you send and for the reply. With ' + name + ', about 750,000 words cost $' +
+    input.toFixed(2) + ' to send ($' + cached.toFixed(2) + ' if sent again soon after) and $' + output.toFixed(2) +
+    ' in replies. OpenAI’s price list calls that amount a million tokens. A photo counts like about 900 words.' +
     (limit ? ' The reply to this request can cost up to $' + (limit * output / 1_000_000).toFixed(4) +
-      ', plus what you send. Photos add tokens.' : '')
+      ', plus what you send.' : '')
 }
 
 function policies() {
@@ -155,18 +156,20 @@ function policies() {
   return links
 }
 
-// How each model's list price compares with the cheapest one.
-const lowest = Math.min(...Object.values(MODELS).map(([, , output]) => output))
-export function relativeCost(model) {
-  const times = Math.round(MODELS[model][2] / lowest)
-  return times === 1 ? 'lowest cost' : times + '× the lowest cost'
+// Where a model's list price stands among the others. The amounts are in pricing().
+const prices = [...new Set(Object.values(MODELS).map(([, , output]) => output))].sort((a, b) => a - b)
+export function priceLevel(model) {
+  const place = prices.indexOf(MODELS[model][2])
+  return place === 0 ? 'lowest price' : place === prices.length - 1 ? 'highest price' : place === 1 ? 'low price' : 'medium price'
 }
+// The names people see for how much a model works on a reply.
+export const EFFORT_NAMES = { low: 'Short', medium: 'Medium', high: 'Long' }
 
 export function modelFields(values, onChange) {
   const node = element('div', '', 'ai-settings')
-  const model = selectField('Model', Object.entries(MODELS).map(([id, [name]]) => [id, name + ' · ' + relativeCost(id)]),
+  const model = selectField('Model', Object.entries(MODELS).map(([id, [name]]) => [id, name + ' · ' + priceLevel(id)]),
     values.model, value => { values.model = value; onChange() })
-  const effort = selectField('Reasoning', EFFORTS.map(value => [value, value[0].toUpperCase() + value.slice(1)]),
+  const effort = selectField('Thinking time (longer can cost more)', EFFORTS.map(value => [value, EFFORT_NAMES[value]]),
     values.effort, value => { values.effort = value; onChange() })
   node.append(model.label, effort.label)
   return node
@@ -244,7 +247,7 @@ export function mountAISettings(root, ctx) {
       setKey(value, !!value)
     }).catch(error => {
       if (error.code === 'CHANGED') invalidateKey(state)
-      if (valid()) status.textContent = 'Key change failed. Reopen Provider & model and try again.'
+      if (valid()) status.textContent = 'Key change failed. Reopen AI key & model and try again.'
     }).finally(() => {
       delete state.saving
       end?.()
@@ -301,6 +304,8 @@ export function mountAISettings(root, ctx) {
 
 const plural = (n, word) => n.toLocaleString('en-US') + ' ' + word + (n === 1 ? '' : 's')
 const dollars = cost => '$' + (cost / 1_000_000).toFixed(cost < 995_000 ? 4 : 2)
+const usedText = (spent, usage) => spent ? dollars(spent.cost) + ' · ' + plural(spent.input, 'token') + ' sent, ' +
+  spent.output.toLocaleString('en-US') + ' in the reply' : usage
 const modelName = model => MODELS[model]?.[0] ?? model
 const monthName = month => new Date(month + '-01T12:00:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
 
@@ -355,7 +360,7 @@ export function mountAIUsage(root, ctx) {
   function sessionList() {
     scope.textContent = 'Requests since you unlocked, up to 20. This browser could not open saved usage, so locking clears this list.'
     body.replaceChildren(...(state.usage.length ? state.usage.map(({ feature, model, usage, limit }) =>
-      element('p', feature + ' · ' + modelName(model) + ' · ' + (usage || 'Cost unknown' + upTo(limit) + '. Check OpenAI billing.'), 'hint')) :
+      element('p', feature + ' · ' + modelName(model) + ' · ' + (usage && usedText(readSummary(usage), usage) || 'Cost unknown' + upTo(limit) + '. Check OpenAI billing.'), 'hint')) :
       [element('p', 'No requests yet.')]))
   }
 
@@ -405,8 +410,7 @@ export function mountAIUsage(root, ctx) {
     recent.append(element('summary', 'Recent requests (' + rows.length + ')'),
       ...rows.map(row => element('p', new Date(row.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) +
         ' · ' + (row.feature === 'Chat' ? 'Chat' : 'AI review') + ' · ' + modelName(row.model) + ' · ' +
-        (row.cost === undefined ? 'Cost unknown' : dollars(row.cost) + ' · ' + plural(row.input, 'input token') + ', ' +
-          plural(row.output, 'output token')) + upTo(row.limit), 'hint')))
+        (row.cost === undefined ? 'Cost unknown' : usedText(row)) + upTo(row.limit), 'hint')))
     body.append(recent, clearButton('Clear usage history', revision,
       'Clear the totals and request list in this browser? This cannot be undone. OpenAI billing stays the same.'))
   }
@@ -427,11 +431,13 @@ export function reviewControls(ctx, values, limit, change, keyChanged, { once = 
   let sessionKey = !!state.key
   const { label, key } = keyField()
   const cost = element('p', pricing(values.model, limit), 'ai-cost hint')
+  let name
   const refresh = () => {
+    name?.()
     cost.textContent = pricing(values.model, limit)
     change(values)
   }
-  const keyStatus = element('p', state.device ? 'Using the key saved in this browser.' : 'Using your session key.', 'hint')
+  const keyStatus = element('p', state.device ? 'Using the key saved in this browser.' : 'Using the key you entered. It clears when you lock.', 'hint')
   const alternate = button('Use another key once', changeKey)
   function changeKey() {
     if (!current()) return
@@ -457,19 +463,24 @@ export function reviewControls(ctx, values, limit, change, keyChanged, { once = 
   function scope(text) {
     const changed = once && (values.model !== state.model || values.effort !== state.effort)
     makeDefault.hidden = !changed
-    scopeNote.textContent = text ?? (!once ? 'Kept for Chat on this device.' : changed ? 'For this review only. Your default stays ' + MODELS[state.model][0] + ' · ' + state.effort + '.' :
+    scopeNote.textContent = text ?? (!once ? 'Kept for Chat on this device.' : changed ? 'For this review only. Your default stays ' + MODELS[state.model][0] + ' · ' + EFFORT_NAMES[state.effort] + '.' :
       'Your default from Settings. A change here is for this review only.')
   }
   scope()
   if (!ctx.demo) {
-    node.append(modelFields(values, () => { scope(); refresh() }), scopeNote, makeDefault, cost,
-      element('p', 'Hair Stills asks OpenAI not to store this request. OpenAI may still keep data under its API policies. Prices can change. Check billing even after a failed or stopped request.', 'hint'),
-      policies())
+    // The most this request can cost stands beside the send button.
+    const more = element('details', '', 'ai-details')
+    const chosen = element('summary')
+    name = () => { chosen.textContent = 'Model and prices · ' + MODELS[values.model][0] }
+    name()
+    more.append(chosen, modelFields(values, () => { scope(); refresh() }), scopeNote, makeDefault, cost, policies())
+    node.append(more,
+      element('p', 'Hair Stills asks OpenAI not to store this request. OpenAI may still keep data under its API policies. Prices can change. Check billing even after a failed or stopped request.', 'hint'))
     if (sessionKey) node.append(keyStatus, alternate)
     else {
       keyStatus.textContent = state.keyUnavailable || state.keyDamaged || state.stale ?
         'Could not load a saved key. Enter a key once or check AI settings.' :
-        'This key is used once. Open Provider & model to keep a key.'
+        'This key is used once. Open AI key & model in Settings to keep a key.'
       node.append(label, keyStatus)
     }
   }

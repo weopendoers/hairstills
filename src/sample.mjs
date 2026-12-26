@@ -47,7 +47,7 @@ export async function sample(){
   const j = emptyJournal()
   for (const [index, date] of dates.entries()) {
     const session = { id: sampleId(index + 1), date, created: Date.parse(date + 'T12:00:00Z'), notes: [
-      'New baseline. Morning light by the window.',
+      'First photos. Morning light by the window.',
       'Just washed my hair. I skipped the crown this time.',
       'Same window, dry hair. Comparing with January.',
     ][index], condition: index === 1 ? 'damp' : 'dry', photos: {} }
@@ -103,7 +103,7 @@ export async function sample(){
     'The whorl is visible in the earlier January crown photo.')
   addReview(61, apr.date, [jan, apr], [
     finding('02', 'top', null, [jan.photos.top, apr.photos.top], 'unusable', 'high', ['condition']),
-  ], 'January and April show the top in different hair conditions. The April crown photo is missing.')
+  ], 'January and April show the top with dry and with wet hair. The April crown photo is missing.')
   addReview(62, jul.date, [jan, jul], [
     finding('10', 'crown', 2, [jan.photos.crown, jul.photos.crown]),
     finding('07', 'front', 2, [jan.photos.front, jul.photos.front]),

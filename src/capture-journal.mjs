@@ -152,9 +152,9 @@ export function captureReferences(journal, session, view) {
   else sessions[index] = session
   const ordered = newestFirst({ sessions })
   const earlier = ordered.slice(ordered.indexOf(session) + 1).find(item => item.photos[view])
-  const result = earlier ? [{ label: "Previous check-in", session: earlier }] : []
+  const result = earlier ? [{ label: "The check-in before", session: earlier }] : []
   const pinned = journal.sessions.find(item =>
     item.id === journal.prefs.baseline && item.id !== session.id && item.photos[view])
-  if (pinned && pinned.id !== earlier?.id) result.push({ label: "Pinned baseline", session: pinned })
+  if (pinned && pinned.id !== earlier?.id) result.push({ label: "Your starting photo", session: pinned })
   return result
 }

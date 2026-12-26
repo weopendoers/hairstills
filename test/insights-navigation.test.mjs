@@ -172,7 +172,7 @@ test('Trends shows custom-angle findings and discloses the moisture clarificatio
   const change = labeled(root, 'span', 'More')
   assert.ok(change)
   change.parentElement.dispatchEvent(new Event('click'))
-  assert.ok(labeled(root, 'p', 'Hair condition clarified for this review · Dry hair'))
+  assert.ok(labeled(root, 'p', 'You answered for this review · Dry hair'))
 })
 
 test('Trends adds a missing angle to today’s check-in and never starts a second one', t => {
@@ -496,14 +496,14 @@ test('Trends respects the selected date window and uses the matching condition, 
   assert.equal(selected('Later check-in'), 'session-2')
   click(root, '1M')
   const volume = () => card(root, 'Volume')
-  assert.ok(labeled(volume(), 'strong', 'Full silhouette'))
+  assert.ok(labeled(volume(), 'strong', 'Full'))
   click(root, 'Custom')
   const form = root.querySelector('form')
   const [start, end] = form.querySelectorAll('input')
   start.value = '2026-01-02'
   end.value = '2026-02-02'
   form.dispatchEvent(new Event('submit', { cancelable: true }))
-  assert.ok(labeled(volume(), 'strong', 'Slight lift'))
+  assert.ok(labeled(volume(), 'strong', 'A little volume'))
   click(volume(), '+ Add')
   const picker = root.querySelector('form').querySelector('select')
   assert.deepEqual(picker.options.map(opt => opt.value), ['', 'session-3', 'session-2', 'session-1', 'session-0'])
@@ -808,7 +808,7 @@ test('hair condition is added to every rating at once, except under a saved revi
   }))
   journal.reports = [{ id: 'r', created: 1, model: 'm', photoIds: ['top-2'], text: 'Saved', findings: [] }]
   const { root, journal: current } = mountFixture(t, journal)
-  click(root, 'Add hair condition')
+  click(root, 'Say if hair was dry or wet')
   let form = root.querySelector('form')
   assert.equal(form.querySelectorAll('select').length, 2)
   await submitForm(form)
@@ -817,7 +817,7 @@ test('hair condition is added to every rating at once, except under a saved revi
   await submitForm(form)
   assert.deepEqual(current().sessions.map(item => item.condition), ['dry', 'dry', 'unknown'])
   assert.deepEqual(current().sessions.map(item => item.observations), journal.sessions.map(item => item.observations))
-  assert.equal(labeled(root, 'button', 'Add hair condition'), undefined)
+  assert.equal(labeled(root, 'button', 'Say if hair was dry or wet'), undefined)
   assert.match(card(root, 'Thinning').textContent + find(card(root, 'Thinning'), item => item.tag === 'span')
     .map(item => item.textContent).join(), /Was “/)
 

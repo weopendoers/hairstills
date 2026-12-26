@@ -503,7 +503,7 @@ test('returning users see read-only storage, offline unlock, sample and non-dest
   const app=await fixture(t,{configured:true,existing:true})
   const markup=app.main()
   assert.doesNotMatch(markup,/hm-study|id="storage"/)
-  assert.match(markup,/id="storage-current"[^]*<form id="auth"[^]*Forgot password[^]*Unlock [^]*Explore with sample photos[^]*Open a Google Drive journal[^]*Connect Google Drive[^]*Restore a local backup/)
+  assert.match(markup,/id="storage-current"[^]*<form id="auth"[^]*Forgot password[^]*Unlock [^]*Explore with sample photos[^]*Open a Google Drive journal[^]*Connect Google Drive[^]*Open a backup file/)
   assert.equal(app.get('restore'),undefined)
   app.get('add-backup').onclick()
   assert.equal(app.get('backup-intent').hidden,false)
@@ -512,7 +512,7 @@ test('returning users see read-only storage, offline unlock, sample and non-dest
   app.get('forgot').onclick()
   assert.match(app.get('msg-body').markup,/unlock with it there and choose Change password in Settings[^]*Nobody can reset it/)
   // Nothing here may lead back to a step that needs the forgotten password.
-  assert.match(app.get('msg-body').markup,/different browser[^]*Restore a local backup[^]*start again/)
+  assert.match(app.get('msg-body').markup,/different browser[^]*Open a backup file[^]*start again/)
   assert.doesNotMatch(app.get('msg-body').markup,/<button/)
   assert.equal(app.get('repair').hidden,true)
   assert.equal(app.counts().openedGoogle,0)

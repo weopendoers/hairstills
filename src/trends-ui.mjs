@@ -358,10 +358,10 @@ export function trendCard({ id, range, choices, opened, actions }) {
   const missing = group.kind === 'change' ? 0 : actions.unrecorded(id, view)
   if (group.kind !== 'change' && (!change || missing)) card.append(node('p', group.condition === 'unknown'
     ? missing === 1 && group.points.length === 1 && !actions.more(id, group) ? 'Record whether hair was dry, damp or wet, so a later photo can be compared.' : 'No change is shown because it was not recorded whether hair was dry, damp or wet.' :
-    missing ? 'Ratings without a recorded hair condition are charted separately.' :
+    missing ? 'Ratings that do not say if hair was dry or wet have their own chart.' :
     actions.more(id, group) ? 'One comparable reading in this period. Choose a longer period to see a change.' : 'Add this reading to a check-in on another date to see a change.', 'hint'))
 
-  if (missing) card.append(button('Add hair condition', () => actions.conditions(metric, view), 'tr-newer', 'condition-' + id))
+  if (missing) card.append(button('Say if hair was dry or wet', () => actions.conditions(metric, view), 'tr-newer', 'condition-' + id))
 
   const controls = node('div', undefined, 'tr-controls')
   function pick(name, key, options, value, choose) {
@@ -421,7 +421,7 @@ export function trendCard({ id, range, choices, opened, actions }) {
       shortDate(date) + ': ' + marked.filter(event => event.date === date).map(event => EVENT_NAMES[event.type].toLowerCase()).join(', ')).join(' · '), 'tr-legend'))
   }
   if (marked.length && group.kind === 'length') card.append(node('p', 'Bars are evenly spaced, so gaps do not show how much time passed.', 'tr-legend tr-legend-plain'))
-  if (others.size) card.append(node('p', 'Lighter bars have a different or missing hair condition and are not part of the change.', 'tr-legend tr-legend-plain'))
+  if (others.size) card.append(node('p', 'Lighter bars are from drier or wetter hair, or do not say, and are not part of the change.', 'tr-legend tr-legend-plain'))
   const open = button(opened ? 'Hide readings' : metric.kind === 'change' ? 'Compare dates' : 'View readings',
     () => opened ? actions.close(id) : actions.detail(id, view, group), 'quiet tr-open', 'open-' + id)
   open.setAttribute('aria-expanded', String(opened))

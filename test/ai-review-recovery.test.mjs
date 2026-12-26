@@ -40,7 +40,7 @@ test('photo review survives an app switch with no one-time key or prior consent'
     requests++
     return Response.json({ error: { message: 'PRIVATE_PROVIDER_ERROR' } }, { status: 401 })
   } })
-  assert.ok(all(root, item => item.textContent.includes('Sending shares 1 prepared photo and the selected context')).length)
+  assert.ok(all(root, item => item.textContent.includes('Sending shares 1 prepared photo and the details above')).length)
   const photo = all(root, item => item.tag === 'img')[0]
   hidden(true)
   hidden(false)

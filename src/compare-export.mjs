@@ -51,8 +51,8 @@ async function reportPreview(plan, withPhotos, signal) {
   const report = node('article');
   report.className = 'compare-sheet';
   report.append(node('h2', plan.demo ? 'Hair Stills comparison · Fictional sample' : 'Hair Stills comparison'));
-  if (plan.mixedWetness) report.append(node('p', 'Hair conditions differ. Damp or wet hair can make more scalp visible.'));
-  if (!withPhotos) report.append(node('p', 'Dates, angles and hair conditions only. Photos are left out.'));
+  if (plan.mixedWetness) report.append(node('p', 'Hair was not equally dry. Damp or wet hair can make more scalp visible.'));
+  if (!withPhotos) report.append(node('p', 'Dates, angles and dry or wet hair only. Photos are left out.'));
   let custom = 0;
   // Bound the combined pixel count of the decoded preview on long histories.
   const side = Math.min(800, Math.floor(Math.sqrt(24_000_000 / plan.photoCount)));
@@ -68,8 +68,8 @@ async function reportPreview(plan, withPhotos, signal) {
     const linedUp = [...alignments.values()].some(values => Object.keys(values).length);
     for (const { session, photo } of frames) {
       const caption = [plan.dateLabels.get(session.id)];
-      if (session === plan.baseline && frames.length > 1) caption.push('Baseline');
-      caption.push(conditions[session.condition]);
+      if (session === plan.baseline && frames.length > 1) caption.push('Starting photo');
+      if (conditions[session.condition]) caption.push(conditions[session.condition]);
       if (!photo) caption.push(plan.evidence ? 'Outside this selection' : 'No photo');
       else {
         const number = plan.photoNumbers?.[photo.id];

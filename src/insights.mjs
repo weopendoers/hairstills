@@ -26,7 +26,7 @@ const createdLabel = created => {
   return Number.isFinite(date.valueOf()) ? dateText(today(date)) : 'Date unavailable'
 }
 const hasValue = item => item.value !== null
-const clarificationLabel = entry => 'Hair condition clarified for this review · ' + conditions[entry.clarifiedCondition]
+const clarificationLabel = entry => 'You answered for this review · ' + conditions[entry.clarifiedCondition]
 const hasReport = ({ reports }, { photos }) => reports.some(({ photoIds }) =>
   Object.values(photos).some(({ id }) => photoIds.includes(id)))
 const hairChoices = [['unknown', 'Not recorded'], ['dry', 'Dry'], ['damp', 'Damp'], ['wet', 'Wet']]
@@ -350,7 +350,7 @@ export function mountInsights(root, ctx) {
     const frames = evidenceFor(report)
     content.append(node('p', reportTitle(report)), node('p', 'Saved ' + createdLabel(report.created) + (report.model ? ' · ' + report.model : ''), 'hint'))
     if (frames.some(frame => frame.archived)) {
-      content.append(node('p', 'This review uses earlier photo versions. Their original dates and conditions are shown with the source photos.'))
+      content.append(node('p', 'This review uses earlier photo versions. Their original dates are shown with the source photos.'))
     }
     const review = savedReview(report, viewName)
     if (review) {
@@ -681,7 +681,7 @@ export function mountInsights(root, ctx) {
         input = node('input')
         Object.assign(input, { type: 'number', min: '0', max: String(MAX_LENGTH), step: 'any', inputMode: 'decimal', value: original?.value ?? '' })
       } else {
-        input = selectField('Observation', metric.labels.map((label, i) => [String(i),
+        input = selectField('Description', metric.labels.map((label, i) => [String(i),
           metric.kind === 'ordinal' ? (i + 1) + ' · ' + label : label]),
           original ? String(original.value) : '', 'Choose a description').select
       }
@@ -807,7 +807,7 @@ export function mountInsights(root, ctx) {
       content.append(row)
       return { session, img, select: field.select }
     })
-    const submit = node('button', 'Save hair condition', 'primary')
+    const submit = node('button', 'Save', 'primary')
     submit.type = 'submit'
     content.append(error, submit)
     content.addEventListener('submit', async event => {
@@ -828,10 +828,10 @@ export function mountInsights(root, ctx) {
           if (draft && draft.condition !== 'unknown') throw openCaptureConflict()
           for (const checkIn of draft ? [target, draft] : [target]) checkIn.condition = condition
         }
-      }, 'Hair condition saved.', () => reveal(metric.id, angle, chosen.at(-1).session), text => { error.textContent = text })
+      }, 'Dry or wet hair saved.', () => reveal(metric.id, angle, chosen.at(-1).session), text => { error.textContent = text })
       submit.disabled = false
     })
-    popup('Hair condition', content)
+    popup('Was your hair dry or wet?', content)
     for (const { session, img } of rows) {
       const url = URL.createObjectURL(session.photos[angle].blob)
       dialogUrls.add(url)
@@ -958,7 +958,7 @@ export function mountInsights(root, ctx) {
     controls.append(control(before), control(after))
     section.append(node('p', routine
       ? 'Choose photos from opposite sides of the event date. The comparison can show a visible difference around that date.'
-      : 'Choose the same angle on two dates to inspect the photos and any saved observations.', 'hint'), controls, result)
+      : 'Choose the same angle on two dates to see the photos and any saved readings.', 'hint'), controls, result)
 
     function currentEvent() {
       return eventField?.select.value ? routines[Number(eventField.select.value)] : null
@@ -1013,13 +1013,13 @@ export function mountInsights(root, ctx) {
         (item.metric === topicId || routine && item.metric === '33') && matchesPair(item))
       const context = contextBetween(data.events, first.date, second.date, ['cut', 'color', 'routine', 'other'])
       if (!comparable) result.append(node('p',
-        'Recorded hair conditions differ or are missing. Check the photos before interpreting a difference.', 'hint'))
+        'Hair was not equally dry, or it was not noted. Look at the photos before you trust a difference.', 'hint'))
       if (manual) {
         const { first, second } = manual
         const ordered = METRIC_BY_ID[topicId].kind === 'ordinal'
         const percent = [first, second].map(item => measuredPercent(item.metric, item.measure))
         const difference = ordered ? ' · ' + (second.value - first.value) + ' levels' : ''
-        result.append(node('p', 'Manual observations · ' + reading(first) + ' → ' + reading(second) + difference))
+        result.append(node('p', 'Your readings · ' + reading(first) + ' → ' + reading(second) + difference))
         if (!percent.includes(null)) result.append(node('p', percent.join('% → ') + '%'))
       }
       for (const estimate of estimates) {
@@ -1072,7 +1072,7 @@ export function mountInsights(root, ctx) {
       const description = node('span', labels.get(entry) ?? reading(entry, paired), 'hm-insights-point-value')
       const condition = !paired && topic.source === 'photo' && entry.frames[0] ? ' · ' + conditions[entry.frames[0].condition] : ''
       const direction = paired && !entry.unit && topic.source === 'photo' && hasValue(entry) ? ' · ' + directionFor(topic.id) : ''
-      const clarification = entry.clarifiedCondition ? ' · ' + conditions[entry.clarifiedCondition] + ' clarified' : ''
+      const clarification = entry.clarifiedCondition ? ' · ' + conditions[entry.clarifiedCondition] + ' (your answer)' : ''
       const measurement = entry.measure && !entry.unit ? ' · ' + measuredPercent(entry.metric, entry.measure) + '%' : ''
       const quality = paired && entry.comparability === 'limited' ? ' · Limited comparison' : ''
       const source = node('span', (entry.unit === 'pp' ? GRID_FEATURE[entry.metric] ? 'My dot count' : 'My size ratio' : readingSource(entry)) + measurement + condition + direction + clarification + quality, 'hm-insights-point-source')
@@ -1115,7 +1115,7 @@ export function mountInsights(root, ctx) {
     const scale = metric.kind === 'length' ? points.reduce((max, item) => Math.max(max, item.value), 0) : 0
     const section = node('section', undefined, 'hm-insights-series')
     if (points.length) {
-      section.append(heading(paired ? 'Comparisons' : 'Recorded observations', 'h3'))
+      section.append(heading(paired ? 'Comparisons' : 'Readings', 'h3'))
       if (metric.kind === 'ordinal' || paired) {
         section.append(node('p', paired
           ? 'Each row compares two photos. Select one to see them.'
@@ -1135,14 +1135,14 @@ export function mountInsights(root, ctx) {
     } else section.append(node('p', paired
       ? 'No comparisons for this angle in the selected period.'
       : allChanges.some(item => item.view === selectedView) ? 'No ratings of single photos yet. Your saved AI comparisons are below.'
-        : 'No observations recorded for this selection.'))
+        : 'No readings for this selection.'))
 
     if (!paired) {
       const photoCount = selectedView ? range.sessions.filter(session => session.photos[selectedView]).length : 0
       const recorded = new Set(points.filter(hasValue).map(point => point.session.id)).size
       const dateCount = new Set(points.filter(hasValue).map(point => point.session.date)).size
       const usablePairs = allChanges.filter(item => item.view === selectedView)
-      const coverage = [recorded + ' of ' + range.sessions.length + ' check-ins with an observation']
+      const coverage = [recorded + ' of ' + range.sessions.length + ' check-ins with a reading']
       if (metric.source === 'photo') coverage.push(photoCount + ' with this angle')
       if (dateCount < 2) coverage.push('Record on two different dates to see a trend')
       section.append(node('p', coverage.join(' · '), 'hint'))
@@ -1363,7 +1363,7 @@ export function mountInsights(root, ctx) {
     }
 
     if (entries.length || changes.length) {
-      const observations = details('Observations and comparisons (' + (entries.length + changes.length) + ')')
+      const observations = details('Readings and comparisons (' + (entries.length + changes.length) + ')')
       observations.firstChild.dataset.insightsFocus = 'month-observations'
       observations.append(list([...entries, ...changes].sort((a, b) => b.session.date.localeCompare(a.session.date)).map(item => {
         const link = button('', () => showEntry(item), 'hm-insights-link')

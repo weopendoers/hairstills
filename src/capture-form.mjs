@@ -95,7 +95,7 @@ export function createCaptureForm(state, page) {
   const notesField = field("Notes (optional)", notes)
   notesField.classList.add("capture-notes")
   detailsBody.append(
-    field("Hair condition", condition),
+    field("Was your hair dry or wet?", condition),
     lengthField,
     areaField,
     notesField
@@ -219,9 +219,9 @@ export function createCaptureForm(state, page) {
       warnings.push("Your notes will follow the ones already saved for this day.")
     }
     if (affected) warnings.push("Saving these changes removes " + affected +
-      (affected === 1 ? " report" : " reports") + " affected by photo removal or a change to the date or hair condition.")
+      (affected === 1 ? " report" : " reports") + " affected by photo removal or a change to the date or to dry or wet hair.")
     if (observations) warnings.push("Saving these changes clears " + observations +
-      (observations === 1 ? " manual observation for a changed photo." : " manual observations for changed photos."))
+      (observations === 1 ? " reading for a changed photo." : " readings for changed photos."))
     impact.textContent = warnings.join(" ")
     impact.hidden = !impact.textContent
     detailsLabel.textContent = hasDetails || original ? "Edit details" : "Add length or notes"

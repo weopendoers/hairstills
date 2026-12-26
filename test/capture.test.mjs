@@ -138,12 +138,12 @@ test("camera references use the exact angle, capture order, and an optional pinn
   journal.sessions.push(earlier, missing, editing, future)
   journal.prefs.baseline = future.id
   assert.deepEqual(captureReferences(journal, editing, "front"), [
-    { label: "Previous check-in", session: earlier }, { label: "Pinned baseline", session: future }
+    { label: "The check-in before", session: earlier }, { label: "Your starting photo", session: future }
   ])
-  assert.deepEqual(captureReferences(journal, editing, "top"), [{ label: "Previous check-in", session: missing }])
+  assert.deepEqual(captureReferences(journal, editing, "top"), [{ label: "The check-in before", session: missing }])
   assert.deepEqual(captureReferences(journal, editing, "crown"), [])
   journal.prefs.baseline = earlier.id
-  assert.deepEqual(captureReferences(journal, editing, "front"), [{ label: "Previous check-in", session: earlier }])
+  assert.deepEqual(captureReferences(journal, editing, "front"), [{ label: "The check-in before", session: earlier }])
 })
 
 test("draft edits and commits keep the current Drive reference on an unchanged photo", () => {

@@ -61,10 +61,10 @@ test('an angle or hair condition that cannot be compared gets a better choice', 
   await date('Apr 8, 2026').check();
   await date('Jul 8, 2026').check();
   await date('Jan 8, 2026').uncheck();
-  await expect(page.getByRole('heading', { name: 'Hair conditions differ' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Hair was not equally dry' })).toBeVisible();
   await page.screenshot({ path: info.outputPath('conditions.png'), fullPage: true });
   await page.getByRole('button', { name: 'Use Jan 8, 2026 instead of Apr 8, 2026' }).click();
-  await expect(page.getByRole('heading', { name: 'Hair conditions differ' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Hair was not equally dry' })).toHaveCount(0);
   await page.getByRole('checkbox', { name: /^Crown ·/ }).check();
   await expect(page.getByText('Crown cannot be compared. It has no photo on Jul 8, 2026.')).toBeVisible();
   await page.getByRole('button', { name: 'Leave out Crown' }).click();

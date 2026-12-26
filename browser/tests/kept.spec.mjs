@@ -14,7 +14,7 @@ async function checkIn(page, date, { hue = 30, hair, length, area } = {}) {
   const details = page.locator('.capture-details > summary');
   const field = page.getByLabel(/^Hair length/);
   if ((hair || length) && !await field.isVisible()) await details.click();
-  if (hair) await page.getByLabel(/^Hair condition/).selectOption(hair);
+  if (hair) await page.getByLabel(/^Was your hair dry or wet/).selectOption(hair);
   if (area) await page.getByLabel('Measured at').selectOption({ label: area });
   if (length) await field.fill(length);
   await page.getByRole('button', { name: 'Save check-in' }).click();
@@ -95,8 +95,8 @@ test('Overview names the date without a hair condition, and Edit has nothing to 
   await checkIn(page, '2026-01-05', { hair: 'dry' });
   await checkIn(page, '2026-02-05', { hue: 120 });
   await visit(page, 'Overview');
-  await expect(page.locator('#pair-note')).toHaveText(/^Hair condition was not recorded for Feb 5, 2026\.$/);
-  await expect(page.getByRole('heading', { name: 'Since the previous check-in' })).toBeVisible();
+  await expect(page.locator('#pair-note')).toHaveText(/^It was not noted if hair was dry or wet on Feb 5, 2026\.$/);
+  await expect(page.getByRole('heading', { name: 'Since the check-in before' })).toBeVisible();
   await page.screenshot({ path: info.outputPath('overview.png'), fullPage: true });
   await visit(page, 'Journal');
   await page.locator('#records summary').first().click();
@@ -213,7 +213,7 @@ test('photos, buttons and names line up when one side has more to say', async ({
   expect(photos[0]).toEqual(photos[1]);
 
   await navigation(page).getByRole('button', { name: 'Settings' }).click();
-  await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Provider & model' }).click();
+  await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'AI key & model' }).click();
   const model = page.getByRole('combobox', { name: /^Model/ });
   await expect(model).toBeVisible();
   await page.screenshot({ path: info.outputPath('settings.png') });

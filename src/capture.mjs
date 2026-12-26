@@ -84,7 +84,7 @@ export function mountCapture(root, ctx) {
   instruction.append(examples, diagram, directionsText)
   const preview = element("div", "", "capture-preview")
   const observationNotice = element("p",
-    "Replacing or removing this photo clears its manual observations when you save.", "hint")
+    "Replacing or removing this photo clears its readings when you save.", "hint")
 
   const openCamera = button("", () => void camera.start(), "capture-take")
   const importPhoto = button("", () => {

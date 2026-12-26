@@ -248,7 +248,7 @@ export function mountCompare(root, ctx) {
   const filters = el('div', 'compare-filters');
   const modeSelect = el('select');
   modeSelect.setAttribute('aria-label', 'View mode');
-  modeSelect.append(option('pairs', 'Side by side'), option('stacked', 'Stacked'), option('split', 'Split slider'), option('timeline', 'Timeline'));
+  modeSelect.append(option('pairs', 'Side by side'), option('stacked', 'Stacked'), option('split', 'Slide to compare'), option('timeline', 'Timeline'));
   heading.append(modeSelect);
 
   // Everything that changes the view sits below the photos, always within reach.
@@ -285,10 +285,10 @@ export function mountCompare(root, ctx) {
   const shortcuts = el('div', 'stack compare-shortcuts');
   const dateChoices = el('div', 'compare-date-choices');
   const baselineSelect = el('select');
-  const baselineControl = labeledControl(evidence ? 'Baseline for these sources' : 'Pinned baseline', baselineSelect);
+  const baselineControl = labeledControl(evidence ? 'Starting photo for these sources' : 'Starting photo', baselineSelect);
   const pinHint = el('p', 'hint', evidence
-    ? 'The chosen baseline is outside these sources. The earliest selected source is the baseline here.'
-    : 'The pinned check-in is outside these dates. The earliest selected check-in is the baseline here.');
+    ? 'Your starting photo is not one of these sources. The earliest one is used here.'
+    : 'Your starting photo is not in these dates. The earliest one chosen is used here.');
   const dateButton = tool('dates', 'Dates', shortcuts, dateChoices, baselineControl, pinHint);
   const viewChoices = el('div', 'compare-view-choices');
   const viewGroup = el('fieldset', 'compare-views');
@@ -303,7 +303,7 @@ export function mountCompare(root, ctx) {
   const scope = el('p');
   const actions = el('div', 'row');
   actions.append(ai, chat);
-  const reviewButton = evidence ? null : tool('review', 'Review', scope, actions,
+  const reviewButton = evidence ? null : tool('review', 'Ask AI', scope, actions,
     el('p', 'hint', 'An AI review uses only the photos its topics need. You can preview what to share before sending. It does not use your zoom or alignment.'));
 
   const exportButton = button('Share');
@@ -323,7 +323,7 @@ export function mountCompare(root, ctx) {
   const play = button('Play');
   playback.append(play, timelineControl);
   const splitHelp = el('p', 'hint', 'The split view needs a photo from each check-in at the same angle.');
-  const wetness = el('p', 'compare-wetness', 'Hair conditions differ. Damp or wet hair can clump together and make more scalp visible.');
+  const wetness = el('p', 'compare-wetness', 'Hair was not equally dry. Damp or wet hair can clump together and make more scalp visible.');
   const sameNote = el('p', 'compare-wetness');
   let noted;
   sameNote.hidden = true;
@@ -473,12 +473,12 @@ export function mountCompare(root, ctx) {
     const number = evidence && frame.photo && options.photoNumbers?.[frame.photo.id];
     const prefix = Number.isSafeInteger(number) && number > 0 ? 'P' + number + ' · ' : '';
     content.append(el('strong', '', prefix + dateLabels.get(id)));
-    if (!sharedCondition) content.append(el('span', 'hint', conditions[condition]));
+    if (!sharedCondition && conditions[condition]) content.append(el('span', 'hint', conditions[condition]));
     if (frame.photo && frame.session.archivedIds?.includes(frame.photo.id))
       content.append(el('span', 'hint', 'Earlier photo version'));
     if (copyLabel(frame.photo) && !hasFullInDrive(frame.photo)) content.append(el('span', 'hint', copyLabel(frame.photo)));
     // Only a baseline the person chose carries the name. The earliest check-in just stands in for it.
-    if (isBaseline && savedBaseline === frame.session.id) content.append(el('span', 'compare-baseline', 'Baseline'));
+    if (isBaseline && savedBaseline === frame.session.id) content.append(el('span', 'compare-baseline', 'Starting photo'));
     // Last, so that the buttons of two photos share a line.
     if (hasFullInDrive(frame.photo)) {
       const hd = button('Get full photo');
@@ -636,7 +636,7 @@ export function mountCompare(root, ctx) {
     baselineSelect.disabled = savingBaseline;
     const pinned = sessions.some(({ id }) => id === savedBaseline);
     pinHint.hidden = !canPair || !savedBaseline || pinned;
-    baselineSelect.replaceChildren(option('', 'Earliest selected'), ...sessions.map(({ id }) => option(id, dateLabels.get(id))));
+    baselineSelect.replaceChildren(option('', 'The earliest one chosen'), ...sessions.map(({ id }) => option(id, dateLabels.get(id))));
     baselineSelect.value = pinned ? savedBaseline : '';
     modeSelect.hidden = !canPair || !views.length;
     modeSelect.value = mode;
@@ -729,7 +729,7 @@ export function mountCompare(root, ctx) {
     exportButton.disabled = ai.disabled = chat.disabled = true;
     try {
       await ctx.update((next) => {
-        if (next.prefs.baseline !== savedBaseline) throw new Error('Baseline changed');
+        if (next.prefs.baseline !== savedBaseline) throw new Error('Starting photo changed');
         if (id) {
           const chosen = allSessions.find(session => session.id === id);
           if (!chosen || !source.matches(next, [chosen], [...knownViews])) throw new Error('Check-in changed');
@@ -739,7 +739,7 @@ export function mountCompare(root, ctx) {
       savedBaseline = ctx.get().prefs.baseline;
       if (id && !signal.aborted) ctx.counts?.record('feature_used');
     } catch {
-      if (!signal.aborted) ctx.notify('The baseline could not be saved. Refresh Compare and try again.');
+      if (!signal.aborted) ctx.notify('The starting photo could not be saved. Refresh Compare and try again.');
     } finally {
       savingBaseline = false;
       if (!signal.aborted) renderResults();

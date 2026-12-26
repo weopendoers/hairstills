@@ -40,7 +40,7 @@ test('Settings lists the steps for a new phone and names what stays behind', asy
   await createJournal(page);
   await visit(page, 'Settings');
   await open(page, 'Set up a new phone');
-  await expect(panel(page)).toContainText('Restore a local backup');
+  await expect(panel(page)).toContainText('Open a backup file');
   await expect(panel(page)).toContainText('Saved chats stay on this device');
   await expect(panel(page)).toContainText('An unfinished check-in stays here too, unless you use a backup file.');
   if (await page.getByRole('button', { name: 'Back to Settings' }).isVisible()) await page.getByRole('button', { name: 'Back to Settings' }).click();
@@ -98,7 +98,7 @@ async function restore(browser, info, baseURL, path, secret) {
   const page = await context.newPage();
   await keepBlobs(page);
   await page.goto('./');
-  await page.getByText('Restore a local backup').click();
+  await page.getByText('Open a backup file').click();
   await page.getByRole('button', { name: 'Choose a backup' }).click();
   await page.locator('input[type=file]').setInputFiles(path);
   const enter = async value => {
@@ -161,7 +161,7 @@ test('review switches change what Chat does, and usage survives a lock', async (
   });
   await createJournal(page);
   await visit(page, 'Settings');
-  await open(page, 'Provider & model');
+  await open(page, 'AI key & model');
   await panel(page).getByLabel('OpenAI project key').fill('sk-fictional-browser-key-000000');
   await panel(page).getByRole('button', { name: 'Save on this device' }).click();
   await expect(panel(page).getByText(/Key saved here/)).toBeVisible();
@@ -180,7 +180,7 @@ test('review switches change what Chat does, and usage survives a lock', async (
   await page.getByRole('textbox').fill('How should I frame the next photo?');
   await page.getByRole('button', { name: 'Send to OpenAI' }).click();
   await expect.poll(() => requests).toBe(1);
-  await expect(page.getByText(/345 input tokens/)).toBeVisible();
+  await expect(page.getByText(/^Cost about/)).toBeVisible();
 
   await visit(page, 'Settings');
   await relock(page);
@@ -188,7 +188,7 @@ test('review switches change what Chat does, and usage survives a lock', async (
   await open(page, 'Usage & cost');
   await expect(panel(page).getByText(/^1 request · about \$0\.\d{4}$/)).toHaveCount(2);
   await panel(page).getByText('Recent requests (1)').click();
-  await expect(panel(page).getByText(/345 input tokens, 22 output tokens/)).toBeVisible();
+  await expect(panel(page).getByText(/345 tokens sent, 22 in the reply/)).toBeVisible();
 
   await open(page, 'Review before sending');
   await expect(ask).not.toBeChecked();

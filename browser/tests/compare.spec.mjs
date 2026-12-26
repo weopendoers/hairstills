@@ -502,12 +502,12 @@ test('the photos come right after the title, whole and without scrolling', async
 test('a newer baseline stays on the right, and the older photo is the one to line up', async ({ page }) => {
   await openPair(page);
   await page.getByRole('button', { name: /^Dates/ }).click();
-  await page.getByLabel(/Pinned baseline/).selectOption({ label: 'Jul 8, 2026' });
+  await page.getByLabel(/Starting photo/).selectOption({ label: 'Jul 8, 2026' });
   await page.getByRole('button', { name: 'Done' }).click();
   const pair = page.locator('.compare-pair').first();
   await expect(pair.locator('.compare-baseline')).toHaveCount(1);
   await expect(pair.locator('.compare-date')).toHaveText(['Jan 8, 2026', 'Jul 8, 2026']);
-  await expect(pair.locator('.compare-card').nth(1)).toContainText('Baseline');
+  await expect(pair.locator('.compare-card').nth(1)).toContainText('Starting photo');
   const align = page.locator('.compare-alignment').first();
   await align.locator('summary').click();
   await expect(align).toContainText('Drag the photo on the left, Jan 8, 2026.');

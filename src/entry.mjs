@@ -17,7 +17,7 @@ function google(fresh) {
 }
 
 function backup(existing) {
-  return `<details id="restore-options"><summary>Restore a local backup</summary>
+  return `<details id="restore-options"><summary>Open a backup file</summary>
     <div class="stack">${existing ? `
       <p>Unlock to review and add selected records from a backup of this journal made with your current password.</p>
       <button id="add-backup">Unlock to review backup</button>

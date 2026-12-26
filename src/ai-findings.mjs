@@ -22,7 +22,7 @@ export const ISSUES = {
   styling: 'Different hair position or styling',
   focus: 'Blurry or low-detail image',
   hidden: 'Area hidden or outside the frame',
-  condition: 'Different recorded hair conditions',
+  condition: 'Hair not equally dry or wet',
   unclear: 'Appearance is unclear',
 }
 

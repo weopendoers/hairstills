@@ -131,11 +131,11 @@ test('a rating for a new photo shows at once and a second Add cannot replace it 
   await page.getByRole('button', { name: 'Save reading' }).click();
   const thinning = card(page, 'Thinning');
   await expect(thinning.getByText('Much scalp visible', { exact: true })).toBeInViewport();
-  await thinning.getByRole('button', { name: 'Add hair condition' }).click();
+  await thinning.getByRole('button', { name: 'Say if hair was dry or wet' }).click();
   await page.getByRole('dialog').getByRole('combobox').selectOption('Dry');
-  await page.getByRole('button', { name: 'Save hair condition' }).click();
+  await page.getByRole('button', { name: 'Save' }).click();
   await expect(thinning.getByText('Much scalp visible', { exact: true })).toBeVisible();
-  await expect(thinning.getByRole('button', { name: 'Add hair condition' })).toHaveCount(0);
+  await expect(thinning.getByRole('button', { name: 'Say if hair was dry or wet' })).toHaveCount(0);
   await thinning.getByRole('button', { name: 'Add a reading · Thinning' }).click();
   await expect(page.getByText('Your latest top photo already has this rating.', { exact: false })).toBeVisible();
   await expect(page.getByRole('combobox', { name: /^Check-in/ })).toHaveValue('');
@@ -149,7 +149,7 @@ test('ratings with different hair conditions all stay on the chart until they ca
   await page.getByRole('button', { name: 'Add a reading · Thinning' }).click();
   await page.getByLabel('Description').selectOption({ label: '4 · Much scalp visible' });
   await page.getByRole('button', { name: 'Save reading' }).click();
-  await expect(page.getByRole('button', { name: 'Add hair condition' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Say if hair was dry or wet' })).toBeVisible();
 
   // An older photo of dry hair joins the journal.
   await visit(page, 'Capture');
@@ -157,7 +157,7 @@ test('ratings with different hair conditions all stay on the chart until they ca
   await importPhotos(page, [await syntheticPhoto(page, { hue: 80 })]);
   await page.locator('.capture-details > summary').click();
   await page.getByLabel('Date', { exact: true }).fill(await page.evaluate(() => new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10)));
-  await page.getByLabel('Hair condition').selectOption('dry');
+  await page.getByLabel('Was your hair dry or wet?').selectOption('dry');
   await page.getByRole('button', { name: 'Save check-in' }).click();
   await expect(page).toHaveTitle('Hair Stills · Journal');
   await visit(page, 'Trends');
@@ -169,9 +169,9 @@ test('ratings with different hair conditions all stay on the chart until they ca
   // The latest rating leads. The older one stays beside it, marked as separate.
   await expect(thinning.locator('.tr-headline strong')).toHaveText('Much scalp visible');
   await expect(thinning.getByRole('button', { name: /Dry hair, not compared/ })).toBeVisible();
-  await thinning.getByRole('button', { name: 'Add hair condition' }).click();
+  await thinning.getByRole('button', { name: 'Say if hair was dry or wet' }).click();
   await page.getByRole('dialog').getByRole('combobox').selectOption('Dry');
-  await page.getByRole('button', { name: 'Save hair condition' }).click();
+  await page.getByRole('button', { name: 'Save' }).click();
   await expect(thinning.getByText(/^Was “/)).toBeVisible();
   await expect(thinning.getByText(/^Lighter bars/)).toHaveCount(0);
 });
@@ -301,7 +301,7 @@ test('an older reading added later never leads as the current result', async ({ 
     if (date) await page.getByLabel('Date', { exact: true }).fill(date);
     if (hair) {
       await page.getByText('Add length or notes').click();
-      await page.getByLabel('Hair condition').selectOption(hair);
+      await page.getByLabel('Was your hair dry or wet?').selectOption(hair);
     }
     await page.getByRole('button', { name: 'Save check-in' }).click();
     await expect(page).toHaveTitle('Hair Stills · Journal');

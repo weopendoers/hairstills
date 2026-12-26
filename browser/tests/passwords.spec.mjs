@@ -304,7 +304,7 @@ test('a backup and journal with an earlier 6-character password still open and c
   const file = info.outputPath('earlier.enc');
   await writeFile(file, earlierBytes);
   await page.goto('./');
-  await page.getByText('Restore a local backup').click();
+  await page.getByText('Open a backup file').click();
   await press(page, 'Choose a backup');
   await page.locator('input[type=file]').setInputFiles(file);
   await field(page, 'Backup password').pressSequentially(earlierPassword);
