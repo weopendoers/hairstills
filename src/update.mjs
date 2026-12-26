@@ -1,4 +1,4 @@
-export const APP_VERSION = '0.18.0'
+export const APP_VERSION = '0.18.1'
 
 export const RELEASE_NOTES = [
   'AI review is shorter to set up. It tells you before you pay when two dates show the same photo or cannot be compared, and offers a better choice.',
