@@ -1,6 +1,6 @@
 import { adoptPhotos, downloadVersion, fetchPicture, installPictures, latestPhotos, resolveIndex, localize, linkPhotos, localEdge, onlyPicturesDiffer, pictures, repairLinks, smallerLocalCopy, unavailable } from './linked-photos.mjs';
 import { JOURNAL_LIMIT, OLDER_LIMIT, sha256 } from './cloud.mjs';
-import { commonBase, describeGraph, journalGraph, replacementIds, replacedVersions, replacementLimit, shortId } from './journal-graph.mjs';
+import { commonBase, describeGraph, journalGraph, replacementIds, replacedVersions, replacementLimit, shortId, takeoverGraph } from './journal-graph.mjs';
 import { equivalent, mergeJournals, normalized, unordered } from './journal-sync-merge.mjs';
 import { JournalSyncError, addNotice, withSyncSettings } from './journal-sync-state.mjs';
 import { fullId, isAbsent, isMissing, missingId, missingPicture, photoIdentity, smallerId } from './photo-copies.mjs';
@@ -49,6 +49,7 @@ async function settledIntent({ applying: { marker, lineage, fingerprint } }, vau
   // The durable intent can exist without its vault transaction.
   if (vault.syncMarker !== marker) return { applying: null };
   if (lineage.parents) return { applying: null, mergeParents: lineage.parents };
+  if (lineage.took) return { applying: null, ...lineage };
   const revision = vault.revision;
   const signature = await journalFingerprint(store.get(), vault.journalId);
   // Additional edits can exist by the time this runs. Keep the newly
@@ -181,7 +182,7 @@ async function reconcile({
     const rotation = state.pending.passwordChange;
     const emptied = state.count > 0 && !local().sessions.length && await pendingMatches();
     await save({ ...(rotation ? {passwordChange:rotation} : {}), ...(emptied ? { emptied: saved.id } : {}), head: saved.id, equivalentHead: null, revision, fingerprint, superseded,
-      republish: false, pending: null, mergeParents: null, lastSynced: Date.now() });
+      republish: false, pending: null, mergeParents: null, took: null, lastSynced: Date.now() });
   }
   async function pendingMatches() {
     const { record, localRevision, fingerprint } = state.pending;
@@ -442,6 +443,7 @@ async function reconcile({
     const { parents, older } = placeAfter(base);
     const record = { id, journalId, revision: snapshot.revision, parents, older, size: blob.size, sha256: await sha256(blob) };
     if (state.readable) record.linked = true;
+    if (state.took) record.took = state.took;
     if (ids.length) record.supersedes = ids[0];
     if (ids.length > 1) record.supersededIds = ids.slice(1);
     replacementIds(record);
@@ -548,6 +550,21 @@ async function reconcile({
     const next = await settledIntent(state, vault, store);
     await save({ ...next, ...(next.fingerprint ? { lastSynced: Date.now() } : {}) });
   }
+  // The version both sides started from, for each check-in. One that a device
+  // took over during a question starts from the version it came from.
+  async function withTakeovers(a, b, base, from) {
+    const wide = takeoverGraph(graph);
+    const { base: later } = commonBase(wide, a.id, b.id);
+    // Without a takeover both sides know that version already.
+    if (!later || [a, b].every(({ id }) => graph.ancestors(id).has(shortId(later.id)))) return from;
+    const settled = base ? graph.ancestors(base.id) : new Set();
+    const waiting = new Set([...wide.ancestors(a.id), ...wide.ancestors(b.id)].filter(id => !settled.has(id))
+      .flatMap(id => graph.present.get(id)?.took ?? []).flatMap(({ open }) => open));
+    const open = id => waiting.has(id.slice(0, 8)), about = report => report.sessionIds.some(open);
+    const near = await read(later, true), before = from || { sessions: [], reports: [] };
+    return { ...near, sessions: [...near.sessions.filter(row => !open(row.id)), ...before.sessions.filter(row => open(row.id))],
+      reports: [...near.reports.filter(report => !about(report)), ...before.reports.filter(about)] };
+  }
   // own marks a change this device made by itself, such as a smaller copy.
   async function apply(next, expected, lineage, own) {
     await verify();
@@ -563,8 +580,13 @@ async function reconcile({
         { ...lineage, revision: expected, fingerprint, lastSynced: Date.now() });
       return true;
     }
-    // Save the intended parents first. The opaque marker is then written in
-    // the same local transaction as the journal and survives later edits.
+    await install(next, expected, lineage, own);
+    return true;
+  }
+  // Save the intended parents first. The opaque marker is then written in
+  // the same local transaction as the journal and survives later edits.
+  async function install(next, expected, lineage, own) {
+    const fingerprint = await journalFingerprint(next, journalId);
     const marker = crypto.randomUUID();
     await save({ applying: { marker, lineage, fingerprint } });
     await verify();
@@ -578,7 +600,6 @@ async function reconcile({
     }
     onRemoteChange(own);
     await finishApply();
-    return true;
   }
   await store.settled();
   await verify();
@@ -798,7 +819,8 @@ async function reconcile({
     const equal = equivalent(left, right);
     const newer = a.created - b.created || a.id.localeCompare(b.id);
     const choices = resolve?.parent === b.id ? resolve.choices : {};
-    const { journal: next, conflicts } = mergeJournals(!equal && (base ? await read(base, true) : remembered && await recall(right)),
+    const from = !equal && (base ? await read(base, true) : remembered && await recall(right));
+    const { journal: next, conflicts } = mergeJournals(!equal && await withTakeovers(a, b, base, from),
       left, right, { newer: newer > 0 ? 'left' : 'right', choices, originals: await originalsFor(right, choices) });
     if (vault.revision !== revision) throw localEdit();
     if (conflicts.length) {
@@ -814,15 +836,10 @@ async function reconcile({
       const taken = state.taken ?? [await mark(left)], now = await mark(next);
       if (!equivalent(left, next) && taken.filter(item => item === now).length <= returnLimit) {
         if (!protectsDraft(store.get(), next)) return { kind: 'draft' };
-        const filled = await fill(next);
-        await verify();
-        await store.update(value => {
-          signal.throwIfAborted();
-          if (vault.revision !== revision || !protectsDraft(value, filled)) throw localEdit();
-          Object.assign(value, filled, { draft: value.draft });
-        }, signal);
-        await save({ taken: [...taken, now].slice(-takenLimit) });
-        onRemoteChange();
+        // The next version says what came from the other one. Save that with
+        // the change itself. Alone it would make new check-ins look deleted.
+        const took = [...state.took ?? [], { version: shortId(b.id), open: conflicts.map(({ id }) => id.slice(0, 8)) }];
+        await install(await fill(next), revision, { took, taken: [...taken, now].slice(-takenLimit) });
         return { kind: 'again' };
       }
       question ??= { kind: 'conflict', revision, versions, parent: b.id, checkIns: conflicts, at: b.created };

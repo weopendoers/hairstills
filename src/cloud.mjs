@@ -852,6 +852,24 @@ function olderVersions(props) {
   return { older };
 }
 
+// What a device took over while a question waits: the version it came from and
+// the check-ins that still need an answer. Leaving one out is always safe.
+const TOOK_FIELDS = 4;
+const TOOK_LIMIT = 11;
+const CHECK_IN_ID = /^[0-9a-f]{8}$/;
+
+function tookFields(took = []) {
+  return Object.fromEntries(took.filter(({ open }) => open.length <= TOOK_LIMIT).slice(-TOOK_FIELDS)
+    .map(({ version, open }, i) => ['took' + (i + 1), [version, ...open].join(',')]));
+}
+
+function tookVersions(props) {
+  const took = Array.from({ length: TOOK_FIELDS }, (_, i) => props['took' + (i + 1)]?.split(',') ?? [])
+    .filter(([version, ...open]) => OLDER_ID.test(version ?? '') && open.length && open.every(id => CHECK_IN_ID.test(id)))
+    .map(([version, ...open]) => ({ version, open }));
+  return took.length ? { took } : {};
+}
+
 export function sameReplacements(a, b) {
   return a.supersedes === b.supersedes && a.supersededIds?.length === b.supersededIds?.length &&
     (a.supersededIds === undefined || a.supersededIds.every((id, i) => id === b.supersededIds[i]));
@@ -886,7 +904,7 @@ function journalCloud({ call, find, fileURL, signal, directoryResolver }) {
         !Number.isSafeInteger(size) || size <= 0 || size > JOURNAL_LIMIT ||
         !validHash(file.sha256Checksum) || file.sha256Checksum !== (linked ? props.linkedDigest : props.digest) || !Number.isFinite(created)) throw journalError();
     return { id: file.id, journalId: props.journalId, revision: props.revision, parents,
-      ...replacements(props, file.id, parents), ...olderVersions(props), size, sha256: file.sha256Checksum, created,
+      ...replacements(props, file.id, parents), ...olderVersions(props), ...tookVersions(props), size, sha256: file.sha256Checksum, created,
       ...(linked ? { linked: true } : {}),
       ...(alias ? { originalId: alias, originalHash: props.originalHash, originalTime: Number(props.originalTime) } : {}) };
   }
@@ -1058,6 +1076,7 @@ function journalCloud({ call, find, fileURL, signal, directoryResolver }) {
       originalHash: record.originalHash, originalTime: String(record.originalTime) });
     Object.assign(appProperties, replacementFields(record));
     for (const [index, parent] of record.parents.entries()) appProperties['parent' + (index + 1)] = parent;
+    Object.assign(appProperties, tookFields(record.took));
     Object.assign(appProperties, olderFields(record.older, Object.keys(appProperties).length));
     const resolve = directoryResolver({ interactive, publisherId, write: start => dispatch(verify, start, false), journalError: folderError });
     const folder = await resolve(JOURNAL_PATH);

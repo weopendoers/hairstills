@@ -217,6 +217,71 @@ test('keeping both works when the photo of one device is an earlier photo on the
   }
 });
 
+// What a person did last wins, also while a question about another check-in waits.
+const last = {
+  'a new check-in is deleted again': [item => add(item, '02', 'new'), item => drop(item, '02'), ['three']],
+  'a change is undone': [item => setDay(item, '03', 'other'), item => setDay(item, '03', 'three'), ['three']],
+  'a check-in is changed twice': [item => setDay(item, '03', 'other'), item => setDay(item, '03', 'third'), ['third']],
+};
+const drop = (item, day) => edit(item, next => { next.sessions = next.sessions.filter(row => !row.date.endsWith(day)); });
+const setDay = (item, day, text) => edit(item, next => { next.sessions.find(row => row.date.endsWith(day)).notes = text; });
+for (const [name, [first, then, expected]] of Object.entries(last)) for (const size of [2, 3]) for (const by of [0, 1]) {
+  test(`while a question waits, ${name} (${size} devices, answered on ${'ab'[by]})`, async t => {
+    const { items } = await group(t, size, session('01', 'base'), session('03', 'three'));
+    const [a, b] = items, [{ id }] = a.store.get().sessions;
+    const everyone = async () => { for (let round = 0; round < 4; round++) for (const item of items) await item.sync(); };
+    await note(a, id, 'from a');
+    await note(b, id, 'from b');
+    await everyone();
+    await first(a);
+    await everyone();
+    await then(a);
+    await everyone();
+    let result;
+    for (let i = 0; i < 8 && result?.kind !== 'synced'; i++) {
+      if (result?.kind === 'conflict') assert.deepEqual(result.checkIns.map(item => item.id), [id]);
+      result = await items[by].sync(result?.kind === 'conflict' ? { ...result, choices: { [id]: 'both' } } : null);
+    }
+    await each(...items);
+    for (const item of items) assert.deepEqual(notes(item).filter(text => !text.startsWith('from')), expected);
+  });
+}
+
+test('a takeover and its record are saved together or not at all', async t => {
+  const { items: [a, b], cloud } = await group(t, 2, session('01', 'base'));
+  const [{ id }] = a.store.get().sessions;
+  await note(a, id, 'from a');
+  await add(a, '02', 'new on a');
+  await note(b, id, 'from b');
+  await settle(a);
+  // The journal cannot be saved. Nothing may claim that day 2 was here.
+  const update = b.store.update;
+  b.store.update = async () => { throw new Error('The browser storage is full.'); };
+  await assert.rejects(async () => { for (let i = 0; i < 4; i++) await b.sync(); }, /storage is full/);
+  b.store.update = update;
+  await add(b, '03', 'new on b');
+  let result = await b.sync();
+  assert.ok(!(await cloud.api().listJournals(b.vault.journalId)).some(file => file.took && !notes(b).includes('new on a')));
+  // The page closes right after the journal was saved. The record is not lost.
+  const { items: [c, d], cloud: other } = await group(t, 2, session('01', 'base'));
+  const [row] = c.store.get().sessions;
+  await note(c, row.id, 'from c');
+  await add(c, '02', 'new on c');
+  await note(d, row.id, 'from d');
+  await settle(c);
+  const save = d.store.update;
+  d.store.update = async (...rest) => { await save(...rest); throw new Error('The page was closed.'); };
+  await assert.rejects(async () => { for (let i = 0; i < 4; i++) await d.sync(); }, /page was closed/);
+  d.store.update = save;
+  await settle(d);
+  assert.ok((await other.api().listJournals(d.vault.journalId)).some(file => file.took?.[0].open.includes(row.id.slice(0, 8))));
+  result = await settle(b);
+  assert.equal(result.kind, 'conflict');
+  await b.sync({ ...result, choices: { [id]: 'both' } });
+  await each(b, a);
+  for (const item of [a, b]) assert.deepEqual(notes(item), ['from b\nfrom a', 'new on a', 'new on b']);
+});
+
 test('pausing sync forgets which states an open question already had', async t => {
   const { cloud, items: [a, b] } = await group(t, 2, session('01', 'base'));
   const [{ id }] = a.store.get().sessions;
