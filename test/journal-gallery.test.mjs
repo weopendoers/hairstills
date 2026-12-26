@@ -23,9 +23,9 @@ function fixture(t,photos,start){
   return {modal,find,life,calls}
 }
 const photos=[
-  {name:'Top',url:'blob:top',remote:{preview:true,fileId:'first'}},
+  {name:'Top',url:'blob:top',photo:{id:'top',remote:{preview:true,fileId:'first',sourceId:'full'}}},
   {name:'Crown',url:'blob:crown'},
-  {name:'Side',url:'blob:side',remote:{preview:true,fileId:'last'}},
+  {name:'Side',url:'blob:side',photo:{id:'side',remote:{preview:true,fileId:'last',sourceId:'full'}}},
 ]
 test('gallery opens the exact angle, keeps navigation within one check-in and follows the selected HD target',t=>{
   const {modal,find,calls}=fixture(t,photos,1)

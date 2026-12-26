@@ -1,3 +1,4 @@
+import { copyLabel, hasFullInDrive } from './photo-copies.mjs';
 import { previewComparison } from './compare-export.mjs';
 import { alignmentsFor, alignPhoto, showAlignment } from './compare-adjust.mjs';
 import { photoZoom } from './compare-zoom.mjs';
@@ -457,7 +458,9 @@ export function mountCompare(root, ctx) {
     if (!sharedCondition) content.append(el('span', 'hint', conditions[condition]));
     if (frame.photo && frame.session.archivedIds?.includes(frame.photo.id))
       content.append(el('span', 'hint', 'Earlier photo version'));
-    if (frame.photo?.remote?.preview) {
+    if (copyLabel(frame.photo) && !hasFullInDrive(frame.photo)) {
+      content.append(el('span', 'hint', copyLabel(frame.photo)));
+    } else if (hasFullInDrive(frame.photo)) {
       const hd = button('Smaller copy · Get full photo');
       hd.addEventListener('click', () => ctx.go('sync', {fileId: frame.photo.remote.fileId}));
       content.append(hd);

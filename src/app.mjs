@@ -30,6 +30,7 @@ import {mountAI} from './ai.mjs'
 import {mountDrive} from './drive.mjs'
 import {createJournalSync,mountGoogleStart,mountSync} from './sync.mjs'
 import {showGallery} from './journal-gallery.mjs'
+import {copyLabel} from './photo-copies.mjs'
 import {EVENT_NAMES} from './insights-data.mjs'
 import {eventDate,eventNote} from './event-date.mjs'
 import {dateText} from './trends.mjs'
@@ -1179,10 +1180,9 @@ function mountJournal(root,ctx){
       const url=URL.createObjectURL(photo.blob);urls.push(url)
       const b=document.createElement('button')
       b.className='hm-thumb'
-      const light=photo.remote?.preview
-      b.innerHTML='<figure><img loading="lazy" alt="" src="'+url+'"><figcaption>'+esc(names[view])+(light?' · Preview':'')+'</figcaption></figure>'
+      b.innerHTML='<figure><img loading="lazy" alt="" src="'+url+'"><figcaption>'+esc(names[view])+(copyLabel(photo)&&' · '+copyLabel(photo))+'</figcaption></figure>'
       const index=gallery.length
-      gallery.push({url,name:names[view],remote:photo.remote})
+      gallery.push({url,name:names[view],photo})
       b.onclick=()=>showGallery(root,ctx,titles.get(s.id),gallery,index)
       el.querySelector('.hm-strip').append(b)
     }

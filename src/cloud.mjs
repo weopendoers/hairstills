@@ -1,4 +1,5 @@
 import { chooseParent } from './choose-parent.mjs';
+import { isSmallerId } from './photo-copies.mjs';
 import { VIEWS } from './shared.mjs';
 
 const FILES = 'https://www.googleapis.com/drive/v3/files';
@@ -115,7 +116,8 @@ function samePhoto(a, b) {
 function photoPath({ sessionId, viewId, date, photoId }) {
   // Keep session and photo names compatible with the portable ZIP export.
   const fragment = id => id.replaceAll('-', '').toLowerCase().slice(-16);
-  const angle = viewId.startsWith('custom-') ? 'custom-' + fragment(viewId.slice(7)) : viewId;
+  const angle = (viewId.startsWith('custom-') ? 'custom-' + fragment(viewId.slice(7)) : viewId) +
+    (isSmallerId(photoId) ? '-smaller' : '');
   return {
     folders: [...PHOTO_PATH, date, 'session-' + fragment(sessionId)],
     name: angle + '-' + fragment(photoId) + '.jpg',
@@ -460,12 +462,24 @@ export function createCloud(token, signal, request = fetch, pickParent = chooseP
     }
   }
 
+  const photoFile = id => call(fileURL(id, { fields: PHOTO_FIELDS }), {},
+    response => response.status === 404 ? null : response.json(), [404]);
+
+  async function photoExists({ fileId: id }) {
+    const file = await photoFile(id);
+    return Boolean(file) && file.trashed !== true;
+  }
+
   async function verifyFile(item) {
     if (!validPhoto(item) || !fileId(item.fileId) || !validSize(item.size) || !validHash(item.sha256)) {
       throw invalidResponse();
     }
     const selected = { ...item };
-    const current = verifiedPhoto(await call(fileURL(selected.fileId, { fields: PHOTO_FIELDS })));
+    const file = await photoFile(selected.fileId);
+    if (!file || file.trashed === true) {
+      throw new CloudError('MISSING_PHOTO', 'This photo is no longer in Google Drive.');
+    }
+    const current = verifiedPhoto(file);
     if (current.fileId !== selected.fileId || !samePhoto(current, selected)) {
       throw new CloudError('STALE_PHOTO', 'The selected Drive photo changed. Refresh the photo list and select it again.');
     }
@@ -560,33 +574,44 @@ export function createCloud(token, signal, request = fetch, pickParent = chooseP
               }), expected);
               if (result?.id !== file.id) throw invalidResponse();
             } else {
-              let freshId;
-              const id = reservePhoto ? await reservePhoto(key, async () => {
-                freshId = await reserveFileId(call);
-                return freshId;
-              }) : undefined;
-              if (id !== undefined && !fileId(id)) throw invalidResponse();
+              let freshId, id;
+              const reserve = async used => {
+                id = reservePhoto ? await reservePhoto(key, async () => {
+                  freshId = await reserveFileId(call);
+                  return freshId;
+                }, used) : undefined;
+                if (id !== undefined && !fileId(id)) throw invalidResponse();
+              };
               async function lookup() {
                 if (!id) return null;
-                const known = await call(fileURL(id, { fields: PHOTO_FIELDS }), {},
-                  response => response.status === 404 ? null : response.json(), [404]);
+                const known = await photoFile(id);
                 if (known && known.id !== id) throw invalidResponse();
                 return known;
               }
-              // Only a reused reservation can have a previous upload to reconcile.
-              result = id === freshId ? null : await lookup();
-              if (!result) {
+              async function send() {
                 const metadata = { name, parents: [parent], mimeType: JPEG, appProperties };
                 if (id) metadata.id = id;
                 await verifyPath();
                 try {
-                  result = await dispatch(() => call(UPLOAD + '?' + new URLSearchParams({ uploadType: 'multipart', fields: PHOTO_FIELDS }),
+                  return await dispatch(() => call(UPLOAD + '?' + new URLSearchParams({ uploadType: 'multipart', fields: PHOTO_FIELDS }),
                     multipart(metadata, blob)), expected);
                 } catch (error) {
                   if (!id || error.reconnect || signal.aborted || error.status === 403 || error.status === 429) throw error;
-                  result = await lookup();
-                  if (!result) throw error;
+                  const known = await lookup();
+                  // Drive can refuse the ID of a file that was deleted for good.
+                  if (!known && error.status >= 400 && error.status < 500 && id !== freshId) return null;
+                  if (!known) throw error;
+                  return known;
                 }
+              }
+              await reserve();
+              // Only a reused reservation can have a previous upload to reconcile.
+              result = id === freshId ? null : await lookup();
+              if (result?.trashed === true) result = null;
+              else result ??= await send();
+              if (!result) {
+                await reserve(id);
+                result = await send();
               }
             }
             completed = verifiedPhoto(result);
@@ -605,7 +630,7 @@ export function createCloud(token, signal, request = fetch, pickParent = chooseP
     }
   }
 
-  return { list, upload, download, verifyFile, photoFolderId, prepareParent, ...journalCloud({ call, find, fileURL, signal, directoryResolver }) };
+  return { list, upload, download, verifyFile, photoExists, photoFolderId, prepareParent, ...journalCloud({ call, find, fileURL, signal, directoryResolver }) };
 }
 
 const JOURNAL = 'application/octet-stream';

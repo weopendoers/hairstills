@@ -1,11 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { cleanBackups } from '../src/backup-cleanup.mjs';
 import { downloadVersion } from '../src/linked-photos.mjs';
 import { earlierBackup, earlierNote, earlierPassword, withPassword } from './fixtures/earlier-journal.mjs';
-import { mockDrive } from './fixtures/photo-drive.mjs';
-import { createCloud } from '../src/cloud.mjs';
-import { memoryDatabase, password, jpeg, session, binary, signal, hash, owner, simulatedDrive, device } from './fixtures/journal-drive.mjs';
+import { memoryDatabase, password, jpeg, session, binary, signal, hash, owner, simulatedDrive, device, linkedFixture } from './fixtures/journal-drive.mjs';
 import { createJournalSync } from '../src/sync.mjs';
 import { checkpoint, initialCheckpoint } from '../src/journal-sync-state.mjs';
 import { describeGraph, journalGraph, mergeJournals, reconcileJournal } from '../src/journal-sync-engine.mjs';
@@ -2067,42 +2064,6 @@ test('an unconfirmed upload is replaced under the new password before its delaye
   peer.vault.close()
   local.vault.close()
 })
-
-async function linkedFixture(t) {
-  const db = globalThis.indexedDB = memoryDatabase();
-  const cloud = simulatedDrive();
-  const photos = mockDrive();
-  const jpegAPI = createCloud(owner.token,signal(),photos.request);
-  const api = {...cloud.api(), list:jpegAPI.list, download:jpegAPI.download, verifyFile:jpegAPI.verifyFile,
-    upload: (items,guard,...rest) => jpegAPI.upload(items, Object.assign(guard, {
-      dispatch: ((send) => start => send(async () => {await photos.verify(); return start();}))(guard.dispatch)
-    }), ...rest)};
-  const journal = emptyJournal();
-  const a = session('01','Fictional note');
-  const b = session('02','Fictional note');
-  a.created = Date.parse('2026-11-01T23:59:59-05:00');
-  for (const row of [a,b]) row.photos.front.blob = new Blob([row.id.repeat(512)],{type:'image/jpeg'});
-  journal.sessions.push(a,b);
-  const first = await device(await create(password,journal), db, cloud, null);
-  t.after(()=>first.vault.close());
-  const p = a.photos.front;
-  const [existing] = await jpegAPI.upload([{sessionId:a.id,created:a.created,date:a.date,viewId:'front',
-    photoId:p.id,blob:p.blob,edge:2560}],photos.verify);
-  await first.store.update(next=>{
-    next.sessions[0].photos.front.remote = {sourceId:p.id,fileId:existing.fileId,sha256:existing.sha256,preview:false};
-  });
-  await first.sync();
-  await first.store.update(next=>{next.sessions[0].notes='Second version';});
-  await first.sync();
-  const original = await first.persistence.read();
-  const enable = async () => first.persistence.write(original,{...original,publisherId:'publisher',readable:true});
-  const measure = async blob => blob.size===4 ? 1024 : 2560;
-  const sync = () => first.sync(null, {api,measure,encode:async()=>jpeg()});
-  const cleanup = async confirmation => cleanBackups({api, vault:first.vault, account:owner,
-    state:await first.persistence.read(), signal:signal(), measure, verify:async()=>first.vault.assertCurrent(),
-    report(){},confirmation});
-  return {db,first,original,enable,api,photos,cloud,sync,cleanup,measure,journal};
-}
 
 test('readable sync reuses a prior export, saves only encrypted previews, and restores full photos offline', async t=>{
   const {db,first,enable,api,photos,cloud,sync,measure,journal} = await linkedFixture(t);

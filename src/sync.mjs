@@ -378,7 +378,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
         const line=el('div','','hm-heading')
         const name=title(row)
         const detail=el('div')
-        detail.append(el('strong',name),hint(row.edge+' px · '+readableSize(row.size)+' in Drive · '+(previewIds.has(row.fileId)?'Local preview':'Drive only')))
+        detail.append(el('strong',name),hint(row.edge+' px · '+readableSize(row.size)+' in Drive · '+(previewIds.has(row.fileId)?'smaller copy here':'only in Drive')))
         const localDate=j.sessions.find(s=>s.id===row.sessionId)?.date
         if(localDate && localDate!==row.date)detail.append(hint('Drive shows a different date. This photo will use your journal date of '+localDate+'.'))
         const action=row.edge>=PREVIEW_MIN_EDGE?'Get HD':'Get JPEG'
@@ -836,7 +836,7 @@ function mountJournalControls(root,ctx,run,cloud){
   actions.append(enable,retry,pause)
 
   async function download(file,pending){
-    const blob=await sync.downloadVersion(file,pending)
+    const {blob,missing}=await sync.downloadVersion(file,pending)
     const url=URL.createObjectURL(blob)
     const link=el('a')
     link.href=url
@@ -845,7 +845,7 @@ function mountJournalControls(root,ctx,run,cloud){
     link.click()
     link.remove()
     setTimeout(()=>URL.revokeObjectURL(url),0)
-    return 'Encrypted version downloaded.'
+    return 'Encrypted version downloaded.'+(missing?' '+missing+(missing===1?' photo is':' photos are')+' missing in Drive and marked in the file.':'')
   }
 
   return sync.subscribe(()=>{
@@ -1134,7 +1134,8 @@ export function mountGoogleStart(root,{
         throw new ExportError('This browser already has sync settings for that journal. Use a separate browser profile to recover a local copy.')
       }
       pending.throwIfAborted()
-      const blob=await downloadVersion(connect(account.token,pending),selected,{password})
+      const missing=[]
+      const blob=await downloadVersion(connect(account.token,pending),selected,{password,missing})
       pending.throwIfAborted()
       await checkSnapshot(blob,selected)
       pending.throwIfAborted()

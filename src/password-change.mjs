@@ -48,7 +48,7 @@ export async function changeJournalPassword({ vault, persistence, drive, connect
     if (!adoptDrive && head.id !== previous.head) {
       stop('Drive has a newer version. Sync first, or use the latest Drive password if it changed elsewhere.')
     }
-    const blob = await downloadVersion(api, head, {vault:adoptDrive ? null : vault,password:newPassword})
+    const blob = await downloadVersion(api, head, {vault:adoptDrive ? null : vault,password:newPassword,missing:[]})
     current()
     if (adoptDrive) {
       const verified = await inspectBackup(blob, newPassword)

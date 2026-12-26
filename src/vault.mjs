@@ -3,6 +3,7 @@ import { METRIC_BY_ID, validMeasure, validObservationValue } from './metrics.mjs
 import { openDevice, protectDevice } from './passkey.mjs'
 import { vaultDatabase } from './accounts.mjs'
 import { newPasswordProblem } from './new-password.mjs'
+import { missingId, missingPicture } from './photo-copies.mjs'
 
 const VAULT_STORE = 'vault'
 const PHOTO_STORE = 'photos'
@@ -947,7 +948,7 @@ function vault(db, key, journal, header, refs, history) {
         requireValue(link, 'Missing Drive photo.')
         const stored = { id, size: link.size, key: keys.get(photo.id)?.photo.key ?? crypto.randomUUID() }
         if (photo.remote) {
-          stored.remote = { ...photo.remote, preview: false }
+          stored.remote = { ...photo.remote, fileId: link.fileId, sha256: link.sha256, preview: false }
           if (!original) delete stored.remote.keep
         }
         return stored
@@ -963,6 +964,17 @@ function vault(db, key, journal, header, refs, history) {
       const ciphertext = await seal(key, 'drive-index', revision, bytes)
       checkOpen()
       return new Blob([backupHeader({ ...header, revision, ciphertext }), ciphertext], { type: 'application/octet-stream' })
+    },
+
+    // The Drive files an index of this journal names, without loading them.
+    async indexRows(file) {
+      checkOpen()
+      const { header: incoming } = await parseBackup(file)
+      if (!equalBytes(header.salt, incoming.salt)) throw failure('DIFFERENT_JOURNAL', 'Choose the same journal.')
+      const bytes = await withLocalHistory(candidate => unseal(candidate, 'drive-index', incoming.revision, incoming.ciphertext),
+        error => error.name === 'OperationError')
+      checkOpen()
+      return JSON.parse(decoder.decode(bytes)).rows
     },
 
     async expandIndex(file, download, ancestor = false) {
@@ -1146,19 +1158,34 @@ async function expandIndex(key, { header, end }, file, download) {
   const { manifest, rows } = JSON.parse(decoder.decode(bytes))
   const refs = inspect(manifest, true)
   requireValue(!manifest.draft && Array.isArray(rows) && rows.length === refs.size, 'Incomplete Drive index.')
-  const ciphertext = await seal(key, 'manifest', header.revision, encoder.encode(JSON.stringify(manifest)))
-  const parts = [backupHeader({ ...header, ciphertext }), ciphertext]
+  const parts = [], lost = new Map()
   let i = 0
   for (const { photo, session, view } of refs.values()) {
     const row = rows[i++]
     requireValue(row?.photoId === photo.id && row.sessionId === session && row.viewId === view &&
       row.size === photo.size && (!photo.remote || (photo.remote.fileId === row.fileId &&
       photo.remote.sha256 === row.sha256)), 'The Drive photo reference changed.')
-    const blob = await download(row)
-    requireValue(blob.type === JPEG && blob.size === photo.size, 'The Drive photo is incomplete.')
+    let blob = await download(row)
+    if (blob === null) {
+      // The JPEG is gone. Keep its reference and say so in its place.
+      blob = missingPicture()
+      const remote = { fileId: row.fileId, sha256: row.sha256, sourceId: photo.id, preview: true }
+      lost.set(photo.id, { id: missingId(photo.id), key: photo.key, size: blob.size, remote })
+    }
+    requireValue(blob.type === JPEG && (lost.has(photo.id) || blob.size === photo.size), 'The Drive photo is incomplete.')
     parts.push(await seal(key, 'photo', photo.key, await readBytes(blob)))
   }
-  return new Blob(parts, { type: 'application/octet-stream' })
+  let saved = manifest
+  if (lost.size) {
+    saved = mapPhotos(manifest, photo => lost.get(photo.id) ?? photo)
+    const rename = item => ({ ...item, photoIds: item.photoIds.map(id => lost.get(id)?.id ?? id) })
+    saved.reports = manifest.reports.map(report => ({
+      ...rename(report), ...(report.findings ? { findings: report.findings.map(rename) } : {}),
+    }))
+    inspect(saved, true)
+  }
+  const ciphertext = await seal(key, 'manifest', header.revision, encoder.encode(JSON.stringify(saved)))
+  return new Blob([backupHeader({ ...header, ciphertext }), ciphertext, ...parts], { type: 'application/octet-stream' })
 }
 
 async function backupObjects(key, file, header, offset) {

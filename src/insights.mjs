@@ -1,3 +1,4 @@
+import { copyLabel } from './photo-copies.mjs'
 import { METRICS, METRIC_BY_ID, validObservationValue, ratingViews, measuredPercent, validMeasure, GRID_FEATURE, DISTANCE_FEATURE } from './metrics.mjs'
 import { EVENT_FIRST_DAY, EVENT_NOTE_LIMIT, fitsNote, nearestCheckIn, savedEvent } from './event-date.mjs'
 import { evidenceJournal } from './compare.mjs'
@@ -196,7 +197,7 @@ export function mountInsights(root, ctx) {
     const number = report ? report.photoIds.indexOf(frame.photo.id) + 1 : 0
     const prefix = number ? 'P' + number + ' · ' : ''
     caption.append(node('strong', prefix + viewName(frame.view) + ' · ' + frameName(frame)),
-      node('small', conditions[frame.condition] + (frame.photo.remote?.preview ? ' · Local preview' : '')))
+      node('small', conditions[frame.condition] + (copyLabel(frame.photo) && ' · ' + copyLabel(frame.photo))))
     const img = node('img')
     img.alt = prefix + viewName(frame.view) + ' on ' + frameName(frame)
     img.loading = 'lazy'

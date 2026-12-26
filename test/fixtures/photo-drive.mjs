@@ -83,11 +83,12 @@ export function mockDrive({ initial = [], pageSize = 1000 } = {}) {
     if (url.pathname === '/upload/drive/v3/files') {
       assert.equal(url.searchParams.get('uploadType'), 'multipart');
       const boundary = options.headers['Content-Type'].split('boundary=')[1];
-      const [, jsonPart, mediaPart] = (await options.body.text()).split('--' + boundary + '\r\n');
+      const [, jsonPart, mediaPart] = Buffer.from(await options.body.arrayBuffer()).toString('latin1').split('--' + boundary + '\r\n');
       assert.ok(jsonPart.startsWith('Content-Type: application/json; charset=UTF-8\r\n\r\n'));
       const metadata = JSON.parse(jsonPart.split('\r\n\r\n')[1]);
       assert.ok(mediaPart.startsWith('Content-Type: image/jpeg\r\n\r\n'));
-      const bytes = mediaPart.split('\r\n\r\n')[1].split('\r\n--' + boundary)[0];
+      const raw = mediaPart.split('\r\n\r\n')[1].split('\r\n--' + boundary)[0];
+      const bytes = /[^\x00-\x7f]/.test(raw) ? Buffer.from(raw, 'latin1') : raw;
       const entry = { ...base, ...metadata, bytes, size: String(Buffer.byteLength(bytes)), sha256Checksum: hash(bytes) };
       state.writes.push({ method, body: metadata, bytes });
       assert.equal(files.has(entry.id), false, 'the same Drive ID is never created twice');

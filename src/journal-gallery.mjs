@@ -1,3 +1,4 @@
+import { copyNote, hasFullInDrive } from './photo-copies.mjs'
 import { photoZoom } from './compare-zoom.mjs'
 
 // The journal owns the thumbnail URLs. The viewer borrows them only while
@@ -15,7 +16,7 @@ export function showGallery(root, ctx, title, photos, start) {
       <div role="status"></div>
       <button aria-label="Next photo">›</button>
     </div>
-    <div class="gallery-preview"><p>Local preview</p><button>Get HD from Drive</button></div>`
+    <div class="gallery-preview"><p></p><button>Get full photo</button></div>`
   const find = selector => dialog.querySelector(selector)
   find('h2').textContent = title
   const stage = find('.gallery-stage'), caption = find('[role=status]')
@@ -41,7 +42,7 @@ export function showGallery(root, ctx, title, photos, start) {
   function show(i) {
     if (!photos[i] || ctx.signal.aborted) return
     index = i
-    const {url, name, remote} = photos[i]
+    const {url, name, photo} = photos[i]
     const image = document.createElement('img')
     image.alt = name
     image.draggable = false
@@ -58,10 +59,13 @@ export function showGallery(root, ctx, title, photos, start) {
     previous.hidden = next.hidden = photos.length === 1
     previous.disabled = i === 0
     next.disabled = i === photos.length-1
-    preview.hidden = !remote?.preview
-    find('.gallery-preview button').onclick = preview.hidden ? null : () => {
+    const note = copyNote(photo), full = find('.gallery-preview button')
+    find('.gallery-preview p').textContent = note
+    preview.hidden = !note
+    full.hidden = !hasFullInDrive(photo)
+    full.onclick = full.hidden ? null : () => {
       close()
-      ctx.go('sync',{fileId:remote.fileId})
+      ctx.go('sync',{fileId:photo.remote.fileId})
     }
   }
   previous.onclick = () => show(index-1)

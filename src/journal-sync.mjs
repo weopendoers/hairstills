@@ -354,14 +354,15 @@ export function createJournalSync({
   }
 
   function reserveFor(account, pending) {
-    return async function reservePhoto(photoId, generate) {
+    // used names a reservation whose file was deleted. It needs a new one.
+    return async function reservePhoto(photoId, generate, used) {
       const saved = checkpoint('photo:' + storageId + ':' + account.accountId + ':' + photoId);
       const entry = await saved.read();
       pending.throwIfAborted();
-      if (entry) return entry.id;
+      if (entry && entry.id !== used) return entry.id;
       const id = await generate();
       try {
-        const next = await saved.write(null, { id }, pending);
+        const next = await saved.write(entry, { id }, pending);
         return next.id;
       } catch (error) {
         if (error?.code !== 'CHECKPOINT_CHANGED') throw error;
@@ -507,10 +508,11 @@ export function createJournalSync({
         file = await api.journalFile(state.head);
         if (!file?.linked || file.journalId !== vault.journalId) throw new JournalSyncError('CLEANUP', 'Check Drive sync and retry.');
       }
-      const blob = await expandedVersion(api, file, {vault});
+      const missing = [];
+      const blob = await expandedVersion(api, file, {vault, missing});
       await vault.readBackup(blob);
       combined.throwIfAborted();
-      return blob;
+      return { blob, missing: missing.length };
     },
   };
 }

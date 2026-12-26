@@ -1,3 +1,4 @@
+import { copyLabel, isMissing, withoutCopyLabel } from './photo-copies.mjs'
 import { reviewNames } from './ai-selection.mjs'
 import { eventDate, eventNote } from './event-date.mjs'
 import { newestFirst, photoSource, samePhoto, VIEWS } from './shared.mjs'
@@ -23,18 +24,18 @@ export function photoChoices(journal) {
       versions.set(view, version)
       const title = current ? titles.get(session.id) : dateText(date) + ' · from ' + titles.get(session.id)
       const viewName = names[view] + (current ? '' : ' · Earlier ' + version) +
-        (photo.remote?.preview ? ' · Local preview' : '')
+        (copyLabel(photo) && ' · ' + copyLabel(photo))
       return { sessionId: session.id, id: photo.id, view, date, title, viewName, current, blob: photo.blob,
         source: photoSource(photo), remote: photo.remote }
     }
-    const history = (session.history ?? []).map(({ view, date, photo }) => choice(view, date, photo, false))
-    return [...Object.entries(session.photos).map(([view, photo]) => choice(view, session.date, photo, true)),
+    const history = (session.history ?? []).filter(({ photo }) => !isMissing(photo)).map(({ view, date, photo }) => choice(view, date, photo, false))
+    return [...Object.entries(session.photos).filter(([, photo]) => !isMissing(photo)).map(([view, photo]) => choice(view, session.date, photo, true)),
       ...history.reverse()]
   })
 }
 
 const sameFields = ['sessionId', 'view', 'date', 'current']
-const angleOf = photo => photo.viewName.replace(' · Local preview', '')
+const angleOf = photo => withoutCopyLabel(photo.viewName)
 
 // Split a selection into photos still in the journal, as they are now, and the rest.
 export function currentPhotos(journal, selected) {

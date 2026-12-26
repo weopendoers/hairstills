@@ -1,4 +1,4 @@
-import { adoptPhotos, downloadVersion, resolveIndex, localize, linkPhotos, localEdge, smallerLocalCopy } from './linked-photos.mjs';
+import { adoptPhotos, downloadVersion, resolveIndex, localize, linkPhotos, localEdge, repairLinks, smallerLocalCopy } from './linked-photos.mjs';
 import { JOURNAL_LIMIT, OLDER_LIMIT, sha256 } from './cloud.mjs';
 import { commonBase, describeGraph, journalGraph, replacementIds, replacementLimit, shortId } from './journal-graph.mjs';
 import { equivalent, mergeJournals, normalized } from './journal-sync-merge.mjs';
@@ -38,13 +38,24 @@ function protectsDraft(current, next) {
     ['views', 'custom', 'quality'].every(key => equivalent(current.prefs[key], next.prefs[key]));
 }
 
-export async function reconcileJournal({
+export async function reconcileJournal(options) {
+  try {
+    return await reconcile(options);
+  } catch (error) {
+    if (error?.code === 'DRAFT') return { kind: 'draft' };
+    throw error;
+  }
+}
+
+async function reconcile({
   vault, store, api, persistence, state: original, signal, progress, reservePhoto, measure, encode, onRemoteChange, onInventory = () => {}, resolve, checkRemote = false, interactive = false,
 }) {
   let state = original, graph;
   const journalId = vault.journalId;
   const rotating = () => vault.passwordChange && vault.passwordChange.id !== state.passwordChange;
   const readCache = new Map();
+  // Full photos on this device where the Drive version has a smaller copy.
+  const kept = [];
   const local = () => committed(store.get());
   const lost = () => Boolean(state.head) && !graph.files.has(state.head);
   const follows = head => graph.ancestors(head.id).has(shortId(state.head));
@@ -59,7 +70,16 @@ export async function reconcileJournal({
       const source = store.get();
       const edge = localEdge(vault.storageId ?? journalId);
       if (source.sessions.length) {
-        links ??= await linkPhotos(source, api, {signal, measure});
+        if (!links) {
+          const repairs = [];
+          const found = await linkPhotos(source, api, {signal, measure, repairs});
+          if (await repair(source, repairs, revision)) return { kind: 'again' };
+          if (repairs.some(({ kind }) => kind === 'upload')) {
+            await save({ republish: true });
+            return { kind: 'again' };
+          }
+          links = found;
+        }
         const next = await smallerLocalCopy(source, links, api, edge, signal, encode, measure);
         if (next) {
           await verify();
@@ -96,7 +116,7 @@ export async function reconcileJournal({
     const superseded = (state.superseded ?? []).filter(item => !covered.has(item.id));
     const rotation = state.pending.passwordChange;
     await save({ ...(rotation ? {passwordChange:rotation} : {}), head: saved.id, equivalentHead: null, revision, fingerprint, superseded,
-      pending: null, mergeParents: null, lastSynced: Date.now() });
+      republish: false, pending: null, mergeParents: null, lastSynced: Date.now() });
   }
   async function pendingMatches() {
     const { record, localRevision, fingerprint } = state.pending;
@@ -171,7 +191,42 @@ export async function reconcileJournal({
   }
   async function resolvePending() {
     const {record, blob} = state.pending;
-    await resolveIndex(api, record, blob, {vault, measure});
+    await resolveIndex(api, record, blob, {vault, measure, missing: []});
+  }
+  // One JPEG that is gone from Drive must not hold up anything else. Correct
+  // its reference like any other edit. The next upload stores what is left.
+  async function repair(source, repairs, revision) {
+    if (!repairs.some(({ kind }) => !['keep', 'upload'].includes(kind))) return false;
+    // An open draft can show the same photo. Finish it first.
+    if (store.get().draft) throw new JournalSyncError('DRAFT', 'Finish or discard your draft to continue syncing.');
+    const next = await repairLinks(source, repairs, api, measure);
+    await verify();
+    await store.update(value => {
+      signal.throwIfAborted();
+      if (vault.revision !== revision || value.draft) throw localEdit();
+      Object.assign(value, next);
+    }, signal);
+    onRemoteChange();
+    return true;
+  }
+  // Rows of lost JPEGs stay in the index, so the photo returns if its file does.
+  async function keepRows(repairs) {
+    const lost = repairs.filter(({ kind }) => kind === 'keep');
+    if (!lost.length) return;
+    const wanted = new Set(lost.map(({ photo }) => photo.remote.fileId));
+    const rows = new Map();
+    const indexes = [...graph.files.values()].filter(file => file.linked).sort((a, b) => b.created - a.created);
+    for (const record of indexes) {
+      if (rows.size === wanted.size) break;
+      for (const row of await vault.indexRows(await api.downloadJournal(record))) {
+        if (wanted.has(row.fileId) && !rows.has(row.fileId)) rows.set(row.fileId, row);
+      }
+    }
+    for (const { photo, session, view, date } of lost) {
+      const { fileId, sha256: digest, sourceId: photoId } = photo.remote;
+      links.set(photoId, rows.get(fileId) ?? { fileId, sha256: digest, size: photo.blob.size, photoId,
+        sessionId: session.id, viewId: view, date, created: session.created, edge: 1 });
+    }
   }
   async function linkedSnapshot(revision) {
     const source = local();
@@ -196,13 +251,16 @@ export async function reconcileJournal({
     const locks = globalThis.navigator?.locks;
     if (!locks) throw new JournalSyncError('SYNC_LOCK', 'A browser with coordinated uploads is required.');
     progress('Checking readable Drive photos…');
+    const repairs = [];
     links = await locks.request('hair-stills-photo-export-google', {signal}, async () => {
       await guard();
-      return linkPhotos(source, api, {signal, measure, upload: items =>
+      return linkPhotos(source, api, {signal, measure, repairs, upload: items =>
         api.upload(items, guard, (count, total) => progress('Saved ' + count + ' of ' + total + ' JPEGs…'),
           undefined, reservePhoto, state.publisherId, interactive)});
     });
     await guard();
+    if (await repair(source, repairs, revision)) throw localEdit();
+    await keepRows(repairs);
     const id = crypto.randomUUID();
     return {revision:id, blob:await vault.linkedIndex(source, links, id)};
   }
@@ -262,10 +320,10 @@ export async function reconcileJournal({
   async function read(record, ancestor = false) {
     if (readCache.has(record.id)) return readCache.get(record.id);
     progress('Downloading encrypted journal…');
-    const blob = await downloadVersion(api, record, {vault, ancestor, measure});
+    const blob = await downloadVersion(api, record, {vault, ancestor, measure, missing: []});
     const data = ancestor && vault.readAncestor ? await vault.readAncestor(blob) : await vault.readBackup(blob);
     signal.throwIfAborted();
-    const next = record.linked ? await localize(data.journal ?? data, local()) : data.journal ?? data;
+    const next = record.linked ? await localize(data.journal ?? data, local(), ancestor ? [] : kept) : data.journal ?? data;
     if (next.draft) throw new JournalSyncError('INVALID_SNAPSHOT', 'This Drive version includes an unfinished draft. Restore it separately.');
     if (!ancestor) readCache.set(record.id, next);
     return next;
@@ -477,7 +535,7 @@ export async function reconcileJournal({
   }
   // The last version of this device was deleted in Drive. Follow a version
   // that came after it, or save the whole journal from this device again.
-  if (rotating() || revision !== state.revision || (lost() && !graph.heads.some(follows))) {
+  if (rotating() || revision !== state.revision || state.republish || (lost() && !graph.heads.some(follows))) {
     if (resolve) throw localEdit();
     if (!canUpload()) return { kind: 'draft' };
     // Save offline edits against their actual base, including deletions. Other
@@ -502,6 +560,10 @@ export async function reconcileJournal({
     const applied = await apply(next, revision, { head: tip.id, equivalentHead: null });
     if (!applied) return { kind: 'draft' };
     if (state.readable && !tip.linked) return {kind:'again'};
+    if (kept.length) {
+      await save({ republish: true });
+      return { kind: 'again' };
+    }
     links = undefined;
     return synced();
   }

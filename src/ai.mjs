@@ -1,3 +1,4 @@
+import { usablePhoto } from './photo-copies.mjs'
 import { ReviewError, rememberReview, reviewChoice, sendDirect } from './ai-review.mjs'
 import { bindSelection, reviewNames } from './ai-selection.mjs'
 import { EFFORTS, MODELS, OPENAI_ENDPOINT, hasKeys, invalidReply, structuredOutput, postOpenAI, ProviderError, ReplyError, usageSummary } from './ai-provider.mjs'
@@ -54,7 +55,7 @@ export function planAnalysis(journal, { sessionIds, views, metrics, baselineId }
 
     const available = new Map()
     for (const [index, session] of sessions.entries()) {
-      const photo = Object.hasOwn(session.photos, view) ? session.photos[view] : undefined
+      const photo = Object.hasOwn(session.photos, view) ? usablePhoto(session.photos[view]) : undefined
       slots.push({ sessionId: session.id, view, photoId: photo?.id ?? null, source: photo ? photoSource(photo) : null })
       if (photo) available.set(session.id, photo)
       else {
@@ -121,7 +122,7 @@ function ensureCurrent(journal, plan) {
   const sessions = new Map(journal.sessions.map(session => [session.id, session]))
   const names = reviewNames(journal)
   const titles = sessionTitles(journal.sessions)
-  const now = ({ sessionId, view }) => sessions.get(sessionId)?.photos[view]
+  const now = ({ sessionId, view }) => usablePhoto(sessions.get(sessionId)?.photos[view])
   if (plan.photos.some(photo => names[photo.view] !== photo.viewName || !now(photo) || !samePhoto(now(photo), photo)) || plan.dates.some(date => {
     const current = sessions.get(date.id)
     return current?.date !== date.date || current.condition !== date.condition || titles.get(date.id) !== date.title
