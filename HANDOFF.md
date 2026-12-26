@@ -251,7 +251,18 @@ Each session keeps its state in `.work/briefs/STATUS-*.md`, next to the full bri
 - `blind-round5-0.13.6.md`: **finished.** Live app, real account, 11 of 11 goals, no blocker. One major finding: AI review does not warn before a paid request when both photos are the same picture. Weakest screens: Drive sync, AI review setup, Chat with photos attached on a phone. The owner wants the findings handled in the next wave, after the other two reports.
 - `blind-ui-0.13.6.md`: **finished.** Top findings: the browser's Back action leaves the app and locks the journal, 33 topics should become about ten in everyday words, Compare should show photos first and let a finger align them, "Hair condition" and "Baseline" mislead, and there is no place to record a conclusion. It has a grade per page and a table of topics to keep, merge or drop.
 - **Urgent, owner request of 2026-12-25:** auto-lock with a field for the minutes, 2 by default, and a Never choice that opens a privacy warning first, merged as 0.15.1. Another OpenDoers session pushed 0.14.0 and 0.15.0 (usage counts) to `main` meanwhile, so 0.14.1 was never released. Fetch `main` before every release. Its session ran the full checks: 909 unit tests, 200 browser tests, 8 skipped. Session `local_51aa23c2-98d4-46cf-a84b-7968065c6895`, branch named after `auto-lock-never`. The lead reviews, merges and releases it, so blind tests no longer need the owner to unlock. The owner authorized the lead to click in the live test journal now and then until the release, so it stays open, and to set its auto-lock to Never after the release, including the warning dialog. This covers the test journal only.
-- `real-life-0.13.6.md`: account trouble, sync trouble and files deleted in Drive, on a simulated Google Drive. The bench is on a branch named after `simulated-drive-tests`. No product fixes there.
+- `real-life-0.13.6.md`: **finished**, own runs plus six neutral testers. Bench on local branch `claude/simulated-drive-tests-cfa4ae` at `ee40df2`, not merged. Blockers: sync stops for good once a file it knows is permanently deleted in Drive (folder, old journal file or one photo). Choosing a version after a conflict can drop another device's new check-in on every device. A new phone can restore an older or empty journal without a warning.
+
+**Proposed order for the next wave.** Each step is one independent session.
+
+1. Data safety in Drive: the three blockers above, plus the owner's recovery rules (sync back if this device has data, else an empty folder).
+2. The browser's Back action must close the photo, sheet or page instead of leaving and locking.
+3. AI review: warn before paying when photos are the same or cannot be compared, repair the baseline, shorten the page.
+4. Compare: photos first, align with a finger, older photo on the left, a place to record the conclusion.
+5. Hair topics: 33 down to about ten in everyday words. Old readings stay readable.
+6. Plain words and shorter pages: Drive sync, Chat on phones, "Hair condition", "Baseline", names for smaller photos.
+
+Owner decision needed: fetching only the latest 5 check-ins works at once for readable photos. The encrypted journal is one file, so it would need encrypted photos stored one by one. Google behaviors marked as assumed in the report need one check with the real test account.
 
 **Next wave, Drive recovery and on-demand photos (owner request of 2026-12-25).** Nothing is built yet.
 
