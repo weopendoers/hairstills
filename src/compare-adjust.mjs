@@ -70,7 +70,8 @@ function adjustments(target, values, fields, onChange) {
   return group;
 }
 
-export function alignPhoto(target, values, date) {
+// `place` names the photo that moves. Its date label says so while the controls are open.
+export function alignPhoto(target, values, date, place, label) {
   const details = document.createElement('details');
   details.className = 'compare-alignment';
   const summary = document.createElement('summary');
@@ -80,7 +81,7 @@ export function alignPhoto(target, values, date) {
   function mountControls() {
     const hint = document.createElement('p');
     hint.className = 'hint';
-    hint.textContent = 'Move this photo to match the baseline. Your saved photo does not change. It stays lined up until you close or refresh this page or log out.';
+    hint.textContent = 'You are moving the ' + place + ', ' + date + '. The other one stays still. Your saved photo does not change. It stays lined up until you close or refresh this page or log out.';
     details.append(hint, adjustments(target, values, [
       ['shift-x', 'Left / right', -50, 50, 0, 1],
       ['shift-y', 'Up / down', -50, 50, 0, 1],
@@ -95,6 +96,7 @@ export function alignPhoto(target, values, date) {
   if (Object.keys(values).length) mountControls();
   else details.addEventListener('toggle', mountControls, { once: true });
   // After the controls exist, so the scroll makes room for them.
+  details.addEventListener('toggle', () => { label.textContent = date + (details.open ? ' · Moving' : ''); });
   details.addEventListener('toggle', () => { if (details.open) details.scrollIntoView({ block: 'nearest' }); });
   return details;
 }

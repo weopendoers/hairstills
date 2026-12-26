@@ -76,6 +76,72 @@ test('each photo keeps its date on it, on its own side', async ({ page }, info) 
   }
 });
 
+// The part of the window that the page itself can show, above the phone's menu.
+const openHeight = page => page.evaluate(() => {
+  const menu = document.querySelector('.hm-nav');
+  return menu && getComputedStyle(menu).position === 'fixed' ? menu.getBoundingClientRect().top : innerHeight;
+});
+
+for (const [width, height] of [[375, 812], [820, 907]]) {
+  test(`a date stays on every photo in view at ${width} × ${height}, zoomed or not`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height });
+    for (const mode of ['pairs', 'stacked', 'split']) {
+      await openPair(page, mode === 'pairs' ? '' : mode);
+      for (const scale of [1, 2.5]) {
+        if (scale > 1) {
+          const photo = page.locator('.compare-viewport img').first();
+          await photo.evaluate(node => node.scrollIntoView({ block: 'center' }));
+          const box = await photo.locator('..').boundingBox();
+          await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 3);
+          await expect(page.locator('.zoom-level')).toHaveText('250%');
+        }
+        const bottom = await openHeight(page);
+        const problems = await page.evaluate(async bottom => {
+          const problems = [];
+          const frames = [...document.querySelectorAll('.compare-split-stage, .compare-viewport:has(img)')]
+            .filter(node => !node.parentElement.closest('.compare-split-stage'));
+          // Two screens hold several rows of photos. Further down they only repeat.
+          for (let y = 0; y <= Math.min(document.documentElement.scrollHeight - innerHeight, innerHeight * 2); y += 130) {
+            scrollTo(0, y);
+            await new Promise(requestAnimationFrame);
+            for (const [index, frame] of frames.entries()) {
+              const box = frame.getBoundingClientRect();
+              const shown = Math.min(box.bottom, bottom) - Math.max(box.top, 0);
+              if (shown < box.height / 3) continue;
+              for (const date of frame.querySelectorAll('.compare-date')) {
+                const label = date.getBoundingClientRect();
+                if (label.top < Math.max(box.top, 0) - 1 || label.bottom > Math.min(box.bottom, bottom) + 1) problems.push([y, index]);
+              }
+              if (!frame.querySelector('.compare-date')) problems.push([y, index, 'none']);
+            }
+          }
+          return problems;
+        }, bottom);
+        expect(problems, `${mode} at ${scale * 100}%`).toEqual([]);
+        await page.locator('.compare-viewport').first().evaluate((node, bottom) =>
+          scrollBy(0, node.getBoundingClientRect().top - bottom + node.getBoundingClientRect().height / 2), bottom);
+        await page.screenshot({ path: info.outputPath(`${mode}-${scale}.png`) });
+      }
+    }
+  });
+}
+
+test('Align names the photo that moves, beside the controls and on the photo', async ({ page }, info) => {
+  for (const [mode, place] of [['', 'photo on the right'], ['stacked', 'lower photo'], ['split', 'photo on the right']]) {
+    await openPair(page, mode);
+    const dates = page.locator('.compare-angle').first().locator('.compare-date');
+    const date = await dates.nth(1).textContent();
+    const align = page.locator('.compare-alignment').first();
+    await align.locator('summary').click();
+    await expect(align).toContainText(`You are moving the ${place}, ${date}. The other one stays still.`);
+    await expect(dates.nth(1)).toHaveText(date + ' · Moving');
+    await expect(dates.first()).not.toContainText('Moving');
+    await page.screenshot({ path: info.outputPath(`align-${mode || 'pairs'}.png`) });
+    await align.locator('summary').click();
+    await expect(dates.nth(1)).toHaveText(date);
+  }
+});
+
 test('the split divider follows a finger or mouse on the photo and the keyboard slider', async ({ page }, info) => {
   await openPair(page, 'split');
   const stage = page.locator('.compare-split-stage').first();

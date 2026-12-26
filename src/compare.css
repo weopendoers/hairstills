@@ -291,6 +291,8 @@ figcaption.compare-pair > .compare-caption:last-child {
   display: grid;
   place-items: center;
   overflow: hidden;
+  /* Clip without a scroll box, so the date can stay in the visible part. */
+  overflow: clip;
   width: 100%;
   min-width: 0;
   aspect-ratio: 4 / 5;
@@ -319,9 +321,13 @@ figcaption.compare-pair > .compare-caption:last-child {
 }
 
 .compare-date {
-  position: absolute;
-  inset-block-end: .4rem;
-  inset-inline-start: .4rem;
+  position: sticky;
+  /* Clear of the menu at the bottom of a small screen. */
+  inset-block-end: calc(var(--capture-bottom, 0px) + .4rem);
+  grid-area: 1 / 1;
+  align-self: end;
+  justify-self: start;
+  margin: .4rem;
   z-index: 1;
   padding: .1rem .45rem;
   border-radius: .5rem;
@@ -330,7 +336,7 @@ figcaption.compare-pair > .compare-caption:last-child {
   font-size: .75rem;
   pointer-events: none;
 }
-.compare-date + .compare-date { inset-inline: auto .4rem; }
+.compare-date + .compare-date { justify-self: end; }
 
 .compare-missing {
   min-inline-size: 0;
@@ -403,6 +409,7 @@ figcaption.compare-pair > .compare-caption:last-child {
 
 .compare-split-stage {
   overflow: hidden;
+  overflow: clip;
   border-radius: .75rem;
   cursor: ew-resize;
 }
