@@ -242,6 +242,10 @@ Each session keeps its state in `.work/briefs/STATUS-*.md`, next to the full bri
 
 **In progress: Chat History by swipe.** Right opens it, left closes it. The draft is `feat/chat-history-swipe` at `1c41f95`. A separate session finishes and tests it on a branch cut from there, for the release after 0.13.5.
 
+**Fourth blind tester on the real account (0.13.5):** reached all eleven goals, no blocker, would keep using it. Refresh needed no password and kept the section. Main finding, confirmed by the lead: after an update, new scripts can run with old styles for up to 4 hours, because Cloudflare replaces our `no-cache` on `.css` and `sw.js` with `max-age=14400`. Fix it in the build with URLs that follow the content. The other findings and the full brief are in `.work/briefs/round4-fixes.md` (outside Git): dates while scrolling in Compare, lengths without an area, Chat avoiding a basic growth question, repeated AI sentences, older saved reviews, Drive wording, steps for a new phone, position after saving. Status: waits for a separate session. The owner first has to trust this repository in the app. Then run a new blind round.
+
+**Input for the UX wave from that tester:** too many topics (33). Hard words: Localized thinning appearance, Distribution and pattern, Coverage against Apparent density against Scalp visibility, Temple contour, Change in hairline indentation, Visible breakage cues, Moderate lift, hair tension, Baseline, Preview, Smaller copy, tokens, Reasoning, “20× the lowest cost”. Liked: length with its change, events on the timeline, one-line explanations, honest cost and privacy. AI review never mentions length, the change people see first. Little room to read in Chat on a phone with photos attached.
+
 **Next wave, Drive recovery and on-demand photos (owner request of 2026-12-25).** Nothing is built yet.
 
 - If the app's Drive folder was deleted by accident and this device still has local data, sync that data back to Drive. If there is no local data, create a new empty folder.
