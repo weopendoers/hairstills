@@ -1,4 +1,4 @@
-export const APP_VERSION = '0.13.6'
+export const APP_VERSION = '0.13.7'
 
 export const RELEASE_NOTES = [
   'Your journal now locks after 2 minutes without use unless you chose another time. In Settings, Journal access lets you type your own minutes or turn on Never lock.',
