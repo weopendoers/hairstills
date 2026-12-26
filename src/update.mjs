@@ -1,4 +1,4 @@
-export const APP_VERSION = '0.16.0'
+export const APP_VERSION = '0.17.0'
 
 export const RELEASE_NOTES = [
   'Photos in Google Drive are now ordinary pictures that you can open without Hair Stills, each saved once. Your notes stay encrypted. Journals with encrypted photos ask you first.',
