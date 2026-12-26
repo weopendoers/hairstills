@@ -509,7 +509,7 @@ export function mountInsights(root, ctx) {
     }
     if (!eligible.length) {
       if (!blocked) {
-        content.append(node('p', 'This rating uses a ' + viewName(metric.views[0]) + ' photo, and you have none yet.' +
+        content.append(node('p', 'This rating uses a ' + viewName(metric.views[0]) + ' photo, and you have none yet. Hair length works without one.' +
           (data.sessions.length ? ' If another photo already shows this area clearly, you can add that picture again as ' + viewName(metric.views[0]) + '.' : '')),
           button(journal.draft ? 'Resume check-in' : 'Add a photo', () =>
             ctx.go('capture', captureOptions(metric.views[0])), 'primary'))
@@ -1559,7 +1559,9 @@ export function mountInsights(root, ctx) {
     const recorded = [...readings.values()].some(Boolean)
     const charted = ids.filter(id => hasChart(range, id))
     const elsewhere = ids.filter(id => !charted.includes(id) && hasChart(data, id))
-    const unstarted = ids.filter(id => !hasChart(data, id))
+    // An AI review can start a topic on its other scale. Its card already carries the name.
+    const started = new Set([...charted, ...elsewhere].filter(id => resultName(id) !== topicName(id)).map(id => topicOf(id).id))
+    const unstarted = ids.filter(id => !hasChart(data, id) && !started.has(id))
 
     const title = node('div', undefined, 'tr-title')
     title.append(heading('Trends', 'h1'))

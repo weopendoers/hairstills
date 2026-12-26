@@ -547,9 +547,9 @@ export function mountAI(root, ctx) {
     return [note]
   }
 
-  function gapPanel(plan) {
+  function gapPanel(plan, open = plan.gaps.some(gap => gap.isBaseline)) {
     const details = element('details', '', 'panel ai-details ai-gaps')
-    if (plan.gaps.some(gap => gap.isBaseline)) details.open = true
+    if (open) details.open = true
     details.append(element('summary', 'Missing photos (' + plan.gaps.length + ')'))
     const list = element('ul', '', 'ai-list')
     for (const gap of plan.gaps) {
@@ -1136,7 +1136,8 @@ export function mountAI(root, ctx) {
     // Back first stops a running request, then leaves this step.
     ctx.onBack?.(() => review.attempt ? review.attempt.abort() : back.click())
     page.append(photosPanel, contextPanel)
-    if (plan.gaps.length) page.append(gapPanel(plan))
+    // The page before already explained them.
+    if (plan.gaps.length) page.append(gapPanel(plan, false))
     if (!ctx.demo && !onlyLimits) page.append(outgoing)
     if (!ctx.demo && onlyLimits) page.append(element('p',
       'These photos have comparison limits you can review on this device. OpenAI will not receive a request.', 'hint'))
@@ -1262,8 +1263,8 @@ export function mountAI(root, ctx) {
       : local ? 'Nothing was sent and the AI has not looked at your photos. These pairs cannot be compared yet.'
         : 'Check each AI finding against the photos. For medical concerns, ask a clinician.', true)
     if (local) page.append(...conditionNotes(plan))
-    const evidence = panel('Supporting photos')
-    const grid = element('div', '', 'ai-grid')
+    const evidence = panel('Supporting photos', 'Tap a photo to enlarge it.')
+    const grid = element('div', '', 'ai-grid ai-pairs')
     const figures = new Map()
     const gallery = []
     let origin

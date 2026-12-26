@@ -986,6 +986,7 @@ test('an AI finding goes by its topic, and names the exact scale once opened', t
   const { root } = mountFixture(t, journal)
   const card = find(root, item => item['aria-label'] === 'Hairline · Frontal hairline')[0]
   assert.ok(labeled(card, 'h2', 'Hairline'))
+  assert.equal(find(root, item => item['aria-label'] === 'Add a reading · Hairline').length, 0, 'no second Hairline to start')
   labeled(root.querySelector('.hm-insights-month'), 'strong', 'Hairline · No clear difference').parentElement.dispatchEvent(new Event('click'))
   assert.ok(labeled(root.querySelector('dialog'), 'h2', 'Hairline'))
   assert.ok(labeled(root.querySelector('dialog'), 'p', 'Scale · Frontal hairline'))

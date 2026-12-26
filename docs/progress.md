@@ -2,6 +2,10 @@
 
 The owner requested a standalone application with familiar Menumoir workflows. The baseline is 9dc6f32. Keep app versions in the 0.x series until the owner declares the formal launch. Existing data identifiers, including internal format revisions, are compatibility contracts.
 
+## Everyday words and shorter pages · 2026-12-26
+
+Screens use [one everyday word for each idea](observations.md#words-people-see), and a [test](../test/words.test.mjs) keeps the old words out. New AI results go by their topic and name the exact scale once opened. Stored fields, IDs, scales and saved reports are unchanged. The words sent to OpenAI are unchanged too. In Chat at 390 × 844 with two photos attached, the answer area went from 339 to 469 px. In a review, models and prices moved into **Model and prices**. The most a request can cost and what is sent stay in view. Capture says that length and notes work with any photo when none of the photos supports a rating.
+
 ## Ten topics in everyday words · 2026-12-26
 
 Trends, Capture and AI review offer [ten topics](observations.md#ten-topics) instead of 33. The list was approved by the coordinating lead, and the owner has not confirmed it yet. It lives in [one table](../src/topics.mjs). No data format changed: all 33 scales still open, show, sync and export, and exports keep the original names. An AI report repeats the length change the person measured. Nothing new is sent. A Front photo alone supports no manual rating.

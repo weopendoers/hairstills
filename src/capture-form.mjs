@@ -1,5 +1,5 @@
-import { isTopic, topicName } from "./topics.mjs"
-import { METRICS, METRIC_BY_ID, validObservationValue } from "./metrics.mjs"
+import { TOPICS, isTopic, topicName } from "./topics.mjs"
+import { METRICS, METRIC_BY_ID, ratingViews, validObservationValue } from "./metrics.mjs"
 import { VIEWS, newestFirst, today } from "./shared.mjs"
 import { dayCheckIn, detailConflicts, joinCheckIns } from "./capture-day.mjs"
 import { createEventEditor } from "./capture-events.mjs"
@@ -123,7 +123,9 @@ export function createCaptureForm(state, page) {
   }
   optional.append(element("summary", "How your hair and scalp feel (optional)"), optionalFields)
 
-  detailsBody.append(optional, events.editor)
+  // A Front photo, for example, supports no rating. That is fine, so say what works.
+  const enough = element("p", "Length and notes work with any photo. To rate something like your crown in Trends later, add a photo of that area.", "hint")
+  detailsBody.append(enough, optional, events.editor)
   if (draft.observations?.some(item => item.view === "" && item.metric !== LENGTH_METRIC &&
     METRIC_BY_ID[item.metric]?.source === "self")) optional.open = true
 
@@ -203,6 +205,8 @@ export function createCaptureForm(state, page) {
     const hasDetails = draft.notes || draft.condition !== "unknown" || draft.events?.length ||
       draft.observations?.some(item => item.view === "")
     // Details alone stay in the draft. Say so where the save action belongs.
+    enough.hidden = !count || TOPICS.some(({ id }) => METRIC_BY_ID[id].source === "photo" &&
+      ratingViews(METRIC_BY_ID[id]).some(view => draft.photos[view]))
     const needsPhoto = !count && Boolean(hasDetails || detailsPanel.open || original)
     const warnings = []
     if (needsPhoto) warnings.push("Add a photo to save this check-in. Until then, your details stay in this draft." +

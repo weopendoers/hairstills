@@ -51,6 +51,7 @@
 }
 .ai-settings { max-width: 630px; }
 .ai-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); }
+.ai-pairs { grid-template-columns: repeat(auto-fill, minmax(min(calc(50% - 8px), 230px), 1fr)); }
 .ai-photo {
   min-width: 0;
   padding: 0;
