@@ -333,7 +333,7 @@ test('the review says plainly when the AI sees nothing from earlier in the chat'
   await tick()
   await tick()
   review(failed.root, 'Which one?')
-  assert.match(visible(failed.root), /will not see anything from earlier in this chat[^]*Stopped and failed questions are never sent again/)
+  assert.match(visible(failed.root), /will not see anything from earlier in this chat[^]*Your stopped or failed questions are left out/)
 })
 
 test('the review names each model’s relative cost and what the photos add', async t => {

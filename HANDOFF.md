@@ -151,6 +151,7 @@ After each wave, integrate, rerun everything and send another new tester through
 - It may look, click, type, scroll and drag. It may not read project files, page source, scripts, network traffic or developer tools.
 - Give each tester its own port and a clean browser profile or origin. Use synthetic photos and a throwaway password. Never real accounts or keys.
 - If the tester's tools cannot do something, such as pinch, it reports "could not test". Cover that with touch emulation or the iOS Simulator, and list physical devices as still open.
+- Testers never press a control that saves, downloads or exports a file. It opens a save dialog on the owner's computer. The browser suite covers downloads in a temporary folder.
 - Sort findings into blocker, major and minor. Fix blockers and majors, then run a new tester. Record why any minor item is left.
 - Keep the pass criteria on your side. If the tester succeeds only by luck or after confusion, the step has not passed.
 
@@ -166,7 +167,7 @@ You are: [for example, a 34-year-old who is worried about a wider part, uses a p
 Screen: [390 × 844 phone or 1280 × 800 desktop]
 Test photos: [paths to synthetic images, if needed]
 
-Use only the app itself: look, click, tap, type, scroll and drag. Do not read any project files, page source, scripts, network traffic or developer tools. Do not run JavaScript in the page. Make up any password you need. Do not enter real personal information, accounts or keys.
+Use only the app itself: look, click, tap, type, scroll and drag. Do not read any project files, page source, scripts, network traffic or developer tools. Do not run JavaScript in the page. Make up any password you need. Do not enter real personal information, accounts or keys. Do not press anything that saves, downloads or exports a file: find it, describe it and stop there.
 
 Try to do these things in your own way:
 [3 to 6 goals in plain words, with no names of buttons or screens]

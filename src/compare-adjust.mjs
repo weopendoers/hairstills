@@ -1,6 +1,6 @@
 // Alignment changes only how Compare shows a photo. It never edits a photo or
 // the evidence used for a review. It stays in this page's memory across a lock,
-// under photo IDs, and holds nothing but offsets and a size. Never store it.
+// under photo IDs, and holds nothing but offsets, a tilt and a size. Never store it.
 const kept = new Map();
 let owner;
 export function forgetAlignments() { kept.clear(); }
@@ -22,7 +22,7 @@ export function alignmentsFor(journalId) {
 }
 
 function show(target, key, value) {
-  target.style.setProperty('--compare-' + key, key === 'scale' ? value / 100 : value + '%');
+  target.style.setProperty('--compare-' + key, key === 'scale' ? value / 100 : value + (key === 'tilt' ? 'deg' : '%'));
 }
 export function showAlignment(target, values) {
   for (const [key, value] of Object.entries(values)) show(target, key, value);
@@ -49,8 +49,8 @@ function adjustments(target, values, fields, onChange) {
       if (value === initial) delete values[key];
       else values[key] = value;
       show(target, key, value);
-      display.textContent = value + '%';
-      input.setAttribute('aria-valuetext', value + ' percent');
+      display.textContent = value + (key === 'tilt' ? '°' : '%');
+      input.setAttribute('aria-valuetext', value + (key === 'tilt' ? ' degrees' : ' percent'));
       onChange();
     };
     input.addEventListener('input', apply);
@@ -81,6 +81,7 @@ export function alignPhoto(target, values, date) {
     details.append(hint, adjustments(target, values, [
       ['shift-x', 'Left / right', -50, 50, 0, 1],
       ['shift-y', 'Up / down', -50, 50, 0, 1],
+      ['tilt', 'Tilt', -20, 20, 0, .5],
       ['scale', 'Size', 50, 200, 100, 1],
     ], update));
   }

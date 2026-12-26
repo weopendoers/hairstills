@@ -5,7 +5,7 @@ const gap = 24;
 const font = (size, weight = 400) => `${weight} ${size}px system-ui, sans-serif`;
 
 // Matches the transform of .compare-viewport img, so a picture repeats the
-// screen. Movement is a share of the frame and scaling is about its center.
+// screen. Movement is a share of the frame. Tilt and size are about its center.
 export async function drawFrame(draw, { x, y, width, height }, { photo, missing, alignment = {} }, zoom, signal) {
   draw.save();
   draw.beginPath();
@@ -23,6 +23,7 @@ export async function drawFrame(draw, { x, y, width, height }, { photo, missing,
       draw.translate(zoom.x * width, zoom.y * height);
       draw.scale(zoom.scale, zoom.scale);
       draw.translate((alignment['shift-x'] ?? 0) / 100 * width, (alignment['shift-y'] ?? 0) / 100 * height);
+      draw.rotate((alignment.tilt ?? 0) * Math.PI / 180);
       draw.scale(size, size);
       draw.imageSmoothingQuality = 'high';
       draw.drawImage(bitmap, -bitmap.width * fit / 2, -bitmap.height * fit / 2, bitmap.width * fit, bitmap.height * fit);

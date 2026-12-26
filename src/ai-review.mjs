@@ -48,7 +48,7 @@ export function reviewChoice(ctx, group) {
 
 export function rememberReview(parent, choice, explanation) {
   if (!choice.available || choice.skip) return
-  const field = checkbox('Don’t ask again for ' + choice.label.toLowerCase(), false, () => {})
+  const field = checkbox('Don’t ask again for ' + choice.label.replace(/^[A-Z](?=[a-z])/, letter => letter.toLowerCase()), false, () => {})
   field.caption.append(element('small', explanation + ' Change this in Settings → AI → Review before sending.', 'hint'))
   parent.append(field.label)
   return field.input

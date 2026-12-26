@@ -117,10 +117,23 @@ test('AI review names dates without a hair condition while photos are being chos
   await visit(page, 'Overview');
   await page.locator('#review').click();
   await expect(page.getByRole('heading', { name: 'Add hair condition first' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Add for Jul 8, 2026' })).toBeVisible();
-  await page.getByRole('button', { name: 'Add for Jan 8, 2026' }).click();
-  await expect(page).toHaveTitle('Hair Stills · Capture');
-  await expect(page.getByLabel('Date', { exact: true })).toHaveValue('2026-01-08');
+  await page.getByRole('button', { name: 'Prepare photo preview' }).click();
+  await page.getByRole('button', { name: 'See comparison limits' }).click();
+  await expect(page.getByText('the AI has not looked at your photos')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Add hair condition first' })).toBeInViewport();
+  // A length noted today opens a draft. It must not stand in the way.
+  await visit(page, 'Trends');
+  await page.getByRole('button', { name: 'Add a reading · Hair length' }).click();
+  await page.getByLabel('Length in centimeters').fill('45');
+  await page.getByRole('button', { name: 'Save reading' }).click();
+  await visit(page, 'Overview');
+  await page.locator('#review').click();
+  await page.getByLabel('Hair on Jan 8, 2026').selectOption('dry');
+  await expect(page.getByLabel('Hair on Jan 8, 2026')).toHaveCount(0);
+  await page.getByLabel('Hair on Jul 8, 2026').selectOption('dry');
+  await expect(page.getByRole('heading', { name: 'Add hair condition first' })).toHaveCount(0);
+  await visit(page, 'Journal');
+  await expect(page.locator('#records')).toContainText('Dry hair');
 });
 
 test('a choice can be canceled and a drop-down arrow keeps its distance from the edge', async ({ page }) => {

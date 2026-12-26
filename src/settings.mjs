@@ -545,15 +545,16 @@ function reminderDetails(root, ctx, signal, summaries) {
     select.append(option)
   }
   const next = node('strong', '', '', 'reminder-next')
+  const alert = node('p', '', '', 'reminder-alert')
   const result = status()
   const show = date => new Date(date + 'T12:00:00').toLocaleDateString('en-US', { dateStyle: 'long' })
   let first = ''
   const add = button('Add to calendar', () => {
     if (signal.aborted || !first) return
     download(reminderFile(first, reminderDays(ctx)), 'ics', signal, 'photo-check-in')
-    result.textContent = 'Calendar file requested. Look in your downloads and open photo-check-in.ics to add the reminder.'
+    result.textContent = 'Look in your downloads and open photo-check-in.ics to add the reminder. The first alert is on ' + show(first) + '.'
   }, 'primary', 'reminder-calendar')
-  const calendar = block('Get an alert', hint('Hair Stills cannot alert you while it is closed. Your calendar can. This saves a repeating event called “Photo check-in” at 9:00 in the morning. To stop or change it later, edit the event in your calendar.'), add)
+  const calendar = block('Get an alert', hint('Hair Stills cannot alert you while it is closed. Your calendar can. This saves a repeating event called “Photo check-in” at 9:00 in the morning. To stop or change it later, edit the event in your calendar.'), alert, add)
   function refresh() {
     const days = reminderDays(ctx)
     select.value = String(days)
@@ -562,6 +563,7 @@ function reminderDetails(root, ctx, signal, summaries) {
     const due = nextCheckIn(latest ?? today(), days)
     const overdue = !!due && due <= today()
     first = overdue ? nextCheckIn(today(), days) : due
+    alert.textContent = first ? 'First alert: ' + show(first) + ', then every ' + days + ' days.' : ''
     next.textContent = !due ? '' : overdue ? 'Your last check-in was ' + show(latest) + '. Take the next one whenever you are ready.' : 'Next check-in: ' + show(due)
   }
   select.onchange = () => {
