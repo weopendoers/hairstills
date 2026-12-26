@@ -96,6 +96,10 @@ function authorize(root) {
   send.click()
   return send
 }
+// The photos an earlier question brought go along as one line.
+const along = root => all(root, node => /^Your .* go(es)? along$|earlier photos? go(es)? along too$/.test(node.textContent))[0]?.textContent
+const alongHidden = root => all(root, node => /\bchat-along\b/.test(node.className ?? ''))[0].hidden
+const sentPictures = root => all(root, node => /^Enlarge /.test(node['aria-label'] ?? '')).map(node => [node['aria-label'].slice(8), all(node, item => item.tag === 'img')[0].src])
 const attached = root => all(root, node => /^Remove P\d/.test(node['aria-label'] ?? '')).map(node => node['aria-label'].slice(7))
 const body = init => JSON.parse(init.body)
 const context = init => JSON.parse(body(init).input[0].content[0].text)
@@ -139,8 +143,10 @@ test('a question streams an answer, and a follow-up sends the earlier turn and p
   assert.equal(find(root, 'textarea').value, '')
   assert.equal(JSON.stringify(aiSession), '{}')
 
-  // Photos stay attached, and the first exchange goes along by default.
-  assert.equal(attached(root).length, 2)
+  // The message shows the copies that were sent, and the box is empty again.
+  assert.deepEqual(sentPictures(root), [['P1 · Jan 5, 2026 · from Mar 12, 2026 (check-in 1) · Crown · Earlier 1', jpeg('OLD')], ['P2 · Mar 12, 2026 (check-in 1) · PRIVATE_LABEL', jpeg('ZOOM')]])
+  assert.equal(attached(root).length, 0)
+  assert.equal(along(root), 'Your 2 photos go along')
   review(root, 'Which one first?')
   await tick()
   assert.match(visible(root), /Earlier messages sent with it \(1\)/)
@@ -153,10 +159,23 @@ test('a question streams an answer, and a follow-up sends the earlier turn and p
   assert.equal(second.photos.length, 2)
   assert.equal(second.question, 'Which one first?')
 
-  // A removed photo stops going out and its number is never reused.
-  action(root, 'Remove ' + attached(root)[0]).click()
+  // The same copies are not shown twice. The second message names them.
+  assert.equal(sentPictures(root).length, 2)
+  assert.match(visible(root), /Sent again: P1, P2/)
+
+  // Left out, they stop going out. A new photo never reuses their numbers.
+  action(root, 'Leave out').click()
+  assert.match(visible(root), /Your earlier photos don’t go along/)
+  review(root, 'Without photos')
+  await tick()
+  assert.match(visible(root), /earlier exchanges · No photos/)
+  action(root, 'Cancel').click()
+  action(root, 'Send them along').click()
+  assert.equal(along(root), 'Your 2 photos go along')
+  action(root, 'Leave out').click()
   choosePhotos(root, 'Jan 4, 2026')
-  assert.deepEqual(attached(root).map(text => text.slice(0, 2)), ['P2', 'P3'])
+  assert.deepEqual(attached(root).map(text => text.slice(0, 2)), ['P3'])
+  assert.equal(alongHidden(root), true)
   assert.equal(saves(), 0)
   assert.equal(aiSession.readAI().usage.length, 2)
 })
@@ -237,9 +256,9 @@ test('Stop keeps the partial reply and the next draft, and a late chunk changes 
 })
 
 test('failed replies keep the question, name the problem without provider text and never retry', async t => {
-  for (const [status, expected, reason] of [
-    [401, /rejected the key/, 'key'], [403, /denied access/, 'access'], [429, /rate or quota limit/, 'limit'], [503, /No complete reply/],
-    [0, /Check your connection/, 'offline'], ['error', /No complete reply/], ['quota', /rate or quota limit/, 'limit'],
+  for (const [status, expected] of [
+    [401, /rejected the key/], [403, /denied access/], [429, /rate or quota limit/], [503, /No complete reply/],
+    [0, /Check your connection/], ['error', /No complete reply/], ['quota', /rate or quota limit/],
     ['cutoff', /No complete reply/], ['garbage', /No complete reply/], ['empty', /No complete reply/],
   ]) await t.test(String(status), async t => {
     let calls = 0
@@ -262,13 +281,11 @@ test('failed replies keep the question, name the problem without provider text a
     await tick()
     assert.equal(calls, 1)
     assert.match(visible(root), expected)
-    // The charge warning is there at once.
-    assert.match(visible(root), /OpenAI may still charge for this question\./)
-    assert.equal(aiSession.readAI().chat.turns[0].reason, reason)
-    assert.match(visible(root), /QUESTION_ONE/)
+    // The charge warning is there at once, and everything is back in the box.
+    assert.match(visible(root), /OpenAI may still charge for this question\. Your question and photo are back in the box\./)
+    assert.equal(aiSession.readAI().chat.turns.length, 0)
     assert.doesNotMatch(visible(root), /PRIVATE_ERROR/)
     if (status === 'quota') assert.match(aiSession.readAI().usage[0].usage, /345 input tokens/)
-    action(root, 'Edit and ask again').click()
     assert.equal(find(root, 'textarea').value, 'QUESTION_ONE')
     assert.equal(attached(root).length, 1)
     assert.equal(calls, 1)
@@ -292,8 +309,10 @@ test('a failed question reads the same after reopening the saved chat', async t 
   review(first.root)
   authorize(first.root)
   await flush()
-  const said = outcome(first.root)
-  assert.equal(said, 'No reply arrived. Check your connection before trying again. OpenAI may still charge for this question.')
+  const said = 'No reply arrived. Check your connection before trying again. OpenAI may still charge for this question.'
+  assert.ok(visible(first.root).includes(said + ' Your question is back in the box.'))
+  assert.equal(find(first.root, 'textarea').value, 'QUESTION_ONE')
+  assert.equal(privateData.state.rows[0].turns[0].reason, 'offline')
   const later = mount(t, { privateData, options: { chatId: privateData.state.rows[0].id } })
   await flush()
   assert.equal(outcome(later.root), said)
@@ -326,12 +345,12 @@ test('the review says plainly when the AI sees nothing from earlier in the chat'
   earlier.dispatchEvent(new Event('change'))
   review(root, 'Which one?')
   assert.doesNotMatch(visible(root), warning)
-  // A chat with only a failed question has nothing to send either.
-  const failed = mount(t, { fetchMock: async () => Response.json({}, { status: 503 }) })
+  // A chat with only a stopped question has nothing to send either.
+  const failed = mount(t, { fetchMock: async () => openReply().response })
   review(failed.root)
   authorize(failed.root)
   await tick()
-  await tick()
+  action(failed.root, 'Stop').click()
   review(failed.root, 'Which one?')
   assert.match(visible(failed.root), /will not see anything from earlier in this chat[^]*Your stopped or failed questions are left out/)
 })
@@ -497,8 +516,9 @@ test('a stalled check or reply gives up without losing the question', async t =>
   await tick()
   assert.equal(calls, 1)
   t.mock.timers.tick(180_000)
-  assert.match(visible(root), /Nothing arrived for 3 minutes/)
-  assert.ok(!action(root, 'Edit and ask again').hidden)
+  assert.match(visible(root), /Nothing arrived for 3 minutes[^]*Your question is back in the box/)
+  assert.equal(find(root, 'textarea').value, 'QUESTION_ONE')
+  assert.equal(calls, 1)
 })
 
 test('exact version guards reject edited, archived, relabeled, substituted and missing evidence', () => {
@@ -546,7 +566,9 @@ test('too many photos attach what fits, name the rest and stay editable', async 
   assert.match(visible(root), /You picked 10 photos and Chat takes 8 at a time\. Left out: Center part \(2 dates\)\. Tap Photos/)
   choosePhotos(root, 'Jan 1, 2026 · Center part')
   assert.equal(attached(root).length, 8)
-  assert.match(all(sheet(root, 'Photos'), node => node.role === 'status')[0].textContent, /8 photos is the limit/)
+  assert.match(all(sheet(root, 'Photos'), node => node.role === 'status')[0].textContent, /8 photos is the limit\. Remove one first/)
+  assert.equal(all(sheet(root, 'Photos'), node => node.tag === 'input').length, 0, 'a closed picker holds nothing')
+  action(root, 'Photos').click()
   toggle(sheet(root, 'Photos'), 'Jan 1, 2026 · Front', false)
   toggle(sheet(root, 'Photos'), 'Jan 1, 2026 · Center part')
   assert.ok(attached(root).some(text => text.includes('Center part')))
@@ -622,7 +644,6 @@ test('clearing or replacing the shared key invalidates an open review, and a one
   action(root, 'Send to OpenAI').click()
   await tick()
   await tick()
-  action(root, 'Edit and ask again').click()
   action(root, 'Review before sending').click()
   action(root, 'Use another key once').click()
   type(all(root, node => node.type === 'password')[0], key + '-replacement')
@@ -844,10 +865,11 @@ function savedChats({ limit = 0, rows = [] } = {}) {
     } }
 }
 const flush = async () => { for (let i = 0; i < 6; i++) await tick() }
-const temporary = root => all(root, node => node.role === 'switch')[0]
-function setTemporary(root, checked) {
-  temporary(root).checked = checked
-  temporary(root).dispatchEvent(new Event('change'))
+const temporary = root => action(root, 'Temporary chat')
+const isTemporary = root => temporary(root)['aria-pressed'] === 'true'
+function setTemporary(root, on) {
+  assert.equal(isTemporary(root), !on)
+  temporary(root).click()
 }
 const confirmWith = (t, answer) => {
   const prior = Object.getOwnPropertyDescriptor(globalThis, 'confirm')
@@ -861,8 +883,8 @@ test('Temporary starts on, says so, and turning it off saves this chat and later
   confirmWith(t, answer)
   const { root } = mount(t, { privateData, fetchMock: async () => reply() })
   await flush()
-  assert.equal(temporary(root).checked, true)
-  assert.match(visible(root), /Clears when you lock or reload/)
+  assert.equal(isTemporary(root), true)
+  assert.match(visible(root), /This chat is temporary\. It clears when you lock or reload/)
   review(root)
   assert.match(visible(root), /Temporary chat\. Hair Stills does not save it/)
   authorize(root)
@@ -872,7 +894,7 @@ test('Temporary starts on, says so, and turning it off saves this chat and later
   await flush()
   assert.equal(privateData.state.limit, 20)
   assert.equal(privateData.state.rows[0].turns.length, 1)
-  assert.match(visible(root), /Saved on this device as you go[^]*New chats are saved too, up to the latest 20, until you turn Temporary on again/)
+  assert.match(visible(root), /Temporary chat is off\. This chat and new ones are saved on this device, up to the latest 20\. Encrypted, text only, no photos/)
   review(root, 'QUESTION_TWO')
   assert.match(visible(root), /This chat is saved on this device, text only/)
   authorize(root)
@@ -881,19 +903,19 @@ test('Temporary starts on, says so, and turning it off saves this chat and later
   // Turning it back on deletes the saved copy, but only after a yes.
   setTemporary(root, true)
   await flush()
-  assert.equal(temporary(root).checked, false)
+  assert.equal(isTemporary(root), false)
   answer.value = true
   setTemporary(root, true)
   await flush()
   assert.equal(privateData.state.rows.length, 0)
-  assert.equal(temporary(root).checked, true)
+  assert.equal(isTemporary(root), true)
   assert.match(visible(root), /QUESTION_TWO/)
   // The choice holds for the next chat and after a lock.
   assert.equal(temporary(mount(t, { privateData }).root).disabled, true)
   assert.equal(privateData.state.temporary, true)
   const later = mount(t, { privateData })
   await flush()
-  assert.equal(temporary(later.root).checked, true)
+  assert.equal(isTemporary(later.root), true)
   setTemporary(later.root, false)
   await flush()
   assert.deepEqual([privateData.state.temporary, privateData.state.limit], [false, 20])
@@ -916,7 +938,7 @@ test('a new chat asks about an unsaved one, and a deleted chat is never written 
   assert.equal(privateData.state.rows.length, 1)
   assert.equal(aiSession.readAI().chat.turns.length, 0)
   assert.equal(find(root, 'textarea').value, 'DRAFT')
-  assert.equal(temporary(root).checked, false)
+  assert.equal(isTemporary(root), false)
   review(root)
   authorize(root)
   await flush()
@@ -924,7 +946,7 @@ test('a new chat asks about an unsaved one, and a deleted chat is never written 
   await privateData.deleteChat(aiSession.readAI().chat.id)
   await flush()
   assert.match(visible(root), /deleted from your saved chats/)
-  assert.equal(temporary(root).checked, true)
+  assert.equal(isTemporary(root), true)
   review(root, 'AFTER')
   authorize(root)
   await flush()
@@ -939,12 +961,13 @@ test('a saved chat opens from a link, continues with its text and keeps photo nu
   const { root } = mount(t, { privateData, options: { chatId: id }, fetchMock: async (_, init) => { requests.push(init); return reply() } })
   await flush()
   assert.match(visible(root), /SAVED_QUESTION[^]*SAVED_ANSWER/)
-  assert.match(visible(root), /No photos attached\. The photos from earlier in this chat won’t go/)
-  action(root, 'Attach that photo again').click()
-  assert.match(attached(root)[0], /^P2 · Jan 5, 2026/)
+  assert.match(visible(root), /Shown from your journal\. A cropped copy was sent\.[^]*Your earlier photo doesn’t go along/)
+  assert.match(sentPictures(root)[0][0], /^P2 · Jan 5, 2026/)
+  action(root, 'Send it along').click()
+  assert.equal(along(root), 'Your photo goes along')
   choosePhotos(root, 'PRIVATE_LABEL')
-  assert.match(attached(root)[1], /^P3 · Mar 12, 2026/)
-  assert.doesNotMatch(visible(root), /No photos attached/)
+  assert.match(attached(root)[0], /^P3 · Mar 12, 2026/)
+  assert.equal(along(root), '1 earlier photo goes along too')
   review(root, 'And now?')
   await tick()
   authorize(root)
@@ -1088,7 +1111,8 @@ test('a photo that a backup swapped for a smaller copy stays in the chat and can
   await tick()
   assert.equal(calls, 1)
   assert.doesNotMatch(visible(root), /removed|Nothing sent/)
-  assert.deepEqual(attached(root), [before])
+  assert.deepEqual(sentPictures(root).map(([text]) => text), [before])
+  assert.equal(along(root), 'Your photo goes along')
 })
 
 test('a journal that really changed during review says so', async t => {
@@ -1129,4 +1153,66 @@ test('an unfinished question is kept for a saved chat only, and photos left afte
   await flush()
   await settled()
   assert.equal(writes.at(-1), null)
+})
+
+test('a saved message whose photo left the journal says so, and nothing about photos is stored twice', async t => {
+  const id = crypto.randomUUID()
+  const turn = { id: crypto.randomUUID(), at: 60000, status: 'done', question: 'Q', answer: 'A',
+    photos: ['P1 · Jan 4, 2026 · Front', 'P2 · Feb 1, 2020 · Front'] }
+  const privateData = savedChats({ limit: 20, rows: [{ id, at: 60000, turns: [turn] }] })
+  const { root } = mount(t, { privateData, options: { chatId: id }, fetchMock: async () => reply() })
+  await flush()
+  assert.deepEqual(sentPictures(root).map(([text]) => text), ['P1 · Jan 4, 2026 · Front'])
+  assert.match(visible(root), /P2 · Feb 1, 2020 · Front · not found in your journal/)
+  action(root, 'Send it along').click()
+  review(root, 'Again')
+  await tick()
+  authorize(root)
+  await flush()
+  const stored = privateData.state.rows[0].turns
+  assert.deepEqual(stored[1].photos, ['P1 · Jan 4, 2026 · Front'])
+  assert.doesNotMatch(JSON.stringify(stored), /base64|copy|source/)
+  // The copy that was really sent is not the photo above it, so it is shown.
+  assert.deepEqual(sentPictures(root)[1], ['P1 · Jan 4, 2026 · Front', jpeg('BEFORE')])
+})
+
+test('a failed question waits behind a new draft instead of mixing with it', async t => {
+  const pending = openReply()
+  const { root } = mount(t, { fetchMock: async () => pending.response })
+  choosePhotos(root, 'PRIVATE_LABEL')
+  review(root)
+  await tick()
+  authorize(root)
+  await tick()
+  type(find(root, 'textarea'), 'NEW DRAFT')
+  pending.close()
+  await flush()
+  assert.equal(find(root, 'textarea').value, 'NEW DRAFT')
+  assert.match(visible(root), /QUESTION_ONE[^]*No complete reply arrived/)
+  action(root, 'Edit and ask again').click()
+  assert.equal(find(root, 'textarea').value, 'QUESTION_ONE\n\nNEW DRAFT')
+  assert.equal(attached(root).length, 1)
+})
+
+test('the photo picker finds a photo by angle, also an own angle, and keeps that way of looking', t => {
+  const { root } = mount(t)
+  const dialog = sheet(root, 'Photos')
+  const names = () => all(dialog, node => node.tag === 'input').map(node => node['aria-label'])
+  action(root, 'Photos').click()
+  assert.deepEqual(names().map(name => name.split(' · ')[0]), ['Mar 12, 2026 (check-in 2)', 'Mar 12, 2026 (check-in 1)', 'Mar 12, 2026 (check-in 1)', 'Jan 6, 2026', 'Jan 5, 2026', 'Jan 4, 2026'])
+  assert.deepEqual(all(dialog, node => node.tag === 'h3').map(node => node.textContent), ['March 2026', 'January 2026'])
+  action(dialog, 'By angle').click()
+  // Only angles with photos, in the usual order, own angles last.
+  assert.deepEqual(all(dialog, node => /, \d+ photos?$/.test(node['aria-label'] ?? '')).map(node => node['aria-label']), ['Front, 1 photo', 'Crown, 4 photos', 'PRIVATE_LABEL, 1 photo'])
+  action(dialog, 'Crown, 4 photos').click()
+  assert.deepEqual(names(), ['Mar 12, 2026 (check-in 2) · Crown', 'Mar 12, 2026 (check-in 1) · Crown', 'Jan 6, 2026 · Crown', 'Jan 5, 2026 · from Mar 12, 2026 (check-in 1) · Crown · Earlier 1'])
+  toggle(dialog, 'Jan 6, 2026')
+  action(dialog, 'PRIVATE_LABEL, 1 photo').click()
+  // The chosen photo stays in reach while someone looks elsewhere.
+  assert.match(visible(dialog), /1 of 8 chosen/)
+  action(dialog, 'Remove Jan 6, 2026 · Crown').click()
+  assert.equal(attached(root).length, 0)
+  dialog.close()
+  action(root, 'Photos').click()
+  assert.deepEqual(names(), ['Mar 12, 2026 (check-in 1) · PRIVATE_LABEL'])
 })

@@ -4,7 +4,7 @@ import { createJournal, expect, importPhotos, navigation, password, syntheticPho
 // What a person typed, chose or paid for stays until they decide otherwise.
 const form = page => page.locator('dialog[open]');
 const question = page => page.getByRole('textbox', { name: 'Your question' });
-const temporary = page => page.getByRole('switch', { name: 'Temporary chat' });
+const temporary = page => page.getByRole('button', { name: 'Temporary chat' });
 const overview = page => expect(page).toHaveTitle('Hair Stills · Overview');
 
 async function checkIn(page, date, { hue = 30, hair, length, area } = {}) {
@@ -160,7 +160,7 @@ test('an unfinished question and its photo survive a refresh and a lock, unless 
   await createJournal(page);
   await checkIn(page, '2026-01-05');
   await visit(page, 'Chat');
-  await expect(page.getByText(/^Clears when you lock or reload, with your unfinished question/)).toBeVisible();
+  await expect(page.getByText(/^This chat is temporary\. It clears when you lock or reload/)).toBeVisible();
   await question(page).fill('Temporary words');
   await page.waitForTimeout(600);
   await page.reload();
@@ -168,8 +168,8 @@ test('an unfinished question and its photo survive a refresh and a lock, unless 
   await expect(question(page)).toHaveValue('');
 
   await temporary(page).click();
-  await expect(temporary(page)).not.toBeChecked();
-  await expect(page.getByText(/^Saved on this device as you go, with your unfinished question/)).toBeVisible();
+  await expect(temporary(page)).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByText(/^Temporary chat is off\. This chat and new ones are saved on this device, up to the latest 20/)).toBeVisible();
   await page.getByRole('button', { name: 'Photos', exact: true }).click();
   await page.getByRole('dialog', { name: 'Photos' }).getByRole('checkbox').first().check();
   await page.getByRole('dialog', { name: 'Photos' }).getByRole('button', { name: 'Done' }).click();

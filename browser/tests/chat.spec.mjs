@@ -6,7 +6,7 @@ const key = 'sk-fictional-browser-key-000000';
 const noOverflow = async page => expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 const input = page => page.getByRole('textbox', { name: 'Your question' });
 const thread = page => page.getByRole('region', { name: 'Conversation' });
-const temporary = page => page.getByRole('switch', { name: 'Temporary chat' });
+const temporary = page => page.getByRole('button', { name: 'Temporary chat' });
 const history = page => page.getByRole('dialog', { name: 'History' });
 
 // Streams inside the page, so a reply can pause halfway. Nothing leaves it.
@@ -107,7 +107,11 @@ test('says what Chat needs and costs first, then answers a question and a follow
   await expect(thread(page).locator('li')).toHaveCount(3);
   await page.screenshot({ path: info.outputPath('answer.png') });
 
-  // The photo stays, and the earlier exchange is sent and shown.
+  // The photo moved from the box into the message. It still goes along.
+  await expect(thread(page).getByRole('button', { name: /^Enlarge P1 · / })).toBeVisible();
+  await expect(page.locator('.chat-strip')).toBeHidden();
+  await expect(input(page)).toHaveValue('');
+  await expect(page.getByText('Your photo goes along', { exact: true })).toBeVisible();
   await input(page).fill('Which of those should I fix first?');
   await page.getByRole('button', { name: 'Review before sending' }).click();
   await expect(page.getByText('Earlier messages sent with it (1)')).toBeVisible();
@@ -168,8 +172,7 @@ test('streams a reply, stops it, keeps a new draft and lets the person ask again
   // A refused request returns the question without losing the draft.
   await page.evaluate(() => { window.mock.hold = false; });
   await ask(page, 'Second question');
-  await expect(thread(page).getByText(/rate or quota limit.* OpenAI may still charge for this question/)).toBeVisible();
-  await thread(page).getByRole('button', { name: 'Edit and ask again' }).last().click();
+  await expect(page.locator('.chat-notice')).toHaveText(/rate or quota limit.* OpenAI may still charge for this question\. Your question is back in the box\./);
   await expect(input(page)).toHaveValue('Second question');
   await page.getByRole('button', { name: 'Review before sending' }).click();
   await page.getByRole('button', { name: 'Send to OpenAI' }).click();
@@ -196,8 +199,8 @@ test('saves a chat only when asked, then finds, continues, exports and deletes i
   page.on('dialog', dialog => dialog.accept());
   await createJournal(page);
   await addKey(page);
-  await expect(temporary(page)).toBeChecked();
-  await expect(page.getByText(/^Clears when you lock/)).toBeVisible();
+  await expect(temporary(page)).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByText(/^This chat is temporary\. It clears when you lock or reload/)).toBeVisible();
   await ask(page, 'Why does my part look wider?');
   await expect(thread(page).getByText(/please see a clinician/)).toBeVisible();
   await page.getByRole('button', { name: 'New chat' }).click();
@@ -205,14 +208,14 @@ test('saves a chat only when asked, then finds, continues, exports and deletes i
   await page.screenshot({ path: info.outputPath('unsaved.png') });
   await page.getByRole('button', { name: 'Cancel' }).click();
   await temporary(page).click();
-  await expect(temporary(page)).not.toBeChecked();
-  await expect(page.getByText(/^Saved on this device as you go/)).toBeVisible();
+  await expect(temporary(page)).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByText(/^Temporary chat is off\. This chat and new ones are saved on this device/)).toBeVisible();
 
   // One that is not kept.
   await page.getByRole('button', { name: 'New chat' }).click();
-  await expect(temporary(page)).not.toBeChecked();
+  await expect(temporary(page)).toHaveAttribute('aria-pressed', 'false');
   await temporary(page).click();
-  await expect(temporary(page)).toBeChecked();
+  await expect(temporary(page)).toHaveAttribute('aria-pressed', 'true');
   await ask(page, 'A private question about light');
   await expect(thread(page).getByText(/please see a clinician/)).toBeVisible();
 
@@ -250,7 +253,7 @@ test('saves a chat only when asked, then finds, continues, exports and deletes i
   await page.getByRole('button', { name: 'Close settings' }).click();
   await visit(page, 'Chat');
   await expect(page.getByText(/deleted from your saved chats/)).toBeVisible();
-  await expect(temporary(page)).toBeChecked();
+  await expect(temporary(page)).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('a key typed during review works once, and a reopened chat offers its photos again', async ({ page }, info) => {
@@ -262,7 +265,7 @@ test('a key typed during review works once, and a reopened chat offers its photo
   await page.getByRole('dialog', { name: 'Photos' }).getByRole('checkbox').first().check();
   await page.getByRole('dialog', { name: 'Photos' }).getByRole('button', { name: 'Done' }).click();
   await temporary(page).click();
-  await expect(temporary(page)).not.toBeChecked();
+  await expect(temporary(page)).toHaveAttribute('aria-pressed', 'false');
   await input(page).fill('Is my crown in focus?');
   await page.getByRole('button', { name: 'Review before sending' }).click();
   const send = page.getByRole('button', { name: 'Send to OpenAI' });
@@ -286,11 +289,12 @@ test('a key typed during review works once, and a reopened chat offers its photo
   await visit(page, 'Chat');
   await page.getByRole('button', { name: 'History' }).click();
   await history(page).getByRole('button', { name: /Is my crown in focus/ }).click();
-  await expect(page.getByText(/^No photos attached\./)).toBeVisible();
+  await expect(page.getByText('Your earlier photo doesn’t go along')).toBeVisible();
+  await expect(thread(page).getByText('Shown from your journal. A cropped copy was sent.')).toBeVisible();
   await noOverflow(page);
   await page.screenshot({ path: info.outputPath('reopened.png') });
-  await page.getByRole('button', { name: 'Attach that photo again' }).click();
-  await expect(page.getByRole('button', { name: /^Remove P1 / })).toBeVisible();
+  await page.getByRole('button', { name: 'Send it along' }).click();
+  await expect(page.getByText('Your photo goes along', { exact: true })).toBeVisible();
   // A tighter crop was a choice about privacy, so it survives the lock.
   await input(page).fill('And now?');
   await page.getByRole('button', { name: 'Review before sending' }).click();
@@ -410,7 +414,7 @@ async function pull(page, send, from, to) {
 // Saves chats through the app and returns to the last one.
 async function saveChats(page, questions) {
   await temporary(page).click();
-  await expect(temporary(page)).not.toBeChecked();
+  await expect(temporary(page)).toHaveAttribute('aria-pressed', 'false');
   for (const [index, question] of questions.entries()) {
     if (index) await page.getByRole('button', { name: 'New chat' }).click();
     await ask(page, question);
@@ -557,8 +561,6 @@ test('a swipe leaves scrolling, selection, typing, buttons and the browser edges
   await swipe(page, [60, photos.y + 60], [300, photos.y + 60]);
   await expect(page.getByRole('dialog', { name: 'Photos' })).toBeVisible();
   await page.getByRole('dialog', { name: 'Photos' }).getByRole('button', { name: 'Done' }).click();
-  await ask(page, 'How do I keep photos the same?');
-  await expect(thread(page).getByText('The end.')).toBeVisible();
   const none = async why => { await page.waitForTimeout(300); await expect(history(page), why).toBeHidden(); };
 
   const strip = page.locator('.chat-strip');
@@ -571,6 +573,8 @@ test('a swipe leaves scrolling, selection, typing, buttons and the browser edges
   await swipe(page, [80, field.y + 20], [300, field.y + 20]);
   await none('question field');
 
+  await ask(page, 'How do I keep photos the same?');
+  await expect(thread(page).getByText('The end.')).toBeVisible();
   const code = thread(page).locator('pre');
   await code.scrollIntoViewIfNeeded();
   const wide = await code.boundingBox();
@@ -602,10 +606,10 @@ test('a swipe leaves scrolling, selection, typing, buttons and the browser edges
   const start = await page.getByRole('button', { name: 'New chat' }).boundingBox();
   await swipe(page, [start.x + 20, start.y + 20], [start.x - 60, start.y + 20]);
   await none('left from a button');
-  const chat = await page.locator('.chat-temporary').boundingBox();
-  await swipe(page, [chat.x + 30, chat.y + 20], [chat.x + 270, chat.y + 20]);
-  await expect.poll(() => inView(page), 'from the switch').toBe(1);
-  await expect(temporary(page)).toBeChecked();
+  await swipe(page, [start.x + 20, start.y + 20], [start.x + 260, start.y + 20]);
+  await expect.poll(() => inView(page), 'right from a button').toBe(1);
+  await expect(thread(page).getByText('The end.')).toBeAttached();
+  await expect(temporary(page)).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('an installed app leaves the very edge to the phone’s Back swipe', async ({ page }, info) => {
@@ -748,7 +752,7 @@ test('long titles and many chats fit the drawer, and its chats still open and de
 
   // An unsaved chat asks first, once the drawer is out of the way.
   await temporary(page).click();
-  await expect(temporary(page)).toBeChecked();
+  await expect(temporary(page)).toHaveAttribute('aria-pressed', 'true');
   await openHistory(page);
   await rows.first().getByRole('button').first().click();
   await expect(page.getByRole('dialog', { name: 'This chat isn’t saved' })).toBeVisible();
@@ -763,7 +767,6 @@ test('a phone leaves room to read an answer with two photos attached, and still 
   await createJournal(page);
   await savePhotos(page, ['Front', 'Crown']);
   await addKey(page);
-  await expect(page.getByText(/Clears when you lock or reload/)).toBeInViewport();
   await page.getByRole('button', { name: 'Photos', exact: true }).click();
   const picker = page.getByRole('dialog', { name: 'Photos' });
   for (const box of await picker.getByRole('checkbox').all()) await box.check();
@@ -775,7 +778,7 @@ test('a phone leaves room to read an answer with two photos attached, and still 
     await expect.poll(async () => (await thread(page).boundingBox()).height).toBeGreaterThan(room);
     await noOverflow(page);
     for (const control of [page.getByRole('button', { name: 'History' }), page.getByRole('button', { name: 'New chat' }),
-      temporary(page), page.getByRole('button', { name: 'What to share' }), page.getByRole('button', { name: /^Remove P?.*Front/ }),
+      temporary(page), page.getByRole('button', { name: 'What to share' }), page.getByText('Your 2 photos go along', { exact: true }), page.getByRole('button', { name: 'Leave out' }),
       page.getByText(/You check it first\. Costs up to about \$[\d.]+ \(GPT 6\.2 Sol\)\./)]) await expect(control).toBeInViewport();
     for (const name of ['History', 'New chat', 'Photos', 'What to share']) {
       const box = await page.getByRole('button', { name, exact: true }).boundingBox();
@@ -789,12 +792,12 @@ test('two attached photos both keep their whole Remove button once a chat has st
   await createJournal(page);
   await savePhotos(page, ['Front', 'Back']);
   await addKey(page);
+  await ask(page, 'Hello');
+  await expect(thread(page).getByText(/^Cost about/)).toBeVisible();
   await page.getByRole('button', { name: 'Photos', exact: true }).click();
   const picker = page.getByRole('dialog', { name: 'Photos' });
   for (const box of await picker.getByRole('checkbox').all()) await box.click();
   await picker.getByRole('button', { name: 'Done' }).click();
-  await ask(page, 'Which photo is sharper?');
-  await expect(thread(page).getByText(/^Cost about/)).toBeVisible();
   const strip = await page.locator('.chat-strip').boundingBox();
   const removes = page.getByRole('button', { name: /^Remove P/ });
   await expect(removes).toHaveCount(2);
@@ -804,4 +807,288 @@ test('two attached photos both keep their whole Remove button once a chat has st
   }
   expect(await page.locator('.chat-taken').evaluateAll(dates => dates.every(date => date.scrollWidth <= date.clientWidth))).toBe(true);
   await page.screenshot({ path: info.outputPath('two-photos.png') });
+});
+
+// Fifty check-ins with six angles, one of them the person's own. The oldest
+// photos are still only in Drive.
+async function manyPhotos(page) {
+  await page.goto('./');
+  await page.evaluate(async password => {
+    const [{ create }, { emptyJournal }, { absentPhoto }] = await Promise.all([import('/vault.mjs'), import('/shared.mjs'), import('/photo-copies.mjs')]);
+    const journal = emptyJournal();
+    const own = 'custom-' + crypto.randomUUID();
+    journal.prefs.custom = [{ id: own, label: 'Behind my left ear' }];
+    const views = journal.prefs.views = ['front', 'top', 'crown', 'back', 'left-temple', own];
+    const picture = hue => {
+      const canvas = document.createElement('canvas');
+      Object.assign(canvas, { width: 900, height: 1200 });
+      const draw = canvas.getContext('2d');
+      draw.fillStyle = `hsl(${hue} 35% 60%)`;
+      draw.fillRect(0, 0, 900, 1200);
+      return new Promise(done => canvas.toBlob(done, 'image/jpeg', .8));
+    };
+    for (let i = 0; i < 50; i++) {
+      const date = new Date(Date.UTC(2026, 11, 20) - i * 14 * 864e5).toISOString().slice(0, 10);
+      const photos = {};
+      for (const [n, view] of views.entries()) photos[view] = i === 49 ? absentPhoto({ fileId: 'file' + n, sha256: 'a'.repeat(64), photoId: crypto.randomUUID() })
+        : { id: crypto.randomUUID(), blob: await picture((i * 37 + n * 50) % 360) };
+      journal.sessions.unshift({ id: crypto.randomUUID(), date, created: Date.parse(date), notes: '', condition: 'dry', photos });
+    }
+    (await create(password, journal)).close();
+  }, password);
+  await page.reload();
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+}
+
+test('one of 300 photos is quick to find by date or by angle, also at 320 px and with the keyboard', async ({ page }, info) => {
+  test.setTimeout(90_000);
+  await manyPhotos(page);
+  await visit(page, 'Chat');
+  const picker = page.getByRole('dialog', { name: 'Photos' });
+  const opener = page.getByRole('button', { name: 'Photos', exact: true });
+  const list = picker.locator('.chat-photos');
+  await opener.click();
+  await expect(picker.getByRole('checkbox')).toHaveCount(300);
+  await expect(picker.getByText('Choose up to 8. You can crop each copy before it is sent.')).toBeVisible();
+
+  // By date: straight to an old month, whose photos are still in Drive.
+  await picker.getByLabel('Go to month').selectOption('Feb 2025');
+  const old = picker.getByRole('checkbox', { name: 'Feb 2, 2025 · Front · still in Google Drive' });
+  await expect(old).toBeInViewport();
+  await old.check();
+  await page.screenshot({ path: info.outputPath('by-date.png') });
+
+  // By angle: one tap, newest first. What was chosen stays in view.
+  await picker.getByRole('button', { name: 'By angle' }).click();
+  await picker.getByRole('button', { name: 'Crown, 50 photos' }).click();
+  await expect(picker.getByRole('checkbox')).toHaveCount(50);
+  await expect(picker.getByRole('checkbox').first()).toHaveAccessibleName('Dec 20, 2026 · Crown');
+  await expect(picker.getByRole('checkbox').first()).toBeInViewport();
+  await picker.getByRole('button', { name: 'Behind my left ear, 50 photos' }).click();
+  await expect(picker.getByText('1 of 8 chosen')).toBeVisible();
+  await expect(picker.getByRole('button', { name: 'Remove Feb 2, 2025 · Front' })).toBeInViewport();
+
+  // The Tab key passes the photos in one step. Arrow keys move between them.
+  await picker.getByRole('button', { name: 'Behind my left ear, 50 photos' }).focus();
+  await page.keyboard.press('Tab');
+  await expect(picker.getByRole('checkbox').first()).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Space');
+  await expect(picker.getByRole('checkbox', { name: 'Dec 6, 2026 · Behind my left ear' })).toBeChecked();
+  await page.keyboard.press('ArrowDown');
+  await expect(picker.getByRole('checkbox').nth(1)).not.toBeFocused();
+  await page.keyboard.press('End');
+  await expect(picker.getByRole('checkbox').last()).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(picker.getByRole('button', { name: 'Remove Feb 2, 2025 · Front' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(picker.getByText('1 of 8 chosen')).toBeVisible();
+  await expect(picker.getByRole('button', { name: 'Remove Dec 6, 2026 · Behind my left ear' })).toBeFocused();
+
+  // It opens again where the person was.
+  await list.evaluate(node => { node.scrollTop = 150; });
+  await expect.poll(() => list.evaluate(node => node.scrollTop)).toBe(150);
+  await page.keyboard.press('Escape');
+  await expect(picker).toBeHidden();
+  await expect(opener).toBeFocused();
+  await visit(page, 'Journal');
+  await visit(page, 'Chat');
+  await opener.click();
+  await expect(picker.getByRole('button', { name: 'Behind my left ear, 50 photos' })).toHaveAttribute('aria-pressed', 'true');
+  expect(await list.evaluate(node => node.scrollTop)).toBe(150);
+
+  const sizes = info.project.name === 'phone' ? [[390, 844], [320, 568]] : [[1280, 800]];
+  for (const [width, height] of sizes) {
+    await page.setViewportSize({ width, height });
+    for (const way of ['By angle', 'By date']) {
+      await picker.getByRole('button', { name: way }).click();
+      await noOverflow(page);
+      expect(await picker.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
+      await expect(picker.getByRole('checkbox').first()).toBeInViewport({ ratio: 1 });
+      await expect(picker.getByRole('button', { name: 'Done' })).toBeInViewport({ ratio: 1 });
+      await expect(picker.getByRole('button', { name: /^Remove / })).toBeInViewport({ ratio: 1 });
+      expect((await list.boundingBox()).height).toBeGreaterThan(height * .4);
+      await page.screenshot({ path: info.outputPath(`${way === 'By date' ? 'date' : 'angle'}-${width}.png`) });
+    }
+  }
+});
+
+test('sent photos stay in the conversation as the copies that were sent, and go along until left out', async ({ page }, info) => {
+  const requests = await mockProvider(page);
+  await createJournal(page);
+  await savePhotos(page, ['Front', 'Crown']);
+  await addKey(page);
+  await page.getByRole('button', { name: 'Photos', exact: true }).click();
+  const picker = page.getByRole('dialog', { name: 'Photos' });
+  for (const box of await picker.getByRole('checkbox').all()) await box.check();
+  await picker.getByRole('button', { name: 'Done' }).click();
+  await page.evaluate(() => { window.mock.hold = true; });
+  await ask(page, 'What changed?');
+  await expect(thread(page).getByText('Writing…')).toBeVisible();
+  const pictures = thread(page).getByRole('button', { name: /^Enlarge P\d/ });
+  await expect(pictures).toHaveCount(2);
+  await expect(page.locator('.chat-strip')).toBeHidden();
+  await page.screenshot({ path: info.outputPath('streaming.png') });
+  await page.evaluate(() => window.mock.release());
+  await expect(thread(page).getByText(/^Cost about/)).toBeVisible();
+
+  // Exactly the bytes that went out, above the question.
+  const sent = JSON.parse(requests[0].body).input[0].content.filter(part => part.image_url).map(part => part.image_url);
+  expect(await pictures.locator('img').evaluateAll(images => images.map(image => image.src))).toEqual(sent);
+  const [picture, question] = [await pictures.first().boundingBox(), await thread(page).getByText('What changed?').boundingBox()];
+  expect(picture.y + picture.height).toBeLessThan(question.y);
+  await pictures.last().click();
+  const viewer = page.getByRole('dialog', { name: 'Photos in this message' });
+  await expect(viewer.getByText('This is the copy that was sent.')).toBeVisible();
+  await expect(viewer.locator('.gallery-stage img')).toHaveAttribute('src', sent[1]);
+  await page.screenshot({ path: info.outputPath('enlarged.png') });
+  await page.goBack();
+  await expect(viewer).toBeHidden();
+  await expect(page).toHaveTitle('Hair Stills · Chat');
+  await expect(pictures.last()).toBeFocused();
+
+  // The price names what goes along, before anything is sent.
+  const cost = async () => Number(/\$([\d.]+)/.exec(await page.locator('.chat-costs').textContent())[1]);
+  const withPhotos = await cost();
+  await page.getByRole('button', { name: 'Leave out' }).click();
+  await expect(page.getByText('Your earlier photos don’t go along')).toBeVisible();
+  expect(await cost()).toBeLessThan(withPhotos);
+  await page.evaluate(() => { window.mock.hold = false; });
+  await ask(page, 'And in general?');
+  await expect(thread(page).getByText(/^Cost about/)).toHaveCount(2);
+  expect(requests[1].images).toBe(0);
+  await page.getByRole('button', { name: 'Send them along' }).click();
+  expect(await cost()).toBeGreaterThanOrEqual(withPhotos);
+  await ask(page, 'Look again');
+  await expect(thread(page).getByText(/^Cost about/)).toHaveCount(3);
+  expect(requests[2].images).toBe(2);
+  // The same copies again are named, not shown a second time.
+  await expect(thread(page).getByText('Sent again: P1, P2')).toBeVisible();
+  await expect(pictures).toHaveCount(2);
+  await noOverflow(page);
+  await page.screenshot({ path: info.outputPath('conversation.png') });
+});
+
+test('after a failure the question and photos are back in the box, and nothing is sent by itself', async ({ page }, info) => {
+  const requests = await mockProvider(page, (request, number) => number === 1 ? 503 : reply(request));
+  await createJournal(page);
+  await savePhotos(page);
+  await addKey(page);
+  await page.getByRole('button', { name: 'Photos', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Photos' }).getByRole('checkbox').first().check();
+  await page.getByRole('dialog', { name: 'Photos' }).getByRole('button', { name: 'Done' }).click();
+  await ask(page, 'Is it sharp?');
+  await expect(page.locator('.chat-notice')).toHaveText('No complete reply arrived. OpenAI may still charge for this question. Your question and photo are back in the box.');
+  await expect(input(page)).toHaveValue('Is it sharp?');
+  await expect(page.getByRole('button', { name: /^Remove P1/ })).toBeVisible();
+  await page.screenshot({ path: info.outputPath('failed.png') });
+  await page.waitForTimeout(1500);
+  expect(requests).toHaveLength(1);
+  await page.getByRole('button', { name: 'Review before sending' }).click();
+  await page.getByRole('button', { name: 'Send to OpenAI' }).click();
+  await expect(thread(page).getByText(/^Cost about/)).toBeVisible();
+  expect(requests[1].images).toBe(1);
+  await expect(thread(page).getByRole('button', { name: /^Enlarge P1/ })).toBeVisible();
+});
+
+test('Temporary chat is one icon that shows its state and says what a tap did', async ({ page }, info) => {
+  await createJournal(page);
+  await visit(page, 'Chat');
+  await expect(temporary(page)).toHaveAttribute('aria-pressed', 'true');
+  await expect(temporary(page)).toHaveAccessibleDescription('Temporary chat is on. This chat clears when you lock or reload.');
+  const look = () => temporary(page).evaluate(node => [getComputedStyle(node).backgroundColor, getComputedStyle(node.querySelector('path')).strokeDasharray]);
+  const on = await look();
+  await page.screenshot({ path: info.outputPath('on.png') });
+  // The first time, the explanation stays until the person goes on.
+  await temporary(page).click();
+  await expect(page.locator('.chat-notice')).toHaveText(/^Temporary chat is off\. This chat and new ones are saved on this device, up to the latest 20\./);
+  await expect(temporary(page)).toBeEnabled();
+  // Both the fill and the outline differ, so color is not the only sign.
+  await expect.poll(async () => (await look())[0]).toBe('rgba(0, 0, 0, 0)');
+  expect((await look())[1]).not.toBe(on[1]);
+  await page.screenshot({ path: info.outputPath('off.png') });
+  await input(page).fill('Later');
+  await temporary(page).click();
+  await expect(page.locator('#toast')).toHaveText('Temporary chat is on. This chat clears when you lock or reload.');
+  await temporary(page).click();
+  await expect(page.locator('#toast')).toHaveText('Temporary chat is off. This chat and new ones are saved on this device, without photos.');
+  await expect(page.locator('.chat-notice')).toHaveText('');
+  const box = await temporary(page).boundingBox();
+  expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(43.5);
+});
+
+test('the sample conversation shows its two photos', async ({ page }, info) => {
+  await openSample(page);
+  await visit(page, 'Chat');
+  await page.getByRole('button', { name: 'Why does my part look wider in the later photo?' }).click();
+  const pictures = page.getByRole('button', { name: /^Enlarge P\d · J(an|ul) 8, 2026 · Top$/ });
+  await expect(pictures).toHaveCount(2);
+  await expect.poll(() => pictures.locator('img').evaluateAll(images => images.every(image => image.naturalWidth > 0))).toBe(true);
+  await page.screenshot({ path: info.outputPath('sample-photos.png') });
+  await pictures.first().click();
+  await expect(page.getByRole('dialog', { name: 'Photos in this message' })).toBeVisible();
+  await expect(page.getByText(/copy that was sent|cropped copy/i)).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Which of those should I fix first?' }).click();
+  await expect(page.getByText('Sent again: P1, P2')).toBeVisible();
+});
+
+test('a long chat prints in full, without the controls', async ({ page }, info) => {
+  await mockProvider(page, () => 'Match the camera height. '.repeat(120) + '\n\nThe end.');
+  await createJournal(page);
+  await addKey(page);
+  await ask(page, 'How do I keep photos the same?');
+  await expect(thread(page).getByText('The end.')).toBeVisible();
+  await page.emulateMedia({ media: 'print' });
+  await expect(input(page)).toBeHidden();
+  await expect(navigation(page)).toBeHidden();
+  expect(await thread(page).evaluate(node => node.scrollHeight - node.clientHeight)).toBeLessThanOrEqual(1);
+  await page.screenshot({ path: info.outputPath('print.png'), fullPage: true });
+});
+
+test('the box and its buttons never overlap, with a keyboard open or text twice as large', async ({ page }, info) => {
+  await mockProvider(page);
+  await createJournal(page);
+  await savePhotos(page, ['Front', 'Crown']);
+  await addKey(page);
+  await page.getByRole('button', { name: 'Photos', exact: true }).click();
+  const picker = page.getByRole('dialog', { name: 'Photos' });
+  for (const box of await picker.getByRole('checkbox').all()) await box.check();
+  await picker.getByRole('button', { name: 'Done' }).click();
+  await input(page).fill('Is my crown thinner than before, or is it only the light in these two photos?');
+  const send = page.getByRole('button', { name: 'Review before sending' });
+  // The low window is what a phone keyboard leaves of a 390 px screen.
+  const sizes = info.project.name === 'phone' ? [[390, 844, 1], [320, 568, 1], [390, 450, 1], [390, 844, 2], [320, 568, 2]] : [[1280, 800, 2], [1280, 420, 1]];
+  const check = async state => {
+    for (const [width, height, scale] of sizes) {
+      await page.setViewportSize({ width, height });
+      await page.evaluate(scale => { document.documentElement.style.fontSize = 15 * scale + 'px'; }, scale);
+      await noOverflow(page);
+      const name = `${state}-${width}x${height}-${scale}`;
+      const crossing = await page.evaluate(() => {
+        const nodes = [...document.querySelectorAll('.chat-head button, .chat-thread, .chat-compose textarea, .chat-controls button, .chat-along button, .chat-note')].filter(node => node.getClientRects().length);
+        const boxes = nodes.map(node => node.getBoundingClientRect());
+        const wide = nodes.filter(node => node.matches('button') && node.scrollWidth > node.clientWidth + 1).map(node => node.textContent);
+        return [...wide, ...boxes.flatMap((a, i) => boxes.slice(i + 1).flatMap((b, j) =>
+          Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1 ? [nodes[i].className + ' × ' + nodes[i + j + 1].className] : []))];
+      });
+      expect(crossing, name).toEqual([]);
+      // The arrow can be brought into view and really gets the tap.
+      await send.scrollIntoViewIfNeeded();
+      expect(await send.evaluate(node => {
+        const { left, top, width, height } = node.getBoundingClientRect();
+        return node.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+      }), name).toBe(true);
+      await page.screenshot({ path: info.outputPath(name + '.png') });
+    }
+    await page.setViewportSize({ width: sizes[0][0], height: 844 });
+    await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+  };
+  await check('typing');
+  await send.click();
+  await page.getByRole('button', { name: 'Send to OpenAI' }).click();
+  await expect(thread(page).getByText(/^Cost about/)).toBeVisible();
+  await input(page).fill('And now?');
+  await check('follow-up');
 });

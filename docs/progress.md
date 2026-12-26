@@ -9,6 +9,19 @@ The owner requested a standalone application with familiar Menumoir workflows. T
 - **Starting angles.** New journals follow Front and Top. Existing journals keep theirs, also those that never changed the old four. A journal has no field that could tell every device about a one-time change, so a second device could undo a later choice.
 - **Versions.** Pages up to 0.21.1 would have ignored an update to 1.0.0. The worker now [answers them](updates.md#build-and-verification) with a version they accept.
 
+## Photos in Chat · 2026-12-26
+
+The owner asked for photos by date and by angle, sent photos in the conversation, and Temporary chat as an icon. [Chat](chat.md) describes the result. No stored format changed, and nothing new is stored or sent.
+
+- **Picker.** A grid by month or by one angle. Arrow keys move between photos, so Tab passes 300 of them in one step.
+- **Sent photos.** A message shows the exact copies that were sent, held in memory until the chat closes or the journal locks. Saved chats keep only the caption as before and look the photo up in the journal. A photo replaced under the same date and angle therefore cannot be recognized as different.
+- **Follow-ups** still send the photos. One line in the box says so and turns it off. A reopened chat sends none until asked, as before.
+- **Failure.** The question and photos return to the box. Nothing is sent again by itself.
+- **Temporary chat** is one button with two shapes. The first explanation, questions before a chat is lost and storage problems stay on the page.
+- **Printing** now shows the whole conversation without the controls.
+- **Removed.** The list of dates, the switch with its permanent text, the photos kept in the box after sending and the separate button to attach earlier photos.
+- **To check on real devices.** A phone keyboard, a screen reader, photos from Google Drive and a live reply.
+
 ## The Drive folder sets itself up · 2026-12-26
 
 The owner decided that nobody has to choose a Drive folder. The path is now `My Drive/OpenDoers/Hair Stills/`. The [rules](drive.md#the-drive-folder) cover finding, several folders, the earlier name, two devices that start together and Trash.
