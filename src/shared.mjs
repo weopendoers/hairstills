@@ -82,6 +82,7 @@ export function idleLock(lock, isOpen, duration, busy=()=>false, now=Date.now, s
   }
   return {
     start(){last=now();check()},
+    remaining:()=>duration()-(now()-last),
     active(){
       if(!isOpen())return
       if(now()-last>=duration()&&!busy())lock()

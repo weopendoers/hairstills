@@ -319,6 +319,23 @@ async function deriveKey(password, salt, forRotation = false) {
   )
 }
 
+// A refresh of the same tab may reopen the journal. Wrap the key with a random
+// secret for that, and use a copy that cannot be exported.
+const reloadPasses = new WeakMap()
+const RELOAD_USAGES = ['encrypt', 'decrypt', 'wrapKey', 'unwrapKey']
+
+async function usableKey(exportable) {
+  const secret = crypto.getRandomValues(new Uint8Array(32))
+  const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES))
+  const wrapping = await crypto.subtle.importKey('raw', secret, 'AES-GCM', false, ['wrapKey', 'unwrapKey'])
+  const wrapped = await crypto.subtle.wrapKey('raw', exportable, wrapping, gcm(iv, 'reload', ''))
+  const key = await crypto.subtle.unwrapKey('raw', wrapped, wrapping, gcm(iv, 'reload', ''), 'AES-GCM', false, RELOAD_USAGES)
+  reloadPasses.set(key, { secret, iv, wrapped })
+  return key
+}
+
+const openingKey = async (password, salt) => usableKey(await deriveKey(password, salt, true))
+
 function gcm(iv, purpose, key) {
   return { name: 'AES-GCM', iv, additionalData: encoder.encode(`hair-stills/v1/${purpose}/${key}`), tagLength: 128 }
 }
@@ -739,7 +756,7 @@ function vault(db, key, journal, header, refs, history) {
         await deriveKey(currentPassword, prior.salt, true)
       await readManifest(proof, prior)
       check()
-      const nextKey = await deriveKey(newPassword, prior.salt)
+      const nextKey = await openingKey(newPassword, prior.salt)
       try {
         await readManifest(nextKey, prior)
         throw failure('PASSWORD', 'Choose a different password.')
@@ -893,6 +910,11 @@ function vault(db, key, journal, header, refs, history) {
       if (snapshot.header?.revision !== expected || header.revision !== expected) {
         throw failure('CONFLICT', 'The journal changed. Reopen it before sharing photos.')
       }
+    },
+
+    // What a refresh of this tab needs. A new password replaces it.
+    get reloadPass() {
+      return key ? reloadPasses.get(key) ?? null : null
     },
 
     async sealPrivate(slot, value) {
@@ -1198,7 +1220,7 @@ export async function create(password, journal, options) {
     const { header } = await readSnapshot(db, false)
     if (header !== undefined) throw failure('EXISTS', 'This browser already has a journal.')
     const salt = crypto.getRandomValues(new Uint8Array(SALT_BYTES))
-    const key = await deriveKey(password, salt)
+    const key = await openingKey(password, salt)
     const prepared = await prepare(key, salt, initial)
     await commit(db, undefined, prepared)
     return vault(db, key, initial, prepared.header, prepared.refs)
@@ -1216,8 +1238,24 @@ export async function unlock(password, options) {
     const { header } = snapshot
     if (header === undefined) throw failure('MISSING', 'This browser does not have a journal yet.')
     if (!usableHeader(header)) throw failure('CORRUPT', 'The encrypted journal header is damaged or unsupported.')
-    const key = await deriveKey(password, header.salt)
+    const key = await openingKey(password, header.salt)
     return await openSnapshot(db, key, snapshot)
+  } catch (error) {
+    db.close()
+    throw error
+  }
+}
+
+// Open the journal this tab had open before a refresh. The pass comes from
+// the open vault and must still match the saved journal.
+export async function unlockAfterReload({ secret, iv, wrapped }, options) {
+  const db = await openDatabase(options)
+  try {
+    const snapshot = await readSnapshot(db)
+    if (!usableHeader(snapshot.header)) throw failure('MISSING', 'Open a saved journal first.')
+    const wrapping = await crypto.subtle.importKey('raw', secret, 'AES-GCM', false, ['unwrapKey'])
+    const exportable = await crypto.subtle.unwrapKey('raw', wrapped, wrapping, gcm(iv, 'reload', ''), 'AES-GCM', true, RELOAD_USAGES)
+    return await openSnapshot(db, await usableKey(exportable), snapshot)
   } catch (error) {
     db.close()
     throw error
@@ -1243,7 +1281,7 @@ async function independentBlob(slice) {
 export async function inspectBackup(file, password) {
   requirePassword(password)
   const { header, end } = await parseBackup(file)
-  const key = await deriveKey(password, header.salt)
+  const key = await openingKey(password, header.salt)
   header.ciphertext = await independentBlob(header.ciphertext)
   const { manifest, refs, objects } = await backupObjects(key, file, header, end)
   for (const [id, slice] of objects) objects.set(id, await independentBlob(slice))
@@ -1400,7 +1438,7 @@ export async function unlockWithDevice(options) {
   try {
     const { header, device } = await deviceState(db)
     if (!usableHeader(header)) throw failure('MISSING', 'Open a saved journal first.')
-    const key = await openDevice(deviceScope(db, header), device, signal)
+    const key = await usableKey(await openDevice(deviceScope(db, header), device, signal, true))
     signal?.throwIfAborted()
     const snapshot = await readSnapshot(db)
     if (snapshot.header?.revision !== header.revision) throw deviceConflict()

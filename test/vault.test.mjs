@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { beforeEach, test } from 'node:test'
 import { deviceAvailable } from '../src/passkey.mjs'
-import { create, exists, hasDeviceUnlock, originalRevision, repairPhotos, restore, unlock, unlockWithDevice, validate } from '../src/vault.mjs'
+import { create, exists, hasDeviceUnlock, originalRevision, repairPhotos, restore, unlock, unlockAfterReload, unlockWithDevice, validate } from '../src/vault.mjs'
 import { archiveRetakes, emptyJournal, removeHistoryPhoto, removeSession, sorted, writer } from '../src/shared.mjs'
 import { accountSlot, recoverySlot, vaultDatabase } from '../src/accounts.mjs'
 import { checkpoint, initialCheckpoint } from '../src/journal-sync-state.mjs'
@@ -1736,4 +1736,24 @@ test('a manual unlock cannot open a stale snapshot after another tab changes its
   const current = await unlock(NEXT_PASSWORD)
   await assertJournal(current.journal, expected)
   current.close()
+})
+
+test('a refresh pass opens only the journal it came from and stops at a password change', async () => {
+  const first = await create(PASSWORD, journal())
+  const pass = first.reloadPass
+  first.close()
+  assert.equal(first.reloadPass, null)
+  const second = await unlockAfterReload(pass)
+  assert.equal(second.journal.sessions[0].notes, 'Fictional window-light check')
+  // Each opening has its own secret, so a refresh can follow a refresh.
+  assert.notDeepEqual(second.reloadPass.secret, pass.secret)
+  await assert.rejects(unlockAfterReload({ ...pass, secret: new Uint8Array(32) }))
+  await second.changePassword({ currentPassword: PASSWORD, newPassword: NEXT_PASSWORD })
+  const latest = second.reloadPass
+  second.close()
+  await assert.rejects(unlockAfterReload(pass), { code: 'AUTH' })
+  const third = await unlockAfterReload(latest)
+  third.close()
+  const again = await unlock(NEXT_PASSWORD)
+  again.close()
 })

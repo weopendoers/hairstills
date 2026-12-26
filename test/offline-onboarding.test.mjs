@@ -47,7 +47,7 @@ class Element extends EventTarget {
   }
 }
 
-async function fixture(t,{configured,existing=false,linked=false,install,photoFailure=false,wrongPassword=false,device,returned,remembered=false,failLink=false}){
+async function fixture(t,{configured,existing=false,linked=false,install,photoFailure=false,wrongPassword=false,device,returned,remembered=false,failLink=false,refreshed}){
   const root=new Element()
   root.innerHTML=index
   const get=id=>root.find(id)
@@ -68,6 +68,8 @@ async function fixture(t,{configured,existing=false,linked=false,install,photoFa
     exists:async()=>existing,
     hasDeviceUnlock:async()=>!!device,
     unlockWithDevice:device?.unlock,
+    unlockAfterReload:refreshed?.unlock,
+    takeReload:async()=>refreshed.session,
     restore:async()=>{await install();existing=true;return {close(){},journal:emptyJournal()}},
     unlock:async()=>{
       unlockCount++
@@ -93,7 +95,7 @@ async function fixture(t,{configured,existing=false,linked=false,install,photoFa
     mountSync(root,ctx){openedSync++;appFixture.syncOptions=ctx.options},
   }
   const globals={document:doc,window:win,navigator:nav,BroadcastChannel:undefined,appFixture}
-  if(device||remembered){
+  if(device||remembered||refreshed){
     const data=new Map((device?.slots??[{}]).map(options=>['hair-stills-signed-out-'+vaultDatabase(options),'available']))
     if(remembered)data.set('hair-stills-drive-access-v1:fictional-id','fixture-enrollment')
     globals.localStorage={getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,value),removeItem:key=>data.delete(key)}
@@ -115,11 +117,12 @@ async function fixture(t,{configured,existing=false,linked=false,install,photoFa
     './config.mjs':`export const GOOGLE_CLIENT_ID = ${JSON.stringify(configured?'fixture-client':'')}`,
     './journal-sync-state.mjs':'export const {checkpoint}=globalThis.appFixture',
     './settings.mjs':'export const {mountSettings}=globalThis.appFixture; export const settingsBusy=()=>false',
-    './vault.mjs':'export const {originalId,exists,unlock,restore,hasDeviceUnlock,unlockWithDevice}=globalThis.appFixture; export const create=()=>{}',
+    './vault.mjs':'export const {originalId,exists,unlock,restore,hasDeviceUnlock,unlockWithDevice,unlockAfterReload}=globalThis.appFixture; export const create=()=>{}',
     './sample.mjs':'export const sample=()=>{}',
     './sync.mjs':'export const {createJournalSync,mountSync,mountGoogleStart}=globalThis.appFixture',
   }
-  if(returned)modules['./google.mjs']='export const returnGoogle=async()=>globalThis.appFixture.returned,openSelection=async(_,value)=>value??{}'
+  if(returned)modules['./google.mjs']='export const readConnection=value=>value,returnGoogle=async()=>globalThis.appFixture.returned,openSelection=async(_,value)=>value??{}'
+  if(refreshed)modules['./reload.mjs']='export const claimReload=()=>({id:"fixture",page:"compare"}),{takeReload}=globalThis.appFixture,createReload=()=>({update(){},drop(){},arm(){}})'
   const hooks=registerHooks({resolve(specifier,context,next){
     if(context.parentURL?.startsWith(appURL.href+'?')&&Object.hasOwn(modules,specifier)){
       return {shortCircuit:true,url:'data:text/javascript,'+encodeURIComponent(modules[specifier]+'\n// '+context.parentURL)}
@@ -602,4 +605,27 @@ test('Forgot password requires deliberate device verification before opening the
   await setImmediate()
   assert.equal(attempts,2)
   assert.deepEqual(app.settings().options,{section:'access',recoverPassword:true})
+})
+
+test('a refresh reopens the journal with its Google connection, and falls back to the password',async t=>{
+  const connection={token:'fictional',accountId:'fixture-account',email:'fixture@example.invalid',expires:Date.now()+60000}
+  const session={options:{},drive:{},pass:{}}
+  await t.test('open',async t=>{
+    const app=await fixture(t,{configured:true,existing:true,linked:true,refreshed:{session,unlock:async()=>
+      ({journal:emptyJournal(),openPrivate:async()=>connection,close(){}})}})
+    assert.deepEqual(app.connection(),connection)
+    assert.equal(app.get('auth'),undefined)
+    assert.equal(app.counts().unlockCount,0)
+  })
+  await t.test('expired connection',async t=>{
+    const app=await fixture(t,{configured:true,existing:true,linked:true,refreshed:{session,unlock:async()=>
+      ({journal:emptyJournal(),openPrivate:async()=>({...connection,expires:1}),close(){}})}})
+    assert.equal(app.connection(),null)
+    assert.ok(app.get('lock'))
+  })
+  for(const [name,refreshed] of [['no saved session',{session:null}],['changed key',{session,unlock:async()=>{throw Error('fictional')}}]])
+    await t.test(name,async t=>{
+      const app=await fixture(t,{configured:true,existing:true,refreshed})
+      assert.ok(app.get('auth'))
+    })
 })

@@ -68,7 +68,7 @@ function exchange(send, signal, body) {
 
 // Keep the renewal credential out of the short-lived connection object passed
 // to Drive, photo transfers and account selection.
-function readConnection({token,expires,email,accountId}) {
+export function readConnection({token,expires,email,accountId}) {
   if (typeof token!=='string'|| !/^[!-~]{1,4096}$/.test(token) ||
       !Number.isSafeInteger(expires)||expires<=Date.now()||expires>Date.now()+86400000 ||
       typeof email!=='string'|| !/^[!-~]{1,320}$/.test(email) || !validAccount(accountId)) throw Error()

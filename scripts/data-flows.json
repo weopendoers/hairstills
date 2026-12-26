@@ -59,7 +59,11 @@
     },
     "private data drive-access/": "Your browser encrypts that ticket again with your journal key and saves it separately here.",
     "private data drive-selection": "The browser temporarily keeps the sign-in verification details in this tab.",
-    "scope drive.file": "Hair Stills uses Drive’s file-specific permission to work with files it creates or that you open with it."
+    "scope drive.file": "Hair Stills uses Drive’s file-specific permission to work with files it creates or that you open with it.",
+    "database hair-stills-reload-v1": "While a journal is open, this browser keeps its key and any current Google connection, both encrypted, so that refreshing the page does not ask for your password again.",
+    "database sessions": "While a journal is open, this browser keeps its key and any current Google connection, both encrypted, so that refreshing the page does not ask for your password again.",
+    "private data reload/": "While a journal is open, this browser keeps its key and any current Google connection, both encrypted, so that refreshing the page does not ask for your password again.",
+    "browser key hair-stills-reload": "When you refresh, this tab holds the secret that opens them for up to 30 seconds and deletes it on first use."
   },
   "review": {
     "version": "0.13.4",

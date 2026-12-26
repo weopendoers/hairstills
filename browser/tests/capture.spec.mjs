@@ -302,8 +302,6 @@ test('adds a forgotten angle to the same day and keeps later choices separate', 
   await page.getByRole('button', { name: 'Save check-in' }).click();
   await expect(page).toHaveTitle('Hair Stills · Journal');
   await page.reload();
-  await page.getByLabel('Password', { exact: true }).fill(password);
-  await page.keyboard.press('Enter');
   await visit(page, 'Journal');
   await expect(records).toHaveCount(2);
 

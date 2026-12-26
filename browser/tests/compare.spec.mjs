@@ -326,7 +326,7 @@ test('alignment survives a lock, and is gone after another journal, log out or a
   };
 
   await adjust();
-  await expect(align).toContainText('until you close this page or log out');
+  await expect(align).toContainText('until you close or refresh this page or log out');
   await lock();
   await unlock();
   await expect(summary).toContainText('Adjusted');
@@ -348,8 +348,9 @@ test('alignment survives a lock, and is gone after another journal, log out or a
   await unlock();
   await adjust();
 
+  // A refresh keeps the journal open. Alignments are never stored, so they go.
   await page.reload();
-  await unlock();
+  await expect(page).toHaveTitle('Hair Stills · Compare');
   await expect(summary).toContainText('Not lined up');
 });
 

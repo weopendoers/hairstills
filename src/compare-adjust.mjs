@@ -80,7 +80,7 @@ export function alignPhoto(target, values, date) {
   function mountControls() {
     const hint = document.createElement('p');
     hint.className = 'hint';
-    hint.textContent = 'Move this photo to match the baseline. Your saved photo does not change. It stays lined up until you close this page or log out.';
+    hint.textContent = 'Move this photo to match the baseline. Your saved photo does not change. It stays lined up until you close or refresh this page or log out.';
     details.append(hint, adjustments(target, values, [
       ['shift-x', 'Left / right', -50, 50, 0, 1],
       ['shift-y', 'Up / down', -50, 50, 0, 1],

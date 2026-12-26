@@ -1,7 +1,8 @@
 import {accountSlot,recoverySlot,vaultDatabase} from './accounts.mjs'
 import {mountPassword} from './access.mjs'
 import {bindReveal} from './password-reveal.mjs'
-import {returnGoogle,openSelection as openDriveSelection} from './google.mjs'
+import {returnGoogle,readConnection,openSelection as openDriveSelection} from './google.mjs'
+import {claimReload,createReload,takeReload} from './reload.mjs'
 import {createDriveAccess,hasDriveChoice,forgetDriveAccess} from './drive-access.mjs'
 import {bindEntryLinks} from './entry-links.mjs'
 import {entryView,angleExamples} from './entry.mjs'
@@ -608,7 +609,7 @@ function googleStart(returned,{copyTarget=null,browseOnly=false,returnSync=false
   main.focus({preventScroll:true})
 }
 
-function enter(vault,journal,connection,resumeSync=false,next=null){
+function enter(vault,journal,connection,resumeSync=false,next=null,page='overview'){
   priorGoogleSelection=null
   // Every way into a journal passes here: unlock, create, restore, merge and sample.
   openAlignments(vault?.journalId)
@@ -621,6 +622,7 @@ function enter(vault,journal,connection,resumeSync=false,next=null){
     set connection(value){
       if(value?.accountId!==grant?.accountId)clearAISession(aiSession)
       grant=value
+      void current.reload?.update(value)
     },
   }
   const current={vault,demo:!vault,drive,aiSession,lifetime,remoteRevision:0}
@@ -629,6 +631,8 @@ function enter(vault,journal,connection,resumeSync=false,next=null){
   current.store=writer(vault,journal,()=>account===current&&!stale)
   if(vault){
     rememberProfile(profile)
+    current.reload=createReload(vault,profile)
+    void current.reload.update(grant)
     if(vault.sealPrivate){
       current.privateData=createPrivateData(vault,lifetime.signal)
       // Read the saved choice first. Nothing is recorded while the log is off.
@@ -665,7 +669,7 @@ function enter(vault,journal,connection,resumeSync=false,next=null){
   checkVisibility(document.hidden)
   idle.start()
   const destination=()=>go('settings',next)
-  if(!resumeSync)return next?destination():go('overview')
+  if(!resumeSync)return next?destination():go(page)
   clearView()
   activeView={gate:'google'}
   header()
@@ -695,7 +699,7 @@ function accessPanel(root,ctx){
   const owner=account
   root.innerHTML='<div class="stack"><label>Lock when not in use for<select id="lock-delay">'+
     [1,5,15].map(n=>'<option value="'+n+'">'+n+' minute'+(n===1?'':'s')+'</option>').join('')+
-    '</select></label><p class="hint">This counts whether the page is open on screen or in the background. It applies to all journals in this browser. Closing the page locks immediately.</p>'+
+    '</select></label><p class="hint">This counts whether the page is open on screen or in the background. It applies to all journals in this browser. Refreshing the page keeps the journal open. Closing it locks immediately.</p>'+
     '<div id="device-panel"></div><p class="hint"><strong>Lock</strong> closes the journal. Open it again with your password or passkey.</p><p class="hint"><strong>Log out</strong> also asks for your password next time'+(GOOGLE_CLIENT_ID?' and forgets saved Drive access here':'')+'. Your journal stays in this browser.</p></div>'
   const delay=root.querySelector('#lock-delay')
   delay.value=String(lockMinutes())
@@ -719,6 +723,7 @@ function accessPanel(root,ctx){
       owner.savingPassword=true
       try{
         const result=await ctx.sync.changePassword(options)
+        if(account===owner)void owner.reload?.update(owner.drive.connection)
         changes?.postMessage('changed')
         // A lock may close this message before anyone reads it.
         if(account===owner)passwordNotes.set(profile.slot,'You changed this journal’s password. Use the new one, unless you changed it again in another tab.')
@@ -735,6 +740,7 @@ function closeSession(){
   const old=account
   if(!old)return
   account=null
+  old.reload?.drop()
   checkVisibility(document.hidden)
   old.lifetime.abort()
   clearAISession(old.aiSession)
@@ -779,9 +785,17 @@ async function refreshOpening(){
     }
   }catch{if(!view.aborted)notify('Could not check browser storage. Reload before creating a journal.')}
 }
-window.addEventListener('pageshow',()=>void refreshOpening())
+window.addEventListener('pageshow',event=>{
+  // The browser brought back a page it had kept. It is locked and stays so.
+  if(event.persisted)claimReload()
+  void refreshOpening()
+})
 window.addEventListener('pagehide',()=>{
-  if(account)return lock()
+  if(account){
+    const page=activeView?.page
+    account.reload?.arm(account.savingPassword||stale?0:idle.remaining(),Object.hasOwn(navNames,page)?page:'overview')
+    return lock()
+  }
   restoreSelection()
   gate()
 })
@@ -1192,7 +1206,25 @@ function mountJournal(root,ctx){
 }
 void updates.check()
 window.setInterval(()=>{if(!document.hidden)void updates.check()},60*60*1000)
+// A refresh of this tab reopens its journal without the password.
+async function reopen(claim){
+  const session=await takeReload(claim).catch(()=>null)
+  if(!session||signedOut(session.options)||activeView)return false
+  const vault=await vaultStore.unlockAfterReload(session.pass,session.options).catch(()=>null)
+  if(!vault)return false
+  const connection=session.drive&&GOOGLE_CLIENT_ID?
+    await vault.openPrivate('reload/'+claim.id,session.drive).then(readConnection).catch(()=>null):null
+  if(activeView){vault.close();return true}
+  profile=session.options
+  existing=true
+  // No view exists yet for the first page to replace.
+  controller??=new AbortController()
+  enter(vault,vault.journal,connection,false,null,Object.hasOwn(navNames,claim.page)?claim.page:'overview')
+  return true
+}
+const claim=claimReload()
 async function loadProfile(){
+  if(claim&&await reopen(claim))return
   const [result,saved]=await Promise.all([returnGoogle(GOOGLE_CLIENT_ID),exists(profile)])
   existing=saved
   if(!existing&&profile.slot){

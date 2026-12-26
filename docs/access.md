@@ -58,6 +58,16 @@ On a trusted device, check **Reconnect Drive after unlock** before **Connect Goo
 
 The optional offline exchange uses a separate sign-in proof. The service encrypts the renewal credential for the client, account and file scope. The [browser](../src/drive-access.mjs) seals the ticket again with the journal key in separate local storage. A local enrollment marker prevents reuse after disconnect. The service rechecks the Google account on each exchange. Revocation or a change of client secret can require fresh consent. No renewal ticket goes into a journal backup, export or Drive sync.
 
+## Refresh without the password
+
+[reload.mjs](../src/reload.mjs) keeps an open journal open when the same tab is refreshed. It returns to the same main page.
+
+- On every unlock the vault wraps the journal key with a random 32-byte secret and keeps using a non-extractable copy. The wrapped key and the current Google connection, sealed with the journal key, go into a separate IndexedDB row. The secret stays in memory.
+- `pagehide` writes the secret to `sessionStorage` for at most 30 seconds, or less if the lock timer would end sooner. Startup reads and deletes it before anything else, and accepts it only when the browser reports a reload. The row works once.
+- **Lock**, **Log out** and the lock timer delete the row. A new visit, another tab, a page restored from the browser's cache and an expired secret ask for the password. A password change replaces the row, and a pass from before the change cannot open the journal.
+- A page that closes looks the same as one that refreshes, so the secret can stay in that tab's storage until the browser clears it. Startup refuses it after 30 seconds. A closed tab or a crash leaves the wrapped key. Opening any journal removes such rows after a day.
+- Alignments, a temporary chat, an unsaved AI report and a key used **until lock** are not carried over.
+
 ## Repair saved photos
 
 Keep your site data. If a saved photo fails verification, sign in with the linked Google account, enter the journal password and choose **Repair from Drive**. Alternatively expand **Use a backup file** if shown, select an encrypted backup of this journal and choose **Repair from backup file**. **Back to unlock** returns to the existing password field. Use the current journal password. A Drive repair reads the confirmed sync version or, after an interrupted restore, an exact version in the verified account slot. It makes no Drive changes. Normal sync resumes after unlock if enabled.
