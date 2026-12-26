@@ -20,7 +20,7 @@ On phones, use the bottom bar for **Capture** and **Chat**. The gear opens **Set
 
 In the [camera](docs/capture.md), choose **Flip** to switch between front and rear cameras. Use **Guide** for placement or **Overlay** to align with an earlier photo. Tap the round shutter, then **Done** to check your set. Choose **Save check-in** to finish. Retaking a saved angle keeps the earlier version and linked reviews in **Trends**. Check the deletion message before removing evidence.
 
-**Trends** covers [33 topics](docs/observations.md). Choose a period and an area, reorder charts, add a reading or record a haircut or routine change. Update every device to 0.2 or later before saving grid samples or landmark ratios. Keep an encrypted backup before updating. Switching back to a 0.1 shell is blocked. Recorded length uses centimeters. Five-level appearance labels describe a photo under the recorded conditions. Open a reading to check its source. A single date cannot establish a trend. In **Compare**, pin the reference date before opening AI review. A missing baseline photo leaves that angle out of the review.
+**Trends** covers [ten topics](docs/observations.md). Choose a period and an area, reorder charts, add a reading or record a haircut or routine change. Update every device to 0.2 or later before saving grid samples or landmark ratios. Keep an encrypted backup before updating. Switching back to a 0.1 shell is blocked. Recorded length uses centimeters. Five-level appearance labels describe a photo under the recorded conditions. Open a reading to check its source. A single date cannot establish a trend. In **Compare**, pin the reference date before opening AI review. A missing baseline photo leaves that angle out of the review.
 
 ## Keep your data
 
@@ -65,7 +65,7 @@ npm test --prefix browser
 ## Design references and future work
 
 - [Product brief](docs/product.md) covers photo angles, manual comparison, self-reports and optional AI.
-- [Observation catalog](docs/observations.md) covers the 33 topics, their sources and their evidence limits.
+- [Observation catalog](docs/observations.md) covers the ten topics, the 33 stored scales, their sources and their evidence limits.
 - [Development plan](docs/development.md) covers data ownership, architecture, delivery order and acceptance tests.
 - [Working agreements](AGENTS.md) cover development and review.
 

@@ -1,11 +1,12 @@
 import { copyLabel } from './photo-copies.mjs'
-import { METRICS, METRIC_BY_ID, validObservationValue, ratingViews, measuredPercent, validMeasure, GRID_FEATURE, DISTANCE_FEATURE } from './metrics.mjs'
+import { TOPICS, isTopic, reviewScales, scaleName, topicName, topicOf } from './topics.mjs'
+import { METRICS, METRIC_BY_ID, metricApplies, validObservationValue, ratingViews, measuredPercent, validMeasure, GRID_FEATURE, DISTANCE_FEATURE } from './metrics.mjs'
 import { EVENT_FIRST_DAY, EVENT_NOTE_LIMIT, fitsNote, nearestCheckIn, savedEvent } from './event-date.mjs'
 import { evidenceJournal } from './compare.mjs'
 import { currentEvidence, currentPhotoId, evidenceSources, isSamePhoto, openSelection, reportContent, selectionSource } from './compare-selection.mjs'
 import { today, removeHistoryPhoto, uid } from './shared.mjs'
-import { describeOutcome, findingDetail, savedFinding, savedReview } from './ai-findings.mjs'
-import { directionFor, metricApplies } from './ai-observations.mjs'
+import { describeOutcome, findingDetail, findingTitle, ownLength, savedFinding, savedReview } from './ai-findings.mjs'
+import { directionFor } from './ai-observations.mjs'
 import {
   EVENT_NAMES, contextBetween, insightsData,
   latestLengthInterval, manualDifference, monthlyReview, reading,
@@ -13,12 +14,11 @@ import {
 
 import { HISTORY_INPUTS, chartIds, chartSeries, conditions, dateText, hasChart, number, pairedLabel, periodAt, readingCount, windowData } from './trends.mjs'
 import {
-  node, button, selectField, control, trendCard, customizeCharts, dateToolbar, explain, periodText, starterTopics,
+  node, button, selectField, control, trendCard, customizeCharts, dateToolbar, explain, periodText, starterTopics, purposes,
 } from './trends-ui.mjs'
 
 // Catches slips such as a missing decimal point. Longer saved values stay readable.
 const MAX_LENGTH = 300
-const groups = [...new Set(METRICS.map(({ group }) => group))]
 const monthFormat = new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric', timeZone: 'UTC' })
 const countLabel = (n, noun) => n + ' ' + noun + (n === 1 ? '' : 's')
 const createdLabel = created => {
@@ -59,9 +59,12 @@ function readingSource(entry) {
   return [sourceNames[entry.source] ?? entry.source, entry.report?.model].filter(Boolean).join(' · ')
 }
 
+// Change topics draw on the ratings they compare. A topic can compare its own
+// ratings and those on its older scales, each scale by itself.
 function matchingTopics(metric) {
   return HISTORY_INPUTS[metric.id] ?? []
 }
+const pairTopics = metric => HISTORY_INPUTS[metric.id] ?? [metric.id, ...isTopic(metric.id) ? topicOf(metric.id).also : []]
 
 export function mountInsights(root, ctx) {
   root.className = 'stack hm-insights'
@@ -282,7 +285,7 @@ export function mountInsights(root, ctx) {
         content.append(button(sessionName(item.session) + ' · ' + value, () => showEntry(item)))
       }
       content.append(node('div', undefined, 'hm-insights-photos'), evidenceActions(entry.frames))
-      popup(metric.name, content, true)
+      popup(topicName(metric.id), content, true)
       content.querySelector('.hm-insights-photos').append(...entry.frames.map(frame => photoFigure(frame)))
       return
     }
@@ -292,6 +295,7 @@ export function mountInsights(root, ctx) {
     content.append(node('p', pointCaption(entry) + ' · ' + viewName(entry.view)),
       node('strong', saved ? describeOutcome(saved, saved) : reading(entry, paired)),
       node('p', sourceNames[entry.source] ?? entry.source, 'hint'))
+    if (scaleName(metric.id)) content.append(node('p', 'Scale · ' + scaleName(metric.id), 'hint'))
     if (entry.measure) {
       const { points, span, reference } = entry.measure
       content.append(node('p', measuredPercent(metric.id, entry.measure) + '% · ' + (points
@@ -312,7 +316,7 @@ export function mountInsights(root, ctx) {
     if (entry.report) actions.append(button('Read saved review', () => showReport(entry.report)))
     else actions.append(button('Edit reading', () => editObservation(metric, entry.view, { fixedSession: entry.session })))
     content.append(actions)
-    popup(metric.name, content, entry.frames.length > 0)
+    popup(topicName(metric.id), content, entry.frames.length > 0)
     content.querySelector('.hm-insights-photos')?.append(...entry.frames.map(frame => photoFigure(frame, entry.report)))
   }
 
@@ -349,10 +353,11 @@ export function mountInsights(root, ctx) {
     const review = savedReview(report)
     if (review) {
       content.append(node('p', review.summary))
+      if (review.lengths.length) content.append(ownLength(review.lengths))
       for (const { sentence, topics, details: notes, rows: [{ check }] } of review.groups) {
         const dates = check.photoIds.map(id => data.photos.get(id)).filter(Boolean).map(frameName).join(' → ')
         const finding = node('article')
-        finding.append(node('h3', viewName(check.view) + ' · ' + topics), node('p', sentence),
+        finding.append(node('h3', findingTitle(viewName(check.view), topics)), node('p', sentence),
           ...notes.map(note => node('p', [dates, note].filter(Boolean).join(' · '), 'hint')))
         content.append(finding)
       }
@@ -480,8 +485,9 @@ export function mountInsights(root, ctx) {
       ;[...dialog.querySelectorAll('[data-insights-focus]')].find(el => el.dataset.insightsFocus === focus)?.focus()
     }
     if (pick) {
-      const order = [...new Set([...ids, ...METRICS.map(({ id }) => id)])].map(id => METRIC_BY_ID[id])
-      const topic = selectField('Topic', order.filter(({ kind }) => kind !== 'change').map(({ id, name }) => [id, name]), metric.id)
+      // The ten topics, and any other that this journal already follows.
+      const order = [...new Set([...ids, ...TOPICS.map(({ id }) => id)])].filter(id => METRIC_BY_ID[id].kind !== 'change')
+      const topic = selectField('Topic', order.map(id => [id, topicName(id)]), metric.id)
       topic.select.dataset.insightsFocus = 'form-topic'
       topic.select.addEventListener('change', () => reopen(METRIC_BY_ID[topic.select.value], undefined, 'form-topic'))
       content.append(control(topic))
@@ -492,7 +498,7 @@ export function mountInsights(root, ctx) {
       area.select.addEventListener('change', () => reopen(metric, area.select.value, 'form-view'))
       content.append(control(area))
     }
-    const title = pick ? 'Add a reading' : metric.name
+    const title = pick ? 'Add a reading' : topicName(metric.id)
     if (blocked) {
       content.append(node('p', 'Your unfinished check-in from ' + dateText(journal.draft.date) +
         ' is still open. Save or discard it before you add a reading for today.'),
@@ -768,7 +774,7 @@ export function mountInsights(root, ctx) {
       for (const field of [checkIn.select, hair.select, input, submit, remove]) field.disabled = true
       measurement.inert = true
       const saved = metric.kind === 'length' ? number(value) + ' cm' : metric.labels[value]
-      await save(changeObservation(value, measure, conditionField.hidden ? undefined : hair.select.value), metric.name + (session === newCheckIn ? ' noted: ' : ' saved: ') + saved + '.', returnKey, text => { error.textContent = text })
+      await save(changeObservation(value, measure, conditionField.hidden ? undefined : hair.select.value), topicName(metric.id) + (session === newCheckIn ? ' noted: ' : ' saved: ') + saved + '.', returnKey, text => { error.textContent = text })
       measurement.inert = false
       checkIn.select.disabled = !!fixedSession
       input.disabled = hair.select.disabled = submit.disabled = remove.disabled = false
@@ -912,7 +918,7 @@ export function mountInsights(root, ctx) {
   function pairReview(metric, fixedView) {
     const routine = metric.id === '33'
     const section = node('section', undefined, 'hm-insights-pair-review')
-    section.append(heading(routine ? 'Before and after a routine' : 'Review matching dates', 'h3'))
+    section.append(...(routine || metric.kind === 'change' ? [heading(routine ? 'Before and after a routine' : 'Review matching dates', 'h3')] : []))
     const routines = range.events.filter(event => event.type === 'routine')
     if (routine && !routines.length) {
       section.append(node('p', 'Add a routine event to mark a point between two matching check-ins.'))
@@ -922,8 +928,9 @@ export function mountInsights(root, ctx) {
 
     const eventField = routine ? selectField('Routine event', routines.map((event, i) =>
       [String(i), dateText(event.date) + (event.note ? ' · ' + event.note : '')]), '', 'Choose an event') : null
-    const metrics = routine ? METRICS.filter(item => item.source === 'photo')
-      : matchingTopics(metric).map(id => METRIC_BY_ID[id]).filter(item => metricApplies(item, fixedView))
+    const rated = item => item.source === 'photo' && (item === metric || reviewScales([item.id]).includes(item.id) || readings.get(item.id))
+    const metrics = routine ? METRICS.filter(rated)
+      : [...new Set(pairTopics(metric))].map(id => METRIC_BY_ID[id]).filter(item => rated(item) && metricApplies(item, fixedView))
     if (!metrics.length) {
       section.append(node('p', 'Choose an angle with matching coverage, hairline or gray-hair evidence.'))
       return section
@@ -935,7 +942,7 @@ export function mountInsights(root, ctx) {
     if (eventField && eventIndex >= 0) eventField.select.value = String(eventIndex)
     const topicId = metrics.find(item => item.id === latestPair?.metric)?.id ??
       metrics.find(item => fixedView && metricApplies(item, fixedView))?.id ?? metrics[0].id
-    const topic = selectField('Evidence topic', metrics.map(item => [item.id, item.name]), topicId)
+    const topic = selectField('Topic', metrics.map(item => [item.id, topicName(item.id)]), topicId)
     const angle = routine ? selectField('Matching angle', []) : null
     const before = selectField('Earlier check-in', [], '', 'Choose an earlier date')
     const after = selectField('Later check-in', [], '', 'Choose a later date')
@@ -943,7 +950,7 @@ export function mountInsights(root, ctx) {
     const result = node('div', undefined, 'stack hm-insights-pair-result')
     result.setAttribute('aria-live', 'polite')
     if (eventField) controls.append(control(eventField))
-    controls.append(control(topic))
+    if (metrics.length > 1 || metrics[0] !== metric) controls.append(control(topic))
     if (angle) controls.append(control(angle))
     controls.append(control(before), control(after))
     section.append(node('p', routine
@@ -1169,7 +1176,7 @@ export function mountInsights(root, ctx) {
   function detailPanel(metric, charted) {
     const section = node('section', undefined, 'panel stack hm-insights-detail')
     const header = node('div', undefined, 'hm-insights-heading')
-    const title = heading(charted ? metric.name + ' readings' : metric.name)
+    const title = heading(charted ? topicName(metric.id) + ' readings' : topicName(metric.id))
     title.dataset.insightsFocus = 'metric-detail'
     const tracked = ids.includes(metric.id)
     const toggle = button(tracked ? 'Hide from Trends' : 'Show on Trends', async () => {
@@ -1210,6 +1217,15 @@ export function mountInsights(root, ctx) {
     }
 
     section.append(observationsPanel(metric, view))
+    const earlier = (isTopic(metric.id) ? topicOf(metric.id).also : []).filter(id => readings.get(id) || recordedCount(id))
+    if (earlier.length) {
+      const scales = node('div', undefined, 'hm-insights-series')
+      scales.append(heading('Also recorded', 'h3'),
+        node('p', 'These entries keep their own name and scale, so they are not joined with the ones above.', 'hint'),
+        list(earlier.map(id => button(topicName(id) + ' · ' + countLabel(readings.get(id) || recordedCount(id), METRIC_BY_ID[id].kind === 'change' ? 'comparison' : 'reading'),
+          () => openTopic(id), 'hm-insights-link'))))
+      section.append(scales)
+    }
     const outside = readings.get(metric.id) && !readingCount(range, metric.id)
     if (outside && months) section.append(button('Show all dates', () => {
       months = steps = 0
@@ -1225,15 +1241,18 @@ export function mountInsights(root, ctx) {
     if (metric.kind === 'change') {
       section.append(pairReview(metric, view))
     } else {
+      // A scale that is no longer offered only takes new entries where it is followed.
+      const offered = isTopic(metric.id) || tracked
+      const reviewed = reviewScales([metric.id]).length > 0
       const actions = node('div', undefined, 'row hm-insights-detail-actions')
       const manualAvailable = metric.source !== 'photo' || data.sessions.some(session => canRecord(metric, view, session))
       // A charted topic already has its Add button on the card above.
-      if (manualAvailable && !charted) actions.append(button('Add a reading', () => editObservation(metric, view), 'primary'))
+      if (manualAvailable && offered && !charted) actions.append(button('Add a reading', () => editObservation(metric, view), 'primary'))
       if (metric.source === 'photo') {
         const withAngle = range.sessions.filter(session => session.photos[view])
-        if (withAngle.length) {
+        if (withAngle.length && offered) {
           const latest = withAngle.at(-1)
-          actions.append(button('Review ' + sessionName(latest) + ' with AI', () =>
+          if (reviewed) actions.append(button('Review ' + sessionName(latest) + ' with AI', () =>
             openSelection(ctx, rendered, 'ai', [latest], [view], { metrics: [metric.id] })))
           if (!journal.draft && latest.date === today()) {
             actions.append(button('Retake ' + viewName(view), () => ctx.go('capture',
@@ -1241,11 +1260,17 @@ export function mountInsights(root, ctx) {
           }
         }
       }
-      if (metric.source === 'photo') {
+      if (metric.source === 'photo' && offered) {
         const label = journal.draft ? 'Resume check-in' : 'Add a photo · ' + viewName(view)
         actions.append(button(label, () => ctx.go('capture', captureOptions(view))))
       }
       section.append(actions)
+      if (metric.source === 'photo' && range.sessions.filter(session => session.photos[view]).length > 1) {
+        const pair = details('Compare two dates')
+        pair.firstChild.dataset.insightsFocus = 'pair-review'
+        pair.append(pairReview(metric, view))
+        section.append(pair)
+      }
     }
     return section
   }
@@ -1261,7 +1286,8 @@ export function mountInsights(root, ctx) {
 
   function closeDetail(id) {
     metricId = detailGroup = undefined
-    render(body.querySelectorAll('.tr-card').length && ids.includes(id) ? 'open-' + id : 'more-topics')
+    render(body.querySelectorAll('.tr-card').length && ids.includes(id) ? 'open-' + id :
+      isTopic(id) || topicOf(id) ? 'more-topics' : 'earlier-topics')
   }
 
   function monthlyPanel() {
@@ -1338,7 +1364,7 @@ export function mountInsights(root, ctx) {
       observations.firstChild.dataset.insightsFocus = 'month-observations'
       observations.append(list([...entries, ...changes].sort((a, b) => b.session.date.localeCompare(a.session.date)).map(item => {
         const link = button('', () => showEntry(item), 'hm-insights-link')
-        link.append(node('strong', METRIC_BY_ID[item.metric].name + ' · ' + reading(item, item.frames.length === 2)),
+        link.append(node('strong', topicName(item.metric) + ' · ' + reading(item, item.frames.length === 2)),
           node('small', pointCaption(item) + ' · ' + viewName(item.view) + ' · ' + readingSource(item)))
         return link
       })))
@@ -1374,7 +1400,7 @@ export function mountInsights(root, ctx) {
   }
 
   function customize() {
-    customizeCharts({ ids, demo: ctx.demo, popup,
+    customizeCharts({ ids, offered: [...new Set([...TOPICS.map(({ id }) => id), ...ids, ...older().map(({ id }) => id)])], demo: ctx.demo, popup,
       save: (order, error) => save(next => { next.prefs.favorites = order }, 'Topics saved.', 'customize', error),
     })
   }
@@ -1411,11 +1437,11 @@ export function mountInsights(root, ctx) {
     for (const item of waiting) {
       const metric = METRIC_BY_ID[item.metric]
       const row = node('div', undefined, 'hm-insights-heading')
-      row.append(node('p', metric.name + (item.view ? ' · ' + viewName(item.view) : '')), node('strong', reading(item)))
+      row.append(node('p', topicName(metric.id) + (item.view ? ' · ' + viewName(item.view) : '')), node('strong', reading(item)))
       // An older draft belongs to Capture, where its date can change too.
       if (draft.date === today() && !data.sessions.some(({ date }) => date === draft.date)) {
         const edit = button('Edit', () => editObservation(metric, item.view, { update: true }), 'quiet')
-        edit.setAttribute('aria-label', 'Edit · ' + metric.name)
+        edit.setAttribute('aria-label', 'Edit · ' + topicName(metric.id))
         row.append(edit)
       }
       section.append(row)
@@ -1428,7 +1454,7 @@ export function mountInsights(root, ctx) {
   // Offer a topic that today's draft does not hold yet.
   function nextNote() {
     const noted = new Set(unsavedDraft()?.observations?.map(item => item.metric))
-    return METRIC_BY_ID[['32', '21', '25', '26', '23', '12'].find(id => !noted.has(id)) ?? '32']
+    return METRIC_BY_ID[['32', '21', '23'].find(id => !noted.has(id)) ?? '32']
   }
 
   function firstSteps(pending) {
@@ -1444,31 +1470,48 @@ export function mountInsights(root, ctx) {
     return section
   }
 
+  // Topics with readings that are not on the page, so nothing recorded gets lost.
+  const older = () => METRICS.filter(({ id }) => !isTopic(id) && !ids.includes(id) && recordedCount(id))
+  // Change topics are results. They count only where a saved review holds one.
+  function recordedCount(id) {
+    if (METRIC_BY_ID[id].kind !== 'change') return readings.get(id)
+    return [...data.entries, ...data.changes].filter(item => item.metric === id).length
+  }
+
+  // What a topic is about, and which photo a first entry needs.
+  function purpose(id) {
+    const metric = METRIC_BY_ID[id]
+    const missing = metric.source === 'photo' && !data.sessions.some(({ photos }) => ratingViews(metric).some(view => photos[view]))
+    return [purposes[id], missing && 'Needs a ' + viewName(metric.views[0]) + ' photo.'].filter(Boolean).join(' ')
+  }
+
   function topicBrowser() {
-    const others = METRICS.filter(({ id }) => !ids.includes(id))
-    if (!others.length) return
-    const recorded = others.filter(({ id }) => readings.get(id))
-    const browser = details('More topics (' + others.length + ')' +
-      (recorded.length ? ' · ' + recorded.length + ' with readings' : ''))
-    browser.firstChild.dataset.insightsFocus = 'more-topics'
-    const topicList = metrics => {
-      const topics = list(metrics.map(metric => {
-        const link = button('', () => openTopic(metric.id), 'hm-insights-link', 'topic-' + metric.id)
-        const count = readings.get(metric.id)
-        link.append(node('span', metric.name))
-        if (count) link.append(node('small', countLabel(count, metric.kind === 'change' ? 'comparison' : 'reading')))
-        if (metricId === metric.id) link.setAttribute('aria-current', 'true')
-        return link
-      }))
+    const row = (id, note) => {
+      const link = button('', () => openTopic(id), 'hm-insights-link', 'topic-' + id)
+      const count = recordedCount(id)
+      link.append(node('span', topicName(id)))
+      if (count) link.append(node('small', countLabel(count, METRIC_BY_ID[id].kind === 'change' ? 'comparison' : 'reading') + (note ? ' · ' + note : '')))
+      else if (purpose(id)) link.append(node('small', purpose(id)))
+      if (metricId === id) link.setAttribute('aria-current', 'true')
+      return link
+    }
+    const section = (title, key, links) => {
+      const browser = details(title)
+      browser.firstChild.dataset.insightsFocus = key
+      const topics = list(links)
       topics.classList.add('hm-insights-topic-list')
-      return topics
+      browser.append(topics)
+      return browser
     }
-    if (recorded.length) browser.append(heading('With readings', 'h3'), topicList(recorded))
-    for (const name of groups) {
-      const metrics = others.filter(metric => metric.group === name && !recorded.includes(metric))
-      if (metrics.length) browser.append(heading(name, 'h3'), topicList(metrics))
-    }
-    return browser
+    const others = TOPICS.filter(({ id }) => !ids.includes(id))
+    const merged = older().filter(({ id }) => topicOf(id))
+    const cut = older().filter(({ id }) => !topicOf(id))
+    const more = [...others.map(({ id }) => row(id)), ...merged.map(({ id }) => row(id, 'now part of ' + topicOf(id).name))]
+    const recorded = others.filter(({ id }) => readings.get(id)).length + merged.length
+    return [
+      ...(more.length ? [section('More topics (' + more.length + ')' + (recorded ? ' · ' + recorded + ' with readings' : ''), 'more-topics', more)] : []),
+      ...(cut.length ? [section('Earlier topics (' + cut.length + ')', 'earlier-topics', cut.map(({ id }) => row(id)))] : []),
+    ]
   }
 
   function journalExtras() {
@@ -1484,6 +1527,7 @@ export function mountInsights(root, ctx) {
     })))
     else events.append(node('p', 'No events in this date range.'))
     events.append(button('Add event', () => editEvent(null)))
+    if (data.events.some(event => event.type === 'routine')) events.append(button('Before and after a routine change', () => openTopic('33')))
     if (data.reports.length) reports.append(list(data.reports.map(report => {
       const link = button('', () => showReport(report), 'hm-insights-link')
       link.append(node('strong', reportTitle(report)),
@@ -1529,15 +1573,14 @@ export function mountInsights(root, ctx) {
     parts.push(...cards(charted))
     if (elsewhere.length) {
       const empty = node('section', undefined, 'panel tr-elsewhere')
-      empty.append(node('p', charted.length ? 'No readings in this period for ' + elsewhere.map(id => METRIC_BY_ID[id].name).join(', ') + '.'
+      empty.append(node('p', charted.length ? 'No readings in this period for ' + elsewhere.map(id => topicName(id)).join(', ') + '.'
         : 'No readings from ' + periodText(start, end) + '.'), button('Show all dates', () => setDates(0)))
       parts.push(empty)
     }
     if (data.sessions.length) {
-      if (unstarted.length) parts.push(starterTopics({ ids: unstarted, first: !recorded, chosen: !!journal.prefs.favorites?.length, detail: openTopic,
+      if (unstarted.length) parts.push(starterTopics({ ids: unstarted, purpose, first: !recorded, chosen: !!journal.prefs.favorites?.length, detail: openTopic,
         add: metric => editObservation(metric) }))
-      const browser = topicBrowser()
-      if (browser) parts.push(browser)
+      parts.push(...topicBrowser())
       if (metricId && !charted.includes(metricId)) parts.push(detailPanel(METRIC_BY_ID[metricId], false))
       parts.push(monthlyPanel(), ...journalExtras())
     }

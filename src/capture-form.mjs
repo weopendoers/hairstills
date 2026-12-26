@@ -1,3 +1,4 @@
+import { isTopic, topicName } from "./topics.mjs"
 import { METRICS, METRIC_BY_ID, validObservationValue } from "./metrics.mjs"
 import { VIEWS, newestFirst, today } from "./shared.mjs"
 import { dayCheckIn, detailConflicts, joinCheckIns } from "./capture-day.mjs"
@@ -6,7 +7,6 @@ import { field, selectOptions } from "./capture-fields.mjs"
 import { obsoleteReports, photoObservations } from "./capture-journal.mjs"
 import { button, element } from "./ui.mjs"
 
-const SELF_REPORTS = METRICS.filter(metric => metric.source === "self")
 const LENGTH_METRIC = "32"
 // Ask about a likely typo without refusing a true measurement.
 const UNLIKELY_LENGTH = 200
@@ -110,13 +110,18 @@ export function createCaptureForm(state, page) {
     page.updateDraft({ delayed: true })
   }
 
-  for (const metric of SELF_REPORTS) {
+  // The topics everyone sees, and any other personal rating this journal already holds.
+  const journal = ctx.get()
+  const used = new Set([draft, ...journal.sessions].flatMap(session => (session.observations ?? []).map(item => item.metric)))
+  for (const id of journal.prefs.favorites ?? []) used.add(id)
+  const selfReports = METRICS.filter(({ id, source }) => source === "self" && (isTopic(id) || used.has(id)))
+  for (const metric of selfReports) {
     const select = selectOptions([["", "Not recorded"], ...metric.labels.map((label, index) => [String(index), label])])
     select.value = String(draft.observations?.find(item => item.metric === metric.id && item.view === "")?.value ?? "")
     select.addEventListener("change", () => setObservation(metric.id, select.value === "" ? null : Number(select.value)))
-    optionalFields.append(field(metric.name, select))
+    optionalFields.append(field(topicName(metric.id), select))
   }
-  optional.append(element("summary", "Curl, dryness and scalp (optional)"), optionalFields)
+  optional.append(element("summary", "How your hair and scalp feel (optional)"), optionalFields)
 
   detailsBody.append(optional, events.editor)
   if (draft.observations?.some(item => item.view === "" && item.metric !== LENGTH_METRIC &&

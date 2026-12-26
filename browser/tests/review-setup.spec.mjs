@@ -65,7 +65,7 @@ test('an angle or hair condition that cannot be compared gets a better choice', 
   await page.screenshot({ path: info.outputPath('conditions.png'), fullPage: true });
   await page.getByRole('button', { name: 'Use Jan 8, 2026 instead of Apr 8, 2026' }).click();
   await expect(page.getByRole('heading', { name: 'Hair conditions differ' })).toHaveCount(0);
-  await page.getByRole('checkbox', { name: /^Crown/ }).check();
+  await page.getByRole('checkbox', { name: /^Crown ·/ }).check();
   await expect(page.getByText('Crown cannot be compared. It has no photo on Jul 8, 2026.')).toBeVisible();
   await page.getByRole('button', { name: 'Leave out Crown' }).click();
   await expect(page.getByText(/cannot be compared/)).toHaveCount(0);
@@ -81,7 +81,7 @@ test('the review setup is short and lists unusable topics on one line', async ({
   await expect(prepare(page)).toBeVisible();
   await page.screenshot({ path: info.outputPath('setup.png'), fullPage: true });
   await expect(page.getByText('Different angle needed')).toHaveCount(0);
-  const observations = page.locator('.ai-fold').filter({ has: page.getByRole('heading', { name: 'Observations' }) });
+  const observations = page.locator('.ai-fold').filter({ has: page.getByRole('heading', { name: 'Topics' }) });
   await observations.locator('summary').first().click();
   await expect(page.getByText(/^\d+ topics need another angle$/)).toHaveCount(1);
   await page.screenshot({ path: info.outputPath('topics.png'), fullPage: true });
@@ -109,7 +109,7 @@ test('questions about several findings appear once in the report', async ({ page
   });
   await page.locator('#review').click();
   await page.locator('.ai-fold').nth(1).locator('summary').first().click();
-  await page.getByRole('checkbox', { name: /^Crown/ }).check();
+  await page.getByRole('checkbox', { name: /^Crown ·/ }).check();
   await prepare(page).click();
   await page.getByLabel(/project key/i).fill('sk-test-0123456789abcdefghijklmnop');
   await page.getByRole('button', { name: 'Send for analysis' }).click();

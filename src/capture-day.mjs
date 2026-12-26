@@ -1,4 +1,5 @@
 import { METRIC_BY_ID } from "./metrics.mjs"
+import { topicName } from "./topics.mjs"
 import { chronologicalSessions, uid } from "./shared.mjs"
 
 const MAX_VIEWS = 16
@@ -40,7 +41,7 @@ export function detailConflicts(saved, added) {
     const other = saved.observations?.find(entry => key(entry) === key(item))
     if (!other || same(other, item)) continue
     const metric = METRIC_BY_ID[item.metric]
-    const text = ({ value }) => metric.name.toLowerCase() + " " +
+    const text = ({ value }) => topicName(metric.id).toLowerCase() + " " +
       (metric.kind === "length" ? value + " cm" : (metric.labels?.[value] ?? value + "").toLowerCase())
     conflicts.push({ saved: text(other), added: text(item) })
   }

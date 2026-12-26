@@ -486,10 +486,12 @@ test("length or notes without a photo explain what is missing beside a disabled 
 
 test("optional observations and events use the journal format and survive an interrupted capture", async context => {
   const app = fixture(context)
-  const curl = app.root.querySelectorAll("label").find(label => label.firstElementChild.textContent === "Curl pattern")
-  const curlControl = curl.querySelector("select")
-  curlControl.value = "0"
-  curlControl.dispatchEvent(new Event("change"))
+  const names = app.root.querySelectorAll("label").map(label => label.firstElementChild?.textContent)
+  assert.ok(names.includes("Flakes") && !names.includes("Curl pattern") && !names.includes("Oily scalp"))
+  const dry = app.root.querySelectorAll("label").find(label => label.firstElementChild.textContent === "Dry or frizzy hair")
+  const dryControl = dry.querySelector("select")
+  dryControl.value = "0"
+  dryControl.dispatchEvent(new Event("change"))
   const length = app.root.querySelectorAll("input").find(input => input.type === "number")
   length.value = "13.75"
   length.dispatchEvent(new Event("input"))
@@ -507,7 +509,7 @@ test("optional observations and events use the journal format and survive an int
   app.updates[1].commit()
   assert.equal(await leaving, true)
   assert.deepEqual(app.journal().draft.observations, [
-    { metric: "12", view: "", value: 0 },
+    { metric: "21", view: "", value: 0 },
     { metric: "32", view: "", value: 13.75 }
   ])
   assert.deepEqual(app.journal().draft.events, [{ type: "cut", note: "Fictional haircut" }])

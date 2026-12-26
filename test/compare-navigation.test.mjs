@@ -40,6 +40,14 @@ class Element extends EventTarget {
   button(text) { return this.querySelectorAll('button').find(node => node.textContent === text); }
 }
 
+// Every select of the view except the mode, the baseline and the dates of a conclusion.
+const against = root => root.one('.compare-tools').querySelectorAll('select').find(node => node.parent.firstChild.textContent.startsWith('Compare '));
+const pressDivider = (root, key) => {
+  const event = Object.assign(new Event('keydown', { cancelable: true }), { key });
+  Object.defineProperty(event, 'target', { value: root.one('.compare-split-divider') });
+  root.one('.compare-viewer').dispatchEvent(event);
+};
+
 const custom = 'custom-11111111-1111-4111-8111-111111111111';
 const photo = id => ({ id, blob: new Blob([id], { type: 'image/jpeg' }) });
 const ids = ['jan', 'apr', 'jul'];
@@ -150,12 +158,14 @@ test('alignment follows only the exact pair across split mode and resets separat
   alignments[0].dispatchEvent(new Event('toggle'));
   alignments[0].one('input').change(17, 'input');
   const targets = root.querySelectorAll('.compare-card');
-  assert.equal(targets[0].style['--compare-shift-x'], undefined);
-  assert.equal(targets[1].style['--compare-shift-x'], '17%');
+  // January is older than the baseline, so it is on the left and moves there.
+  assert.match(targets[0].one('img').alt, /Jan 8/);
+  assert.equal(targets[0].style['--compare-shift-x'], '17%');
+  assert.equal(targets[1].style['--compare-shift-x'], undefined);
   assert.equal(targets[3].style['--compare-shift-x'], undefined);
   root.one('select').change('split');
-  root.querySelectorAll('select').at(-1).change('jan');
-  const target = root.one('.compare-split-stage').firstChild;
+  against(root).change('jan');
+  const target = root.one('.compare-split-stage').children[1];
   assert.equal(target.style['--compare-shift-x'], '17%');
   root.one('.compare-alignment').button('Reset').click();
   assert.equal(target.style['--compare-shift-x'], '0%');
@@ -175,7 +185,7 @@ test('alignment carries into the timeline and a later visit, and the split warns
   assert.equal(root.one('.compare-card').style['--compare-shift-x'], undefined, 'the baseline never moves');
   root.one('select').change('split');
   assert.equal(root.one('.compare-wetness').hidden, false, 'wet April is shown');
-  root.querySelectorAll('select').at(-1).change('jan');
+  against(root).change('jan');
   assert.equal(root.one('.compare-wetness').hidden, true);
   cleanup();
   const release = mountCompare(root, ctx);
@@ -260,7 +270,7 @@ test('a filtered finding preserves P3 and P4 including the archived photo', t =>
   const { root } = fixture(t, { sessionIds: ids, views: [custom], photoIds: ['archived', 'jul-custom'],
     photoNumbers: { archived: 3, 'jul-custom': 4 } });
   assert.deepEqual(root.querySelectorAll('strong').map(node => node.textContent),
-    ['P4 · Jul 8, 2026', 'P3 · Dec 23, 2025']);
+    ['P3 · Dec 23, 2025', 'P4 · Jul 8, 2026']);
   assert.equal(root.querySelectorAll('img').length, 2);
 });
 
@@ -336,7 +346,7 @@ test('Share opens the picture, and nothing is saved before a tap', async t => {
   await flush();
   const dialog = root.one('dialog');
   assert.equal(dialog.one('.primary').textContent, 'Save picture');
-  assert.match(dialog.one('.compare-picture').one('img').alt, /Jul 8, 2026 and Jan 8, 2026/);
+  assert.match(dialog.one('.compare-picture').one('img').alt, /Jan 8, 2026 and Jul 8, 2026/);
   assert.ok(dialog.querySelectorAll('p').some(node => /password does not protect it/.test(node.textContent)));
   assert.doesNotMatch(dialog.one('.compare-report').outerHTML, /<img/);
   assert.equal(dialog.button('Share picture…').hidden, true, 'no share sheet here');
@@ -370,7 +380,7 @@ test('a picture can be handed to the share sheet, and cancelling says so', async
   share.click();
   await flush();
   assert.deepEqual(Object.keys(shared[0]), ['files']);
-  assert.equal(shared[0].files[0].name, 'Hair-Stills-2026-07-08-2026-01-08.jpg');
+  assert.equal(shared[0].files[0].name, 'Hair-Stills-2026-01-08-2026-07-08.jpg');
   share.click();
   await flush();
   assert.equal(status.textContent, 'Not shared.');
@@ -543,12 +553,12 @@ test('a rendered label change blocks export even when the selected raw name did 
   assert.equal(root.one('article'), undefined);
 });
 
-test('stacked photos preserve the selected baseline and shows a shared condition once', t => {
+test('stacked photos put the older one first and keep the selected baseline, and shows a shared condition once', t => {
   const { root, navigation } = fixture(t, { sessionIds: ['jan','jul'], views: [custom] });
   root.one('select').change('stacked');
   const pair = root.one('.compare-stacked');
   assert.equal(pair.querySelectorAll('img').length, 2);
-  assert.match(pair.one('img').alt, /Jul 8, 2026/);
+  assert.match(pair.one('img').alt, /Jan 8, 2026/);
   assert.equal(root.one('.compare-angle-title').one('.hint').textContent, 'Dry');
   assert.equal(pair.one('.compare-caption').one('.hint'), undefined);
   root.button('AI review').click();
@@ -562,7 +572,7 @@ test('stacked photos retain a missing photo and per-date conditions for mixed se
   assert.equal(root.one('.compare-missing').textContent, 'No photo for this angle');
   assert.equal(root.one('.compare-angle-title').one('.hint'), undefined);
   assert.deepEqual(root.querySelectorAll('.compare-caption').map(c => c.one('.hint').textContent),
-    ['Dry', 'Dry', 'Dry', 'Wet']);
+    ['Dry', 'Dry', 'Wet', 'Dry']);
   root.one('select').change('pairs');
   assert.equal(root.querySelectorAll('.compare-stacked').length, 0);
   assert.equal(root.querySelectorAll('.compare-pair').length, 2);
@@ -601,20 +611,20 @@ test('a broken split shows both dated slots, offers a retry and keeps the adjust
   alignment.dispatchEvent(new Event('toggle'));
   alignment.one('input').change(-12, 'input');
   const stage = root.one('.compare-split-stage');
-  const [other, baseline] = stage.querySelectorAll('img');
+  const [baseline, other] = stage.querySelectorAll('img');
   baseline.dispatchEvent(new Event('error'));
   assert.equal(root.one('.compare-split-stage'), undefined);
   assert.equal(root.one('.compare-alignment'), undefined);
   assert.ok(root.one('.compare-missing'));
-  assert.deepEqual(root.querySelectorAll('strong').map(node => node.textContent).slice(-2),
-    ['Jul 8, 2026', 'Jan 8, 2026']);
+  assert.deepEqual(root.querySelectorAll('.compare-caption').map(node => node.one('strong').textContent),
+    ['Jan 8, 2026', 'Jul 8, 2026']);
   assert.deepEqual(root.querySelectorAll('img').map(img => img.alt), [other.alt]);
-  assert.ok(root.one('.compare-viewer').querySelectorAll('.compare-range').at(-1).hidden);
+  assert.equal(root.one('.compare-split-divider'), undefined);
   // An event from the retired overlay cannot break the remaining frame.
   other.dispatchEvent(new Event('error'));
   assert.equal(root.querySelectorAll('img').length, 1);
   root.button('Retry').click();
-  assert.equal(root.one('.compare-split-stage').firstChild.style['--compare-shift-x'], '-12%');
+  assert.equal(root.one('.compare-split-stage').children[1].style['--compare-shift-x'], '-12%');
   assert.equal(root.querySelectorAll('img').length, 2);
 });
 
@@ -622,8 +632,8 @@ test('temporarily clearing angles or dates keeps the chosen mode and split posit
   const { root } = fixture(t, { sessionIds: ['jan', 'jul'], views: [custom] });
   const mode = root.one('select');
   mode.change('split');
-  const slider = root.one('.compare-viewer').querySelectorAll('.compare-range').at(-1).one('input');
-  slider.change(77, 'input');
+  for (const key of ['PageUp', 'PageUp', 'PageUp', 'ArrowLeft', 'ArrowLeft', 'ArrowLeft']) pressDivider(root, key);
+  assert.equal(root.one('.compare-split-divider')['aria-valuenow'], '77');
   const choices = root.one('.compare-view-choices');
   const angle = choices.querySelectorAll('input').find(input => input.dataset.view === custom);
   root.button('+').click();
@@ -675,7 +685,7 @@ test('same-day archived versions stay distinguishable in the picker, split, prev
   assert.deepEqual(root.one('.compare-date-choices').querySelectorAll('span').map(n => n.textContent), labels.toReversed());
   root.querySelectorAll('select')[1].change('jan/version/second-copy');
   root.one('select').change('split');
-  assert.deepEqual(root.querySelectorAll('strong').map(n => n.textContent), labels.toReversed());
+  assert.deepEqual(root.querySelectorAll('strong').map(n => n.textContent), labels);
   assert.equal(journal.prefs.baseline, 'jul');
   const report = await openReport(root);
   setPhotos(report, false);
@@ -805,9 +815,10 @@ test('manual sync refresh uses the live comparison and its old revision, never t
 
 test('opening Compare again resumes the last view until a check-in is added or another selection is chosen', t => {
   const { root, ctx, cleanup, journal } = fixture(t, { sessionIds: ['jan', 'apr'], views: ['crown'] });
+  root.one('select').change('split');
+  for (const key of ['End', 'PageDown', 'PageDown', 'PageDown', 'ArrowRight', 'ArrowRight']) pressDivider(root, key);
   root.one('select').change('stacked');
   root.button('+').click();
-  root.one('.compare-split-control').one('input').change(72, 'input');
   cleanup();
   const reopen = options => {
     delete ctx.snapshot;
