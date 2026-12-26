@@ -238,6 +238,20 @@ Each session keeps its state in `.work/briefs/STATUS-*.md`, next to the full bri
 
 **Next wave, owner direction of 2026-12-25:** UI and UX, and how good the hair quality measures are. The aim is a product that ordinary people can use and want to use. Review which of the 33 topics people understand, can record reliably and act on, and cut or merge the rest. Experience problems from blind tests belong here too. Start after 0.13.5 and its blind tests.
 
+**Next wave, Drive recovery and on-demand photos (owner request of 2026-12-25).** Nothing is built yet.
+
+- If the app's Drive folder was deleted by accident and this device still has local data, sync that data back to Drive. If there is no local data, create a new empty folder.
+- Do not download everything from Drive to a device. Fetch the latest 5 check-ins, and fetch any other date when the person opens it.
+- Offer a setting that always keeps everything in sync both ways. It is off by default.
+- Today: a missing file only gives an error that points to Drive Trash (`src/cloud.mjs`, `src/sync.mjs`). There is no recovery.
+- Lead's notes for the design: a device may hold only smaller copies (1024 px by default), so uploading them cannot bring back full photos. Look in Drive Trash first and offer to restore from there. Say plainly which photos return only as smaller copies. Never bring back what the person deleted on purpose through Delete data or on another device. Lists, Trends and Compare must work with dates whose photos are not here yet, also offline.
+
+**Next wave, image tools for AI (owner idea of 2026-12-25, only if not too complex).** Let the model zoom in and crop to improve the analysis.
+
+- Today: each photo goes out once, at most 1024 px on its long side, JPEG quality 0.78 (`src/ai-photos.mjs`). Lead's view: try the simple step first. Send one extra close-up per photo, cut from the full photo at higher resolution, and compare results on the same photos with and without it.
+- Build a real tool loop only if that test shows a clear gain. It needs several paid rounds per review, a cost limit across rounds, and full photos from Drive when this device has smaller copies.
+- Privacy rule for both: a close-up may show only what is inside the crop the person approved, and the review screen must show it before sending.
+
 **Fixed by the lead after the testers started on `a88eb94`:** the timeline repeats until paused, Delete data names what is stored separately, recent check-ins show how many photos they have, and a new journal shows its example pictures again. An older reading added later no longer leads as the current result in Trends.
 
 **0.12.0 phone tester:** reached every goal, no blocker, would keep using it. Both majors are fixed above. The backup file itself could not be checked. Minors left: no quick add under an older date for Part width, the lock and log out text is hard to read, the Capture tab does nothing while editing, “More topics” counts derived ratings, and Capture shows example heads instead of the last own photo.
