@@ -145,7 +145,7 @@ test('streams a reply, stops it, keeps a new draft and lets the person ask again
   // A refused request returns the question without losing the draft.
   await page.evaluate(() => { window.mock.hold = false; });
   await ask(page, 'Second question');
-  await expect(thread(page).getByText(/rate or quota limit/)).toBeVisible();
+  await expect(thread(page).getByText(/rate or quota limit.* OpenAI may still charge for this question/)).toBeVisible();
   await thread(page).getByRole('button', { name: 'Edit and ask again' }).last().click();
   await expect(input(page)).toHaveValue('Second question');
   await page.getByRole('button', { name: 'Review before sending' }).click();

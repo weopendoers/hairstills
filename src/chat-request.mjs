@@ -155,13 +155,23 @@ export function prepareChat({ question, earlier = [], photos = [], checkIns = []
 // Copies are at most 1,024 pixels a side, so this is the largest one can cost.
 const PHOTO_TOKENS = Math.ceil(32 * 32 * 1.2)
 
+// Plain English averages more than three characters a token. Other scripts and
+// symbols can take one for each character.
+const textTokens = text => text.length / 3 + (text.match(/[^\x00-\x7f]/g)?.length ?? 0) * 2 / 3
+
 export function estimateCost({ question = '', earlier = [], photos = [], checkIns = [] }, model) {
-  const text = instructions.length + question.length + JSON.stringify(checkIns).length +
-    earlier.reduce((sum, turn) => sum + turn.question.length + turn.answer.length, 0)
-  const input = Math.ceil(text / 3) + photos.length * PHOTO_TOKENS
+  const text = [instructions, question, JSON.stringify(checkIns), ...earlier.flatMap(turn => [turn.question, turn.answer])]
+  const input = Math.ceil(textTokens(text.join(''))) + photos.length * PHOTO_TOKENS
   const [, inputRate, outputRate] = MODELS[model]
   return (input * inputRate + MAX_OUTPUT * outputRate) / 1_000_000
 }
 
-// The most a question should cost, rounded up. Most cost much less.
-export const costLimit = value => value <= 0.01 ? 'less than $0.01' : 'up to about $' + (Math.ceil(value * 100) / 100).toFixed(2)
+// The most a question should cost, rounded up to a tenth of a cent so that each
+// photo shows. Most cost much less.
+const roundUp = value => (Math.ceil(value * 1000 - 1e-6) / 1000).toFixed(3)
+export const costLimit = value => value <= 0.01 ? 'less than $0.01' : 'up to about $' + roundUp(value)
+
+export function photoCost(photos, model) {
+  const value = photos.length * PHOTO_TOKENS * MODELS[model][1] / 1_000_000
+  return value <= 0.001 ? 'less than $0.001' : 'up to about $' + roundUp(value)
+}

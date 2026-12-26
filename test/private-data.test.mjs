@@ -225,9 +225,10 @@ test('only text persists, and readable exports contain no extra context, images,
     assert.equal(await submit({ turns: [turn(1, { question })] }), false)
   }
   for (const extra of [{ answer: 'blob:https://example.invalid/photo' }, { answer: '' }, { status: 'waiting' }, { at: 1 },
-    { photos: [new Blob(['photo'])] }, { photos: Array(9).fill('P1') }]) assert.equal(await submit({ turns: [turn(1, extra)] }), false)
+    { photos: [new Blob(['photo'])] }, { photos: Array(9).fill('P1') },
+    { reason: 'offline' }, { status: 'failed', answer: '', reason: 'PRIVATE provider text' }]) assert.equal(await submit({ turns: [turn(1, extra)] }), false)
   assert.equal(await submit({ turns: [] }), false)
-  const kept = [turn(1, { photos: ['P1 · 2026-01-05 · Crown'] }), turn(2, { status: 'stopped', answer: '' })]
+  const kept = [turn(1, { photos: ['P1 · 2026-01-05 · Crown'] }), turn(2, { status: 'stopped', answer: '' }), turn(3, { status: 'failed', answer: '', reason: 'offline' })]
   assert.equal(await submit({ turns: kept.map(item => ({ ...item, usage: 'omitted', key: 'omitted', problem: 'omitted' })) }), true)
   const { revision, rows } = await first.history()
   assert.deepEqual(rows, [{ id: rows[0].id, at: rows[0].at, turns: kept }])
@@ -242,6 +243,7 @@ test('only text persists, and readable exports contain no extra context, images,
   assert.deepEqual(JSON.parse(await download.text()), { format: 'hair-stills-chat-v2', conversations: [{ updated: time(rows[0].at), messages: [
     { at: time(kept[0].at), question: 'Fictional question 1', answer: 'Fictional answer 1', photos: ['P1 · 2026-01-05 · Crown'] },
     { at: time(kept[1].at), question: 'Fictional question 2', answer: '', status: 'stopped' },
+    { at: time(kept[2].at), question: 'Fictional question 3', answer: '', status: 'failed' },
   ] }] })
 })
 
@@ -1061,6 +1063,33 @@ test('unsaved or damaged usage is reported instead of shown as zero', async t =>
   assert.equal(stored().get('ai-usage').revision, row.revision)
   await second.usage.clear(row.revision)
   assert.deepEqual((await second.usage.read()).months, [])
+})
+
+test('an unknown cost shows its limit only when every one is known, in a record of its own', async t => {
+  const { first, tab, stored } = await setup(t)
+  const ctx = { aiSession: {}, privateData: first, demo: false }
+  trackRequest(ctx, 'Chat', 'gpt-6-luna', 0.0021)
+  trackRequest(ctx, 'Chat', 'gpt-6.2-sol', 0.0455)
+  trackRequest(ctx, 'Chat', 'gpt-6-luna', 0.003)(spent(400, 50, '0.0012'))
+  await first.usage.settled()
+  const shown = (root, pattern) => all(root, node => pattern.test(node.textContent)).length
+  const { root } = mountScreen(t, mountAIUsage, ctx)
+  await t.waitFor(() => assert.equal(shown(root, /^3 requests · about \$0\.0012 plus 2 with unknown cost, up to about \$0\.0476$/), 2))
+  assert.equal(shown(root, /GPT 6\.2 Sol · Cost unknown, up to about \$0\.0455$/), 1)
+  assert.ok(stored().has('usage-limits'))
+  // One request without a limit makes the total unknown again.
+  trackRequest(ctx, 'Analysis', 'gpt-6.2-sol')
+  await first.usage.settled()
+  await t.waitFor(() => assert.equal(shown(root, /plus 3 with unknown cost$/), 2))
+  first.lock()
+  const next = tab()
+  const saved = await next.usage.read()
+  assert.deepEqual(saved.rows.map(row => row.limit), [undefined, undefined, 45500, 2100])
+  await next.usage.clear(saved.revision)
+  assert.equal((await tab().usage.read()).rows.length, 0)
+  const session = { aiSession: {}, demo: false }
+  trackRequest(session, 'Chat', 'gpt-6-luna', 0.0021)
+  assert.equal(shown(mountScreen(t, mountAIUsage, session).root, /Cost unknown, up to about \$0\.0021\. Check OpenAI billing\.$/), 1)
 })
 
 test('Usage & cost shows saved totals, says when a cost is unknown and clears after confirmation', async t => {

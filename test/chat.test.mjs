@@ -7,7 +7,7 @@ import { mountChat } from '../src/chat.mjs'
 import { sessionFor, clearAISession, mountAISettings } from '../src/ai-settings.mjs'
 import { OPENAI_ENDPOINT, streamOpenAI } from '../src/ai-provider.mjs'
 import {
-  MAX_EARLIER_CHARS, checkInDetails, checkPhotos, costLimit, earlierTurns, estimateCost, fitPhotos, photoChoices, prepareChat,
+  MAX_EARLIER_CHARS, checkInDetails, checkPhotos, costLimit, earlierTurns, estimateCost, fitPhotos, photoChoices, photoCost, prepareChat,
 } from '../src/chat-request.mjs'
 import { answerNodes, medicalNote, safetyNotes, urgentNote } from '../src/chat-answer.mjs'
 
@@ -198,7 +198,7 @@ test('the first screen says what a key is and what a question costs before anyth
   const visits = []
   const aiSession = {}
   const { root } = mount(t, { aiSession, go: (...args) => visits.push(args) })
-  assert.match(visible(root), /You need an OpenAI key to chat[^]*like a password[^]*OpenAI charges your account for each question\. Each costs up to about \$0\.05 with/)
+  assert.match(visible(root), /You need an OpenAI key to chat[^]*like a password[^]*OpenAI charges your account for each question\. Each costs up to about \$0\.04\d with/)
   assert.match(visible(root), /can’t diagnose or recommend treatment/)
   action(root, 'Add a key').click()
   assert.deepEqual(visits, [['settings', { section: 'ai' }]])
@@ -237,10 +237,10 @@ test('Stop keeps the partial reply and the next draft, and a late chunk changes 
 })
 
 test('failed replies keep the question, name the problem without provider text and never retry', async t => {
-  for (const [status, expected] of [
-    [401, /key was rejected/], [403, /denied access/], [429, /rate or quota limit/], [503, /could not complete/],
-    [0, /Check your connection/], ['error', /stopped before it was finished/], ['quota', /rate or quota limit/],
-    ['cutoff', /stopped before it was finished/], ['garbage', /stopped before it was finished/], ['empty', /stopped before it was finished/],
+  for (const [status, expected, reason] of [
+    [401, /rejected the key/, 'key'], [403, /denied access/, 'access'], [429, /rate or quota limit/, 'limit'], [503, /No complete reply/],
+    [0, /Check your connection/, 'offline'], ['error', /No complete reply/], ['quota', /rate or quota limit/, 'limit'],
+    ['cutoff', /No complete reply/], ['garbage', /No complete reply/], ['empty', /No complete reply/],
   ]) await t.test(String(status), async t => {
     let calls = 0
     const aiSession = {}
@@ -262,6 +262,9 @@ test('failed replies keep the question, name the problem without provider text a
     await tick()
     assert.equal(calls, 1)
     assert.match(visible(root), expected)
+    // The charge warning is there at once.
+    assert.match(visible(root), /OpenAI may still charge for this question\./)
+    assert.equal(aiSession.readAI().chat.turns[0].reason, reason)
     assert.match(visible(root), /QUESTION_ONE/)
     assert.doesNotMatch(visible(root), /PRIVATE_ERROR/)
     if (status === 'quota') assert.match(aiSession.readAI().usage[0].usage, /345 input tokens/)
@@ -278,6 +281,72 @@ test('failed replies keep the question, name the problem without provider text a
     assert.equal(aiSession.readAI().chat.turns.length, 1)
     assert.match(visible(root), /Match the camera height/)
   })
+})
+
+test('a failed question reads the same after reopening the saved chat', async t => {
+  const outcome = root => all(root, node => /\bchat-outcome\b/.test(node.className ?? ''))[0].textContent
+  const privateData = savedChats()
+  Object.assign(privateData.state, { limit: 20 })
+  const first = mount(t, { privateData, fetchMock: async () => { throw Error('PRIVATE_ERROR') } })
+  await flush()
+  review(first.root)
+  authorize(first.root)
+  await flush()
+  const said = outcome(first.root)
+  assert.equal(said, 'No reply arrived. Check your connection before trying again. OpenAI may still charge for this question.')
+  const later = mount(t, { privateData, options: { chatId: privateData.state.rows[0].id } })
+  await flush()
+  assert.equal(outcome(later.root), said)
+})
+
+test('the review says plainly when the AI sees nothing from earlier in the chat', async t => {
+  const aiSession = {}
+  let status = 200
+  const { root } = mount(t, { aiSession, fetchMock: async () => status === 200 ? reply() : Response.json({}, { status }) })
+  const ask = async question => {
+    review(root, question)
+    const text = visible(root)
+    authorize(root)
+    await tick()
+    await tick()
+    return text
+  }
+  const warning = /will not see anything from earlier in this chat/
+  assert.doesNotMatch(await ask('QUESTION_ONE'), warning)
+  assert.doesNotMatch(await ask('QUESTION_TWO'), warning)
+  sheet(root, 'Context')
+  action(root, 'Context').click()
+  const [earlier] = all(sheet(root, 'Context'), node => node.tag === 'select')
+  earlier.value = '0'
+  earlier.dispatchEvent(new Event('change'))
+  review(root, 'Which one?')
+  assert.match(visible(root), /will not see anything from earlier in this chat[^]*cancel and change this in Context/)
+  action(root, 'Cancel').click()
+  earlier.value = '1'
+  earlier.dispatchEvent(new Event('change'))
+  review(root, 'Which one?')
+  assert.doesNotMatch(visible(root), warning)
+  // A chat with only a failed question has nothing to send either.
+  const failed = mount(t, { fetchMock: async () => Response.json({}, { status: 503 }) })
+  review(failed.root)
+  authorize(failed.root)
+  await tick()
+  await tick()
+  review(failed.root, 'Which one?')
+  assert.match(visible(failed.root), /will not see anything from earlier in this chat[^]*Stopped and failed questions are never sent again/)
+})
+
+test('the review names each model’s relative cost and what the photos add', async t => {
+  const { root } = mount(t, {})
+  choosePhotos(root, 'Earlier 1')
+  review(root)
+  await tick()
+  const names = all(root, node => node.tag === 'option').map(node => node.textContent)
+  assert.ok(names.includes('GPT 6 Luna · lowest cost'))
+  assert.ok(names.includes('GPT 6.1 Terra · about 10× the lowest cost'))
+  assert.ok(names.includes('GPT 6.3 Astra · about 80× the lowest cost'))
+  assert.match(visible(root), /The photo can add up to about \$0\.003 to the cost\./)
+  assert.match(visible(root), /Costs up to about \$0\.04\d on your OpenAI account/)
 })
 
 test('the stream reader joins split frames, hides commentary, trusts the finished text and reports a cut reply', async () => {
@@ -894,7 +963,13 @@ test('the cost limit grows with photos and never claims to be free', () => {
   const [plain, withPhotos] = [estimateCost({ question: 'Q' }, 'gpt-6.2-sol'), estimateCost({ question: 'Q', photos }, 'gpt-6.2-sol')]
   // 1,024 pixels a side is 1,024 patches, or 1,229 tokens each.
   assert.ok(Math.abs(withPhotos - plain - 2 * 1229 * 2 / 1_000_000) < 1e-9)
-  assert.equal(costLimit(plain), 'up to about $0.05')
+  assert.equal(costLimit(plain), 'up to about $0.042')
+  assert.equal(costLimit(withPhotos), 'up to about $0.047')
+  assert.equal(photoCost(photos, 'gpt-6.2-sol'), 'up to about $0.005')
+  assert.equal(photoCost(photos, 'gpt-6-luna'), 'less than $0.001')
+  assert.equal(costLimit(0.0451), 'up to about $0.046')
+  // Text outside English takes more tokens for each character.
+  assert.ok(estimateCost({ question: '发'.repeat(300) }, 'gpt-6.2-sol') - estimateCost({ question: 'a'.repeat(300) }, 'gpt-6.2-sol') > 0.0003)
   assert.equal(costLimit(estimateCost({ question: 'Q' }, 'gpt-6-luna')), 'less than $0.01')
 })
 

@@ -2,7 +2,7 @@ import { reviewChoice } from './ai-review.mjs'
 import { bindSelection } from './ai-selection.mjs'
 import { button, checkbox, element, selectField } from './ai-ui.mjs'
 import { photoCaption } from './ai-photos.mjs'
-import { EFFORTS, MODELS, ProviderError, ReplyError, usageSummary } from './ai-provider.mjs'
+import { EFFORTS, MODELS, usageSummary } from './ai-provider.mjs'
 import { isCurrent, modelFields, sessionFor } from './ai-settings.mjs'
 import { answerNodes, safetyNotes } from './chat-answer.mjs'
 import {
@@ -70,8 +70,17 @@ const outcomes = {
   waiting: 'Waiting for a reply…',
   stopped: 'Stopped. This question won’t go along with your next one. OpenAI may still charge for it.',
   cut: 'This reply reached the length limit, so the end is missing.',
-  failed: 'No complete reply arrived. OpenAI may still charge for this question.',
 }
+const failures = {
+  key: 'OpenAI rejected the key. Check it in Settings → AI → Provider & model.',
+  access: 'OpenAI denied access. Choose another model, or check what your OpenAI project may use.',
+  limit: 'OpenAI reached a rate or quota limit. Check your OpenAI usage and billing before trying again.',
+  offline: 'No reply arrived. Check your connection before trying again.',
+  quiet: 'Nothing arrived for 3 minutes, so Chat stopped waiting.',
+}
+// The same words appear at once and after reopening a saved chat.
+const outcomeText = ({ status, reason }) => status === 'failed'
+  ? (failures[reason] ?? 'No complete reply arrived.') + ' OpenAI may still charge for this question.' : outcomes[status] ?? ''
 
 // One question and its reply. update() redraws the reply while it streams.
 function exchange(turn, askAgain) {
@@ -89,7 +98,7 @@ function exchange(turn, askAgain) {
     notes.replaceChildren(...safetyNotes(turn.question, turn.answer).map(text => element('p', text, 'chat-caution')))
     answer.replaceChildren(...answerNodes(turn.answer))
     const waiting = turn.status === 'waiting'
-    outcome.textContent = waiting ? (turn.answer ? 'Writing…' : outcomes.waiting) : turn.problem || (outcomes[turn.status] ?? '')
+    outcome.textContent = waiting ? (turn.answer ? 'Writing…' : outcomes.waiting) : outcomeText(turn)
     outcome.hidden = !outcome.textContent
     again.hidden = !askAgain || !['stopped', 'failed'].includes(turn.status)
     usage.textContent = turn.usage ? costText(turn.usage) : ''
@@ -166,10 +175,19 @@ export function mountChat(root, ctx) {
     return chat.photos.map(photo => ({ ...photo, ref: refFor(photo) }))
   }
 
+  // A follow-up makes no sense to a model that gets nothing from before it.
+  function unseenNote(earlier) {
+    if (earlier.length || !chat.turns.length) return ''
+    return 'The AI will not see anything from earlier in this chat, so it won’t know what words like “that one” refer to. ' +
+      (!settings.earlier && earlierTurns(chat.turns, 1).length ? 'To send earlier messages, cancel and change this in Context.' :
+        'Stopped and failed questions are never sent again.')
+  }
+
   // Everything a send would include. The composer estimate and review share it.
   function buildRequest(question) {
     const photos = attached()
-    return { question, photos, earlier: earlierTurns(chat.turns, settings.earlier),
+    const earlier = earlierTurns(chat.turns, settings.earlier)
+    return { question, photos, earlier, unseen: unseenNote(earlier),
       checkIns: chat.details ? checkInDetails(ctx.get(), photos) : [] }
   }
 
@@ -521,13 +539,14 @@ export function mountChat(root, ctx) {
       // Keep its place while typing and during a reply, so the send button stays put.
       preview.hidden = !sending
       preview.disabled = running || !input.value.trim()
-      const limit = costLimit(estimateCost(buildRequest(input.value), settings.model))
+      const request = buildRequest(input.value)
+      const limit = costLimit(estimateCost(request, settings.model))
       setup.hidden = !!session.key || kind > 0
       // With photos attached the card would push them away.
       addKey.hidden = !!session.key || !setup.hidden && !chat.turns.length
       setupCost.textContent = 'OpenAI charges your account for each question. Each costs ' + limit + ' with ' + MODELS[settings.model][0] +
         '. Photos and long chats add a little. The rest of Hair Stills works without a key.'
-      costs.textContent = (sending ? 'Goes straight to OpenAI. ' : 'You check everything before it goes to OpenAI. ') +
+      costs.textContent = (sending ? 'Goes straight to OpenAI. ' + (request.unseen && !running ? 'The AI won’t see earlier messages. ' : '') : 'You check everything before it goes to OpenAI. ') +
         'This question costs ' + limit + '.' + (session.key ? '' : ' Needs an OpenAI key.')
       strip.hidden = !kind
       const before = kind || running ? null : earlierPhotos()
@@ -653,10 +672,10 @@ export function mountChat(root, ctx) {
       clearTimeout(quiet)
       quiet = setTimeout(() => {
         controller.abort()
-        settle('failed', 'Nothing arrived for 3 minutes, so Chat stopped waiting. OpenAI may still charge for this question.')
+        settle('failed', 'quiet')
       }, 180_000)
     }
-    function settle(status, problem) {
+    function settle(status, reason) {
       if (target.run !== run) return
       target.run = null
       clearTimeout(quiet)
@@ -664,7 +683,7 @@ export function mountChat(root, ctx) {
       data?.signal?.removeEventListener('abort', lock)
       if (!owned()) return
       turn.status = status
-      if (problem) turn.problem = problem
+      if (reason) turn.reason = reason
       void persist(target)
       session.chatView?.(target, turn, true)
     }
@@ -690,7 +709,7 @@ export function mountChat(root, ctx) {
       },
       onDone({ cut }) { settle(cut ? 'cut' : 'done') },
       onError(error) {
-        settle('failed', error instanceof ProviderError || error instanceof ReplyError ? error.message : '')
+        settle('failed', error.reason)
       },
     }
     review = openReview({
@@ -728,7 +747,7 @@ export function mountChat(root, ctx) {
     // Follow the reply until its question reaches the top, so it reads from the start.
     if (near && item) thread.scrollTop = Math.min(thread.scrollHeight, item.node.offsetTop - thread.offsetTop - 5)
     if (!finished) return
-    view.live.textContent = turn.status === 'done' ? 'Reply finished.' : turn.problem || outcomes[turn.status]
+    view.live.textContent = turn.status === 'done' ? 'Reply finished.' : outcomeText(turn)
     view.refresh()
   }
 

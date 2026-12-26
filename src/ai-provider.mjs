@@ -82,6 +82,7 @@ export class ProviderError extends Error {
     }[status]
     super(message || 'OpenAI could not complete the request. Check model access and API usage before trying again.')
     this.keyRejected = status === 401
+    this.reason = { 401: 'key', 403: 'access', 429: 'limit', offline: 'offline' }[status]
   }
 }
 
