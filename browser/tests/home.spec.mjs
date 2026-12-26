@@ -1,3 +1,4 @@
+import { reviewReply } from '../mock-provider.mjs';
 import { createJournal, expect, importPhotos, openSample, syntheticPhoto, test, visit } from './helpers.mjs';
 
 test('Overview starts the first check-in and Journal explains what it will hold', async ({ page }) => {
@@ -137,6 +138,15 @@ test('AI review names dates without a hair condition while photos are being chos
   await page.getByRole('button', { name: 'Close settings' }).click();
   await expect(page.getByRole('heading', { name: 'AI review' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Check your selection' })).toHaveCount(0);
+  await page.route('https://api.openai.com/**', route => route.fulfill({
+    json: reviewReply(route.request().postDataJSON()), headers: { 'Access-Control-Allow-Origin': '*' },
+  }));
+  await page.getByRole('button', { name: 'Prepare photo preview' }).click();
+  await page.getByLabel(/project key/i).fill('sk-test-0123456789abcdefghijklmnop');
+  await page.getByRole('button', { name: 'Send for analysis' }).click();
+  await expect(page.getByRole('heading', { name: 'AI review report' })).toBeVisible();
+  await page.getByRole('button', { name: 'Save report' }).click();
+  await expect(page.getByText('Saved to Trends.')).toBeVisible();
   await visit(page, 'Journal');
   await expect(page.locator('#records')).toContainText('Dry hair');
 });
