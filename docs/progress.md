@@ -1,6 +1,13 @@
 # Hair Stills development and verification
 
-The owner requested a standalone application with familiar Menumoir workflows. The baseline is 9dc6f32. Keep app versions in the 0.x series until the owner declares the formal launch. Existing data identifiers, including internal format revisions, are compatibility contracts.
+The owner requested a standalone application with familiar Menumoir workflows. The baseline is 9dc6f32. The owner named 1.0.0 the first full release on 2026-12-26, which ended the 0.x series. Existing data identifiers, including internal format revisions, are compatibility contracts.
+
+## Photo check, two starting angles and versions from 1.0.0 · 2026-12-26
+
+- **Check after the shutter.** [capture-review.mjs](../src/capture-review.mjs) holds the stored JPEG over the camera with **Retake** and **Use photo**. The photo is in the draft first, so no way of leaving can lose it. A replaced draft photo waits among the earlier photos until **Use photo** or **Undo**. The buttons open after a third of a second, so a double tap on the shutter answers nothing. The camera turns off after 30 seconds.
+- **Removed.** The camera’s “Review Front” and “Retake Front” buttons and deleting an angle other than the selected one. The check replaces them.
+- **Starting angles.** New journals follow Front and Top. Existing journals keep theirs, also those that never changed the old four. A journal has no field that could tell every device about a one-time change, so a second device could undo a later choice.
+- **Versions.** Pages up to 0.21.1 would have ignored an update to 1.0.0. The worker now [answers them](updates.md#build-and-verification) with a version they accept.
 
 ## The Drive folder sets itself up · 2026-12-26
 

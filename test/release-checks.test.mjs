@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { newer } from '../scripts/release-notes.mjs';
 import { repository } from './release-checks-fixture.mjs';
 
 test('the command reports its result through the exit status', t => {
@@ -60,6 +61,22 @@ test('covers added, deleted and binary files, build settings and Functions', t =
     repo.commit();
     repo.fails(repo.base, /already published/);
   }
+});
+
+test('orders versions by number, so 1.0.0 follows 0.21.1', t => {
+  for (const [next, previous] of [['1.0.0', '0.21.1'], ['1.0.1', '1.0.0'], ['1.10.0', '1.9.9'], ['2.0.0', '1.99.99'], ['0.21.1', '0.9.9']]) {
+    assert.equal(newer(next, previous), true);
+    assert.equal(newer(previous, next), false);
+  }
+  const repo = repository(t);
+  repo.release('Find older photos from the calendar.', '0.21.1');
+  const last = repo.commit();
+  repo.release('Read clearer titles on small screens.', '1.0.0');
+  const first = repo.commit();
+  repo.passes(last);
+  repo.replace('src/page.mjs', 'Journal', 'My journal');
+  repo.release('Open the journal with one tap less.', '0.22.0');
+  repo.fails(first, /must increase from 1\.0\.0, not change to 0\.22\.0/);
 });
 
 test('rejects lower and unreadable versions or notes', t => {

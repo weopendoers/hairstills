@@ -50,7 +50,7 @@ A failed launch tries to restore matching files, then a complete compatible pred
 
 ## Build and verification
 
-The [builder](../build.mjs) requires identical numeric `0.x.y` values in the package and `APP_VERSION`. Build IDs are SHA-256 digests of the offline manifest, including worker and header identity. The release marker remains a single digest followed by a newline. The checksum file covers the whole static deployment except itself. File hashes detect incomplete or mixed downloads. They cannot authenticate a compromised host or worker.
+The [builder](../build.mjs) requires the same numeric version, such as `1.0.0`, in the package and `APP_VERSION`. Pages up to 0.21.1 only accept versions that start with 0, so the worker answers them with a stand-in, such as `0.100.0` for 1.0.0. Newer pages ask with `anyVersion` and get the real one. Keep this for as long as a device may still open 0.21.1, also after a rollback. Build IDs are SHA-256 digests of the offline manifest, including worker and header identity. The release marker remains a single digest followed by a newline. The checksum file covers the whole static deployment except itself. File hashes detect incomplete or mixed downloads. They cannot authenticate a compromised host or worker.
 
 The compatibility number is independent of the public version and storage identifiers. Increase it before a change that could make earlier clients misread or discard data. The reviewed 1 → 2 upgrade is the only cross-format exception. Other incompatible workers refuse installation over an existing selection. That boundary requires a separately tested migration. Review compatibility in both directions with the integrated journal and backup formats before shipping.
 

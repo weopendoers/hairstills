@@ -1,6 +1,6 @@
 # Hair Stills
 
-An OpenDoers photo journal for revisiting the same angles over time. **0.21.1 is a development version of this local-first PWA.** Keep this repository private. The static client is delivered to visitors, who each create their own journal.
+An OpenDoers photo journal for revisiting the same angles over time. This local-first PWA is at version **0.21.1**. Keep this repository private. The static client is delivered to visitors, who each create their own journal.
 
 See the [development and verification tracker](docs/progress.md) for planned work, independent review and remaining checks.
 
@@ -40,7 +40,7 @@ Hair Stills uses separate browser storage, Drive folders and encrypted backups f
 
 ## Development boundaries
 
-This checkout owns its client, tests, storage and release pipeline. Keep prelaunch app versions in the 0.x series. [Same-tab Google sign-in](docs/access.md#google-selection) uses a fixed callback and two Pages Functions. Journal sync supports encrypted snapshots or encrypted indexes with readable JPEGs and optional device-local renewal. See [photo repair](docs/access.md#repair-saved-photos) if reopening fails. Keep server credentials outside the repository. No migration runs at startup.
+This checkout owns its client, tests, storage and release pipeline. App versions follow `major.minor.patch`, with 1.0.0 as the first full release. [Same-tab Google sign-in](docs/access.md#google-selection) uses a fixed callback and two Pages Functions. Journal sync supports encrypted snapshots or encrypted indexes with readable JPEGs and optional device-local renewal. See [photo repair](docs/access.md#repair-saved-photos) if reopening fails. Keep server credentials outside the repository. No migration runs at startup.
 
 ## Local verification
 

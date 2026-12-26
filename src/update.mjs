@@ -75,7 +75,7 @@ export function updateBlock({ page, draft, saving, signingIn, dialogOpen, syncin
 }
 
 const DAY = 24 * CHECK_INTERVAL
-const validBuild = build => /^[a-f0-9]{64}$/.test(build?.id) && /^0\.\d+\.\d+$/.test(build.version)
+const validBuild = build => /^[a-f0-9]{64}$/.test(build?.id) && /^\d+\.\d+\.\d+$/.test(build.version)
 
 function inspect(worker, repair) {
   return new Promise((resolve, reject) => {
@@ -94,7 +94,7 @@ function inspect(worker, repair) {
       close()
       resolve(data)
     }
-    try { worker.postMessage({ type: repair ? 'hair-stills-verify' : 'hair-stills-status' }, [channel.port2]) }
+    try { worker.postMessage({ type: repair ? 'hair-stills-verify' : 'hair-stills-status', anyVersion: true }, [channel.port2]) }
     catch { fail() }
   })
 }

@@ -62,7 +62,7 @@ export function signals(files) {
 }
 
 // Compare what a reader sees. A new version number is not a new disclosure.
-const plain = text => text.replace(/\b0\.\d+\.\d+\b/g, '0.x').replace(/\s+/g, ' ').replace(/ ([.,;:])/g, '$1').trim();
+const plain = text => text.replace(/\b\d+\.\d+\.\d+\b/g, 'x.y.z').replace(/\s+/g, ' ').replace(/ ([.,;:])/g, '$1').trim();
 const policyText = files => plain((files.get(policyPath)?.text ?? '').replace(/<!--[\s\S]*?-->|<[^>]*>/g, ' ').replaceAll('&amp;', '&'));
 const explained = text => typeof text === 'string' && text.trim().length >= 20;
 
@@ -106,7 +106,7 @@ export function checkDataFlows(head, base) {
   } else if (changed.length) {
     const { version, note } = record.review ?? {};
     const [last, next] = [base, head].map(files => readRelease(files).version);
-    if (/^0\.\d+\.\d+$/.test(version) && newer(version, last) && !newer(version, next) && explained(note)) {
+    if (/^\d+\.\d+\.\d+$/.test(version) && newer(version, last) && !newer(version, next) && explained(note)) {
       reviews.push(`${changed.join(', ')} changed and the policy did not: ${note}`);
     } else {
       errors.push(`These modules send or store data and changed: ${changed.join(', ')}. Update ${policyPath}, or set "review" in ` +

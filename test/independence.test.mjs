@@ -10,14 +10,17 @@ const root = new URL('../', import.meta.url);
 const read = path => readFile(new URL(path, root), 'utf8');
 const metadata = JSON.parse(await read('package.json'));
 
-test('the package and visible version stay on the same prelaunch release', async () => {
+test('the package and visible version are the same normal version', async () => {
   const source = await read('src/update.mjs');
   assert.equal(validateAppVersion(metadata, source), APP_VERSION);
-  assert.match(APP_VERSION, /^0\.\d+\.\d+$/);
-  for (const version of ['1.0.0', '2.1.0', '0.1', '0.01.0', '0.1.0-beta', undefined]) {
-    assert.throws(() => validateAppVersion({ version }, source.replace(APP_VERSION, String(version))), /prelaunch/);
+  assert.match(APP_VERSION, /^\d+\.\d+\.\d+$/);
+  for (const version of ['0.21.1', '1.0.0', '1.10.2', '12.0.0']) {
+    assert.equal(validateAppVersion({ version }, source.replace(APP_VERSION, version)), version);
   }
-  assert.throws(() => validateAppVersion({ version: APP_VERSION + '1' }, source), /prelaunch/);
+  for (const version of ['1.0', '01.0.0', '1.01.0', '1.0.0-beta', 'v1.0.0', '1.0.0.0', undefined]) {
+    assert.throws(() => validateAppVersion({ version }, source.replace(APP_VERSION, String(version))), /same version/);
+  }
+  assert.throws(() => validateAppVersion({ version: APP_VERSION + '1' }, source), /same version/);
 });
 
 // Ask Node to parse static imports and re-exports without executing app code.

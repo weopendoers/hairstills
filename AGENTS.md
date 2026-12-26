@@ -12,7 +12,7 @@ Read and follow the OpenDoers workspace `AGENTS.md` first, including the applica
 
 The owner authorized V0 implementation, independent review and release on a temporary host. Use English and fictional examples. Keep the repository private. Never include personal photos, journals, screenshots, provider keys or recovery material. Only the coordinating lead publishes after review. Future releases require their own authorization.
 
-- Until the owner declares a formal launch, keep every app version in the 0.x series. Preserve existing internal data format identifiers for compatibility.
+- The owner named 1.0.0 the first full release on 2026-12-26. Number versions `major.minor.patch` from there, always higher than the last. Preserve existing internal data format identifiers for compatibility.
 - Keep Hair Stills self-contained. Adapt useful Menumoir behavior in this repository. Do not share modules, assets, storage, credentials, build steps or runtime dependencies across the two products.
 - Track changes in the [progress record](docs/progress.md). Require independent review and verification of each work package and any corrections before acceptance.
 - Read the [brief](docs/product.md), [observation catalog](docs/observations.md) and [plan](docs/development.md) before changing scope. Separate implemented behavior from proposals.

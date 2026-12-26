@@ -500,15 +500,15 @@ test('preview serves dist and enforces matching headers at root and subpath', as
   assert.equal((await previewRequest(server, '/', 'POST')).status, 405);
 });
 
-test('prelaunch version errors leave the last successful build intact', async t => {
+test('version errors leave the last successful build intact', async t => {
   const { deployment, root, src, build, readDist } = await fixture(t);
   const first = await deployment();
-  for (const version of ['1.0.0', '0.9.9']) {
+  for (const version of ['1.0', '0.9.9']) {
     await writeFile(join(root, 'package.json'), JSON.stringify({ version, type: 'module' }));
-    if (version === '1.0.0') await writeFile(join(src, 'update.mjs'), "export const APP_VERSION = '1.0.0'\n");
+    if (version === '1.0') await writeFile(join(src, 'update.mjs'), "export const APP_VERSION = '1.0'\n");
     const failure = build();
     assert.equal(failure.status, 1);
-    assert.match(failure.stderr, /prelaunch/);
+    assert.match(failure.stderr, /same version/);
     assert.equal(await readDist('SHA256SUMS'), first.sums);
   }
 });
@@ -600,6 +600,33 @@ test('an installed 0.13.5 moves to content addresses, starts offline and rolls b
   await open(attempt);
   assert.equal(await second.request('./style.css'), source['style.css']);
   assert.equal(await second.request('./app.mjs'), source['app.mjs']);
+});
+
+test('an installed 0.21.1 is offered 1.0.0, updates, rolls back and is offered it again', async t => {
+  const { env, scope, message, second, open, attempt } = await pair(t, false, '0.21.1', '1.0.0');
+  // What a page of 0.21.1 accepts and asks. That page cannot change any more.
+  const accepted = build => /^[a-f0-9]{64}$/.test(build?.id) && /^0\.\d+\.\d+$/.test(build.version);
+  const tab = { id: 'main', url: scope, type: 'window' };
+  const newPage = async () => (await second.activateFrom(tab, [tab], { type: 'hair-stills-status', anyVersion: true }))[0];
+  const seen = await message(second, 'status');
+  assert.ok(accepted(seen.current) && accepted(seen.offered) && seen.updateReady);
+  assert.deepEqual([seen.current.version, seen.offered.version], ['0.21.1', '0.100.0']);
+  assert.equal(await message(second, 'activate', seen.offered.id), 'activating');
+  await second.lifecycle('activate');
+  env.goOffline();
+  await open(attempt);
+  const after = await newPage();
+  assert.deepEqual([after.current.version, after.previous.version], ['1.0.0', '0.21.1']);
+  assert.equal(after.current.id, seen.offered.id);
+
+  assert.equal(await message(second, 'rollback', after.previous.id), 'reload');
+  await open(attempt);
+  const back = await message(second, 'status');
+  assert.ok(accepted(back.current) && accepted(back.offered) && back.updateReady);
+  assert.equal(back.current.version, '0.21.1');
+  assert.equal(await message(second, 'activate', back.offered.id), 'reload');
+  await open(attempt);
+  assert.equal((await newPage()).current.version, '1.0.0');
 });
 
 test('detects tampering before switching, repairs exact bytes and recovers a complete prior shell offline', async t => {
