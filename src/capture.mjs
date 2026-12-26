@@ -10,6 +10,21 @@ import { copySession, photoObservations } from "./capture-journal.mjs"
 import { MAX_VIEWS, createCaptureState } from "./capture-state.mjs"
 import { button, element } from "./ui.mjs"
 
+// Full names let the build add each picture's content digest.
+const guides = {
+  "front": "./capture-guides/front.svg",
+  "top": "./capture-guides/top.svg",
+  "back": "./capture-guides/back.svg",
+  "crown": "./capture-guides/crown.svg",
+  "part": "./capture-guides/part.svg",
+  "left-side": "./capture-guides/left-side.svg",
+  "right-side": "./capture-guides/right-side.svg",
+  "left-temple": "./capture-guides/left-temple.svg",
+  "right-temple": "./capture-guides/right-temple.svg",
+  "scalp": "./capture-guides/scalp.svg",
+  "ends": "./capture-guides/ends.svg",
+}
+
 function mountUnavailableEdit(root, ctx, lockedByDraft) {
   const panel = element("section", "", "panel stack capture")
   root.append(element("h1", "Edit check-in"), panel)
@@ -199,7 +214,7 @@ export function mountCapture(root, ctx) {
     const builtIn = Object.hasOwn(VIEWS, selected)
     const text = directions[selected] ?? "Try to repeat the same framing and light at your next check-in."
     const missingSample = ctx.demo && !state.sampleFor(selected)
-    const asset = builtIn ? new URL("./capture-guides/" + selected + ".svg", import.meta.url).href : ""
+    const asset = builtIn ? new URL(guides[selected], import.meta.url).href : ""
     instruction.hidden = camera.live || Boolean(draft.photos[selected])
     examples.hidden = !STANDARD_VIEWS.includes(selected)
     if (!examples.hidden) {

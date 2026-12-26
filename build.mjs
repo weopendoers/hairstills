@@ -60,6 +60,38 @@ function hash(bytes, encoding = 'hex') {
   return createHash('sha256').update(bytes).digest(encoding);
 }
 
+// Cloudflare tells browsers to reuse these types for hours, whatever _headers says.
+// Scripts, pages and the web manifest keep our no-cache rule and their plain names.
+const cachedTypes = ['.css', '.jpg', '.png', '.svg'];
+const cachedReference = /(?<=["'(`])\.\/([\w./-]+\.(?:css|jpg|png|svg))(?=["')`])/g;
+
+// Put a digest of the content in each name, so new code never runs with an old file.
+// The offline worker rejects query strings, so the digest belongs to the path.
+function nameByContent(output) {
+  const names = new Map();
+  const link = (path, bytes) => bytes.toString('utf8').replace(cachedReference, (_, target) => {
+    if (!names.has(target)) throw new Error(`Missing asset ./${target} in src/${path}`);
+    return './' + names.get(target);
+  });
+  const rename = path => {
+    const type = extname(path);
+    const bytes = output.get(path);
+    names.set(path, `${path.slice(0, -type.length)}.${hash(bytes).slice(0, 12)}${type}`);
+    output.delete(path);
+    output.set(names.get(path), bytes);
+  };
+  const cached = [...output.keys()].filter(path => cachedTypes.includes(extname(path)));
+  // Stylesheets name pictures, so their own digest has to come last.
+  for (const path of cached.filter(path => extname(path) !== '.css')) rename(path);
+  for (const path of cached.filter(path => extname(path) === '.css')) {
+    output.set(path, link(path, output.get(path)));
+    rename(path);
+  }
+  for (const [path, bytes] of output) {
+    if (!cachedTypes.includes(extname(path))) output.set(path, link(path, bytes));
+  }
+}
+
 // Keep the public version independent of journal formats and build identifiers.
 export function validateAppVersion(metadata, source) {
   const exported = /^export const APP_VERSION\s*=\s*(['"])([^'"]+)\1;?$/m.exec(source)?.[2];
@@ -92,11 +124,12 @@ async function build() {
   }
   const worker = output.get('sw.js').toString('utf8');
   output.delete('sw.js');
+  nameByContent(output);
   const headers = '/*\n' + Object.entries(securityHeaders)
     .map(([name, value]) => `  ${name}: ${value}\n`).join('')
     + `\n/*.mjs\n  Content-Type: ${contentTypes['.mjs']}\n`;
   // Pages redirects the privacy document to its clean URL.
-  const assets = [...output].filter(([path]) => !['privacy.html', 'update.html', 'install.mjs'].includes(path)).map(([path, bytes]) => [
+  const assets = [...output].sort(([a], [b]) => a < b ? -1 : 1).filter(([path]) => !['privacy.html', 'update.html', 'install.mjs'].includes(path)).map(([path, bytes]) => [
     path === 'index.html' ? './' : './' + path.split('/').map(encodeURIComponent).join('/'),
     'sha256-' + hash(bytes, 'base64'),
   ]);

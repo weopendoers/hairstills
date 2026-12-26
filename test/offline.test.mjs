@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -25,6 +25,12 @@ const source = {
   '.hidden.mjs': 'excluded',
   'scratch.txt': 'excluded',
 };
+
+// Stylesheets and pictures are published under a name with a digest of their content.
+function published(path, body = source[path]) {
+  const digest = createHash('sha256').update(body).digest('hex').slice(0, 12);
+  return path.replace(/(\.[a-z]+)$/, '.' + digest + '$1');
+}
 
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'hair-stills-offline-'));
@@ -67,15 +73,15 @@ test('builds the same checksummed shell, deploy headers and relative manifest tw
   await writeFile(join(dist, 'stale.mjs'), 'An old build file.');
   assert.deepEqual(await deployment(), first);
   assert.deepEqual((await readdir(dist)).sort(), [
-    'SHA256SUMS', '_headers', 'app.mjs', 'chat-camera.png', 'guide-long.jpg', 'guide-short.jpg',
-    'hair-stills-header.svg', 'hair-stills-icon.svg', 'icon-192.png', 'icon-512.png',
-    'index.html', 'manifest.webmanifest', 'parts', 'sample-history.jpg', 'style.css', 'sw.js', 'update.mjs',
-  ]);
+    'SHA256SUMS', '_headers', 'app.mjs', 'index.html', 'manifest.webmanifest', 'parts', 'sw.js', 'update.mjs',
+    ...['chat-camera.png', 'guide-long.jpg', 'guide-short.jpg', 'hair-stills-header.svg', 'hair-stills-icon.svg',
+      'icon-192.png', 'icon-512.png', 'sample-history.jpg', 'style.css'].map(path => published(path)),
+  ].sort());
 
   const checksum = spawnSync('shasum', ['-a', '256', '-c', 'SHA256SUMS'], { cwd: dist, encoding: 'utf8' });
   assert.equal(checksum.status, 0, checksum.stderr);
   assert.match(checksum.stdout, /^sw\.js: OK$/m);
-  assert.match(checksum.stdout, /^parts\/angled view\.svg: OK$/m);
+  assert.match(checksum.stdout, /^parts\/angled view\.[0-9a-f]{12}\.svg: OK$/m);
 
   const manifest = JSON.parse(await readDist('manifest.webmanifest'));
   assert.equal(manifest.name, 'Hair Stills');
@@ -83,13 +89,75 @@ test('builds the same checksummed shell, deploy headers and relative manifest tw
   assert.equal(manifest.start_url, './');
   assert.equal(manifest.scope, './');
   assert.equal(manifest.id, './');
-  assert.deepEqual(manifest.icons.map(icon => icon.src), ['./icon-192.png', './icon-512.png']);
+  assert.deepEqual(manifest.icons.map(icon => icon.src),
+    ['./' + published('icon-192.png'), './' + published('icon-512.png')]);
 
   await rm(join(src, 'icon-192.png'));
   const incomplete = build();
   assert.equal(incomplete.status, 1);
   assert.match(incomplete.stderr, /Missing required PWA asset: src\/icon-192\.png/);
   assert.equal(await readDist('SHA256SUMS'), first.sums);
+});
+
+test('a changed stylesheet or picture gets a new address and nothing else moves', async t => {
+  const { src, build, deployment } = await fixture(t);
+  const page = '<link rel="stylesheet" href="./style.css"><img src="./chat-camera.png">';
+  await writeFile(join(src, 'index.html'), page);
+  await writeFile(join(src, 'style.css'), 'main { background: url("./guide-long.jpg"); }');
+  const links = files => [...files.get('index.html').matchAll(/"\.\/([^"]+)"/g)].map(([, path]) => path);
+  const first = (await deployment()).files;
+  const [style, camera] = links(first);
+  assert.match(style, /^style\.[0-9a-f]{12}\.css$/);
+  assert.equal(first.get(style), `main { background: url("./${published('guide-long.jpg')}"); }`);
+
+  await writeFile(join(src, 'style.css'), 'main { color: green; background: url("./guide-long.jpg"); }');
+  const second = (await deployment()).files;
+  assert.notEqual(links(second)[0], style);
+  assert.equal(links(second)[1], camera);
+  assert.equal(second.has(style), false);
+
+  // A picture inside a stylesheet changes the address of both.
+  await writeFile(join(src, 'guide-long.jpg'), 'A different hair example');
+  const third = (await deployment()).files;
+  assert.notEqual(links(third)[0], links(second)[0]);
+  assert.ok(third.get(links(third)[0]).includes(published('guide-long.jpg', 'A different hair example')));
+
+  await writeFile(join(src, 'index.html'), '<link rel="stylesheet" href="./missing.css">');
+  const failure = build();
+  assert.equal(failure.status, 1);
+  assert.match(failure.stderr, /Missing asset \.\/missing\.css in src\/index\.html/);
+});
+
+test('the real build links only to files it serves, by content address where Cloudflare caches', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'hair-stills-real-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  for (const path of ['package.json', 'build.mjs']) await copyFile(new URL('../' + path, import.meta.url), join(root, path));
+  await cp(new URL('../src/', import.meta.url), join(root, 'src'), { recursive: true });
+  const built = spawnSync(process.execPath, ['build.mjs'], { cwd: root, encoding: 'utf8' });
+  assert.equal(built.status, 0, built.stderr);
+  const dist = join(root, 'dist');
+  const paths = (await readdir(dist, { recursive: true, withFileTypes: true })).filter(entry => entry.isFile())
+    .map(entry => join(entry.parentPath, entry.name).slice(dist.length + 1));
+  const linked = new Set();
+  for (const path of paths.filter(path => /\.(?:css|html|mjs|webmanifest)$/.test(path))) {
+    const text = await readFile(join(dist, path), 'utf8');
+    for (const [, target] of text.matchAll(/["'`(](?:\.\/)?([\w./-]+\.(?:css|jpg|png|svg))["'`)]/g)) {
+      if (target === 'x.jpg' || target.startsWith('.')) continue; // File names in code, not links.
+      assert.match(target, /\.[0-9a-f]{12}\.\w+$/, path);
+      linked.add(target);
+    }
+  }
+  assert.ok(linked.size > 20);
+  assert.deepEqual([...linked].sort(), paths.filter(path => /\.(?:css|jpg|png|svg)$/.test(path)).sort());
+
+  const server = await previewServer(dist);
+  const { assets } = JSON.parse(/^const manifest = ([\s\S]*?^\});$/m.exec(await readFile(join(dist, 'sw.js'), 'utf8'))[1]);
+  for (const target of [...linked].map(path => './' + path)) assert.ok(assets.some(([path]) => path === target), target);
+  for (const [path, integrity] of assets) {
+    const { status, bytes } = await previewRequest(server, path.slice(1));
+    assert.equal(status, 200, path);
+    assert.equal('sha256-' + createHash('sha256').update(bytes).digest('base64'), integrity, path);
+  }
 });
 
 function workerEnvironment() {
@@ -218,10 +286,10 @@ test('serves an offline subpath, rejects mixed releases and keeps an open tab on
   assert.equal(await current.request('./?display=standalone', { mode: 'navigate' }), source['index.html']);
   assert.equal(await current.request('./index.html', { mode: 'navigate' }), source['index.html']);
   assert.equal(await current.request('./app.mjs'), source['app.mjs']);
-  assert.equal(await current.request('./guide-long.jpg'), source['guide-long.jpg']);
-  assert.equal(await current.request('./hair-stills-header.svg'), source['hair-stills-header.svg']);
-  assert.equal(await current.request('./hair-stills-icon.svg'), source['hair-stills-icon.svg']);
-  assert.equal(await current.request('./parts/angled%20view.svg'), source['parts/angled view.svg']);
+  assert.equal(await current.request('./' + published('guide-long.jpg')), source['guide-long.jpg']);
+  assert.equal(await current.request('./' + published('hair-stills-header.svg')), source['hair-stills-header.svg']);
+  assert.equal(await current.request('./' + published('hair-stills-icon.svg')), source['hair-stills-icon.svg']);
+  assert.equal(await current.request('./' + published('parts/angled view.svg')), source['parts/angled view.svg']);
   assert.equal(current.request('./app.mjs?token=fictional'), undefined);
   assert.equal(current.request('./app.mjs', { method: 'POST' }), undefined);
   assert.equal(current.request('./app.mjs', { headers: { Authorization: 'Bearer fictional' } }), undefined);
@@ -373,7 +441,7 @@ function previewRequest(server, url, method = 'GET') {
         headers = fields;
       },
       end(bytes) {
-        resolve({ status, headers, body: bytes?.toString() });
+        resolve({ status, headers, bytes, body: bytes?.toString() });
       },
     });
   });
@@ -408,7 +476,7 @@ test('preview serves dist and enforces matching headers at root and subpath', as
   const privacy = await previewRequest(server, '/privacy');
   assert.equal(privacy.status, 200);
   assert.equal(privacy.headers['Cache-Control'], 'no-cache, no-transform');
-  assert.equal(privacy.body, await readFile(privacySource, 'utf8'));
+  assert.equal(privacy.body.replaceAll(/\.[0-9a-f]{12}(?=\.(?:css|svg)")/g, ''), await readFile(privacySource, 'utf8'));
 
   const redirect = await previewRequest(subpath, '/apps/hair-stills?install=1');
   assert.equal(redirect.status, 308);
@@ -446,7 +514,7 @@ test('prelaunch version errors leave the last successful build intact', async t 
   }
 });
 
-async function pair(t, legacy = false, fromVersion, toVersion) {
+async function pair(t, legacy = false, fromVersion, toVersion, plainNames) {
   const { src, deployment, root } = await fixture(t);
   const builder = join(root, 'build.mjs');
   const currentBuilder = await readFile(builder, 'utf8');
@@ -454,6 +522,8 @@ async function pair(t, legacy = false, fromVersion, toVersion) {
     let firstBuilder = currentBuilder;
     if (legacy) firstBuilder = firstBuilder.replace('compatibility: 3', 'compatibility: ' + legacy);
     if (fromVersion) firstBuilder = firstBuilder.replace('appVersion, assets,', 'appVersion: ' + JSON.stringify(fromVersion) + ', assets,');
+    // Releases up to 0.13.5 published every file under its source name.
+    if (plainNames) firstBuilder = firstBuilder.replace('  nameByContent(output);\n', '');
     await writeFile(builder, firstBuilder);
   }
   const env = workerEnvironment();
@@ -505,13 +575,32 @@ test('closing tabs keeps the chosen build until explicit selection and permits v
   await open(attempt);
   assert.equal(await second.request('./app.mjs'), nextCode);
   assert.equal(await second.request('./parts/new.mjs'), 'export default 1;');
-  assert.equal(await second.request('./parts/new.css'), 'p { color: green; }');
+  assert.equal(await second.request('./' + published('parts/new.css', 'p { color: green; }')), 'p { color: green; }');
   assert.equal(await first.request('./app.mjs'), source['app.mjs']);
   assert.equal((await message(second, 'status')).previous.id, current.id);
   assert.equal(await message(second, 'rollback', current.id), 'reload');
   await open(attempt);
   assert.equal(await second.request('./app.mjs'), source['app.mjs']);
   assert.ok(cache(offered.id));
+});
+
+test('an installed 0.13.5 moves to content addresses, starts offline and rolls back', async t => {
+  const { env, message, first, second, current, offered, open, attempt } = await pair(t, false, '0.13.5', '0.14.0', true);
+  assert.deepEqual([current.version, offered.version], ['0.13.5', '0.14.0']);
+  // The open journal stays on its own files until the person updates.
+  assert.equal(await first.request('./style.css'), source['style.css']);
+  assert.equal(await message(second, 'activate', offered.id), 'activating');
+  await second.lifecycle('activate');
+  env.goOffline();
+  await open(attempt);
+  assert.equal(await second.request('./' + published('style.css')), source['style.css']);
+  assert.equal(second.request('./style.css'), undefined, 'the old name is not part of the new release');
+  assert.equal((await message(second, 'status')).previous.version, '0.13.5');
+
+  assert.equal(await message(second, 'rollback', current.id), 'reload');
+  await open(attempt);
+  assert.equal(await second.request('./style.css'), source['style.css']);
+  assert.equal(await second.request('./app.mjs'), source['app.mjs']);
 });
 
 test('detects tampering before switching, repairs exact bytes and recovers a complete prior shell offline', async t => {

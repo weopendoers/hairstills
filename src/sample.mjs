@@ -11,9 +11,9 @@ const observations = [
 // Only one fictional subject appears across dates. Earlier trend examples
 // reuse the dry shots. The center part has its own close-up on each date.
 async function samplePhotos() {
-  const [guide, history] = await Promise.all(['guide-long','sample-history'].map(async name => {
+  const [guide, history] = await Promise.all(['./guide-long.jpg','./sample-history.jpg'].map(async path => {
     const image = new Image()
-    image.src = new URL('./' + name + '.jpg',import.meta.url).href
+    image.src = new URL(path,import.meta.url).href
     await image.decode()
     return image
   }))
