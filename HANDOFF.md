@@ -246,6 +246,12 @@ Each session keeps its state in `.work/briefs/STATUS-*.md`, next to the full bri
 
 **Input for the UX wave from that tester:** too many topics (33). Hard words: Localized thinning appearance, Distribution and pattern, Coverage against Apparent density against Scalp visibility, Temple contour, Change in hairline indentation, Visible breakage cues, Moderate lift, hair tension, Baseline, Preview, Smaller copy, tokens, Reasoning, “20× the lowest cost”. Liked: length with its change, events on the timeline, one-line explanations, honest cost and privacy. AI review never mentions length, the change people see first. Little room to read in Chat on a phone with photos attached.
 
+**Running since 2026-12-25, results feed the next wave (owner request).** Reports go to `.work/reports/`, outside Git.
+
+- Fifth blind round on the live 0.13.6 with the real account, also asked to be picky about the interface.
+- `blind-ui-0.13.6.md`: a neutral tester judges every page of a local copy at three sizes, and the hair topics.
+- `real-life-0.13.6.md`: account trouble, sync trouble and files deleted in Drive, on a simulated Google Drive. The bench is on a branch named after `simulated-drive-tests`. No product fixes there.
+
 **Next wave, Drive recovery and on-demand photos (owner request of 2026-12-25).** Nothing is built yet.
 
 - If the app's Drive folder was deleted by accident and this device still has local data, sync that data back to Drive. If there is no local data, create a new empty folder.
