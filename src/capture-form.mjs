@@ -149,7 +149,10 @@ export function createCaptureForm(state, page) {
   const discardSummary = element("summary", original ? "Discard changes" : "Discard draft")
   discard.append(discardSummary, discardConfirmation)
   discard.addEventListener("toggle", () => {
-    if (discard.open) discardConfirmation.scrollIntoView?.({ block: "center" })
+    // Wait out a double tap, or its second tap lands on whatever moved there.
+    if (discard.open) setTimeout(() => {
+      if (discard.open && discard.isConnected) discardConfirmation.scrollIntoView?.({ block: "center" })
+    }, 400)
   })
   detailsBody.append(saveReview)
   const keepDetails = selectOptions([])
@@ -282,13 +285,18 @@ export function createCaptureForm(state, page) {
   notes.addEventListener("change", () => {
     page.persistPending()
   }, listenerOptions)
+  let reveal
+  // A tap means the person has moved on. The page must not move under it.
+  form.addEventListener("pointerdown", () => clearTimeout(reveal), { ...listenerOptions, capture: true })
   detailsPanel.addEventListener("toggle", () => {
     refresh()
+    clearTimeout(reveal)
     // The save bar can cover the fields that were just opened.
     const crowded = detailsPanel.getBoundingClientRect?.().top > innerHeight / 2
     // Wait out a double tap so the second one cannot land on a save button.
-    if (detailsPanel.open && crowded) setTimeout(() => {
-      if (state.working() && detailsPanel.open && !detailsBody.contains(document.activeElement)) {
+    const place = window.scrollY
+    if (detailsPanel.open && crowded) reveal = setTimeout(() => {
+      if (state.working() && detailsPanel.open && window.scrollY === place && !detailsBody.contains(document.activeElement)) {
         detailsPanel.scrollIntoView({ block: "start" })
       }
     }, 350)
