@@ -79,7 +79,7 @@ function promptFolder({ state, url }, signal) {
     link.href = 'https://drive.google.com/drive/my-drive'
     link.target = '_blank'
     link.rel = 'noopener noreferrer'
-    help.append(' and check first. If it’s missing, create one private folder named OpenDoers, then return here.')
+    help.append(' to check. If it is missing, cancel and leave the OpenDoers folder choice off. Hair Stills then creates one.')
     const status = add('p', 'Google opens in a new tab.')
     status.setAttribute('role', 'status')
     const actions = add('div', '')

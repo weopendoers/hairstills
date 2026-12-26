@@ -28,7 +28,17 @@ function button(label,action,cls=''){
   return b
 }
 const readableNotice='Saved photos, including retakes and future check-ins, go to Photos as readable JPEGs with dates, times and angle codes. Anyone with access can see them. Journals keeps encrypted notes and photo links. Keep the JPEGs for recovery, even after deleting a check-in.'
-const folderHint='If prompted, select your private OpenDoers folder in My Drive. If you have none, create it once in Google Drive first.'
+const folderHint='Hair Stills creates a private OpenDoers folder in My Drive if it has none there yet.'
+// Google hides folders that other apps created, so only the person can say this.
+function sharedFolderChoice(){
+  const label=el('label','','hm-journal-sync-choice')
+  const box=el('input')
+  box.type='checkbox'
+  const text=el('span','I already have an OpenDoers folder in this Drive')
+  text.append(el('small',' For example from another OpenDoers app. Google then asks you to pick that folder, so you keep a single one.'))
+  label.append(box,text)
+  return {label,create:()=>!box.checked}
+}
 const hint=text=>el('p',text,'hint')
 const panel=title=>{
   const section=el('section','','panel stack')
@@ -390,6 +400,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
     if(pending.length&&!sync?.read().readable){
       const upload=panel('New photos on this device')
       upload.append(hint('Google receives the selected JPEGs at their saved size, including small photos, plus dates, times, angle codes, sizes and identifiers. Photos go to My Drive/OpenDoers/HairStills/Photos. '+folderHint))
+      const folder=sharedFolderChoice()
       const group=el('div','','hm-sync-grid')
       const {selected}=view
       const boxes=[]
@@ -435,6 +446,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
           },journalContext.reservePhoto,journalContext.publisherId)
         const locks=globalThis.navigator?.locks
         try{
+          await api.prepareParent(journalContext.publisherId,{create:folder.create()})
           if(locks)await locks.request('hair-stills-photo-export-google',{signal:sig},upload)
           else await upload()
           sig.throwIfAborted()
@@ -479,7 +491,8 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
         count()
       },'quiet')
       count()
-      upload.append(toggle,group,summary,send)
+      folder.label.hidden=!!sync?.read().enabled
+      upload.append(toggle,group,summary,folder.label,send)
       content.append(upload)
     }
     if(downloadPanel)content.append(downloadPanel)
@@ -736,8 +749,9 @@ function mountJournalControls(root,ctx,run,cloud){
   const enable=button('Turn on journal sync',()=>run('Saving your sync choice…',async pending=>{
     await merge?.verify(pending)
     if(!choice.checked||enable.hidden)throw new ExportError('Review the sync choice again.')
-    await sync.configure(true,pending)
+    await sync.configure(true,pending,false,folder.create())
   }),'primary')
+  const folder=sharedFolderChoice()
   const check=el('label','','hm-journal-sync-choice')
   const consent=el('span')
   check.append(choice,consent)
@@ -767,6 +781,7 @@ function mountJournalControls(root,ctx,run,cloud){
     optIn.disabled=!!(info.syncing||info.configuring||info.photoBusy||(!enabled&&merge&&!merge.ready()))
     const hide=enabled||!drive.connection||result.kind==='loading'||(merge&&!merge.ready())
     check.hidden=enable.hidden=!!hide
+    folder.label.hidden=enabled||!drive.connection
     if(hide){choice.checked=false;enable.disabled=true}
   }
   const mode=hint('')
@@ -775,7 +790,7 @@ function mountJournalControls(root,ctx,run,cloud){
   const optIn=button('Enable readable photo sync',()=>run('Saving readable photo settings…',async pending=>{
     if(!sync.read().enabled)await merge?.verify(pending)
     if(!drive.connection||drive.connection!==reviewedAccount||details.hidden)throw new ExportError('Review the Google account again.')
-    await sync.configure(true,pending,true)
+    await sync.configure(true,pending,true,folder.create())
     return 'Readable photo sync enabled. Keep Drive photos private.'
   }),'primary')
   const local=hint('')
@@ -820,7 +835,7 @@ function mountJournalControls(root,ctx,run,cloud){
   root.append(el('h2','Encrypted journal sync'),connected,
     hint('Sync saved check-ins, photos, preferences and reports. Drafts stay here. Changes to a draft’s source wait until you finish or discard it. Keep your password to unlock the files.'),
     mode,
-    status,storage,mergeBox,readable,check,actions,mergeHelp,review)
+    status,storage,mergeBox,readable,check,folder.label,actions,mergeHelp,review)
   actions.append(enable,retry,pause)
 
   async function download(file,pending){
@@ -1044,7 +1059,8 @@ export function mountGoogleStart(root,{
       const text=el('span','Store readable photos once in Drive')
       text.append(el('small',' '+readableNotice+' This device will keep encrypted previews where possible.'))
       option.append(readable,text)
-      content.append(option,setup)
+      const folder=sharedFolderChoice()
+      content.append(option,folder.label,setup)
       setupController=new AbortController()
       const signal=AbortSignal.any([pending,setupController.signal])
       mountPassword(setup,{signal,action,disclosure:disclosure+' '+folderHint,
@@ -1053,7 +1069,7 @@ export function mountGoogleStart(root,{
         const linked=readable.checked===true
         await open('Checking your Drive folder…',async()=>{
           if(!checkAccess())throw new ExportError(status.textContent)
-          const publisherId=await connect(account.token,signal).prepareParent()
+          const publisherId=await connect(account.token,signal).prepareParent(undefined,{create:folder.create()})
           signal.throwIfAborted()
           status.textContent='Creating encrypted journal…'
           await save(password,null,false,publisherId,linked)

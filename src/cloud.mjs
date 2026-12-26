@@ -302,7 +302,7 @@ export function createCloud(token, signal, request = fetch, pickParent = chooseP
   // Folder names come only from our constants, validated dates and UUIDs.
   // Drive resolves 'root' to an actual parent ID. Pin that ID on the first
   // response and recheck the entire chain immediately before sending data.
-  function directoryResolver({ write, journalError, owner, interactive = false, publisherId } = {}) {
+  function directoryResolver({ write, journalError, owner, interactive = false, publisherId, create = false } = {}) {
     const fields = BASE_FIELDS + (owner ? ',owners(permissionId)' : '');
     const cache = new Map();
     function validate(file, name, parent, expectedId) {
@@ -373,6 +373,23 @@ export function createCloud(token, signal, request = fetch, pickParent = chooseP
             if (!interactive) {
               throw new CloudError('SELECT_PARENT', 'Open Drive sync and choose Sync now to select your private OpenDoers folder.');
             }
+            // Create the outer folder only on a first setup that asked for it. A
+            // recorded folder or a visible app folder means one already exists.
+            const known = publisherId != null || (await find([marked('HairStills'), marked('Journals'), marked('Photos')].join(' or '),
+              fields, journalError)).length;
+            if (create && !known) {
+              const made = await call(FILES + '?' + new URLSearchParams({ fields }), {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name, parents: ['root'], mimeType: FOLDER, appProperties: { 'hair-stills': FOLDER_MARKERS.get(name) } }),
+              });
+              // Another device may have set up the same account at this moment.
+              const found = await find(query, fields, journalError);
+              if (found.length > 1 || (found.length && found[0]?.id !== made?.id)) throw journalError?.() ?? conflict();
+              cache.set(path, validate(made, name, parent));
+              created = true;
+              chain.push(cache.get(path));
+              continue;
+            }
             let selected;
             try {
               selected = await pickParent(token, signal);
@@ -422,8 +439,8 @@ export function createCloud(token, signal, request = fetch, pickParent = chooseP
       resolve(names);
   }
 
-  async function prepareParent(publisherId) {
-    const parent = await directoryResolver({ interactive: true, publisherId })(['OpenDoers']);
+  async function prepareParent(publisherId, { create = false } = {}) {
+    const parent = await directoryResolver({ interactive: true, publisherId, create })(['OpenDoers']);
     await parent.verify();
     preparedId = parent.id;
     return preparedId;

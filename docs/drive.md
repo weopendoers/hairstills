@@ -61,11 +61,12 @@ ZIP downloads and direct local folder copies keep the portable `Hair Stills/YYYY
 
 Hair Stills uses one private **OpenDoers** folder directly in **My Drive**. If the app already has access, it reuses that folder automatically. It creates only its own **HairStills** folder and the subfolders it needs. Keep the names, locations and sharing settings unchanged. Hair Stills records the parent ID in private Drive metadata on newly created **HairStills** folders and in this browser when you set up journal sync. If the original folder moves, restore its location before retrying. A replacement with the same name has a different ID.
 
-Google’s file-specific permission can hide a folder another app created. If prompted during journal setup, **Sync now** or a JPEG upload, follow these steps.
+On first setup, Hair Stills creates the **OpenDoers** folder. Google’s file-specific permission hides a folder that another app created, so Hair Stills cannot check for one itself. Turn on **I already have an OpenDoers folder in this Drive** if another OpenDoers app uses this account, or if you set up Hair Stills here before and removed its access. Hair Stills then asks for that folder and keeps a single one.
 
-1. Check **My Drive** in the same account, including after starting over. If **OpenDoers** already exists, use that folder. If you have none, create one private folder named **OpenDoers** directly in **My Drive**. Hair Stills never creates this outer folder.
-2. Return to Hair Stills and choose **Choose folder**. In the new Google tab, select **OpenDoers** and allow access. Leave the original tab open. Hair Stills checks the account and folder before writing anything.
-3. If you cancel or the selection expires, retry the same action. If an automatic upload pauses, open **Drive sync** and choose **Sync now**. If there are conflicting folders, check their contents and ownership before retrying. Keep an independent backup and avoid deleting older files.
+1. Choose **Choose folder**. In the new Google tab, select **OpenDoers** directly in **My Drive** and allow access. Leave the original tab open. Hair Stills checks the account and folder before writing anything.
+2. If you cancel or the selection expires, retry the same action. If an automatic upload pauses, open **Drive sync** and choose **Sync now**. If there are conflicting folders, check their contents and ownership before retrying. Keep an independent backup and avoid deleting older files.
+
+Hair Stills never creates an outer folder when this browser recorded one before, or when it can see its own **HairStills**, **Journals** or **Photos** folder. It asks for the original folder instead. If a second device creates the folder at the same moment, setup stops before any journal is uploaded.
 
 ## Quality
 

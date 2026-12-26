@@ -454,6 +454,47 @@ test('a hidden publisher is selected once for concurrent JPEGs and reused after 
   assert.equal([...drive.files.values()].filter(entry => entry.name === 'OpenDoers').length, 1);
 });
 
+test('a first setup creates one private OpenDoers folder and reuses it', async () => {
+  const drive = mockDrive();
+  drive.files.delete('publisher');
+  const open = () => createCloud('fictional-token', new AbortController().signal, drive.request, () => assert.fail('No folder choice is needed'));
+  const made = await open().prepareParent(undefined, { create: true });
+  assert.equal(await open().prepareParent(undefined, { create: true }), made);
+  await open().upload([photo()], drive.verify);
+  const folders = [...drive.files.values()].filter(entry => entry.name === 'OpenDoers');
+  assert.deepEqual(folders.map(entry => entry.id), [made]);
+  assert.equal(folders[0].appProperties['hair-stills'], 'publisher-folder-v1');
+  assert.deepEqual(drive.state.writes.find(write => write.body.name === 'HairStills').body.parents, [made]);
+});
+
+test('no second OpenDoers folder appears when one is known, hidden or created at the same time', async () => {
+  const picker = () => { throw Error('Folder selection canceled.'); };
+  const connect = drive => createCloud('fictional-token', new AbortController().signal, drive.request, picker);
+  // Without the explicit first setup, or with a recorded folder, the person chooses.
+  for (const args of [[], [undefined, {}], ['publisher', { create: true }]]) {
+    const drive = mockDrive();
+    drive.state.hidden.add('publisher');
+    await assert.rejects(connect(drive).prepareParent(...args), { code: 'SELECT_PARENT' });
+    assert.deepEqual(drive.state.writes, []);
+  }
+  // Its own app folder is visible, so the outer folder exists out of sight.
+  const used = mockDrive();
+  await client(used).upload([photo()], used.verify);
+  used.state.hidden.add('publisher');
+  const before = used.state.writes.length;
+  await assert.rejects(connect(used).prepareParent(undefined, { create: true }), { code: 'SELECT_PARENT' });
+  assert.equal(used.state.writes.length, before);
+  // Another device creates the same folder between the check and the write.
+  const race = mockDrive();
+  const publisher = race.files.get('publisher');
+  race.files.delete('publisher');
+  const api = createCloud('fictional-token', new AbortController().signal, async (url, options) => {
+    if (options.method === 'POST') race.files.set('other', { ...publisher, id: 'other' });
+    return race.request(url, options);
+  }, picker);
+  await assert.rejects(api.prepareParent(undefined, { create: true }), { code: 'CONFLICT' });
+});
+
 test('canceled, stale, inaccessible and unsafe folder selections make no photo writes', async () => {
   for (const reason of ['cancel', 'abort', 'different', 'invisible', 'trashed', 'shared', 'wrong owner', 'nested', 'duplicate']) {
     const drive = mockDrive();

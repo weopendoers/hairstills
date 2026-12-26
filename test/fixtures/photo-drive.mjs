@@ -65,7 +65,9 @@ export function mockDrive({ initial = [], pageSize = 1000 } = {}) {
       }
       return Response.json(record(current));
     }
-    assert.equal(state.events.at(-2), 'verify', 'each Drive write follows explicit verification');
+    // The empty outer folder of a first setup holds nothing from the journal.
+    const setup = method === 'POST' && typeof options.body === 'string' && JSON.parse(options.body).name === 'OpenDoers';
+    if (!setup) assert.equal(state.events.at(-2), 'verify', 'each Drive write follows explicit verification');
 
     if (method === 'PATCH') {
       assert.ok(current);
@@ -101,11 +103,11 @@ export function mockDrive({ initial = [], pageSize = 1000 } = {}) {
     assert.equal(url.pathname, '/drive/v3/files');
     const body = JSON.parse(options.body);
     assert.equal(body.mimeType, folderType);
-    assert.notEqual(body.name, 'OpenDoers');
-    const marker = { HairStills: 'app-folder-v1', Photos: 'photo-folder-v2' }[body.name];
+    const marker = { OpenDoers: 'publisher-folder-v1', HairStills: 'app-folder-v1', Photos: 'photo-folder-v2' }[body.name];
     const properties = { 'hair-stills': marker ?? 'photo-export-v1' };
     if (body.name === 'HairStills') properties.publisherId = body.parents[0];
     assert.deepEqual(body.appProperties, properties);
+    if (setup) assert.deepEqual(body.parents, ['root']);
     state.writes.push({ method, body });
     const entry = { ...base, ...body };
     files.set(entry.id, entry);

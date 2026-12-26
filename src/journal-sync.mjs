@@ -116,7 +116,7 @@ export function createJournalSync({
     if (state?.enabled) schedule();
   }
 
-  async function configure(enabled, consent = active, readable = false) {
+  async function configure(enabled, consent = active, readable = false, create = false) {
     active.throwIfAborted();
     consent.throwIfAborted();
     if (configuring) throw new JournalSyncError('BUSY', 'Wait for the current sync choice to finish.');
@@ -146,7 +146,7 @@ export function createJournalSync({
         if (state && state.accountId !== current.accountId) {
           throw new JournalSyncError('ACCOUNT', 'Reconnect the Google account this journal used before.');
         }
-        publisherId = await connect(current.token, pending).prepareParent(state?.publisherId);
+        publisherId = await connect(current.token, pending).prepareParent(state?.publisherId, { create });
         checkChoice();
       }
       await withSyncSettings(storageId, pending, async () => {

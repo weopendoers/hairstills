@@ -373,11 +373,14 @@ test('a new Google journal offers a single password form with sync consent and r
   mockGlobal(t, 'document', { createElement: tag => new Element(tag) });
   const account = fictionalAccount();
   let attempts = 0, opened = false, consent, picks = 0;
+  const choices = [];
   const cleanup = mountGoogleStart(root, {
     client: 'fictional', signal: new AbortController().signal, authorize: async () => account,
     connect: () => ({
       async listJournals() { return []; },
-      async prepareParent() {
+      async prepareParent(known, choice) {
+        assert.equal(known, undefined);
+        choices.push(choice.create);
         if (++picks === 1) throw new CloudError('SELECT_PARENT', 'Folder selection canceled.');
       },
     }),
@@ -410,7 +413,11 @@ test('a new Google journal offers a single password form with sync consent and r
   assert.match(text(root), /Folder selection canceled/);
   assert.doesNotMatch(text(root), /Check your storage/);
   assert.equal(fields[1].value, 'fictional secret');
+  // An existing folder is asked for only when the person says there is one.
+  const existing = walk(root).filter(el => el.type === 'checkbox')[1];
+  existing.checked = true;
   await submit(root);
+  existing.checked = false;
   assert.equal(attempts, 1);
   assert.equal(opened, false);
   assert.equal(consent, undefined);
@@ -418,6 +425,7 @@ test('a new Google journal offers a single password form with sync consent and r
   assert.equal(opened, account);
   assert.equal(consent.enabled, true);
   assert.equal(consent.accountId, account.accountId);
+  assert.deepEqual(choices, [true, false, true]);
 });
 
 test('missing ancestry leaves healthy journals usable and allows only verified local snapshot recovery', async t => {
