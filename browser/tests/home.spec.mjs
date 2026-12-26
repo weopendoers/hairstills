@@ -77,6 +77,27 @@ test('an earlier check-in appears among the others after saving', async ({ page 
   await expect(page.getByText('Saved in this browser')).toBeInViewport();
 });
 
+test('saving brings the whole check-in with its photo into view', async ({ page }, info) => {
+  await createJournal(page);
+  for (const [date, hue] of [['2026-05-01', 30], ['2026-04-01', 90], ['2026-03-01', 150], ['2026-02-01', 210]]) {
+    await visit(page, 'Capture');
+    await importPhotos(page, [await syntheticPhoto(page, { hue })]);
+    await page.getByLabel('Date', { exact: true }).fill(date);
+    await page.getByRole('button', { name: 'Save check-in' }).click();
+    await expect(page).toHaveTitle('Hair Stills · Journal');
+    const record = page.locator('.hm-record', { hasText: 'Saved in this browser' });
+    await expect(record).toBeVisible();
+    const menu = await page.evaluate(() => {
+      const nav = document.querySelector('.hm-nav');
+      return getComputedStyle(nav).position === 'fixed' ? nav.getBoundingClientRect().top : innerHeight;
+    });
+    const box = await record.locator('.hm-thumb img').boundingBox();
+    expect(box.y, date).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height, date).toBeLessThanOrEqual(menu);
+  }
+  await page.screenshot({ path: info.outputPath('saved.png') });
+});
+
 test('a saved hair length shows with its check-in', async ({ page }) => {
   await createJournal(page);
   await visit(page, 'Capture');

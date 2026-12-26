@@ -1156,7 +1156,9 @@ function mountJournal(root,ctx){
         const heading=el.querySelector('h2')
         heading.tabIndex=-1
         heading.focus({preventScroll:true})
-        heading.scrollIntoView({block:savedId?'nearest':'center'})
+        // After a save, show the whole check-in with its photo, clear of the phone's menu.
+        if(savedId)el.scrollIntoView({block:'nearest'})
+        else heading.scrollIntoView({block:'center'})
       })
     }
   }

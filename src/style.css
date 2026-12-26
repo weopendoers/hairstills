@@ -262,7 +262,7 @@ dialog.drive-destination{width:min(92vw,440px);max-height:90dvh;padding:clamp(18
 .gallery-nav button { font-size:1.45rem; padding:0; min-width:48px; }
 .gallery-nav [role=status] { flex:1; text-align:center; font-weight:550; }
 .gallery-preview { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:10px; margin-top:10px; }
-.hm-record h2 { scroll-margin-top:16px; }
+.hm-record, .hm-record h2 { scroll-margin-top:16px; }
 @media(min-width:801px){
   .hm-history:not(.hm-compact) .hm-record:has(.hm-thumb:only-child){
     grid-template-columns:minmax(160px,21%) minmax(0,1fr);
