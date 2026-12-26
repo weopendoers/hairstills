@@ -2,6 +2,12 @@
 
 The owner requested a standalone application with familiar Menumoir workflows. The baseline is 9dc6f32. Keep app versions in the 0.x series until the owner declares the formal launch. Existing data identifiers, including internal format revisions, are compatibility contracts.
 
+## Drive sync that survives real life · 2026-12-26
+
+Prepared from `5160c67` after blind tests on a simulated Drive. Sync now continues without old versions, single photos or the whole folder, [combines devices](drive.md#changes-on-two-devices) without dropping check-ins, warns when a newer copy is missing, retries by itself and tolerates a wrong clock. Existing identifiers stay. New are the checkpoint fields for notices, a folder property that names the newest version and a deletion note in My Drive. Earlier versions ignore all three.
+
+The whole-version choice **Use this version** and the stop after three failed tries are gone. Unit tests cover each failure on a simulated Drive, and the testers' situations were replayed on the [bench](../browser/drive-bench/bench.mjs) with two devices and a new one. Real Google behavior after restoring a trashed folder, removing access and permanent deletion still needs a check with the test account.
+
 ## Automatic lock with Never · 2026-12-25
 
 Released with 0.15.1, prepared from `9d2ef9b`. The owner asked for a 2-minute default, minutes people type themselves and a Never choice behind a privacy warning. [One lock](access.md#automatic-lock) now covers the screen and the background, so the separate background timer is gone. Saved choices of 1, 5 and 15 minutes stay. An unknown value means 2 minutes.
