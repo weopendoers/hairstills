@@ -12,6 +12,7 @@ import {
 import { openReview } from './chat-review.mjs'
 import { sampleTurns } from './chat-sample.mjs'
 import { mountPrivateData } from './private-data.mjs'
+import { historySwipe } from './chat-swipe.mjs'
 
 // Navigation options apply once. Refreshing the route must not repeat them.
 const consumed = new WeakSet()
@@ -394,6 +395,10 @@ export function mountChat(root, ctx) {
     }
 
     const historySheet = sheet('History', 'Close')
+    historySheet.classList.add('chat-drawer')
+    historySheet.addEventListener('click', event => {
+      if (event.target === historySheet && event.clientX >= historySheet.getBoundingClientRect().right) historySheet.close()
+    })
     const saved = element('div')
     let closeSaved
     historySheet.append(saved)
@@ -685,7 +690,8 @@ export function mountChat(root, ctx) {
       } }
     }
 
-    view = { refresh, showNotice, items, thread, live }
+    view = { refresh, showNotice, items, thread, live,
+      history: { dialog: historySheet, ready: () => !openHistory.disabled, show: () => openHistory.click() } }
     page.replaceChildren(header, mode, thread, notice, live, composer, footer, historySheet, restart, picker.dialog, context.dialog)
     refresh()
     showNotice()
@@ -810,6 +816,7 @@ export function mountChat(root, ctx) {
   ctx.signal?.addEventListener('abort', cleanup, { signal })
   for (const name of ['conversations', 'chats']) data?.events?.addEventListener(name, syncHistory, { signal })
   document.addEventListener('keydown', escape, { signal })
+  historySwipe(page, () => view?.history)
   receive(ctx.options)
   compose()
   ctx.onJournalChange?.(() => {
