@@ -1,3 +1,7 @@
+import { prepareFile, prepareWithThumbnail } from "./capture-photo.mjs"
+import { MAX_VIEWS } from "./capture-state.mjs"
+import { element } from "./ui.mjs"
+
 // Compare original files in bounded chunks, independently of the JPEG
 // encoder. Names, timestamps and fingerprints never enter the journal.
 async function sameBytes(first, second, signal) {
@@ -40,7 +44,7 @@ function validDate(input) {
   return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === input.value
 }
 
-export function reviewImports({ dialog, files, angles, existing, date, prepare, signal, accept }) {
+function reviewImports({ dialog, files, angles, existing, date, prepare, signal, accept }) {
   const session = new AbortController()
   const options = { signal: session.signal }
   const urls = []
@@ -249,4 +253,82 @@ export function reviewImports({ dialog, files, angles, existing, date, prepare, 
     selection()
   }
   void load()
+}
+
+// The photo library picker, for one photo or a reviewed group.
+export function createLibrary(state, { importButton, shotStatus }, page) {
+  const { ctx, draft } = state
+  const readQuality = () => state.preferences.quality
+  let picking
+  let cancelImport
+  const dialog = element("dialog", "", "capture-import")
+  const fileInput = element("input")
+  fileInput.type = "file"
+  fileInput.accept = "image/*"
+  fileInput.hidden = true
+
+  function prepare(blob, signal = state.signal) {
+    return prepareFile(blob, readQuality, signal)
+  }
+
+  async function prepareSingleImport(file) {
+    // Browser decoders and canvas encoders can finish long after cancellation.
+    // Release the UI immediately and let withDecodedPhoto free any late bitmap.
+    const controller = new AbortController()
+    const canceled = new Promise(resolve => {
+      cancelImport = () => {
+        resolve(null)
+        controller.abort()
+      }
+    })
+    page.refreshActions()
+    importButton.focus({ preventScroll: true })
+    try {
+      return await Promise.race([prepare(file, controller.signal), canceled])
+    } finally {
+      cancelImport = undefined
+      if (state.working()) page.refreshActions()
+    }
+  }
+
+  const options = { signal: state.signal }
+  fileInput.addEventListener("cancel", () => { picking = undefined }, options)
+  fileInput.addEventListener("change", () => {
+    const files = Array.from(fileInput.files ?? [])
+    fileInput.value = ""
+    // Assistive tools can set files without opening the picker first.
+    const view = picking?.view ?? state.selected
+    picking = undefined
+    if (ctx.demo || !state.working() || state.busy || !files.length || view !== state.selected) return
+    if (files.length === 1) {
+      void page.startPhoto(() => prepareSingleImport(files[0]))
+      return
+    }
+    if (!fileInput.multiple || files.length > MAX_VIEWS) {
+      shotStatus.textContent = fileInput.multiple ? "Choose up to " + MAX_VIEWS + " photos at a time." :
+        "Choose one photo for this angle."
+      importButton.focus()
+      return
+    }
+    reviewImports({
+      dialog, files, date: page.readDate(),
+      angles: new Map(state.allAngles().filter(view => !draft.photos[view]).map(view => [view, state.name(view)])),
+      existing: Object.entries(draft.photos).map(([view, photo]) => ({ label: state.name(view), blob: photo.blob })),
+      prepare: (file, signal) => prepareWithThumbnail(file, readQuality, signal), signal: state.signal,
+      accept: (batch, batchDate) => void page.startPhoto(() => ({ batch, batchDate }))
+    })
+  }, options)
+
+  return {
+    dialog,
+    fileInput,
+    prepare,
+    // Set from opening the system picker until it returns files or closes.
+    get picking() { return picking },
+    get canceling() { return cancelImport },
+    pick() {
+      picking = { view: state.selected }
+      fileInput.click()
+    }
+  }
 }
