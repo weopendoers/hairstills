@@ -72,6 +72,18 @@ async function verifyCode(input) {
   return Array.from(new Uint8Array(proof), n => n.toString(16).padStart(2, '0')).join('') === input.state;
 }
 
+// Ends everything Google allowed this app for one person. Google also ends the
+// renewal credential that belongs to this access token. Google's page for this
+// takes no requests from other sites, so it goes through here. Nothing is kept.
+async function endAccess(input, send) {
+  if (Object.keys(input).length !== 2 || !text(input.revoke)) return fail(401);
+  const result = await send('https://oauth2.googleapis.com/revoke', {
+    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000), body: new URLSearchParams({ token: input.revoke }),
+  });
+  // An unknown token says nothing about the permission itself.
+  return result.ok ? Response.json({ revoked: true }, { headers }) : fail(503);
+}
+
 // A generic gateway error must never cause the browser to forget a saved grant.
 const rejected = status => new Response(null, { status, headers: { ...headers, 'X-Hair-Stills-Renewal': 'rejected' } });
 
@@ -84,6 +96,7 @@ export async function session(request, env, send = fetch) {
     if (!configured(env)) return fail(503);
     const input = await payload(request).catch(() => null);
     if (input?.client !== env.GOOGLE_CLIENT_ID) return fail(401);
+    if (Object.hasOwn(input, 'revoke')) return await endAccess(input, send);
     const renewing = Object.hasOwn(input, 'ticket');
     let grant, key;
     if (renewing) {

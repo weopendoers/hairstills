@@ -192,6 +192,13 @@ export class Google {
     this.drives.get(email).granted = false;
     for (const table of [this.access, this.refresh]) for (const [key, value] of table) if (value.email === email) table.delete(key);
   }
+  // What the app itself can ask for. Google ends every token of the account.
+  endAccess(token) {
+    const { email } = this.access.get(token) ?? {};
+    if (!email || this.refuseRevoke) return Response.json({ error: 'invalid_token' }, { status: 400 });
+    this.revoke(email);
+    return new Response(null);
+  }
   expire() { this.access.clear(); }
 
   save() { return { drives: [...this.drives.values()].map(drive => drive.save()), refresh: [...this.refresh] }; }

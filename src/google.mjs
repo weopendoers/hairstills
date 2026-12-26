@@ -114,6 +114,15 @@ export async function renewGoogle(client, ticket, accountId, signal, win = windo
   }
 }
 
+// False if Google did not confirm it. Then the person has to look there.
+export async function revokeGoogle(client, token, signal, win = window, send = fetch) {
+  try {
+    if (win.location.origin!==origin || !validClient(client)) return false
+    const response = await exchange(send, signal, {client,revoke:token})
+    return response.ok && (await response.json())?.revoked === true
+  } catch { return false }
+}
+
 export const wrongAccount = email => 'You chose ' + email + ', but this journal belongs to another Google account. ' +
   'Your photos are safe here. Connect again and choose the account you used before.'
 

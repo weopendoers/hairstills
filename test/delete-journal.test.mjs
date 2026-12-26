@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { vaultDatabase } from '../src/accounts.mjs';
 import { eraseLocal, finishErase } from '../src/erase-local.mjs';
 import { dropLeftover, keepLeftover, leftovers } from '../src/drive-leftover.mjs';
 import { deletedText } from '../src/delete-journal.mjs';
 import { pictureChoice } from '../src/delete-pictures.mjs';
 import { createJournalSync } from '../src/journal-sync.mjs';
 import { checkpoint, initialCheckpoint } from '../src/journal-sync-state.mjs';
+import { revokeGoogle } from '../src/google.mjs';
 import { emptyJournal } from '../src/shared.mjs';
-import { create, exists, unlock } from '../src/vault.mjs';
+import { linkedJournals, rememberProfile } from '../src/profiles.mjs';
+import { create, exists, originalId, originalRevision, unlock } from '../src/vault.mjs';
 import { discoverVersions } from '../src/drive-merge.mjs';
 import { jpeg, linkedFixture, memoryDatabase, owner, password } from './fixtures/journal-drive.mjs';
 
@@ -172,4 +175,39 @@ test('the result names what stays in Drive', () => {
   assert.match(deletedText('later').join(' '), /still in Google Drive.*same Google account/s);
   assert.match(deletedText('later', null, { partly: true }).join(' '), /Some of it can still be in Google Drive/);
   assert.doesNotMatch(deletedText('here').join(' '), /Google Drive/);
+});
+
+test('an account takes only its own journals in this browser, not a kept copy or another account', async t => {
+  browser(t);
+  const slots = ['a', 'b', 'c', 'd'].map(letter => ({ slot: letter.repeat(64) })), made = [];
+  const links = [{}, {}, { accountId: 'someone-else' }, { apart: true }];
+  for (const [i, options] of slots.entries()) {
+    const vault = await create(password, emptyJournal(), options);
+    rememberProfile(options);
+    // The simulated database has no name, so the storage ID is spelled out here.
+    await checkpoint(vaultDatabase(options) + ':' + vault.journalId).write(null, { ...initialCheckpoint('fictional', 'head', i === 1 ? 'older' : vault.revision), ...links[i] });
+    made.push({ journalId: vault.journalId, revision: vault.revision });
+    vault.close();
+  }
+  const local = await create(password, emptyJournal(), {});
+  local.close();
+  const find = current => linkedJournals(current, 'fictional', { exists, originalId, originalRevision, checkpoint });
+  assert.deepEqual((await find({})).map(item => [item.id, item.revision, item.unsaved]),
+    [[made[0].journalId, made[0].revision, false], [made[1].journalId, made[1].revision, true]]);
+  const [other, ...rest] = await find(slots[0]);
+  assert.deepEqual([other.id, rest.length], [made[1].journalId, 0]);
+  assert.equal(await eraseLocal(other), true);
+  assert.deepEqual(await Promise.all(slots.map(options => exists(options))), [true, false, true, true]);
+});
+
+test('ending access counts only when Google confirmed it, and another site asks nothing', async () => {
+  const client = '1-fictional.apps.googleusercontent.com', signal = new AbortController().signal;
+  const win = { location: { origin: 'https://hairstills.weopendoers.org' } }, bodies = [];
+  const answer = response => async (url, options) => { bodies.push(JSON.parse(options.body)); return response; };
+  assert.equal(await revokeGoogle(client, 'fictional', signal, win, answer(Response.json({ revoked: true }))), true);
+  assert.deepEqual(bodies, [{ client, revoke: 'fictional' }]);
+  assert.equal(await revokeGoogle(client, 'fictional', signal, win, answer(new Response(null, { status: 503 }))), false);
+  assert.equal(await revokeGoogle(client, 'fictional', signal, win, async () => { throw Error('offline'); }), false);
+  assert.equal(await revokeGoogle(client, 'fictional', signal, { location: { origin: 'https://other.invalid' } }, answer(Response.json({ revoked: true }))), false);
+  assert.equal(bodies.length, 2);
 });

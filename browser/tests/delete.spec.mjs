@@ -96,7 +96,7 @@ const traces = page => page.evaluate(async () => {
     db.close();
   }
   for (const storage of [localStorage, sessionStorage]) for (const key of Object.keys(storage)) found.push(key);
-  return found.filter(name => !/counts|update|usage/.test(name));
+  return found.filter(name => !/counts|update|usage|od\.basic\.off/.test(name));
 });
 
 test('a deleted check-in takes its pictures in Drive with it, unless the person keeps them', async ({ page, bench }) => {
@@ -417,6 +417,165 @@ test('two devices that delete at the same moment both finish', async ({ page, be
   expect(new Set(saved(bench))).toEqual(new Set(['Hair Stills journal deleted.txt']));
   expect(pictures(bench)).toEqual([]);
   await phone.context().close();
+});
+
+const size = page => page.viewportSize().width < 700 ? 'phone' : 'desktop';
+const everything = async page => {
+  await page.getByRole('button', { name: 'Delete account and all data…' }).click();
+  await page.getByLabel('Type delete to confirm').fill('delete');
+};
+const accept = page => page.getByRole('button', { name: 'Delete account and all data', exact: true }).click();
+const open = async page => {
+  const field = page.getByLabel('Password', { exact: true });
+  await field.or(page.locator('#global-sync')).first().waitFor();
+  if (!await field.count()) return;
+  await field.fill(password);
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+};
+const accountNote = page => page.locator('#account-deleted');
+
+test('deleting the account takes all its journals, ends access and makes other devices ask', async ({ page, bench, browser }) => {
+  test.setTimeout(300_000);
+  await ready(page, bench);
+  // A second journal of the account, kept beside the first one in the other browser.
+  const phone = await (await browser.newContext({ viewport: { width: 390, height: 844 }, baseURL: bench.app + '/' })).newPage();
+  phone.setDefaultTimeout(20_000);
+  await createJournal(phone);
+  await add(phone, 300, '2025-12-08');
+  await badge(phone).click();
+  await phone.getByRole('button', { name: /^Connect Google Drive/ }).filter({ visible: true }).first().click();
+  await choose(phone);
+  await phone.getByLabel('Password', { exact: true }).fill(password);
+  await phone.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await phone.getByRole('button', { name: 'Keep separate' }).click();
+  await phone.getByRole('checkbox', { name: /^Sync this journal/ }).check();
+  await phone.getByRole('button', { name: 'Turn on journal sync' }).click();
+  await synced(phone);
+  await expect.poll(() => pictures(bench).length, { timeout: 30_000 }).toBe(3);
+  const own = drive(bench).create({ name: 'My own picture.jpg', mimeType: 'image/jpeg' }, drive(bench).find('OpenDoers/Hair Stills').id, false);
+
+  await deletePage(page);
+  await everything(page);
+  const question = page.locator('.hs-setting-confirm:visible');
+  await expect(question).toContainText('1 other journal is deleted too');
+  await expect(question).toContainText('2 check-ins');
+  await expect(question).toContainText(email);
+  await shot(page, 'account-choice-' + size(page));
+  await accept(page);
+  await expect(accountNote(page)).toContainText('Your account and all data are deleted', { timeout: 60_000 });
+  await expect(accountNote(page)).not.toContainText('still have access');
+  await shot(page, 'account-deleted-' + size(page));
+  expect(await traces(page)).toEqual([]);
+  expect(drive(bench).granted).toBe(false);
+  expect(new Set(saved(bench))).toEqual(new Set(['Hair Stills journal deleted.txt']));
+  expect(live(bench).filter(file => file.appProperties?.whole)).toHaveLength(2);
+  expect(pictures(bench).map(file => file.id)).toEqual([own.id]);
+
+  // The other device saves nothing, and asks after a new sign-in.
+  const files = drive(bench).files.size;
+  await phone.goto('./');
+  await open(phone);
+  await badge(phone).click();
+  await phone.getByRole('button', { name: /^(Rec|C)onnect Google Drive/ }).filter({ visible: true }).first().click();
+  await choose(phone);
+  await open(phone);
+  await expect(notice(phone)).toContainText('This journal was deleted from Google Drive', { timeout: 60_000 });
+  expect(drive(bench).files.size).toBe(files);
+  await shot(phone, 'account-other-phone');
+  await phone.context().close();
+
+  // The same account starts again at once.
+  await page.getByRole('button', { name: 'Continue with Google Drive' }).click();
+  await choose(page);
+  await start(page);
+  await add(page, 200, '2026-06-08');
+  await synced(page);
+});
+
+test('if Google does not confirm the end of access, the start screen says so until it is done', async ({ page, bench }) => {
+  test.setTimeout(150_000);
+  await ready(page, bench);
+  bench.google.refuseRevoke = true;
+  await deletePage(page);
+  await everything(page);
+  await accept(page);
+  await expect(accountNote(page)).toContainText('may still have access', { timeout: 60_000 });
+  await expect(accountNote(page).getByRole('link', { name: 'Google Account connections' })).toBeVisible();
+  await shot(page, 'account-access-left-' + size(page));
+  expect(await traces(page)).toEqual(['hair-stills-access-left']);
+  await page.reload();
+  await expect(accountNote(page)).toContainText('may still have access');
+  await expect(accountNote(page)).not.toContainText('are deleted');
+  await accountNote(page).getByRole('button', { name: 'I removed it' }).click();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Continue with Google Drive' })).toBeVisible();
+  await expect(accountNote(page)).toHaveCount(0);
+});
+
+test('an interrupted account deletion keeps access and the journal until Drive is done', async ({ page, bench }) => {
+  test.setTimeout(150_000);
+  await ready(page, bench);
+  let count = 0;
+  bench.google.refuseTrash = () => count++ ? 'drop' : null;
+  await deletePage(page);
+  await everything(page);
+  await accept(page);
+  await expect(page.getByText('Deleting your account is not finished')).toBeVisible({ timeout: 60_000 });
+  expect(drive(bench).granted).toBe(true);
+  const refused = pictures(bench)[0];
+  bench.google.refuseTrash = file => file.id === refused.id;
+  await page.getByRole('button', { name: 'Finish deleting…' }).click();
+  await page.getByLabel('Type delete to confirm').fill('delete');
+  await accept(page);
+  await expect(page.getByText('Google did not let Hair Stills move 1 photo to Trash', { exact: false })).toBeVisible({ timeout: 40_000 });
+  expect(drive(bench).granted).toBe(true);
+  await shot(page, 'account-refused-' + size(page));
+  await page.getByRole('button', { name: 'Finish without these files' }).click();
+  await expect(accountNote(page)).toContainText('did not let Hair Stills move 1 file', { timeout: 60_000 });
+  expect(drive(bench).granted).toBe(false);
+  expect(await traces(page)).toEqual([]);
+});
+
+test('a journal without Google in this browser stays after deleting the account', async ({ page, bench }) => {
+  test.setTimeout(150_000);
+  page.setDefaultTimeout(20_000);
+  await createJournal(page);
+  await add(page, 300, '2025-12-08');
+  const other = await traces(page);
+  await page.getByRole('button', { name: 'Lock journal' }).click();
+  await page.getByText(/^(More ways to open a journal|Other journals|Open another journal)/).filter({ visible: true }).first().click();
+  await page.getByRole('button', { name: /Google Drive/ }).filter({ visible: true }).first().click();
+  await choose(page);
+  await start(page);
+  await add(page, 30, '2026-01-08');
+  await synced(page);
+  await deletePage(page);
+  await everything(page);
+  await expect(page.locator('.hs-setting-confirm:visible')).toContainText('There is no other journal in this account');
+  await accept(page);
+  await expect(page.getByLabel('Password', { exact: true })).toBeVisible({ timeout: 60_000 });
+  await expect(accountNote(page)).toContainText('Your account and all data are deleted');
+  const kept = await traces(page);
+  expect(kept.filter(name => /journal|vault|private/.test(name)).length).toBeGreaterThan(0);
+  expect(kept.filter(name => !other.includes(name))).toEqual([]);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await visit(page, 'Journal');
+  await expect(page.locator('#records .hm-record')).toHaveCount(1);
+  await expect(page.locator('#records')).toContainText('Dec 8, 2025');
+});
+
+test('without Google the same choice deletes this device only', async ({ page }) => {
+  await createJournal(page);
+  await add(page, 30, '2026-01-08');
+  await deletePage(page);
+  await expect(page.getByRole('button', { name: 'Delete this journal…' })).toHaveCount(0);
+  await everything(page);
+  await expect(page.locator('.hs-setting-confirm:visible')).toContainText('There is no other copy');
+  await shot(page, 'account-local-' + size(page));
+  await accept(page);
+  await expect(page.getByRole('dialog')).toContainText('Account and all data deleted');
+  expect(await traces(page)).toEqual([]);
 });
 
 // Point this at a checkout of an earlier version to try it beside this one.

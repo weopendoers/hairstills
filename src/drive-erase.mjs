@@ -31,20 +31,59 @@ export async function trashFiles(api, files, guard, report = () => {}) {
   return refused
 }
 
+// The other journals of this app in the same Google account, with the time each
+// was last saved. damaged counts files that name no journal.
+export async function accountJournals(api, journalId) {
+  const { files, incomplete } = await api.discoverJournals();
+  const erased = new Set((await api.listErased()).map(item => item.journalId));
+  const found = new Map([...incomplete].filter(id => id).map(id => [id, null]));
+  for (const { journalId: id, created } of files) found.set(id, Math.max(found.get(id) ?? 0, created ?? 0));
+  found.delete(journalId);
+  return { journals: [...found].map(([id, at]) => ({ id, at, erased: erased.has(id) })), damaged: incomplete.has(null) ? 1 : 0 };
+}
+
+// Moves all journals of this app in one Google account to Trash. Each gets its
+// own note first. Pictures do not name their journal, so they go together with
+// the last one. confirmed names the journals the person was told about.
+export async function eraseAccount({ api, journalId, confirmed, report = () => {}, ...options }) {
+  const others = async () => {
+    const { journals, damaged } = await accountJournals(api, journalId);
+    if (journals.some(({ id, erased }) => !erased && !confirmed.includes(id))) {
+      throw Object.assign(Error('Another journal appeared.'), { code: 'JOURNALS' });
+    }
+    return { journals, damaged };
+  };
+  const found = (await others()).journals;
+  for (const [index, { id }] of found.entries()) {
+    report('Moving your other journals to Drive Trash · ' + (index + 1));
+    await eraseInDrive({ api, journalId: id, keys: [], guard: options.guard });
+  }
+  const own = await eraseInDrive({ api, journalId, report, all: true, ...options });
+  // Look again, because access ends after this and nothing can be finished then.
+  report('Checking Google Drive…');
+  const { journals, damaged } = await others();
+  let left = damaged;
+  for (const { id } of journals) {
+    const again = await eraseInDrive({ api, journalId: id, keys: [], guard: options.guard });
+    left += again.refusedVersions;
+  }
+  return { ...own, journals: found.length, refusedPhotos: (await api.photoFiles()).length, refusedVersions: own.refusedVersions + left };
+}
+
 // Moves everything of one journal in Drive to Trash. First comes the note that
 // other devices read before they write. Then a file goes only if its mark names
 // this journal, or if this journal knows the photo by its ID. Nothing goes by
 // its name, and folders stay, because this app cannot see what else is in them.
 // It can run again at any time and goes on with what is left.
 // openIndex reads the photo list of a saved version, if there is a key for it.
-export async function eraseInDrive({ api, journalId, keys, guard, note = true, openIndex, report = () => {} }) {
+export async function eraseInDrive({ api, journalId, keys, guard, note = true, openIndex, all = false, report = () => {} }) {
   if (note) {
     report('Telling your other devices…')
     await api.noteErased(journalId, guard)
   }
   const known = new Set(keys), read = new Set(), done = new Set(), refused = new Map()
   let photos = 0, unread = 0, others = 0
-  const isKnown = file => known.has(fileKey(file)) || known.has(file.id)
+  const isKnown = file => all || known.has(fileKey(file)) || known.has(file.id)
   for (let round = 0; round < rounds; round++) {
     await guard()
     report('Looking for the files of this journal…')

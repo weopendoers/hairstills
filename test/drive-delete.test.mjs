@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { journalGraph } from '../src/journal-sync-engine.mjs';
-import { eraseInDrive, photoKeys } from '../src/drive-erase.mjs';
+import { accountJournals, eraseAccount, eraseInDrive, photoKeys } from '../src/drive-erase.mjs';
 import { removeHistoryPhoto, removeSession } from '../src/shared.mjs';
 import { linkedFixture, session, signal } from './fixtures/journal-drive.mjs';
 
@@ -208,4 +208,44 @@ test('without a key the known photos and all versions still go', async t => {
   const fixture = await lab(t);
   await erase(fixture, { openIndex: undefined, note: true });
   assert.equal(fixture.live().length + versions(fixture).length, 0);
+});
+
+test('deleting the account takes every journal the person was told about, each behind its own note', async t => {
+  const fixture = await lab(t), { api, first, cloud, live, photos } = fixture;
+  const id = 'c'.repeat(32), { listErased, discoverJournals } = api;
+  const sample = versions(fixture)[0], extra = { ...sample, id: 'other-journal-file', appProperties: { ...sample.appProperties, journalId: id } };
+  photos.files.set('other-photo', { ...live()[0], id: 'other-photo', appProperties: { ...live()[0].appProperties, photoId: crypto.randomUUID(), sessionId: crypto.randomUUID() } });
+  let there = true;
+  Object.assign(api, {
+    discoverJournals: async () => {
+      const found = await discoverJournals();
+      return { files: [...found.files, ...there ? [{ journalId: id, created: 5 }] : []], incomplete: found.incomplete };
+    },
+    journalFiles: async journalId => journalId === id ? { versions: there ? [extra] : [], notes: [] } : cloud.api().journalFiles(journalId),
+    trashFile: (trash => async (file, guard) => file.id === extra.id ? (there = false, true) : trash(file, guard))(api.trashFile),
+  });
+  const run = confirmed => eraseAccount({ api, journalId: first.vault.journalId, keys: [], guard: async () => {}, confirmed });
+  await assert.rejects(run([]), { code: 'JOURNALS' });
+  assert.equal(cloud.notes.length + live().length, 3);
+  assert.deepEqual(await accountJournals(api, first.vault.journalId), { journals: [{ id, at: 5, erased: false }], damaged: 0 });
+  const done = await run([id]);
+  assert.deepEqual([done.journals, done.photos, done.refusedPhotos, done.refusedVersions], [1, 3, 0, 0]);
+  assert.equal(live().length + versions(fixture).length, 0);
+  assert.deepEqual((await listErased()).map(({ journalId }) => journalId).sort(), [id, first.vault.journalId].sort());
+});
+
+test('after a new sign-in that shows nothing of the journal, a device asks and saves nothing', async t => {
+  const fixture = await lab(t), { first, cloud, api, measure } = fixture;
+  await first.store.update(next => { next.sessions.push(session('20', 'Not synced yet')); });
+  const puts = cloud.puts.length, hidden = { ...api, fileSeen: async () => false, listErased: async () => [], journalFiles: async () => ({ versions: [], notes: [] }) };
+  const run = (api, fresh) => first.sync(null, { api, fresh, measure });
+  assert.equal((await run(hidden, true)).kind, 'erased');
+  assert.deepEqual((await state(first)).erased, { at: null, swept: true, unseen: true });
+  // It stays a question, also without a new sign-in.
+  assert.equal((await run(hidden, false)).kind, 'erased');
+  assert.equal(cloud.puts.length, puts);
+  assert.equal(rows(first).length, 3);
+  // Files that show up again settle it.
+  await settle(() => run({ ...api, fileSeen: async () => true }, true));
+  assert.equal((await state(first)).erased, null);
 });

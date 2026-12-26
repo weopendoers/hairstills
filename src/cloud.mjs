@@ -1187,6 +1187,11 @@ function journalCloud({ call, find, fileURL, signal, destination, readFolder }) 
     }
   }
 
+  // Whether Google still shows this app a file or folder, in Trash or not.
+  async function fileSeen(id) {
+    return fileId(id) && await call(fileURL(id, { fields: 'id' }), {}, response => response.status !== 404, [404]);
+  }
+
   // Everything of one journal that the app can tell by its mark: its versions,
   // damaged ones included, and the plain notes about earlier deletions.
   async function journalFiles(journalId) {
@@ -1220,5 +1225,5 @@ function journalCloud({ call, find, fileURL, signal, destination, readFolder }) 
     }
   }
 
-  return { listErased, noteErased, forgetErased, journalFiles, versionRecord, forgetLatest, listDeletions, noteDeletion, lostJournals, noteLatest, listJournals, discoverJournals, journalFile, downloadJournal, reserveJournalId, publishJournal, trashVersion };
+  return { fileSeen, listErased, noteErased, forgetErased, journalFiles, versionRecord, forgetLatest, listDeletions, noteDeletion, lostJournals, noteLatest, listJournals, discoverJournals, journalFile, downloadJournal, reserveJournalId, publishJournal, trashVersion };
 }

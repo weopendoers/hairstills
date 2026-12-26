@@ -11,7 +11,8 @@ The owner asked that deleting data can also delete it in Google Drive. The [rule
 - **Other devices never delete by themselves.** They stop uploading and ask.
 - **Checked.** [Unit tests](../test/drive-delete.test.mjs), [random runs](../test/tools/random-sync.mjs) with deletions, and [browser tests](../browser/tests/delete.spec.mjs) with two devices, lost connections, refused files, both devices deleting at once and a device on 0.21.1.
 - **Removed.** The manual steps for Drive in Delete data and on the privacy page.
-- **To check with a real account.** Listing files in Trash without a `trashed` term, moving files to Trash under the file-only permission, and how soon a second device sees the note.
+- **Account.** The owner also asked for deleting the account. It takes all journals of the connected Google account, then ends the app's access. The server functions keep nothing about a person.
+- **To check with a real account.** Whether the app still sees its earlier files after access ended and was given again, how soon the end of access takes effect, listing files in Trash without a `trashed` term, moving files to Trash under the file-only permission, and how soon a second device sees the note.
 
 ## The Drive folder sets itself up · 2026-12-26
 

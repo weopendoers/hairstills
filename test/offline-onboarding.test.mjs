@@ -125,7 +125,7 @@ async function fixture(t,{configured,existing=false,linked=false,install,photoFa
     './sample.mjs':'export const sample=()=>{}',
     './sync.mjs':'export const {createJournalSync,mountSync,mountGoogleStart}=globalThis.appFixture',
   }
-  if(returned)modules['./google.mjs']='export const wrongAccount=email=>"wrong account "+email,readConnection=value=>value,returnGoogle=async()=>globalThis.appFixture.returned,openSelection=async(_,value)=>value??{}'
+  if(returned)modules['./google.mjs']='export const revokeGoogle=async()=>false,wrongAccount=email=>"wrong account "+email,readConnection=value=>value,returnGoogle=async()=>globalThis.appFixture.returned,openSelection=async(_,value)=>value??{}'
   if(refreshed)modules['./reload.mjs']='export const claimReload=()=>({id:"fixture",page:"compare"}),{takeReload}=globalThis.appFixture,createReload=()=>({update(){},drop(){},arm(){}})'
   const hooks=registerHooks({resolve(specifier,context,next){
     if(context.parentURL?.startsWith(appURL.href+'?')&&Object.hasOwn(modules,specifier)){

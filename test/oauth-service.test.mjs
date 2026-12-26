@@ -210,3 +210,23 @@ test('renewal checks scope and account on every use and never exposes a raw or r
     if (status === 200) assert.equal((await response.json()).ticket, ticket);
   }
 });
+
+test('ending access passes one token to Google and reports success only if Google confirms it', async () => {
+  const calls = [];
+  const answer = result => async (target, options) => { calls.push({ target, options }); if (!result) throw Error('sensitive'); return result; };
+  const response = await session(request({ client, revoke: 'fictional-token' }), env, answer(new Response('')));
+  check(response, 200);
+  assert.deepEqual(await response.json(), { revoked: true });
+  assert.equal(calls[0].target, 'https://oauth2.googleapis.com/revoke');
+  assert.equal(calls[0].options.method, 'POST');
+  assert.equal(calls[0].options.redirect, 'error');
+  assert.deepEqual(Object.fromEntries(calls[0].options.body), { token: 'fictional-token' });
+  for (const result of [Response.json({ error: 'invalid_token' }, { status: 400 }), null]) {
+    check(await session(request({ client, revoke: 'fictional-token' }), env, answer(result)), 503);
+  }
+  const { length } = calls;
+  for (const body of [{ client, revoke: '' }, { client, revoke: 'a b' }, { client: 'different', revoke: 'x' }, { client, revoke: 'x', ticket: 'y' }]) {
+    check(await session(request(body), env, answer(new Response(''))), 401);
+  }
+  assert.equal(calls.length, length);
+});

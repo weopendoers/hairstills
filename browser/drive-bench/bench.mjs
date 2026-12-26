@@ -26,7 +26,7 @@ async function buildCopy(source, appOrigin, googleOrigin) {
   for (const name of files) {
     const path = join(directory, name), before = await readFile(path, 'utf8');
     const after = before.replaceAll(scope, kept)
-      .replaceAll(/https:\/\/(?:www\.googleapis|accounts\.google|oauth2\.googleapis|drive\.google)\.com/g, googleOrigin)
+      .replaceAll(/https:\/\/(?:www\.googleapis|accounts\.google|oauth2\.googleapis|drive\.google|myaccount\.google)\.com/g, googleOrigin)
       .replaceAll('https://hairstills.weopendoers.org', appOrigin).replaceAll(' https://api.openai.com', '').replaceAll(kept, scope);
     if (after !== before) await writeFile(path, after);
     if (/^(?:src|functions|build)/.test(name) && /https:\/\/[\w.]*google(?:apis)?\.com/.test(after.replaceAll(scope, ''))) throw new Error('A Google address remains in ' + name);
@@ -60,6 +60,7 @@ export async function startApp({ port, google, googleOrigin, source = root }) {
   // The real server functions run here and reach only the simulated provider.
   const provider = async (target, options = {}) => {
     if (options.method === 'POST') {
+      if (new URL(target).pathname === '/revoke') return google.endAccess(options.body.get('token'));
       try { return Response.json(google.token(options.body)); }
       catch (error) { return Response.json({ error: error.reason }, { status: 400 }); }
     }

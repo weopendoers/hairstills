@@ -1,7 +1,7 @@
 import { moveOldCopies } from './backup-cleanup.mjs';
 import { downloadVersion as expandedVersion, fetchPicture, pictures, unavailable } from './linked-photos.mjs';
 import { isMissing, photoIdentity, setDeletedInDrive } from './photo-copies.mjs';
-import { eraseInDrive, photoKeys } from './drive-erase.mjs';
+import { accountJournals, eraseAccount, eraseInDrive, photoKeys } from './drive-erase.mjs';
 import { createCloud, CloudError } from './cloud.mjs';
 import { SyncError } from './photo-sync.mjs';
 import { changeJournalPassword } from './password-change.mjs';
@@ -36,6 +36,8 @@ export function createJournalSync({
   const active = signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal;
   const listeners = new Set();
   let stale = false, pauseError = false, changingPassword = false;
+  // The connection that surely sees what this app saved before.
+  let proven;
   let state, inventory, result = { kind: 'loading' }, job, photoJob, photoStatus = '', queued = false;
   let timer, expiry, editedAt = 0, configuring = false;
   let putting = false, question = null;
@@ -150,6 +152,8 @@ export function createJournalSync({
     connectionController = new AbortController();
     if (drive.connection?.accountId !== account.accountId) inventory = undefined;
     drive.connection = account;
+    // Renewed access never ended in between.
+    if (guard) proven = account;
     startExpiry();
     resetRetries();
     set(pendingResult());
@@ -216,6 +220,7 @@ export function createJournalSync({
         }
       });
       pauseError = false;
+      if (enabled) proven = current;
       if (active.aborted) return;
       channel?.postMessage('configuration changed');
       resetRetries();
@@ -299,6 +304,7 @@ export function createJournalSync({
           state = await persistence.write(state, { ...state, ...returned() }, operation);
         }
         const step = await reconcileJournal({
+          fresh: proven !== account,
           vault, store, measure, encode, reservePhoto: reserveFor(account, operation), api: connect(account.token, operation), persistence, state, signal: operation,
           progress: text => set({ kind: 'busy', text }), onRemoteChange, resolve: upToDate(resolution), asked: upToDate(question), checkRemote: true,
           onInventory: summary => { inventory = summary; emit(); },
@@ -306,6 +312,7 @@ export function createJournalSync({
         operation.throwIfAborted();
         state = await persistence.read();
         operation.throwIfAborted();
+        if (step.kind !== 'erased') proven = account;
         if (step.kind === 'again' || (step.kind === 'synced' && hasLocalChanges())) {
           queued = true;
           set(pendingResult());
@@ -580,16 +587,18 @@ export function createJournalSync({
 
   // Moves this journal in Drive to Trash. The note for other devices comes
   // first, and it says so here before anything starts, so it can go on later.
-  async function eraseDrive(report = noOp) {
+  // confirmed: the other journals in this account that go as well.
+  async function eraseDrive(report = noOp, confirmed = null) {
     await ready;
     const account = signedIn();
     try {
       return await exclusively(async operation => {
         const saved = state ?? { ...initialCheckpoint(account.accountId), enabled: false };
-        state = await persistence.write(state, { ...saved, erasing: { at: Date.now() } }, operation);
+        state = await persistence.write(state, { ...saved, erasing: { at: Date.now(), ...(confirmed && { account: true }) } }, operation);
         channel?.postMessage('configuration changed');
         const api = connect(account.token, operation);
-        return eraseInDrive({ api, journalId: vault.journalId, keys: await allPhotos(), report,
+        const erase = confirmed ? eraseAccount : eraseInDrive;
+        return erase({ api, journalId: vault.journalId, keys: await allPhotos(), report, confirmed,
           guard: async () => {
             operation.throwIfAborted();
             // Another tab can choose to keep the journal at any moment.
@@ -655,9 +664,7 @@ export function createJournalSync({
   async function otherJournals() {
     const account = signedIn();
     const api = connect(account.token, AbortSignal.any([active, connectionController.signal]));
-    const [{ files }, erased] = [await api.discoverJournals(), await api.listErased()];
-    const gone = new Set([vault.journalId, ...erased.map(({ journalId }) => journalId)]);
-    return new Set(files.map(({ journalId }) => journalId).filter(id => !gone.has(id))).size;
+    return (await accountJournals(api, vault.journalId)).journals;
   }
 
   const keepOldCopies = () => remember(() => ({ keepsOld: true }));
@@ -806,7 +813,7 @@ export function createJournalSync({
     busy: () => Boolean(job || photoJob || configuring || changingPassword),
     stopPhoto: () => photoJob?.abort(),
     read: () => ({ stale, empty: !store.get().sessions.length, unsaved: hasLocalChanges(), stuck, result, question: state?.enabled ? question : null, inventory, putting, notices: state?.notices?.filter(item => !item.waiting) ?? [], readable:Boolean(state?.readable), configuring, moving,
-      gone: state?.enabled && !state.erased && state.gone || [], saved: Boolean(state?.head), returning: Boolean(state?.returning), unsynced: Boolean(state && vault.revision !== state.revision), erased: state?.erased ?? null, erasing: Boolean(state?.erasing), apart: Boolean(state?.apart && state.erased), keepsOld: Boolean(state?.keepsOld),
+      gone: state?.enabled && !state.erased && state.gone || [], saved: Boolean(state?.head), returning: Boolean(state?.returning), unsynced: Boolean(state && vault.revision !== state.revision), erased: state?.erased ?? null, erasing: Boolean(state?.erasing), erasingAccount: Boolean(state?.erasing?.account), apart: Boolean(state?.apart && state.erased), keepsOld: Boolean(state?.keepsOld),
       asksPhotos: Boolean(state?.enabled && state.head && !state.readable && !state.keepsEncrypted && drive.connection), enabled: Boolean(state?.enabled), accountId: state?.accountId, paused: pauseError || Boolean(state && !state.enabled), photoStatus, statusText: statusText(), photoBusy: Boolean(photoJob), syncing: Boolean(job) }),
     async downloadVersion(file, pending) {
       const account = drive.connection;
