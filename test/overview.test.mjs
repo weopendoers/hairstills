@@ -152,3 +152,12 @@ test('a chosen photo is still the same after a backup makes a smaller copy',asyn
   j.sessions[2].photos.crown={id:'small',blob:new Blob(['s']),remote:{sourceId:'shot2',preview:true}}
   assert.deepEqual(bindSelection(j,options).photoIds,['small'])
 })
+
+test('search finds a check-in by the topic, older scale or words of a rating', () => {
+  const journal = example()
+  const [, , last] = journal.sessions
+  last.observations = [{ metric: '23', view: '', value: 1 }, { metric: '03', view: 'crown', value: 1 }, { metric: '06', view: 'front', value: 2 }]
+  const find = query => filterCheckIns(journal.sessions, angleNames(journal), { query, includeNotes: false }).map(row => row.id)
+  for (const query of ['flakes', 'Volume', 'thinning', 'Coverage', 'slight concern']) assert.deepEqual(find(query), [last.id], query)
+  assert.deepEqual(find('redness'), [])
+})

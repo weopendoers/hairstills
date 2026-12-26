@@ -4,7 +4,7 @@ import {AREAS, angleNames, checkInPair, esc, newestFirst, today, VIEWS} from './
 import {selectionSource, openSelection} from './compare-selection.mjs'
 import {changeLabel, dateText, readingLabel, trendSummaries} from './trends.mjs'
 import {showGallery} from './journal-gallery.mjs'
-import {EVENT_NAMES} from './insights-data.mjs'
+import {EVENT_NAMES, recordedReadings} from './insights-data.mjs'
 import {eventDate,eventNote} from './event-date.mjs'
 import {nextCheckIn,reminderDays} from './journal-home.mjs'
 
@@ -40,7 +40,7 @@ export function filterCheckIns(sessions, names, {query='', from='', to='', inclu
         return Number(m) === month && Number(d) === Number(date[2]) && (!date[3] || year === date[3])
       })
     }
-    const text = [s.date, title, calendar.format(Date.parse(s.date)), s.condition, includeNotes ? s.notes : '', ...Object.keys(s.photos).flatMap(view => [names[view], AREAS[view]]),
+    const text = [s.date, title, calendar.format(Date.parse(s.date)), s.condition, includeNotes ? s.notes : '', ...Object.keys(s.photos).flatMap(view => [names[view], AREAS[view]]), ...recordedReadings(s).map(({words}) => words),
       ...(s.events || []).flatMap(event => [event.type, EVENT_NAMES[event.type], eventDate(event, s), calendar.format(Date.parse(eventDate(event, s))), includeNotes ? eventNote(event) : ''])].join(' ').toLowerCase()
     return terms.every(term => text.includes(term))
   })

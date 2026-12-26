@@ -33,7 +33,7 @@ import {createJournalSync,mountGoogleStart,mountSync} from './sync.mjs'
 import {showGallery} from './journal-gallery.mjs'
 import {copyLabel} from './photo-copies.mjs'
 import {mountSyncNotice} from './sync-notice.mjs'
-import {EVENT_NAMES} from './insights-data.mjs'
+import {EVENT_NAMES,recordedReadings} from './insights-data.mjs'
 import {eventDate,eventNote} from './event-date.mjs'
 import {dateText} from './trends.mjs'
 import {selectionSource,openSelection} from './compare-selection.mjs'
@@ -1257,6 +1257,9 @@ function mountJournal(root,ctx){
     const facts=[length===undefined?'':length+' cm long · Overall',
       ...areas.map(({view,value})=>value+' cm long · '+(labels(j)[view]??'Custom angle')),
       s.condition==='unknown'?'':s.condition[0].toUpperCase()+s.condition.slice(1)+' hair'].filter(Boolean).join(' · ')
+    // Lengths stand beside the date. Ratings get a line each, with the angle they belong to.
+    const ratings=recordedReadings(s).filter(({metric})=>metric!=='32')
+    const ratingText=({text,view},shown)=>text+(view&&shown?' · '+(names[view]??'Custom angle'):'')
     el.innerHTML=`<div class="record-heading">
         <div class="row"><h2>${title}</h2>${receipt}${pinned?'<span class="hm-tag">Starting photo</span>':''}
           ${facts?'<small>'+esc(facts)+'</small>':''}</div>
@@ -1272,6 +1275,7 @@ function mountJournal(root,ctx){
         </details>
       </div>
       <div class="hm-strip"></div>
+      ${ratings.length?'<ul class="hm-ratings" aria-label="Ratings">'+ratings.map(item=>'<li><strong>'+esc(item.name)+'</strong> '+esc(ratingText(item,true))+'</li>').join('')+'</ul>':''}
       ${events}${s.notes?'<p class="hm-text">'+esc(s.notes)+'</p>':''}
       ${reference?'<button class="quiet" data-action="compare">'+icon('compare')+esc(compareLabel)+'</button>':''}`
     const gallery=[]
@@ -1281,7 +1285,7 @@ function mountJournal(root,ctx){
       b.className='hm-thumb'
       b.innerHTML='<figure><img loading="lazy" alt="" src="'+url+'"><figcaption>'+esc(names[view])+(copyLabel(photo)&&' · '+copyLabel(photo))+'</figcaption></figure>'
       const index=gallery.length
-      gallery.push({url,name:names[view],photo})
+      gallery.push({url,name:names[view],photo,notes:ratings.filter(item=>item.view===view).map(item=>item.name+': '+ratingText(item))})
       b.onclick=()=>showGallery(root,ctx,titles.get(s.id),gallery,index)
       el.querySelector('.hm-strip').append(b)
     }
@@ -1353,7 +1357,7 @@ function mountJournal(root,ctx){
     function filter(){
       const exact=ctx.options.sessionId
       const includeNotes=byId('home-notes').checked
-      search.placeholder=includeNotes?'Notes, angles, events, dates':'Angles, events, dates'
+      search.placeholder=includeNotes?'Notes, topics, angles, events, dates':'Topics, angles, events, dates'
       matches=exact?sessions.filter(row=>row.id===exact):filterCheckIns(sessions,names,{query:search.value,from:from.value,to:to.value,includeNotes,titles})
       reset.hidden=!(exact||search.value.trim()||from.value||to.value)
       count.textContent=reset.hidden?'':exact&&matches.length?'Selected check-in':

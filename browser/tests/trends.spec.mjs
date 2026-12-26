@@ -376,7 +376,7 @@ test('a date with a length for another area says so, and event lines stay off th
   await length.screenshot({ path: info.outputPath('areas.png') });
 });
 
-test('an older journal keeps every reading in reach under its own name', async ({ page }) => {
+test('an older journal keeps every reading in reach under its own name', async ({ page }, info) => {
   await page.goto('./');
   const files = await Promise.all([40, 140].map(async hue => (await syntheticPhoto(page, { hue })).buffer.toString('base64')));
   await page.evaluate(async ({ files, password }) => {
@@ -394,6 +394,17 @@ test('an older journal keeps every reading in reach under its own name', async (
   await page.reload();
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  // Ratings stand on their check-in, with the photo they belong to, and search finds them.
+  await visit(page, 'Journal');
+  const [latest] = await page.locator('.hm-record').all();
+  await expect(latest.getByRole('list', { name: 'Ratings' })).toContainText('Volume Some volume · Front');
+  await latest.getByRole('button', { name: 'Front' }).click();
+  await expect(page.locator('.hm-gallery')).toContainText('Volume: Some volume');
+  await page.locator('.hm-gallery').getByRole('button', { name: 'Close', exact: true }).click();
+  await page.screenshot({ path: info.outputPath('journal-ratings.png'), fullPage: true });
+  await page.locator('summary[aria-label^="Search"]').click();
+  await page.getByLabel('Search journal').fill('volume');
+  await expect(page.locator('#match-count')).toHaveText('2 of 2 check-ins');
   await visit(page, 'Trends');
   // A cut topic that someone follows keeps its card.
   await expect(card(page, 'Scalp oiliness')).toBeVisible();

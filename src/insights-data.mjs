@@ -1,6 +1,7 @@
 import { chronologicalSessions } from './compare-selection.mjs'
 import { eventDate, eventNote } from './event-date.mjs'
 import { METRIC_BY_ID, changeText, ratingViews, validObservationValue } from './metrics.mjs'
+import { topicName, topicOf } from './topics.mjs'
 
 export const EVENT_NAMES = { cut: 'Haircut', color: 'Color change', routine: 'Routine or product change', other: 'Other event' }
 
@@ -130,6 +131,17 @@ export function reading(entry, paired = false) {
   const metric = METRIC_BY_ID[entry.metric]
   if (metric.kind === 'length') return entry.value.toLocaleString('en', { maximumSignificantDigits: 12 }) + ' cm'
   return paired ? changeText(entry.metric, entry.value) : metric.labels[entry.value]
+}
+
+// What the person recorded on one check-in, ready to show. `words` also holds the
+// topic an older scale belongs to, so a search for the topic finds it.
+export function recordedReadings(session) {
+  return (session.observations ?? []).filter(({ metric, value }) =>
+    METRIC_BY_ID[metric]?.kind !== 'change' && validObservationValue(METRIC_BY_ID[metric], value)).map(entry => {
+    const name = topicName(entry.metric)
+    return { ...entry, name, text: reading(entry),
+      words: [name, topicOf(entry.metric)?.name, METRIC_BY_ID[entry.metric].name, reading(entry)].join(' ') }
+  })
 }
 
 export function manualDifference(topicId, view, before, after, entries) {
