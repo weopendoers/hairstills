@@ -134,8 +134,13 @@ test('AI review records a missing hair condition, keeps its photos and saves a r
   await visit(page, 'Overview');
   await page.locator('#review').click();
   await page.getByLabel('Hair on Jan 8, 2026').selectOption('dry');
-  await expect(page.getByLabel('Hair on Jan 8, 2026')).toHaveCount(0);
+  await expect(page.getByLabel('Hair on Jan 8, 2026')).toHaveValue('dry');
+  // A slip can be corrected where it was made.
+  await page.getByLabel('Hair on Jul 8, 2026').selectOption('damp');
+  await expect(page.getByRole('heading', { name: 'Hair conditions differ' })).toBeVisible();
+  await expect(page.getByText('nothing can be sent')).toBeVisible();
   await page.getByLabel('Hair on Jul 8, 2026').selectOption('dry');
+  await expect(page.getByText('nothing can be sent')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Add hair condition first' })).toHaveCount(0);
   // Setting up a key and coming back keeps this selection.
   await page.getByRole('button', { name: 'Set up a key' }).click();

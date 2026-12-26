@@ -407,6 +407,7 @@ export function mountAI(root, ctx) {
   const selectedMetrics = new Set(options.metrics ?? (favorites.length ? favorites : defaults))
   let baselineId = options.baselineId
   const framing = new Map()
+  const recordedHere = new Set()
   const session = sessionFor(ctx)
   let { model, effort } = session
   let stage
@@ -457,9 +458,16 @@ export function mountAI(root, ctx) {
     const used = new Set(plan.checks.flatMap(check => check.evidence))
     const unrecorded = new Set(plan.photos.filter(photo => used.has(photo.ref) && photo.condition === 'unknown')
       .map(photo => photo.sessionId))
-    if (!unrecorded.size) return []
-    const dates = plan.dates.filter(date => unrecorded.has(date.id))
-    const note = panel('Add hair condition first', 'AI compares two dates only when both say the same hair condition, such as dry. It is missing for these check-ins.')
+    const differing = new Set(plan.checks.filter(check => check.differentConditions).flatMap(check => check.evidence))
+    const differs = new Set(plan.photos.filter(photo => differing.has(photo.ref)).map(photo => photo.sessionId))
+    // A choice made here stays here, so a slip can be corrected.
+    const dates = plan.dates.filter(({ id }) => unrecorded.has(id) || differs.has(id) || recordedHere.has(id))
+    if (!dates.length) return []
+    const note = unrecorded.size
+      ? panel('Add hair condition first', 'AI compares two dates only when both say the same hair condition, such as dry. It is missing for some of these check-ins.')
+      : differs.size
+        ? panel('Hair conditions differ', 'AI compares two dates only when both say the same hair condition. Correct one here if it is wrong, or choose other dates.')
+        : panel('Hair condition', 'Saved in your journal. Change it here if it is wrong.')
     const journal = ctx.get()
     const problem = element('p', '', 'ai-status')
     problem.setAttribute('role', 'status')
@@ -467,25 +475,28 @@ export function mountAI(root, ctx) {
       // Changing the condition removes reports that used these photos. Only the
       // edit page explains that before it happens.
       if (journal.draft?.id !== id && !usedInReports(journal, id)) {
-        const field = selectField('Hair on ' + title, [['unknown', 'Not recorded'], ['dry', 'Dry'], ['damp', 'Damp'], ['wet', 'Wet']],
-          'unknown', value => { if (value !== 'unknown') void record(id, value, field.select) })
+        const saved = journal.sessions.find(item => item.id === id).condition
+        const field = selectField('Hair on ' + title, [...(saved === 'unknown' ? [['unknown', 'Not recorded']] : []),
+          ['dry', 'Dry'], ['damp', 'Damp'], ['wet', 'Wet']],
+        saved, value => { if (value !== saved) void record(id, saved, value, field.select) })
         note.append(field.label)
       } else if (journal.draft && journal.draft.id !== id) {
         note.append(element('p', title + ' · Finish your open check-in before editing this one.'),
           button('Open that check-in', () => ctx.go('capture')))
-      } else note.append(button('Add for ' + title, () => ctx.go('capture', { editId: id })))
+      } else note.append(button((unrecorded.has(id) ? 'Add for ' : 'Edit ') + title, () => ctx.go('capture', { editId: id })))
     }
     note.append(problem)
-    async function record(id, condition, select) {
+    async function record(id, saved, condition, select) {
       select.disabled = true
       try {
         await ctx.update(next => {
           const session = next.sessions.find(item => item.id === id)
-          if (!session || session.condition !== 'unknown' || next.draft?.id === id || usedInReports(next, id))
+          if (!session || session.condition !== saved || next.draft?.id === id || usedInReports(next, id))
             throw Error('This check-in changed.')
           session.condition = condition
         })
         incoming?.record(id, condition)
+        recordedHere.add(id)
         if (!active || !isCurrent(ctx, session) || !page.contains(note)) return
         const top = globalThis.scrollY
         selectAnalysis(false)
@@ -494,7 +505,7 @@ export function mountAI(root, ctx) {
       } catch {
         if (!active) return
         select.disabled = false
-        select.value = 'unknown'
+        select.value = saved
         problem.textContent = 'Could not save this. Your check-in is unchanged. Try again or edit it in Journal.'
       }
     }
@@ -632,7 +643,10 @@ export function mountAI(root, ctx) {
           plan.checks.length + (plan.checks.length === 1 ? ' possible finding' : ' possible findings') +
           (plan.photos.length > MAX_PHOTOS || plan.checks.length > MAX_CHECKS ? ' · Narrow the selection to 12 photos and 64 findings.' : '')
         : ''
-      send.hidden = !plan?.checks.length || plan.checks.every(check => comparisonBlocker(plan, check))
+      const blocked = !!plan?.checks.length && plan.checks.every(check => comparisonBlocker(plan, check))
+      send.hidden = !plan?.checks.length || blocked
+      next.className = direct || blocked ? '' : 'primary'
+      if (blocked) status.textContent = 'These photos cannot be compared yet, so nothing can be sent. Check the hair conditions above, or choose other dates.'
       conditions.replaceChildren(...conditionNotes(plan))
       const coverageOpen = coverageDetails?.open ?? false
       coverageDetails = coveragePanel(plan)
@@ -794,7 +808,7 @@ export function mountAI(root, ctx) {
       const limitations = element('details', '', 'ai-details')
       limitations.append(element('summary', 'Hair conditions differ for ' + differentPairs.size +
         (differentPairs.size === 1 ? ' pair' : ' pairs')),
-      element('p', 'These pairs will be marked inconclusive. Narrow the selection or retake before sending.', 'hint'))
+      element('p', 'These pairs will be marked inconclusive. Go back to correct a hair condition that is wrong, or choose other dates.', 'hint'))
       for (const [pair, checks] of differentPairs) {
         const [check] = checks
         const guide = retakeGuide(plan, check, checks.map(item => item.metric), ['condition'])
@@ -1111,7 +1125,7 @@ export function mountAI(root, ctx) {
       grid.append(figure)
     }
     evidence.append(grid)
-    const results = panel('Findings')
+    const results = panel(local ? 'What could not be compared' : 'Findings')
     const navigation = []
     const clarifications = []
     for (const [index, check] of plan.checks.entries()) {
