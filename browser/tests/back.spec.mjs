@@ -187,6 +187,9 @@ test('a swipe opens History inside the page, while the edge stays free for Back'
   await swipe(4);
   await expect(open(page)).toHaveCount(0);
   await at(page, 2);
+  // A finger takes a moment to return. Until the first swipe has come to rest,
+  // Chrome keeps new touches for its own scrolling.
+  await page.waitForTimeout(400);
   await swipe(60);
   await expect(open(page)).toHaveCount(1);
   await at(page, 3);
