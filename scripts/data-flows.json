@@ -73,7 +73,7 @@
     "browser key hair-stills-reload": "When you refresh, this tab holds the secret that opens them for up to 30 seconds and deletes it on first use."
   },
   "review": {
-    "version": "0.13.6",
-    "note": "Chat’s fixed instructions now ask for a direct answer and allow general facts about hair growth. AI review only changed how findings are worded on screen and in the report text. What leaves the journal and which fields are stored did not change."
+    "version": "0.20.2",
+    "note": "The words for what an AI comparison counts moved to metrics.mjs. The instructions and scale descriptions sent to OpenAI are identical for every photo scale. Only the wording on screen and in the text of new reports changed. What leaves the journal and which fields are stored did not change."
   }
 }
