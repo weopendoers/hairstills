@@ -140,7 +140,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
     if(ctx.get().sessions.length)content.append(button('Export photos',()=>ctx.go('drive')))
     return
   }
-  let operation,rows=null,unavailable,urls=[],expiry,photoWasBusy=false,lastConnection=drive.connection,lastReadable,lastSynced,extraOpen=false
+  let operation,rows=null,unavailable,urls=[],expiry,photoWasBusy=false,lastConnection=drive.connection,lastReadable,lastSynced,lastWaits,extraOpen=false
   const release=()=>{for(const url of urls)URL.revokeObjectURL(url);urls=[]}
   const folder=el('div')
   let folderCheck
@@ -325,7 +325,8 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
     const photoBusy=sync?.read().photoBusy
     if(!drive.connection){
       // The next step comes first, above pausing and other choices.
-      if(!fromPhotos)journal.before?.(content)
+      const waiting=['unanswered','offline'].includes(sync?.read().result?.kind)
+      if(!fromPhotos&&!waiting)journal.before?.(content)
       const intro=panel('Connect your Drive')
       intro.append(el('p',sync?.read().enabled?'Connect Google Drive again to back up this journal. Your photos are safe on this device.':'Connect to sync your encrypted journal or manage readable photo copies.'),
         hint('Google opens in this tab. Unlock this journal again after choosing your account. Only files used with Hair Stills are accessible.'))
@@ -343,7 +344,14 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
         pending.throwIfAborted()
         await authorize(client,pending,ctx.resumeSlot??'browser',globalThis,selection,remember.checked===true)
         return 'Opening Google…'
-      }),'primary'))
+      }),waiting?'':'primary'))
+      if(waiting){
+        // Signing in does not end an outage. Do not make it look like the way out.
+        receipt.after?.(content)
+        const again=el('details','','panel')
+        again.append(el('summary','Sign in to Google again'),intro)
+        return content.append(again)
+      }
       content.append(intro)
       return
     }
@@ -558,7 +566,9 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
     if(refreshed)lastSynced=result.at
     const modeChanged=readable!==lastReadable
     lastReadable=readable
-    const connectionChanged=lastConnection!==drive.connection
+    const waits=!drive.connection&&['unanswered','offline'].includes(result?.kind)
+    const connectionChanged=lastConnection!==drive.connection||(!drive.connection&&waits!==lastWaits)
+    lastWaits=waits
     lastConnection=drive.connection
     if((photoBusy||photoWasBusy) && transferStatus.textContent!==photoStatus)transferStatus.textContent=photoStatus
     stopPhoto.hidden=!photoBusy

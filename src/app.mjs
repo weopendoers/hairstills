@@ -1048,7 +1048,7 @@ function renderJournalNotice(){
   notice.hidden=!stale&&!changed
   if(notice.hidden)return
   const description=notice.firstElementChild
-  const text=stale?'Your journal was changed in another tab. Reload to continue here. An unfinished check-in is kept up to its last automatic save.':
+  const text=stale?'Your journal was changed in another tab. Reload and enter your password to continue here. An unfinished check-in is kept up to its last automatic save.':
     activeView.page==='capture'?'The journal changed while this draft was open.':'Refresh this view to see the latest saved changes.'
   if(description.textContent!==text)description.textContent=text
   const action=notice.lastElementChild

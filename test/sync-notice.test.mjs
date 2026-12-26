@@ -24,6 +24,7 @@ test('every page says when the newest changes are not backed up, but not for a s
   assert.equal(notice({ ...error, stuck: true, unsaved: false }), null);
   assert.deepEqual(notice({ result: { kind: 'reconnect' }, unsaved: true }), said);
   assert.equal(notice({ result: { kind: 'reconnect' }, unsaved: true }, { reconnecting: () => true }), null);
+  assert.equal(notice({ ...error, stuck: true, stale: true }), null);
   // The Drive sync page explains it itself.
   assert.equal(notice({ ...error, stuck: true }, { review: null }), null);
 });

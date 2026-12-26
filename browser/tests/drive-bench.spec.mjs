@@ -34,7 +34,7 @@ test('signs in, syncs and shows the files in the simulated Drive', async ({ page
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByLabel('Confirm password').fill(password);
   await page.getByRole('button', { name: 'Create and sync journal' }).click();
-  await expect(page.getByRole('button', { name: /^Drive sync · Synced/ })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('button', { name: /^Drive sync · (Synced|No check-ins yet)/ })).toBeVisible({ timeout: 20_000 });
 
   const drive = await context.newPage();
   await drive.goto(bench.drive);

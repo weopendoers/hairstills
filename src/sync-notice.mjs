@@ -57,7 +57,9 @@ export function mountSyncNotice(root, { sync, get, signal, review, reconnecting 
   }
   sync.subscribe(() => {
     if (signal.aborted) return
-    const { result, notices = [], putting, question, unsaved, stuck } = sync.read()
+    const { result, notices = [], putting, question, unsaved, stuck, stale } = sync.read()
+    // Another tab went on with this journal and says how sync is going.
+    if (stale) return show('')
     if (result.kind === 'trashed') {
       return show(putting ? 'Putting the folder back…' : result.text, 'Put it back', () => sync.putBack(), putting)
     }
