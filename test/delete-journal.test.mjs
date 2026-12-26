@@ -58,7 +58,7 @@ test('a journal goes with its key and settings, a newer one from another tab sto
 test('an interruption before the journal itself went deletes nothing at the next start', async t => {
   const values = browser(t);
   const vault = await create(password, emptyJournal(), {});
-  values.set('hair-stills-erasing', JSON.stringify({ storageId: vault.journalId }));
+  values.set('hair-stills-erasing', JSON.stringify([{ storageId: vault.journalId }]));
   assert.equal(await finishErase(), true);
   assert.equal(await exists({}), true);
   assert.equal(values.has('hair-stills-erasing'), false);
@@ -87,7 +87,9 @@ test('deleting in Drive stops this device too, and it can be kept and saved ther
   assert.equal(sync.read().erasing, true);
   await sync.run();
   assert.equal(sync.read().result.kind, 'erasing');
-  await sync.stopErasing();
+  // As on another device, which only sees the note.
+  const saved = await first.persistence.read();
+  await first.persistence.write(saved, { ...saved, erasing: null });
   await sync.run();
   assert.equal(sync.read().result.kind, 'erased');
   assert.equal((await discoverVersions(api, new AbortController().signal)).files.length, 0);
@@ -100,6 +102,50 @@ test('deleting in Drive stops this device too, and it can be kept and saved ther
   assert.deepEqual(await api.listErased(first.vault.journalId), []);
   const live = [...photos.files.values()].filter(file => file.mimeType === 'image/jpeg' && !file.trashed);
   assert.equal(new Set(live.map(file => file.appProperties.photoId)).size, 2);
+});
+
+test('keeping the journal after an interruption takes the note back and moves nothing more', async t => {
+  const { first, api, photos, engine } = await pair(t);
+  const sync = engine(first);
+  await sync.run();
+  const live = () => [...photos.files.values()].filter(file => file.mimeType === 'image/jpeg' && !file.trashed).length;
+  const { trashFile } = api;
+  let count = 0;
+  api.trashFile = (...args) => { if (count++) throw Error('connection lost'); return trashFile(...args); };
+  await assert.rejects(sync.eraseDrive());
+  api.trashFile = trashFile;
+  await sync.stopErasing();
+  assert.equal(sync.read().returning, true);
+  for (let i = 0; i < 4; i++) await sync.run();
+  assert.deepEqual([sync.read().result.kind, sync.read().returning, sync.read().erased], ['synced', false, null]);
+  assert.deepEqual(await api.listErased(first.vault.journalId), []);
+  assert.equal(live(), 2);
+  assert.equal((await discoverVersions(api, new AbortController().signal)).files.length > 0, true);
+});
+
+test('another tab that keeps the journal stops the deletion', async t => {
+  const { first, api, engine } = await pair(t);
+  const sync = engine(first);
+  await sync.run();
+  const { trashFile } = api;
+  let kept = false;
+  api.trashFile = async (...args) => {
+    const saved = await first.persistence.read();
+    if (!kept && (kept = true)) await first.persistence.write(saved, { ...saved, erasing: null, returning: true });
+    return trashFile(...args);
+  };
+  await assert.rejects(sync.eraseDrive(), { code: 'STOPPED' });
+});
+
+test('a paused journal knows that its newest changes are only here, and encrypted photos get no promise', async t => {
+  const { first, engine } = await pair(t);
+  const sync = engine(first);
+  await sync.run();
+  await sync.configure(false);
+  await first.store.update(next => { next.sessions[0].notes = 'After the pause'; });
+  assert.deepEqual([sync.read().unsaved, sync.read().unsynced], [false, true]);
+  const ctx = readable => ({ get: () => first.store.get(), sync: { read: () => ({ saved: true, enabled: true, readable }) } });
+  assert.equal(pictureChoice(ctx(false), next => { next.sessions = []; }), null);
 });
 
 test('an expired sign-in keeps the deletion open and says to connect again', async t => {
@@ -115,7 +161,7 @@ test('an expired sign-in keeps the deletion open and says to connect again', asy
 
 test('the question counts only photos that no other check-in uses, and only once something is in Drive', async t => {
   const { first } = await linkedFixture(t);
-  const ctx = (saved, more = {}) => ({ get: () => first.store.get(), sync: { read: () => ({ saved, enabled: true, ...more }) } });
+  const ctx = (saved, more = {}) => ({ get: () => first.store.get(), sync: { read: () => ({ saved, enabled: true, readable: true, ...more }) } });
   const all = next => { next.sessions = []; };
   assert.equal(pictureChoice(ctx(false), all), null);
   assert.equal(pictureChoice(ctx(true, { erased: { at: 1 } }), all), null);

@@ -692,7 +692,15 @@ async function reconcile({
     // something at the same moment. Finish it once.
     if (!state.erased.swept) {
       const keys = [...photoKeys(store.get()), ...await knownPhotos()];
-      await eraseInDrive({ api, journalId, keys, note: false, guard: verifySettings, report: progress,
+      // Someone can save the journal there again meanwhile. Look now and then.
+      let checked = Date.now();
+      const guard = async () => {
+        await verifySettings();
+        if (Date.now() - checked < 2000) return;
+        checked = Date.now();
+        if (!(await api.listErased(journalId)).length) throw new JournalSyncError('CHECKPOINT_CHANGED', 'This journal is in Google Drive again.');
+      };
+      await eraseInDrive({ api, journalId, keys, note: false, guard, report: progress,
         openIndex: async record => vault.indexRows(await api.downloadJournal(record)) });
       await save({ erased: { ...state.erased, swept: true } });
     }

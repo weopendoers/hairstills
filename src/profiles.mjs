@@ -144,16 +144,16 @@ export async function savedJournals(current,connection,{exists,originalId,checkp
   })
 }
 // After its journal was deleted, nothing here points to this storage any more.
-export function forgetProfile(options){
+export function forgetProfile(options,selector){
   const {slot}=options
   signedOutHere.delete(signedOutKey(options))
   localStorage.removeItem(signedOutKey(options))
   if((localStorage.getItem(last)??undefined)===slot)localStorage.removeItem(last)
+  for(const key of Object.keys(localStorage))if(key.startsWith(preference(''))&&[slot,selector].includes(localStorage.getItem(key)))localStorage.removeItem(key)
   if(!slot)return
   const rest=knownSlots().filter(known=>known!==slot)
   if(rest.length)localStorage.setItem(registered,JSON.stringify(rest))
   else localStorage.removeItem(registered)
-  for(const key of Object.keys(localStorage))if(key.startsWith(preference(''))&&localStorage.getItem(key)===slot)localStorage.removeItem(key)
 }
 const signedOutKey = options => 'hair-stills-signed-out-'+vaultDatabase(options)
 const signedOutHere = new Set()

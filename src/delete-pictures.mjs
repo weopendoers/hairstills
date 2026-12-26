@@ -9,8 +9,9 @@ const photosText = (count, one = 'photo') => count + ' ' + one + (count === 1 ? 
 // in Google Drive go too? remove makes the change on a copy of the journal, so
 // this counts exactly the photos that no check-in uses afterwards.
 export function pictureChoice(ctx, remove) {
-  const { saved, erased, enabled } = ctx.sync?.read() ?? {}
-  if (!saved || erased) return null
+  const { saved, erased, enabled, readable } = ctx.sync?.read() ?? {}
+  // Encrypted photos are inside the saved versions, not files of their own.
+  if (!saved || erased || !readable) return null
   const before = ctx.get(), after = cloneJournal(before)
   remove(after)
   const kept = new Set([...photoKeys(after)].map(family))

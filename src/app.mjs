@@ -1,4 +1,4 @@
-import {accountSlot,recoverySlot,vaultDatabase} from './accounts.mjs'
+import {accountSlot,journalSlot,recoverySlot,vaultDatabase} from './accounts.mjs'
 import {mountPassword} from './access.mjs'
 import {bindReveal} from './password-reveal.mjs'
 import {returnGoogle,readConnection,wrongAccount,openSelection as openDriveSelection} from './google.mjs'
@@ -140,7 +140,7 @@ const passwordNotes=new Map()
 // Keep the optional return ticket out of the Drive client and discard it
 // after its first successful journal unlock, including picker detours.
 const tickets=new WeakMap()
-let skipLeftover=null
+const skipLeftover=new Set()
 let stale=false,beforeLeave,activeView,pendingJobs=0,updateState={}
 function beginTask(){
   pendingJobs++
@@ -577,14 +577,19 @@ async function leaveErased(){
 async function eraseJournal(current,mode,report){
   const finish=beginTask()
   try{
-    const {accountId,erased,erasing}=current.sync.read()
+    const {saved,erased,erasing,returning,accountId}=current.sync.read()
+    await current.store.settled()
+    const {journalId,revision}=current.vault
     const done=mode==='drive'?await current.sync.eraseDrive(report):null
     if(done?.refusedPhotos||done?.refusedVersions)return done
     await current.store.settled()
     await current.vault.assertCurrent()
     if(account!==current)return
-    const {journalId,revision}=current.vault,options=slotOf(profile)
-    const target={storageId:current.vault.storageId??journalId,revision,options}
+    // Only what the person saw and confirmed goes.
+    if(current.vault.revision!==revision)throw Object.assign(Error('The journal changed.'),{code:'EDITED'})
+    if(done&&!current.sync.read().erasing)throw Object.assign(Error('The journal is kept.'),{code:'STOPPED'})
+    const options=slotOf(profile)
+    const target={storageId:current.vault.storageId??journalId,revision,options,selector:accountId&&await journalSlot(accountId,journalId)}
     const passkey=await vaultStore.hasDeviceUnlock?.(options).catch(()=>false)
     if(mode==='later'&&!keepLeftover({journalId,at:Date.now(),...await current.sync.driveFiles()}))
       throw Error('Could not remember what is left.')
@@ -600,7 +605,7 @@ async function eraseJournal(current,mode,report){
     }
     changes?.postMessage({erased:vaultDatabase(options)})
     await leaveErased()
-    message('Journal deleted',deletedText(mode,done,{linked:!!accountId&&!erased&&!erasing,partly:erasing,passkey}).map(text=>'<p>'+esc(text)+'</p>').join('')+
+    message('Journal deleted',deletedText(mode,done,{linked:saved&&!erased&&!erasing&&!returning,partly:erasing,passkey}).map(text=>'<p>'+esc(text)+'</p>').join('')+
       (complete?'':'<p>Some settings could not be removed yet. Hair Stills tries again the next time you open it.</p>')+
       (mode==='drive'?'<p><a href="'+trashLink+'" target="_blank" rel="noopener noreferrer">Open Google Drive Trash</a></p>':''))
   }finally{finish()}
@@ -626,7 +631,7 @@ function finishLeftover(connection,item){
   const goOn=settled=>{
     if(signal.aborted)return
     if(settled)dropLeftover(item.journalId)
-    else skipLeftover=item.journalId
+    else skipLeftover.add(item.journalId)
     googleStart(connection)
   }
   steps.gate(()=>goOn(false))
@@ -708,7 +713,7 @@ function googleStart(returned,{copyTarget=null,browseOnly=false,returnSync=false
       // An isolated restore never claims the account or browser-only journal.
       // The vault also rejects competing restores at commit time.
       if(copyOnly||browseOnly)return false
-      const left=leftovers().find(item=>item.accountId===connection.accountId&&item.journalId!==skipLeftover)
+      const left=leftovers().find(item=>item.accountId===connection.accountId&&!skipLeftover.has(item.journalId))
       if(left){
         finishLeftover(connection,left)
         return true

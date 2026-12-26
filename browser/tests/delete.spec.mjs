@@ -354,6 +354,51 @@ test('a lost connection and a refused file are named, and trying again finishes'
   expect(pictures(bench)).toEqual([]);
 });
 
+test('keeping the journal after all brings it back to Drive', async ({ page, bench }) => {
+  test.setTimeout(150_000);
+  await ready(page, bench);
+  let count = 0;
+  bench.google.refuseTrash = () => count++ ? 'drop' : null;
+  await deletePage(page);
+  await both(page);
+  await expect(page.getByText('Deleting this journal is not finished')).toBeVisible({ timeout: 60_000 });
+  bench.google.refuseTrash = null;
+  await page.getByRole('button', { name: 'Keep my journal' }).click();
+  await expect(page.getByText('Kept. The next sync puts your journal back in Google Drive.')).toBeVisible();
+  await page.getByRole('button', { name: 'Close settings' }).click();
+  await synced(page);
+  await expect.poll(() => pictures(bench).length, { timeout: 30_000 }).toBe(2);
+  expect(saved(bench)).not.toContain('Hair Stills journal deleted.txt');
+});
+
+test('a check-in saved while Drive is being cleaned stops the deletion here', async ({ page, bench }) => {
+  test.setTimeout(150_000);
+  await ready(page, bench);
+  await deletePage(page);
+  bench.google.faults.delay = 1_500;
+  await both(page);
+  await page.getByRole('button', { name: 'Close settings' }).click();
+  await add(page, 200, '2026-06-08');
+  bench.google.faults.delay = 0;
+  await expect(notice(page)).toContainText('Deleting this journal is not finished', { timeout: 60_000 });
+  await page.waitForTimeout(3_000);
+  await visit(page, 'Journal');
+  await expect(page.locator('#records .hm-record')).toHaveCount(3);
+});
+
+test('a paused journal says that its newest check-in is only here', async ({ page, bench }) => {
+  test.setTimeout(150_000);
+  await ready(page, bench);
+  await badge(page).click();
+  await page.getByRole('button', { name: /^Pause/ }).filter({ visible: true }).first().click();
+  await expect(badge(page)).toHaveAccessibleName(/paused/i);
+  await add(page, 200, '2026-06-08');
+  await deletePage(page);
+  await page.getByRole('button', { name: 'Delete this journal…' }).click();
+  await page.getByRole('radio', { name: /Only on this device/ }).check();
+  await expect(page.getByText('Your newest changes are not in Google Drive yet. They would be lost.')).toBeVisible();
+});
+
 test('two devices that delete at the same moment both finish', async ({ page, bench, browser }) => {
   test.setTimeout(180_000);
   await ready(page, bench);

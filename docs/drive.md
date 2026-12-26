@@ -31,7 +31,7 @@ Hair Stills never deletes your files to repair sync.
 
 Hair Stills moves files to Drive Trash and never deletes them for good. Google keeps them there for up to 30 days.
 
-**A check-in or an earlier photo.** The question before deleting has a tick, **Also delete its photos from Google Drive**, on by default. The pictures go to Trash after the new version without them is confirmed. A picture that a remaining check-in uses stays, also after a retake or **Keep both**. Without the tick, this device leaves the pictures alone. Another device never moves pictures because of a deletion it only received. If Google refuses a picture, a notice names the number and the folder. If sync is paused or offline, the pictures wait on this device's list.
+**A check-in or an earlier photo.** The question before deleting has a tick, **Also delete its photos from Google Drive**, on by default. The pictures go to Trash after the new version without them is confirmed. A picture that a remaining check-in uses stays, also after a retake or **Keep both**. Deleting a photo while editing a saved check-in, in Capture, has no tick. Its picture goes too. Journals with encrypted photos have no separate pictures, so there is no tick. Without the tick, this device leaves the pictures alone. Another device never moves pictures because of a deletion it only received. If Google refuses a picture, a notice names the number and the folder. If sync is paused or offline, the pictures wait on this device's list.
 
 **The whole journal.** Open **Settings → Delete data → Delete this journal**.
 
@@ -41,10 +41,10 @@ Hair Stills moves files to Drive Trash and never deletes them for good. Google k
 
 - **What goes.** Files this app created and marked. Versions carry the journal identifier. Pictures are matched by photo and check-in against this journal and its readable versions.
 - **What stays.** Folders, because the [file permission](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) hides other people's files in them and the app cannot know that they are empty. Also your own files, exports, other journals, and pictures that no longer match a readable version. The result gives their number.
-- **Two journals that were once merged** can share pictures. The other journal then asks before it saves them again.
+- **Two journals that were once merged** can share pictures. Deleting a check-in or a journal can then move a picture the other one also uses. The other journal keeps its copy on the device and asks before it saves the picture again. After 30 days in Trash the full size can be gone.
 - **Another device** keeps its copy and says that the journal was deleted from Google Drive. It uploads nothing. The person deletes the copy or chooses **Keep it in this browser only**. Full photos are fetched from Trash first. If some are gone, the number is shown. Turning on sync later saves the journal in Drive again and withdraws the note.
 - **A folder deleted by hand** has no note, so it still comes back as described above.
-- **Interrupted.** The device remembers that it was deleting and stops syncing. A notice leads to **Finish deleting**, **Keep my journal** or **Delete here now, finish in Drive later**. The last one leaves a short list in this browser. After the next sign-in with the same Google account, the app offers to finish.
+- **Interrupted.** The device remembers that it was deleting and stops syncing. A notice leads to **Finish deleting**, **Keep my journal** or **Delete here now, finish in Drive later**. Keeping it withdraws the note, and the next sync takes the photos out of Trash and saves the journal again. The last one leaves a short list in this browser. After the next sign-in with the same Google account, the app offers to finish.
 - **A new journal** with the same account starts at once.
 - **Version 0.21.1 and earlier** read the note as an emptied journal. They remove check-ins that did not change since the last sync and do not upload them again. They can leave an empty version in Drive, which newer versions ignore. Check-ins edited there before they saw the note stay and can be uploaded.
 
