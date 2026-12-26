@@ -871,7 +871,7 @@ export function mountInsights(root, ctx) {
       EVENT_NAMES[existing.type] + ' on ' + dateText(existing.date) + (existing.note ? ' and its note' : '') + ' will be removed.', 'Remove event',
       onError => save(changeEvent(null), 'Event removed.', focus, onError)), 'danger'))
     content.append(dateField, node('p', 'Use the day it happened. No photo is needed for that day.', 'hint'),
-      control(type), noteField, error, actions)
+      control(type), noteField, node('p', 'For wash day, shedding or an itchy scalp, choose Other event and write it in the note.', 'hint'), error, actions)
 
     const carrier = day => existing?.date === day ? existing.session : nearestCheckIn(data.sessions, day)
 

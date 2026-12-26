@@ -482,3 +482,18 @@ test('Dry or frizzy hair takes how dry it feels or the frizz a photo shows', asy
   await expect(page.locator('#toast')).toHaveText(/^Frizz saved for [A-Z][a-z]{2} \d+, \d{4}: Stray hairs in places\.$/);
   await expect(page.locator('main')).toContainText('Stray hairs in places');
 });
+
+test('wash day is kept as an event, on a day without a photo', async ({ page }) => {
+  await openSample(page);
+  await visit(page, 'Trends');
+  await page.locator('details > summary', { hasText: 'Haircuts and other events' }).click();
+  await page.locator('details', { hasText: 'Haircuts and other events' }).getByRole('button', { name: 'Add event' }).click();
+  const form = page.getByRole('dialog');
+  await expect(form.getByText(/^For wash day, shedding or an itchy scalp/)).toBeVisible();
+  await form.getByLabel('Date', { exact: true }).fill('2026-06-10');
+  await form.getByRole('combobox').selectOption({ label: 'Other event' });
+  await form.getByLabel('Note (optional)').fill('Wash day');
+  await form.getByRole('button', { name: 'Save event' }).click();
+  await visit(page, 'Journal');
+  await expect(page.locator('.hm-event-day')).toContainText(['Wash day']);
+});
