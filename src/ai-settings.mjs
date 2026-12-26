@@ -473,6 +473,8 @@ export function reviewControls(ctx, values, limit, change, keyChanged, { once = 
     const chosen = element('summary')
     name = () => { chosen.textContent = 'Model and prices · ' + MODELS[values.model][0] }
     name()
+    // A model that differs from the default must not hide its note.
+    more.open = once && (values.model !== state.model || values.effort !== state.effort)
     more.append(chosen, modelFields(values, () => { scope(); refresh() }), scopeNote, makeDefault, cost, policies())
     node.append(more,
       element('p', 'Hair Stills asks OpenAI not to store this request. OpenAI may still keep data under its API policies. Prices can change. Check billing even after a failed or stopped request.', 'hint'))

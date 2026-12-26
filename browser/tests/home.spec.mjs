@@ -173,6 +173,7 @@ test('AI review records a missing hair condition, keeps its photos and saves a r
   }));
   await page.getByRole('button', { name: 'Prepare photo preview' }).click();
   await page.getByLabel(/project key/i).fill('sk-test-0123456789abcdefghijklmnop');
+  await page.getByText(/^Model and prices ·/).click();
   await page.getByRole('combobox', { name: /^Model/ }).selectOption('gpt-6-luna');
   await expect(page.getByText(/^Costs .* with GPT 6 Luna on your OpenAI account/)).toBeVisible();
   await page.getByRole('button', { name: 'Send for analysis' }).click();
@@ -212,7 +213,7 @@ test('AI review records a missing hair condition, keeps its photos and saves a r
   await page.locator('#review').click();
   await expect(page.getByText('You have a report that is not saved')).toHaveCount(0);
   await page.getByRole('button', { name: 'Prepare photo preview' }).click();
-  await expect(page.getByRole('combobox', { name: /^Model/ })).toHaveValue('gpt-6.2-sol');
+  await expect(page.getByText('Model and prices · GPT 6.2 Sol')).toBeVisible();
   await visit(page, 'Journal');
   await expect(page.locator('#records')).toContainText('Dry hair');
 });

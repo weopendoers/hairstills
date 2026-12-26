@@ -117,6 +117,7 @@ test('an AI review keeps its place, its own model and its unsaved report', async
   await page.locator('#review').click();
   await page.getByRole('button', { name: 'Prepare photo preview' }).click();
   const model = page.getByRole('combobox', { name: /^Model/ });
+  await page.getByText(/^Model and prices ·/).click();
   await model.selectOption('gpt-6-luna');
   await expect(page.getByText(/^For this review only\. Your default stays GPT 6\.2 Sol/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Make this my default' })).toBeVisible();
@@ -150,7 +151,7 @@ test('an AI review keeps its place, its own model and its unsaved report', async
   await expect(page.locator('#unsaved-report')).toBeHidden();
   await page.locator('#review').click();
   await page.getByRole('button', { name: 'Prepare photo preview' }).click();
-  await expect(model).toHaveValue('gpt-6.2-sol');
+  await expect(page.getByText('Model and prices · GPT 6.2 Sol')).toBeVisible();
   await navigation(page).getByRole('button', { name: 'Lock journal' }).click();
   await expect(page.getByRole('heading', { name: 'Unlock your journal' })).toBeVisible();
 });
