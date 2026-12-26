@@ -114,7 +114,7 @@ function moreWays({journals, configured, connection, existing, canStartLocal, re
   return `<h1>More ways to open a journal</h1>
     ${saved.length ? `<h2>Also saved in this browser</h2><ul class="entry-rows">${saved.join('')}</ul>` : ''}
     ${ways.length ? `${saved.length ? '<h2>Other ways</h2>' : ''}<ul class="entry-rows">${ways.join('')}</ul>` : ''}
-    ${canStartLocal ? '' : '<p>To open a whole backup separately, use another browser or device. Choose Open a backup file there.</p>'}
+    ${canStartLocal ? '' : '<p>To open a whole backup separately, use another browser or device.</p>'}
     ${back}`
 }
 

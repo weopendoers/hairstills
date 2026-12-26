@@ -44,7 +44,7 @@ const drive = base.extend({
 });
 
 async function choose(page, account = 'Robin Vale') {
-  await button(page, account).click();
+  await page.getByRole('button', { name: account }).click();
   const allow = button(page, 'Continue');
   const back = page.getByRole('heading', { name: /Google Drive|Unlock your journal/ });
   await expect(allow.or(back).first()).toBeVisible();
@@ -113,6 +113,7 @@ drive('several journals in one browser all stay reachable without numbers', asyn
   drive.setTimeout(120_000);
   const context = await browser.newContext({ baseURL: bench.app + '/', viewport: { width: 390, height: 844 } });
   const page = await context.newPage();
+  page.setDefaultTimeout(15_000);
   // A journal without an account.
   await createJournal(page);
   await lock(page);
