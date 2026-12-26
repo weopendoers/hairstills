@@ -248,7 +248,7 @@ Each session keeps its state in `.work/briefs/STATUS-*.md`, next to the full bri
 
 **Running since 2026-12-25, results feed the next wave (owner request).** Reports go to `.work/reports/`, outside Git.
 
-- Fifth blind round on the live 0.13.6 with the real account, also asked to be picky about the interface.
+- `blind-round5-0.13.6.md`: **finished.** Live app, real account, 11 of 11 goals, no blocker. One major finding: AI review does not warn before a paid request when both photos are the same picture. Weakest screens: Drive sync, AI review setup, Chat with photos attached on a phone. The owner wants the findings handled in the next wave, after the other two reports.
 - `blind-ui-0.13.6.md`: a neutral tester judges every page of a local copy at three sizes, and the hair topics.
 - `real-life-0.13.6.md`: account trouble, sync trouble and files deleted in Drive, on a simulated Google Drive. The bench is on a branch named after `simulated-drive-tests`. No product fixes there.
 
