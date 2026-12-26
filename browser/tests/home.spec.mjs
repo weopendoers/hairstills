@@ -142,11 +142,11 @@ test('AI review records a missing hair condition, keeps its photos and saves a r
   }
   await visit(page, 'Overview');
   await page.locator('#review').click();
-  await expect(page.getByRole('heading', { name: 'Add hair condition first' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Was your hair dry or wet?' })).toBeVisible();
   await page.getByRole('button', { name: 'Prepare photo preview' }).click();
   await page.getByRole('button', { name: 'See comparison limits' }).click();
   await expect(page.getByText('the AI has not looked at your photos')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Add hair condition first' })).toBeInViewport();
+  await expect(page.getByRole('heading', { name: 'Was your hair dry or wet?' })).toBeInViewport();
   // A length noted today opens a draft. It must not stand in the way.
   await visit(page, 'Trends');
   await page.getByRole('button', { name: 'Add a reading · Hair length' }).click();
@@ -158,11 +158,11 @@ test('AI review records a missing hair condition, keeps its photos and saves a r
   await expect(page.getByLabel('Hair on Jan 8, 2026')).toHaveValue('dry');
   // A slip can be corrected where it was made.
   await page.getByLabel('Hair on Jul 8, 2026').selectOption('damp');
-  await expect(page.getByRole('heading', { name: 'Hair conditions differ' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Hair was not equally dry' })).toBeVisible();
   await expect(page.getByText('nothing can be sent')).toBeVisible();
   await page.getByLabel('Hair on Jul 8, 2026').selectOption('dry');
   await expect(page.getByText('nothing can be sent')).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Add hair condition first' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Was your hair dry or wet?' })).toHaveCount(0);
   // Setting up a key and coming back keeps this selection.
   await page.getByRole('button', { name: 'Set up a key' }).click();
   await page.getByRole('button', { name: 'Close settings' }).click();
@@ -173,6 +173,7 @@ test('AI review records a missing hair condition, keeps its photos and saves a r
   }));
   await page.getByRole('button', { name: 'Prepare photo preview' }).click();
   await page.getByLabel(/project key/i).fill('sk-test-0123456789abcdefghijklmnop');
+  await page.getByText(/^Model and prices ·/).click();
   await page.getByRole('combobox', { name: /^Model/ }).selectOption('gpt-6-luna');
   await expect(page.getByText(/^Costs .* with GPT 6 Luna on your OpenAI account/)).toBeVisible();
   await page.getByRole('button', { name: 'Send for analysis' }).click();
@@ -212,7 +213,7 @@ test('AI review records a missing hair condition, keeps its photos and saves a r
   await page.locator('#review').click();
   await expect(page.getByText('You have a report that is not saved')).toHaveCount(0);
   await page.getByRole('button', { name: 'Prepare photo preview' }).click();
-  await expect(page.getByRole('combobox', { name: /^Model/ })).toHaveValue('gpt-6.2-sol');
+  await expect(page.getByText('Model and prices · GPT 6.2 Sol')).toBeVisible();
   await visit(page, 'Journal');
   await expect(page.locator('#records')).toContainText('Dry hair');
 });

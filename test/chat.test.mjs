@@ -135,7 +135,7 @@ test('a question streams an answer, and a follow-up sends the earlier turn and p
   assert.deepEqual(preview, sent)
   for (const marker of [key, 'PRIVATE', '2026-01-04', jpeg('NEW'), jpeg('OTHER')]) assert.equal(init.body.includes(marker), false)
   assert.match(visible(root), /The light differs in P1\./)
-  assert.match(visible(root), /Cost about \$0\.0009 · 345 input tokens/)
+  assert.match(visible(root), /Cost about \$0\.0009\n/)
   assert.equal(find(root, 'textarea').value, '')
   assert.equal(JSON.stringify(aiSession), '{}')
 
@@ -164,15 +164,15 @@ test('a question streams an answer, and a follow-up sends the earlier turn and p
 test('one Photos and one Context entry control what goes along, including optional check-in details', async t => {
   const requests = []
   const { root } = mount(t, { fetchMock: async (_, init) => { requests.push(init); return reply() } })
-  for (const name of ['Photos', 'Context']) assert.equal(all(root, node => node.tag === 'button' && label(node) === name).length, 1)
+  for (const name of ['Photos', 'What to share']) assert.equal(all(root, node => node.tag === 'button' && label(node) === name).length, 1)
   review(root, 'ALONE')
   authorize(root)
   await tick()
   await tick()
   assert.deepEqual(context(requests[0]), { question: 'ALONE' })
   choosePhotos(root, 'PRIVATE_LABEL')
-  const dialog = sheet(root, 'Context')
-  action(root, 'Context').click()
+  const dialog = sheet(root, 'What to share')
+  action(root, 'What to share').click()
   assert.equal(dialog.open, true)
   const [earlier, model] = all(dialog, node => node.tag === 'select')
   assert.equal(all(earlier, node => node.selected)[0].value, '5')
@@ -314,13 +314,13 @@ test('the review says plainly when the AI sees nothing from earlier in the chat'
   const warning = /will not see anything from earlier in this chat/
   assert.doesNotMatch(await ask('QUESTION_ONE'), warning)
   assert.doesNotMatch(await ask('QUESTION_TWO'), warning)
-  sheet(root, 'Context')
-  action(root, 'Context').click()
-  const [earlier] = all(sheet(root, 'Context'), node => node.tag === 'select')
+  sheet(root, 'What to share')
+  action(root, 'What to share').click()
+  const [earlier] = all(sheet(root, 'What to share'), node => node.tag === 'select')
   earlier.value = '0'
   earlier.dispatchEvent(new Event('change'))
   review(root, 'Which one?')
-  assert.match(visible(root), /will not see anything from earlier in this chat[^]*cancel and change this in Context/)
+  assert.match(visible(root), /will not see anything from earlier in this chat[^]*cancel and change this under What to share/)
   action(root, 'Cancel').click()
   earlier.value = '1'
   earlier.dispatchEvent(new Event('change'))
@@ -342,9 +342,9 @@ test('the review names each model’s relative cost and what the photos add', as
   review(root)
   await tick()
   const names = all(root, node => node.tag === 'option').map(node => node.textContent)
-  assert.ok(names.includes('GPT 6 Luna · lowest cost'))
-  assert.ok(names.includes('GPT 6.1 Terra · 10× the lowest cost'))
-  assert.ok(names.includes('GPT 6.3 Astra · 80× the lowest cost'))
+  assert.ok(names.includes('GPT 6 Luna · lowest price'))
+  assert.ok(names.includes('GPT 6.1 Terra · low price'))
+  assert.ok(names.includes('GPT 6.3 Astra · highest price'))
   assert.match(visible(root), /The photo can add up to about \$0\.003 to the cost\./)
   assert.match(visible(root), /Costs up to about \$0\.04\d with GPT 6\.2 Sol on your OpenAI account/)
 })
@@ -461,9 +461,9 @@ test('checks before sending block stale, removed, changed or hidden selections a
       if (name === 'key') aiSession.readAI().keyRevision = Symbol()
     } })
     choosePhotos(root, 'PRIVATE_LABEL')
-    sheet(root, 'Context')
-    action(root, 'Context').click()
-    toggle(sheet(root, 'Context'), 'Send check-in details')
+    sheet(root, 'What to share')
+    action(root, 'What to share').click()
+    toggle(sheet(root, 'What to share'), 'Send check-in details')
     review(root)
     await tick()
     authorize(root)
@@ -663,7 +663,7 @@ test('a key typed in a review is kept only when asked, and a model chosen in Cha
   assert.notEqual(mount(t, { aiSession }) && aiSession.readAI().chatSettings.model, 'gpt-6-luna')
 })
 
-test('Context choices survive a new chat and a lock, before anything can be sent directly', async t => {
+test('What to share survives a new chat and a lock, before anything can be sent directly', async t => {
   const { vault } = reviewStorage(t)
   let stored = { revision: null, value: null }
   const gate = Promise.withResolvers()
@@ -673,9 +673,9 @@ test('Context choices survive a new chat and a lock, before anything can be sent
   reviewChoice(ctx, 'text').remember()
   const first = mount(t, { ...ctx, privateData: { ...savedChats(), chatSettings } })
   await tick()
-  sheet(first.root, 'Context')
-  action(first.root, 'Context').click()
-  const [earlier, model] = all(sheet(first.root, 'Context'), node => node.tag === 'select')
+  sheet(first.root, 'What to share')
+  action(first.root, 'What to share').click()
+  const [earlier, model] = all(sheet(first.root, 'What to share'), node => node.tag === 'select')
   earlier.value = '0'
   earlier.dispatchEvent(new Event('change'))
   model.value = 'gpt-6-luna'
@@ -684,9 +684,9 @@ test('Context choices survive a new chat and a lock, before anything can be sent
   assert.equal(stored.value.model, 'gpt-6-luna')
   assert.equal(stored.value.earlier, 0)
   const contextChoice = root => {
-    sheet(root, 'Context')
-    action(root, 'Context').click()
-    return all(sheet(root, 'Context'), node => node.tag === 'option').find(node => node.selected).value
+    sheet(root, 'What to share')
+    action(root, 'What to share').click()
+    return all(sheet(root, 'What to share'), node => node.tag === 'option').find(node => node.selected).value
   }
   action(first.root, 'New chat').click()
   assert.equal(contextChoice(first.root), '0')
@@ -698,7 +698,7 @@ test('Context choices survive a new chat and a lock, before anything can be sent
   gate.resolve(stored)
   await tick()
   assert.ok(action(later.root, 'Send to OpenAI'))
-  assert.match(visible(later.root), /costs less than \$0\.01/)
+  assert.match(visible(later.root), /Costs less than \$0\.01/)
   assert.equal(contextChoice(later.root), '0')
 })
 

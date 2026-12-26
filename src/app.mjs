@@ -247,7 +247,7 @@ function header(page){
     '<button id="lock" aria-label="'+(demo?'Exit sample':'Lock journal')+'" title="'+(demo?'Exit sample':'Lock journal')+'">'+(demo?'Exit sample':icon('lock'))+'</button>'+
     '<button data-page="settings" aria-label="Settings" title="Settings"'+
     (['drive','sync'].includes(page)?' aria-current="page"':'')+'>'+icon('settings')+'</button></div>':
-    '<img class="entry-art" src="./entry-art.png" width="480" height="320" alt=""><span class="entry-badge">'+icon('shield')+' Encrypted journal</span>')+'</div>'+
+    '<img class="entry-art" src="./entry-art.png" width="480" height="320" alt=""><span class="entry-badge">'+icon('shield')+' Private journal</span>')+'</div>'+
     (demo?'<div class="hm-banner">Fictional sample · Changes disappear on exit.</div>':'')
   bar.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>{
     if(loginBusy||activeView?.gate==='google')return
@@ -376,7 +376,7 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
         '<p>If not, only the password opens this journal. Nobody can reset it, including Google and OpenDoers.</p>')+
         '<p><strong>What you can try</strong></p><ul>'+
         '<li>Try other passwords you use. There is no limit. Capitals, spaces and dashes count.</li>'+
-        '<li>A backup opens with the password you had when you made it. If you remember that one, open Hair Stills in a different browser or on another device and choose Restore a local backup.</li>'+
+        '<li>A backup opens with the password you had when you made it. If you remember that one, open Hair Stills in a different browser or on another device and choose Open a backup file.</li>'+
         '<li>To start again with a new journal, use a different browser. This one stays here in case you remember, as long as you keep this browser’s data.</li>'+
         '<li>If your photos are ordinary pictures in Google Drive, you can still open them there, in the folder OpenDoers / HairStills / Photos.</li></ul>')
       if(device){
@@ -1254,7 +1254,7 @@ function mountJournal(root,ctx){
     const reference=comparable(pair.reference)?pair.reference:null
     const prior=comparable(pair.prior)?pair.prior:null
     const showPrior=prior&&prior!==reference
-    const compareLabel=reference&&'Compare with '+(reference===baseline?'baseline':titles.get(reference.id))
+    const compareLabel=reference&&'Compare with '+(reference===baseline?'your starting photo':titles.get(reference.id))
     const title=esc(titles.get(s.id))
     const receipt=savedId===s.id?'<span class="hm-tag" role="status"'+(ctx.demo?'':' id="saved-place"')+'>'+(ctx.demo?'Sample saved':savedPlace(ctx.sync))+'</span>':''
     const events=(s.events??[]).map(event=>{
@@ -1268,7 +1268,7 @@ function mountJournal(root,ctx){
       ...areas.map(({view,value})=>value+' cm long · '+(labels(j)[view]??'Custom angle')),
       s.condition==='unknown'?'':s.condition[0].toUpperCase()+s.condition.slice(1)+' hair'].filter(Boolean).join(' · ')
     el.innerHTML=`<div class="record-heading">
-        <div class="row"><h2>${title}</h2>${receipt}${pinned?'<span class="hm-tag">Baseline</span>':''}
+        <div class="row"><h2>${title}</h2>${receipt}${pinned?'<span class="hm-tag">Starting photo</span>':''}
           ${facts?'<small>'+esc(facts)+'</small>':''}</div>
         <details class="hm-record-tools" name="check-in-actions">
           <summary aria-label="Check-in options · ${title}" title="Check-in options">${icon('more')}</summary>
@@ -1276,7 +1276,7 @@ function mountJournal(root,ctx){
             ${showPrior?'<button data-action="prior">Compare with previous</button>':''}
             ${ctx.demo?'':'<button data-action="edit">Edit</button>'}
             <button data-action="ai">AI review</button>
-            <button data-action="pin">${pinned?'Unpin':'Set baseline'}</button>
+            <button data-action="pin">${pinned?'Stop using as starting photo':'Use as starting photo'}</button>
             ${ctx.demo?'':'<button class="quiet danger" data-action="remove">Delete</button>'}
           </div>
         </details>
@@ -1314,7 +1314,7 @@ function mountJournal(root,ctx){
       prior:()=>compare(prior),
       ai:()=>{originId=s.id;openSelection(ctx,ctx.changedHere()?source:selectionSource(ctx.get()),'ai',[s],Object.keys(s.photos))},
       edit:()=>resume&&s.id!==j.draft.id?notify('Finish or discard your current draft before editing another date.'):ctx.go('capture',{editId:s.id}),
-      pin:()=>change(next=>{next.prefs.baseline=pinned?null:s.id},pinned?'Baseline removed.':'Baseline set.',s.id),
+      pin:()=>change(next=>{next.prefs.baseline=pinned?null:s.id},pinned?'No longer your starting photo.':'Set as your starting photo. Compare measures change from it.',s.id),
       remove:()=>message('Delete this check-in?','<p>This removes the photos, earlier versions, notes and linked reviews for <strong>'+title+'</strong>.'+(j.draft?.id===s.id?' This also deletes your unfinished edits to this check-in.':'')+' If journal sync is enabled, the deletion syncs to your other devices.</p>'+eventsAfterDelete()+'<p>Older Drive versions, exported photos and downloaded backups can still contain this check-in. This cannot be undone in the journal.</p>','Delete',()=>change(next=>removeSession(next,s.id),'Check-in deleted.'))
     }
     el.querySelectorAll('[data-action]').forEach(b=>b.onclick=actions[b.dataset.action])

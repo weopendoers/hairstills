@@ -71,18 +71,18 @@ test('one session shows only the chosen angles and preserves an absent slot', ()
   assert.deepEqual(plan.angles.map(({ pairs }) => pairs), [[], []]);
 });
 
-test('a chosen baseline pairs each selected day only by exact angle ID', () => {
+test('the older photo comes first, and a chosen baseline pairs each selected day only by exact angle ID', () => {
   const plan = comparisonPlan([january, april, july], ['front', 'crown', 'left-temple'], april.id);
   assert.strictEqual(plan.baseline, april);
   assert.deepEqual(plan.others, [january, july]);
   assert.equal(plan.photoCount, 6);
   assert.equal(plan.mixedWetness, true);
   assert.deepEqual(plan.angles[0].pairs.map((pair) => pair.map(({ photo }) => photo.id)), [
-    ['april-front', 'january-front'],
+    ['january-front', 'april-front'],
     ['april-front', 'july-front'],
   ]);
   assert.deepEqual(plan.angles[2].pairs.map((pair) => pair.map(({ photo }) => photo?.id ?? null)), [
-    [null, 'january-left-temple'],
+    ['january-left-temple', null],
     [null, null],
   ]);
   assert.deepEqual(plan.angles[1].frames.map(({ session, photo }) => [session.id, photo?.id ?? null]), [

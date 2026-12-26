@@ -486,10 +486,12 @@ test("length or notes without a photo explain what is missing beside a disabled 
 
 test("optional observations and events use the journal format and survive an interrupted capture", async context => {
   const app = fixture(context)
-  const curl = app.root.querySelectorAll("label").find(label => label.firstElementChild.textContent === "Curl pattern")
-  const curlControl = curl.querySelector("select")
-  curlControl.value = "0"
-  curlControl.dispatchEvent(new Event("change"))
+  const names = app.root.querySelectorAll("label").map(label => label.firstElementChild?.textContent)
+  assert.ok(names.includes("Flakes") && !names.includes("Curl pattern") && !names.includes("Oily scalp"))
+  const dry = app.root.querySelectorAll("label").find(label => label.firstElementChild.textContent === "Dry or frizzy hair")
+  const dryControl = dry.querySelector("select")
+  dryControl.value = "0"
+  dryControl.dispatchEvent(new Event("change"))
   const length = app.root.querySelectorAll("input").find(input => input.type === "number")
   length.value = "13.75"
   length.dispatchEvent(new Event("input"))
@@ -507,7 +509,7 @@ test("optional observations and events use the journal format and survive an int
   app.updates[1].commit()
   assert.equal(await leaving, true)
   assert.deepEqual(app.journal().draft.observations, [
-    { metric: "12", view: "", value: 0 },
+    { metric: "21", view: "", value: 0 },
     { metric: "32", view: "", value: 13.75 }
   ])
   assert.deepEqual(app.journal().draft.events, [{ type: "cut", note: "Fictional haircut" }])
@@ -540,7 +542,7 @@ test("a targeted capture opens the requested angle and returns to AI with the ne
   }])
 })
 
-test("the retake notice explains manual observation removal and undo restores the exact reading", async context => {
+test("the retake notice explains which readings go and undo restores the exact reading", async context => {
   const journal = emptyJournal()
   const original = checkIn()
   original.observations = [
@@ -551,7 +553,7 @@ test("the retake notice explains manual observation removal and undo restores th
   const app = fixture(context, journal, true, { editId: original.id, view: "top" })
   mockLibraryCodec(context, app, async () => ({ width: 720, height: 540, close() {} }))
 
-  const notice = app.root.querySelectorAll("p").find(node => node.textContent.includes("clears its manual observations"))
+  const notice = app.root.querySelectorAll("p").find(node => node.textContent.includes("clears its readings"))
   assert.equal(notice?.hidden, false)
   app.button("Add sample photo").click()
   await tick()
@@ -561,7 +563,7 @@ test("the retake notice explains manual observation removal and undo restores th
   assert.notEqual(persisted.draft.photos.top.id, original.photos.top.id)
   assert.deepEqual(persisted.draft.observations, [original.observations[1]])
   assert.deepEqual(persisted.sessions[0].observations, original.observations)
-  assert.ok(app.root.querySelectorAll("p").some(node => node.textContent.includes("clears 1 manual observation")))
+  assert.ok(app.root.querySelectorAll("p").some(node => node.textContent.includes("clears 1 reading")))
 
   app.button("Undo").click()
   app.updates[1].commit()
@@ -1584,7 +1586,7 @@ test("a failed flip preview restores the lens once and keeps the selected refere
   app.button("Take photo").click()
   await tick()
   const options = selectField(app, "Reference photo", "1")
-  assert.match(options.children[1].textContent, /Pinned baseline/)
+  assert.match(options.children[1].textContent, /Your starting photo/)
   app.button("Flip").click()
   await tick()
   assert.deepEqual(requests, ["environment", "user", "environment"])

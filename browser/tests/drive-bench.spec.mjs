@@ -134,9 +134,9 @@ test('open pages take in a photo swap silently and still ask for news from anoth
   await visit(page, 'Compare');
   await swapped(page);
   await page.locator('summary, button').filter({ hasText: /^Dates/ }).first().click();
-  await page.getByRole('combobox', { name: 'Pinned baseline' }).selectOption({ label: 'Mar 8, 2026' });
+  await page.getByRole('combobox', { name: 'Starting photo' }).selectOption({ label: 'Mar 8, 2026' });
   await expect(page.locator('#toast')).not.toContainText('could not be saved');
-  await expect(page.getByRole('combobox', { name: 'Pinned baseline' })).toHaveValue(/.+/);
+  await expect(page.getByRole('combobox', { name: 'Starting photo' })).toHaveValue(/.+/);
 
   await add(page, 150, '2026-05-08');
   await visit(page, 'Trends');

@@ -4,6 +4,7 @@ import { samePhotos, samePhotoTexts } from './same-photo.mjs';
 import { previewComparison } from './compare-export.mjs';
 import { alignmentsFor, alignPhoto, showAlignment } from './compare-adjust.mjs';
 import { photoZoom } from './compare-zoom.mjs';
+import { mountConclusion } from './compare-conclusion.mjs';
 import { startOfRange } from './insights-data.mjs';
 import { chronologicalSessions, conditions, currentEvidence, openSelection, selectionSource, sessionLabels } from './compare-selection.mjs';
 import { comparison, VIEWS } from './shared.mjs';
@@ -63,7 +64,9 @@ export function comparisonPlan(sessions, views, pinnedId) {
     return {
       view,
       frames,
-      pairs: frames.filter((frame) => frame !== baselineFrame).map((frame) => [baselineFrame, frame]),
+      // The older photo comes first, also when the baseline is the newer one.
+      pairs: frames.filter((frame) => frame !== baselineFrame).map((frame) =>
+        frames.indexOf(frame) < frames.indexOf(baselineFrame) ? [frame, baselineFrame] : [baselineFrame, frame]),
     };
   });
   observedConditions.delete('unknown');
@@ -158,6 +161,7 @@ export function mountCompare(root, ctx) {
   let activeRender;
   let scenes = [];
   let lastTouched;
+  let split = options.split ?? 50;
   const usable = frame => frame.photo && !failedPhotos.has(frame.photo.id);
   const allSessions = chronologicalSessions(journal);
   const source = selectionSource(journal, originals);
@@ -239,16 +243,17 @@ export function mountCompare(root, ctx) {
   if (!evidence) ctx.snapshot = () => ({
     sessionIds: selection().sessions.map(session => session.id),
     views: selectedViews === null ? undefined : [...selectedViews],
-    mode: preferredMode, splitSessionId, timelineSessionId, zoom: zoom.state(), split: splitSlider.valueAsNumber,
+    mode: preferredMode, splitSessionId, timelineSessionId, zoom: zoom.state(), split,
   });
 
   const filters = el('div', 'compare-filters');
   const modeSelect = el('select');
   modeSelect.setAttribute('aria-label', 'View mode');
-  modeSelect.append(option('pairs', 'Side by side'), option('stacked', 'Stacked'), option('split', 'Split slider'), option('timeline', 'Timeline'));
+  modeSelect.append(option('pairs', 'Side by side'), option('stacked', 'Stacked'), option('split', 'Slide to compare'), option('timeline', 'Timeline'));
   heading.append(modeSelect);
-  page.append(filters);
 
+  // Everything that changes the view sits below the photos, always within reach.
+  const tools = el('div', 'compare-tools');
   const panels = new Map();
   function tool(name, title, ...children) {
     const toggle = button(title);
@@ -274,17 +279,17 @@ export function mountCompare(root, ctx) {
     panel.append(...children, done);
     panels.set(toggle, panel);
     filters.append(toggle);
-    page.append(panel);
+    tools.append(panel);
     return toggle;
   }
 
   const shortcuts = el('div', 'stack compare-shortcuts');
   const dateChoices = el('div', 'compare-date-choices');
   const baselineSelect = el('select');
-  const baselineControl = labeledControl(evidence ? 'Baseline for these sources' : 'Pinned baseline', baselineSelect);
+  const baselineControl = labeledControl(evidence ? 'Starting photo for these sources' : 'Starting photo', baselineSelect);
   const pinHint = el('p', 'hint', evidence
-    ? 'The chosen baseline is outside these sources. The earliest selected source is the baseline here.'
-    : 'The pinned check-in is outside these dates. The earliest selected check-in is the baseline here.');
+    ? 'Your starting photo is not one of these sources. The earliest one is used here.'
+    : 'Your starting photo is not in these dates. The earliest one chosen is used here.');
   const dateButton = tool('dates', 'Dates', shortcuts, dateChoices, baselineControl, pinHint);
   const viewChoices = el('div', 'compare-view-choices');
   const viewGroup = el('fieldset', 'compare-views');
@@ -299,7 +304,7 @@ export function mountCompare(root, ctx) {
   const scope = el('p');
   const actions = el('div', 'row');
   actions.append(ai, chat);
-  const reviewButton = evidence ? null : tool('review', 'Review', scope, actions,
+  const reviewButton = evidence ? null : tool('review', 'Ask AI', scope, actions,
     el('p', 'hint', 'An AI review uses only the photos its topics need. You can preview what to share before sending. It does not use your zoom or alignment.'));
 
   const exportButton = button('Share');
@@ -308,10 +313,7 @@ export function mountCompare(root, ctx) {
 
   const viewer = el('section', 'compare-viewer stack');
   const againstSelect = el('select');
-  const againstControl = labeledControl('Compare baseline with', againstSelect);
-  const splitSlider = slider(0, 100, 50);
-  splitSlider.setAttribute('aria-describedby', 'compare-split-help');
-  const splitControl = labeledControl('Divider', splitSlider, 'compare-control compare-range compare-split-control');
+  const againstControl = labeledControl('Compare with', againstSelect);
   const timelineSlider = slider(1, 1, 1);
   const timelineValue = el('span', 'compare-value');
   timelineValue.setAttribute('aria-live', 'polite');
@@ -321,9 +323,8 @@ export function mountCompare(root, ctx) {
   const playback = el('div', 'compare-playback');
   const play = button('Play');
   playback.append(play, timelineControl);
-  const splitHelp = el('p', 'hint compare-split-help');
-  splitHelp.id = 'compare-split-help';
-  const wetness = el('p', 'compare-wetness', 'Hair conditions differ. Damp or wet hair can clump together and make more scalp visible.');
+  const splitHelp = el('p', 'hint', 'The split view needs a photo from each check-in at the same angle.');
+  const wetness = el('p', 'compare-wetness', 'Hair was not equally dry. Damp or wet hair can clump together and make more scalp visible.');
   const sameNote = el('p', 'compare-wetness');
   let noted;
   sameNote.hidden = true;
@@ -337,8 +338,19 @@ export function mountCompare(root, ctx) {
     initial: options.zoom,
     signal,
   });
-  viewer.append(againstControl, playback, splitControl, splitHelp, wetness, sameNote, zoom.bar, photos);
+  // Notes about the pair move below the first photos on every render.
+  const notes = el('div', 'stack compare-notes');
+  notes.append(splitHelp, wetness, sameNote);
+  tools.append(againstControl, playback, zoom.bar, filters);
+  const conclusion = evidence ? null : mountConclusion(ctx, { dateLabels, signal });
+  viewer.append(photos, ...(conclusion ? [conclusion.node] : []), tools);
+  if (globalThis.ResizeObserver) {
+    const sizes = new ResizeObserver(() => page.style.setProperty('--compare-tools', tools.offsetHeight + 'px'));
+    sizes.observe(tools);
+    signal.addEventListener('abort', () => sizes.disconnect(), { once: true });
+  }
   viewer.addEventListener('keydown', event => {
+    if (event.target.dataset?.divider !== undefined) return moveDivider(event);
     // Sliders, menus and disclosure buttons keep their own keys.
     if (!['INPUT', 'SELECT', 'SUMMARY'].includes(event.target.tagName)) zoom.key(event);
   }, { signal });
@@ -463,13 +475,12 @@ export function mountCompare(root, ctx) {
     const number = evidence && frame.photo && options.photoNumbers?.[frame.photo.id];
     const prefix = Number.isSafeInteger(number) && number > 0 ? 'P' + number + ' · ' : '';
     content.append(el('strong', '', prefix + dateLabels.get(id)));
-    if (!sharedCondition) content.append(el('span', 'hint', conditions[condition]));
+    if (!sharedCondition && conditions[condition]) content.append(el('span', 'hint', conditions[condition]));
     if (frame.photo && frame.session.archivedIds?.includes(frame.photo.id))
       content.append(el('span', 'hint', 'Earlier photo version'));
     if (copyLabel(frame.photo) && !hasFullInDrive(frame.photo)) content.append(el('span', 'hint', copyLabel(frame.photo)));
-    // A pin outside these dates keeps its name. The earliest check-in only stands in for it.
-    if (isBaseline) content.append(el('span', 'compare-baseline',
-      savedBaseline && savedBaseline !== frame.session.id ? 'Earliest' : 'Baseline'));
+    // Only a baseline the person chose carries the name. The earliest check-in just stands in for it.
+    if (isBaseline && savedBaseline === frame.session.id) content.append(el('span', 'compare-baseline', 'Starting photo'));
     // Last, so that the buttons of two photos share a line.
     const hd = button('Get full photo');
     const offerFull = () => { if (hasFullInDrive(photoNow(frame.photo))) content.append(hd); };
@@ -554,38 +565,51 @@ export function mountCompare(root, ctx) {
     }
 
     const sharedCondition = frames.every(frame => frame.session.condition === baseline.condition);
-    if (sharedCondition) title.append(el('span', 'hint', conditions[baseline.condition]));
-    const shownPairs = mode === 'split' ? pairs.filter(([, frame]) => frame.session.id === splitSessionId) : pairs;
-    for (const [base, other] of shownPairs) {
-      let target, shown;
+    if (sharedCondition && baseline.condition !== 'unknown') title.append(el('span', 'hint', conditions[baseline.condition]));
+    const shownPairs = mode === 'split' ? pairs.filter(pair => pair.some(({ session }) => session.id === splitSessionId)) : pairs;
+    for (const pair of shownPairs) {
+      const [older, newer] = pair;
+      const base = pair.find(({ session }) => session === baseline);
+      // Every other photo is lined up with the baseline, on whichever side it is.
+      const moving = pair.find(frame => frame !== base);
       const below = el('div', 'compare-below');
-      const complete = usable(base) && usable(other);
-      const otherDate = dateOn(other);
+      const complete = pair.every(usable);
+      const movingDate = dateOn(moving);
+      const dateFor = frame => frame === moving ? movingDate : dateOn(frame);
+      let target, shown, surface;
       if (mode === 'split' && complete) {
         const figure = el('figure', 'compare-card');
         const label = el('figcaption', 'compare-pair');
-        label.append(caption(base, true, sharedCondition), caption(other, false, sharedCondition));
-        const stage = el('div', 'compare-split-stage');
-        target = picture(other, view, usedUrls);
-        stage.append(target, picture(base, view, usedUrls));
+        label.append(caption(older, older === base, sharedCondition), caption(newer, newer === base, sharedCondition));
+        surface = el('div', 'compare-split-stage');
+        const under = picture(newer, view, usedUrls), over = picture(older, view, usedUrls);
+        target = moving === newer ? under : over;
         const divider = el('span', 'compare-split-divider');
         divider.dataset.divider = '';
-        divider.setAttribute('aria-hidden', 'true');
-        stage.append(divider, dateOn(base), otherDate);
-        figure.append(label, stage);
+        divider.tabIndex = 0;
+        divider.setAttribute('role', 'slider');
+        divider.setAttribute('aria-label', 'Divider');
+        divider.setAttribute('aria-valuemin', '0');
+        divider.setAttribute('aria-valuemax', '100');
+        surface.append(under, over, divider, dateFor(older), dateFor(newer));
+        figure.append(label, surface);
         shown = figure;
       } else {
-        const pair = el('div', mode === 'stacked' ? 'stack compare-stacked' : 'compare-pair');
-        target = photoCard(other, view, baseline, usedUrls, sharedCondition, otherDate);
-        pair.append(photoCard(base, view, baseline, usedUrls, sharedCondition), target);
-        shown = pair;
+        shown = el('div', mode === 'stacked' ? 'stack compare-stacked' : 'compare-pair');
+        const cards = pair.map(frame => photoCard(frame, view, baseline, usedUrls, sharedCondition, dateFor(frame)));
+        shown.append(...cards);
+        target = cards[pair.indexOf(moving)];
+        surface = target.querySelectorAll('.compare-viewport')[0];
       }
       section.append(shown, below);
       if (complete) {
-        below.append(alignPhoto(target, alignmentFor(base.photo, other.photo), dateLabels.get(other.session.id),
-          mode === 'stacked' ? 'lower photo' : 'photo on the right', otherDate));
+        const first = moving === older;
+        below.append(alignPhoto(target, alignmentFor(base.photo, moving.photo), {
+          date: dateLabels.get(moving.session.id), label: movingDate, surface, zoom: () => zoom.state(), signal,
+          place: mode === 'stacked' ? (first ? 'upper photo' : 'lower photo') : first ? 'photo on the left' : 'photo on the right',
+        }));
       }
-      addScene(shown, view, mode === 'split' && !complete ? 'pairs' : mode, [base, other], base, below);
+      addScene(shown, view, mode === 'split' && !complete ? 'pairs' : mode, pair, base, below);
     }
     return section;
   }
@@ -615,21 +639,17 @@ export function mountCompare(root, ctx) {
     baselineSelect.disabled = savingBaseline;
     const pinned = sessions.some(({ id }) => id === savedBaseline);
     pinHint.hidden = !canPair || !savedBaseline || pinned;
-    baselineSelect.replaceChildren(option('', 'Earliest selected'), ...sessions.map(({ id }) => option(id, dateLabels.get(id))));
+    baselineSelect.replaceChildren(option('', 'The earliest one chosen'), ...sessions.map(({ id }) => option(id, dateLabels.get(id))));
     baselineSelect.value = pinned ? savedBaseline : '';
     modeSelect.hidden = !canPair || !views.length;
     modeSelect.value = mode;
     againstControl.hidden = mode !== 'split' || others.length < 2;
+    if (baseline) againstControl.firstChild.textContent = 'Compare ' + dateLabels.get(baseline.id) + ' with';
     againstSelect.replaceChildren(...others.map(({ id }) => option(id, dateLabels.get(id))));
     if (splitSessionId) againstSelect.value = splitSessionId;
-    const hasSplit = mode === 'split' && angles.some(({ pairs }) => pairs.some(([base, other]) => (
-      other.session.id === splitSessionId && usable(base) && usable(other)
-    )));
-    splitControl.hidden = !hasSplit;
-    splitHelp.hidden = mode !== 'split' || !views.length;
-    splitHelp.textContent = hasSplit
-      ? 'Drag the handle on the photo. The baseline is on the left. If the heads are not lined up, use Align below the photo.'
-      : 'The split view needs a photo from each check-in at the same angle.';
+    const hasSplit = mode === 'split' && angles.some(({ pairs }) => pairs.some(pair =>
+      pair.every(usable) && pair.some(({ session }) => session.id === splitSessionId)));
+    splitHelp.hidden = mode !== 'split' || !views.length || hasSplit;
     zoom.bar.hidden = !photoCount;
     playback.hidden = mode !== 'timeline';
     // Only two of the selected dates are on screen in the split view.
@@ -641,6 +661,8 @@ export function mountCompare(root, ctx) {
     const total = photoCount === 1 ? '1 photo' : photoCount + ' photos';
     scope.textContent = `${total} across all selected dates and angles, including any off screen.`;
     renderPhotos(sessions, angles, baseline);
+    conclusion?.show(angles.flatMap(({ pairs }) => pairs).filter(pair => pair.every(({ photo }) => photo))
+      .map(pair => pair.map(({ session }) => session)), mode === 'split' ? splitSessionId : undefined);
   }
 
   async function noteSamePhotos(sessions, views) {
@@ -672,7 +694,12 @@ export function mountCompare(root, ctx) {
         : changed ? 'Your journal changed. Open Dates to choose the check-ins again.'
         : 'Open Dates to choose one or more check-ins.'));
     }
+    // Before Align and Save picture, right under what the notes are about.
+    const first = content[0];
+    if (first?.children?.length > 2) first.replaceChildren(...[...first.children].slice(0, 2), notes, ...[...first.children].slice(2));
+    else content.push(notes);
     photos.replaceChildren(...content);
+    moveSplit(split);
     for (const [blob, url] of urls) {
       if (usedUrls.has(blob)) continue;
       URL.revokeObjectURL(url);
@@ -705,7 +732,7 @@ export function mountCompare(root, ctx) {
     exportButton.disabled = ai.disabled = chat.disabled = true;
     try {
       await ctx.update((next) => {
-        if (next.prefs.baseline !== savedBaseline) throw new Error('Baseline changed');
+        if (next.prefs.baseline !== savedBaseline) throw new Error('Starting photo changed');
         if (id) {
           const chosen = allSessions.find(session => session.id === id);
           if (!chosen || !source.matches(next, [chosen], [...knownViews])) throw new Error('Check-in changed');
@@ -715,7 +742,7 @@ export function mountCompare(root, ctx) {
       savedBaseline = ctx.get().prefs.baseline;
       if (id && !signal.aborted) ctx.counts?.record('feature_used');
     } catch {
-      if (!signal.aborted) ctx.notify('The baseline could not be saved. Refresh Compare and try again.');
+      if (!signal.aborted) ctx.notify('The starting photo could not be saved. Refresh Compare and try again.');
     } finally {
       savingBaseline = false;
       if (!signal.aborted) renderResults();
@@ -754,12 +781,20 @@ export function mountCompare(root, ctx) {
   }, { signal });
   ctx.signal?.addEventListener('abort', pause, { once: true, signal });
   function moveSplit(percent) {
-    splitSlider.value = percent;
+    split = percent;
     photos.style.setProperty('--compare-split', percent + '%');
-    splitSlider.setAttribute('aria-valuetext', Math.round(percent) + '% baseline');
+    for (const divider of photos.querySelectorAll('.compare-split-divider')) {
+      divider.setAttribute('aria-valuenow', String(Math.round(percent)));
+      divider.setAttribute('aria-valuetext', Math.round(percent) + '% older photo');
+    }
   }
-  moveSplit(options.split ?? 50);
-  splitSlider.addEventListener('input', () => moveSplit(splitSlider.valueAsNumber), { signal });
+  function moveDivider(event) {
+    const steps = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, PageDown: -10, PageUp: 10, Home: -100, End: 100 };
+    const step = steps[event.key];
+    if (!step || event.altKey || event.ctrlKey || event.metaKey) return;
+    event.preventDefault();
+    moveSplit(Math.max(0, Math.min(100, Math.round(split) + step)));
+  }
   function share(scene) {
     pause();
     const { sessions, views } = selection();
@@ -786,7 +821,7 @@ export function mountCompare(root, ctx) {
     for (const item of scenes) {
       const box = item.node.querySelectorAll('.compare-viewport')[0].getBoundingClientRect();
       item.aspect = box.height ? box.width / box.height : 4 / 5;
-      item.split = splitSlider.valueAsNumber;
+      item.split = split;
     }
     previewComparison(page, ctx, {
       ...plan, demo: ctx.demo, evidence, dateLabels, photoNumbers: evidence ? options.photoNumbers : undefined,
@@ -796,7 +831,7 @@ export function mountCompare(root, ctx) {
   exportButton.addEventListener('click', () => share(lastTouched ?? scenes[0]), { signal });
   photos.addEventListener('pointerdown', event => {
     lastTouched = scenes.find(({ node }) => node.contains(event.target)) ?? lastTouched;
-  }, { signal });
+  }, { signal, capture: true });
   function prepare(page) {
     const { sessions, views } = selection();
     const { baseline } = comparisonPlan(sessions, views, savedBaseline);

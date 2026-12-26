@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { mountInsights } from '../src/insights.mjs'
+import { isTopic, topicName, topicOf } from '../src/topics.mjs'
 import { METRICS } from '../src/metrics.mjs'
 import { emptyJournal, today } from '../src/shared.mjs'
 
@@ -138,7 +139,7 @@ test('Trends edits a sample measurement and scopes a routine review to the exact
   click(root, 'Prepare AI review')
   click(root, 'Ask in chat')
   assert.deepEqual(navigation, [['ai', {
-    sessionIds: ['date-0', 'date-2'], views: ['top'], metrics: ['01'], baselineId: 'date-0',
+    sessionIds: ['date-0', 'date-2'], views: ['top'], metrics: ['02'], baselineId: 'date-0',
   }], ['chat', { sessionIds: ['date-0', 'date-2'], views: ['top'] }]])
 })
 
@@ -165,13 +166,13 @@ test('Trends shows custom-angle findings and discloses the moisture clarificatio
     ],
   }]
   const { root } = mountFixture(t, journal)
-  openCard(root, 'Crown coverage')
+  openCard(root, 'Crown')
   choose(root, 'Angle', custom)
   assert.ok(labeled(root, 'span', 'Broad scalp exposure'))
   const change = labeled(root, 'span', 'More')
   assert.ok(change)
   change.parentElement.dispatchEvent(new Event('click'))
-  assert.ok(labeled(root, 'p', 'Hair condition clarified for this review · Dry hair'))
+  assert.ok(labeled(root, 'p', 'You answered for this review · Dry hair'))
 })
 
 test('Trends adds a missing angle to today’s check-in and never starts a second one', t => {
@@ -220,7 +221,7 @@ test('monthly review scopes events, observations and missing angles to their ori
   click(month(), 'Compare month')
   click(month(), 'Crown · Custom 1 · 1 of 2')
   click(month(), 'View photos')
-  labeled(month(), 'strong', 'Crown coverage · Broad scalp exposure').parentElement.dispatchEvent(new Event('click'))
+  labeled(month(), 'strong', 'Crown · Broad scalp exposure').parentElement.dispatchEvent(new Event('click'))
   click(root, 'Open source photo')
   click(root, 'Close')
   const sessionIds = ['first', 'second']
@@ -270,7 +271,7 @@ function findingJournal() {
 
 function openFinding(root) {
   const month = root.querySelector('.hm-insights-month')
-  labeled(month, 'strong', 'Crown coverage · No clear difference').parentElement.dispatchEvent(new Event('click'))
+  labeled(month, 'strong', 'Crown · No clear difference').parentElement.dispatchEvent(new Event('click'))
 }
 
 test('a monthly finding keeps original report numbers without expanding its evidence subset', t => {
@@ -406,11 +407,11 @@ test('Trends opens exact chart dates, customizes and preserves order, picks cust
   click(root, 'Customize')
   const dialog = root.querySelector('dialog')
   const labeledButton = name => find(dialog, e => e['aria-label'] === name)[0]
-  labeledButton('Move Hair dryness up').dispatchEvent(new Event('click'))
+  labeledButton('Move Dry or frizzy hair up').dispatchEvent(new Event('click'))
   click(root, 'Close')
   assert.deepEqual(current().prefs.favorites, ['32', '21'])
   click(root, 'Customize')
-  labeledButton('Move Hair dryness up').dispatchEvent(new Event('click'))
+  labeledButton('Move Dry or frizzy hair up').dispatchEvent(new Event('click'))
   const add = labeledButton('Add topic')
   add.value = '16'
   add.dispatchEvent(new Event('change'))
@@ -486,23 +487,23 @@ test('Trends respects the selected date window and uses the matching condition, 
   const selected = name => find(detail(), el => el.tag === 'label' && el.firstChild.textContent === name)[0].lastChild.value
   openCard(root, 'Change in coverage')
   assert.equal(selected('Angle'), 'front')
-  assert.equal(selected('Evidence topic'), '06')
+  assert.equal(selected('Topic'), '06')
   find(root, item => item.dataset.insightsFocus === 'open-33')[0].dispatchEvent(new Event('click'))
   assert.equal(selected('Routine event'), '0')
-  assert.equal(selected('Evidence topic'), '06')
+  assert.equal(selected('Topic'), '06')
   assert.equal(selected('Matching angle'), 'front')
   assert.equal(selected('Earlier check-in'), 'session-0')
   assert.equal(selected('Later check-in'), 'session-2')
   click(root, '1M')
   const volume = () => card(root, 'Volume')
-  assert.ok(labeled(volume(), 'strong', 'Full silhouette'))
+  assert.ok(labeled(volume(), 'strong', 'Full'))
   click(root, 'Custom')
   const form = root.querySelector('form')
   const [start, end] = form.querySelectorAll('input')
   start.value = '2026-01-02'
   end.value = '2026-02-02'
   form.dispatchEvent(new Event('submit', { cancelable: true }))
-  assert.ok(labeled(volume(), 'strong', 'Slight lift'))
+  assert.ok(labeled(volume(), 'strong', 'A little volume'))
   click(volume(), '+ Add')
   const picker = root.querySelector('form').querySelector('select')
   assert.deepEqual(picker.options.map(opt => opt.value), ['', 'session-3', 'session-2', 'session-1', 'session-0'])
@@ -516,10 +517,10 @@ test('topics move between Trends and More without losing readings, and the last 
   journal.sessions = [{ id: 'a', date: '2026-02-03', created: 1, condition: 'dry', photos: { top: { id: 'top', blob: new Blob() } },
     observations: [{ metric: '32', view: '', value: 9 }, { metric: '02', view: 'top', value: 1 }] }]
   const { root, journal: current, messages } = mountFixture(t, journal)
-  assert.ok(labeled(root, 'summary', 'More topics (32) · 1 with readings'))
+  assert.ok(labeled(root, 'summary', 'More topics (9) · 1 with readings'))
   openCard(root, 'Hair length')
   assert.equal(labeled(root, 'button', 'Hide from Trends').disabled, true)
-  openMore(root, 'Scalp visibility')
+  openMore(root, 'Thinning')
   assert.ok(labeled(root, 'span', 'Small glimpses'))
   click(root, 'Show on Trends')
   await settle()
@@ -594,9 +595,9 @@ test('topics without readings are short starting points and photo topics pick a 
   const { root, navigation } = mountFixture(t, journal)
   assert.equal(root.querySelectorAll('.tr-card').length, 0)
   assert.equal(root.querySelectorAll('.tr-starter').length, 3)
-  named(root, 'Add a reading · Crown coverage').dispatchEvent(new Event('click'))
+  named(root, 'Add a reading · Crown').dispatchEvent(new Event('click'))
   assert.equal(root.querySelector('form').querySelector('select').value, 'a')
-  named(root, 'Add a reading · Part width').dispatchEvent(new Event('click'))
+  named(root, 'Add a reading · Part line').dispatchEvent(new Event('click'))
   click(root.querySelector('form'), 'Add a photo')
   assert.deepEqual(navigation, [['capture', { view: 'part' }]])
 })
@@ -788,7 +789,7 @@ test('adding a rating picks the newest unrated photo and shows it even under ano
   await submitForm(form)
   assert.deepEqual(current().sessions.map(item => item.observations[0].value), [0, 1, 4])
   // The card shows the new rating at once, not the older dry series.
-  assert.ok(labeled(card(root, 'Crown coverage'), 'strong', 'Whorl mostly covered'))
+  assert.ok(labeled(card(root, 'Crown'), 'strong', 'Whorl mostly covered'))
 
   // A second Add never preselects a rated check-in.
   click(root, '+ Add')
@@ -807,7 +808,7 @@ test('hair condition is added to every rating at once, except under a saved revi
   }))
   journal.reports = [{ id: 'r', created: 1, model: 'm', photoIds: ['top-2'], text: 'Saved', findings: [] }]
   const { root, journal: current } = mountFixture(t, journal)
-  click(root, 'Add hair condition')
+  click(root, 'Say if hair was dry or wet')
   let form = root.querySelector('form')
   assert.equal(form.querySelectorAll('select').length, 2)
   await submitForm(form)
@@ -816,15 +817,15 @@ test('hair condition is added to every rating at once, except under a saved revi
   await submitForm(form)
   assert.deepEqual(current().sessions.map(item => item.condition), ['dry', 'dry', 'unknown'])
   assert.deepEqual(current().sessions.map(item => item.observations), journal.sessions.map(item => item.observations))
-  assert.equal(labeled(root, 'button', 'Add hair condition'), undefined)
-  assert.match(card(root, 'Scalp visibility').textContent + find(card(root, 'Scalp visibility'), item => item.tag === 'span')
+  assert.equal(labeled(root, 'button', 'Say if hair was dry or wet'), undefined)
+  assert.match(card(root, 'Thinning').textContent + find(card(root, 'Thinning'), item => item.tag === 'span')
     .map(item => item.textContent).join(), /Was “/)
 
   // The change topic lists the same pair it counts.
   openCard(root, 'Change in coverage')
   const row = root.querySelector('.hm-insights-detail').querySelectorAll('.hm-insights-point')
   assert.equal(row.length, 1)
-  assert.equal(row[0].children[1].textContent, 'Scalp visibility · Much scalp visible → Some scalp visible')
+  assert.equal(row[0].children[1].textContent, 'Thinning · Much scalp visible → Some scalp visible')
 })
 
 test('choosing a shorter period stays with the dates being viewed', t => {
@@ -895,15 +896,30 @@ test('an older journal opens saved readings for all 33 topics and changes nothin
   const { root, journal: current } = mountFixture(t, journal)
   const cards = root.querySelectorAll('.tr-card').map(item => item['aria-label'])
   assert.equal(cards.length, 5)
-  for (const { name, kind } of METRICS) {
+  assert.ok(labeled(root, 'summary', 'Earlier topics (7)'))
+  for (const { id, kind } of METRICS) {
+    const name = topicName(id)
+    if (id === '33') {
+      click(root, 'Before and after a routine change')
+      assert.ok(labeled(root.querySelector('.hm-insights-detail'), 'h3', 'Before and after a routine'))
+      continue
+    }
+    if (kind === 'change') {
+      // Comparisons between ratings sit under the topic they belong to.
+      const topic = topicOf(id).name
+      if (cards.includes(topic)) openCard(root, topic)
+      else openMore(root, topic)
+      const link = find(root.querySelector('.hm-insights-detail'), item => item.tag === 'button' && item.textContent.startsWith(name + ' · '))[0]
+      link.dispatchEvent(new Event('click'))
+      assert.ok(labeled(root.querySelector('.hm-insights-detail'), 'h2', name))
+      click(root.querySelector('.hm-insights-detail'), 'Close')
+      continue
+    }
     if (cards.includes(name)) openCard(root, name)
     else openMore(root, name)
     const detail = root.querySelector('.hm-insights-detail')
-    if (kind === 'change') {
-      if (name === 'Visible change around a routine') assert.ok(labeled(detail, 'h3', 'Before and after a routine'))
-      continue
-    }
     assert.equal(detail.querySelectorAll('.hm-insights-point').length, 3, name)
+    if (!isTopic(id)) assert.equal(name, METRICS.find(metric => metric.id === id).name)
     detail.querySelector('.hm-insights-point').dispatchEvent(new Event('click'))
     click(root.querySelector('dialog'), 'Edit reading')
     const value = labeled(root.querySelector('form'), 'span', kind === 'length' ? 'Length in centimeters' : 'Description').parentElement.lastChild.value
@@ -919,11 +935,63 @@ test('a saved review uses the words of a new report and keeps its stored text', 
   const stored = structuredClone(journal.reports[0].text)
   const { root } = mountFixture(t, journal)
   openFinding(root)
-  assert.ok(labeled(root.querySelector('dialog'), 'strong', 'No clear difference in crown coverage.'))
+  assert.ok(labeled(root.querySelector('dialog'), 'strong', 'No clear difference.'))
   click(root, 'Read saved review')
   const dialog = root.querySelector('dialog')
-  assert.ok(labeled(dialog, 'p', 'No clear difference in crown coverage.'))
+  assert.ok(labeled(dialog, 'p', 'No clear difference.'))
   const original = labeled(dialog, 'summary', 'Report text as saved').parentElement
   assert.ok(labeled(original, 'p', stored))
   assert.equal(journal.reports[0].text, stored)
+})
+
+test('an older scale stays apart from its topic and shows its own name, scale and value', t => {
+  const journal = emptyJournal()
+  journal.sessions = ['2026-01-02', '2026-02-02'].map((date, i) => ({
+    id: 's' + i, date, created: i, condition: 'dry', photos: { top: { id: 'top' + i, blob: new Blob() } },
+    observations: [{ metric: i ? '02' : '01', view: 'top', value: i ? 3 : 0 }, ...(i ? [] : [{ metric: '06', view: 'front', value: 1 }])],
+  }))
+  const { root } = mountFixture(t, journal)
+  // One entry on each scale is no change.
+  assert.equal(find(root, item => /Was “/.test(item.textContent)).length, 0)
+  openCard(root, 'Thinning')
+  const detail = root.querySelector('.hm-insights-detail')
+  assert.equal(detail.querySelectorAll('.hm-insights-point').length, 1)
+  const { name, labels } = METRICS.find(({ id }) => id === '01')
+  click(detail, name + ' · 1 reading')
+  const older = root.querySelector('.hm-insights-detail')
+  assert.ok(labeled(older, 'h2', name + ' readings'))
+  assert.equal(older.querySelectorAll('.hm-insights-point').length, 1)
+  assert.ok(find(older, item => item.textContent === labels[0]).length)
+})
+
+test('Earlier topics appears only when it holds something, and a cut topic someone follows keeps its card', t => {
+  const journal = emptyJournal()
+  journal.prefs.favorites = ['25']
+  journal.sessions = [{ id: 'a', date: '2026-02-03', created: 1, condition: 'dry', photos: { top: { id: 'top', blob: new Blob() } },
+    observations: [{ metric: '25', view: '', value: 2 }] }]
+  const { root } = mountFixture(t, journal)
+  assert.equal(find(root, item => item.tag === 'summary' && item.textContent.startsWith('Earlier topics')).length, 0)
+  assert.ok(card(root, METRICS.find(({ id }) => id === '25').name))
+  click(root, '+ Add')
+  assert.equal(root.querySelector('form').querySelectorAll('select')[0].options.length > 0, true)
+})
+
+test('an AI finding goes by its topic, and names the exact scale once opened', t => {
+  const journal = findingJournal()
+  for (const session of journal.sessions) session.photos.front = { id: session.id + '-front', blob: new Blob(['fictional'], { type: 'image/jpeg' }) }
+  journal.reports[0].photoIds.push('a-front', 'b-front')
+  journal.reports[0].findings.push({ metric: '07', view: 'front', value: 2, comparability: 'matched',
+    uncertainty: 'low', issues: [], photoIds: ['a-front', 'b-front'] })
+  const before = structuredClone(journal.reports)
+  const { root } = mountFixture(t, journal)
+  const card = find(root, item => item['aria-label'] === 'Hairline · Frontal hairline')[0]
+  assert.ok(labeled(card, 'h2', 'Hairline'))
+  assert.equal(find(root, item => item['aria-label'] === 'Add a reading · Hairline').length, 0, 'no second Hairline to start')
+  labeled(root.querySelector('.hm-insights-month'), 'strong', 'Hairline · No clear difference').parentElement.dispatchEvent(new Event('click'))
+  assert.ok(labeled(root.querySelector('dialog'), 'h2', 'Hairline'))
+  assert.ok(labeled(root.querySelector('dialog'), 'p', 'Scale · Frontal hairline'))
+  click(root, 'Read saved review')
+  assert.ok(labeled(root.querySelector('dialog'), 'h3', 'Front · Hairline'))
+  assert.ok(labeled(root.querySelector('dialog'), 'p', 'Scale · Frontal hairline'))
+  assert.deepEqual(journal.reports, before)
 })

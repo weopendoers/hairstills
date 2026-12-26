@@ -6,7 +6,7 @@ In an unlocked journal, choose **Add from a backup** and select an encrypted Hai
 2. Select each check-in you want to bring back. This includes its saved photos, earlier photos, notes, events and observations. Select reviews separately. For more than two photos, the choice shows a count. Expand **Read review** to check the ordered photo list and see the saved text and any individual findings, including uncertainty and reasons a photo could not be assessed. When a review needs missing check-ins, select the numbered check-ins first.
 3. Choose **Add** with the displayed item count to save everything selected in one local write. **Cancel** discards the preview. A local save can trigger [encrypted journal sync](drive.md) if enabled. Check sync status separately.
 
-**An older copy can bring back items you deleted.** The HAIRST1 file is a snapshot. A missing record could be new to this device or intentionally deleted. Nothing starts selected. Choosing a file alone never restores anything. Existing settings, custom angle definitions, pinned baseline, draft and saved records stay intact. The file remains unchanged.
+**An older copy can bring back items you deleted.** The HAIRST1 file is a snapshot. A missing record could be new to this device or intentionally deleted. Nothing starts selected. Choosing a file alone never restores anything. Existing settings, custom angle definitions, starting photo, draft and saved records stay intact. The file remains unchanged.
 
 ## When an item is skipped
 

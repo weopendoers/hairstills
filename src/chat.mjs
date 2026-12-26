@@ -4,7 +4,7 @@ import { bindSelection } from './ai-selection.mjs'
 import { button, checkbox, element, selectField } from './ai-ui.mjs'
 import { photoCaption } from './ai-photos.mjs'
 import { showPhoto } from './photo-loader.mjs'
-import { EFFORTS, MODELS, usageSummary } from './ai-provider.mjs'
+import { EFFORTS, MODELS, costText, usageSummary } from './ai-provider.mjs'
 import { isCurrent, modelFields, sessionFor } from './ai-settings.mjs'
 import { answerNodes, safetyNotes } from './chat-answer.mjs'
 import {
@@ -64,11 +64,6 @@ function sheet(title, done = 'Done', close) {
   return dialog
 }
 
-function costText(usage) {
-  const [tokens, cost] = usage.split(' · estimated ')
-  return cost ? 'Cost about ' + cost.replace(' USD', '') + ' · ' + tokens : usage
-}
-
 // How each photo was trimmed for Chat. A tighter crop is a privacy choice, so it
 // applies in every chat and after a lock. Untouched photos are left out.
 const CROP = ['top', 'bottom', 'left', 'right']
@@ -88,7 +83,7 @@ const outcomes = {
   cut: 'This reply reached the length limit, so the end is missing.',
 }
 const failures = {
-  key: 'OpenAI rejected the key. Check it in Settings → AI → Provider & model.',
+  key: 'OpenAI rejected the key. Check it in Settings → AI → AI key & model.',
   access: 'OpenAI denied access. Choose another model, or check what your OpenAI project may use.',
   limit: 'OpenAI reached a rate or quota limit. Check your OpenAI usage and billing before trying again.',
   offline: 'No reply arrived. Check your connection before trying again.',
@@ -202,7 +197,7 @@ export function mountChat(root, ctx) {
   function unseenNote(earlier) {
     if (earlier.length || !chat.turns.length) return ''
     return 'The AI will not see anything from earlier in this chat, so it won’t know what words like “that one” refer to. ' +
-      (!settings.earlier && earlierTurns(chat.turns, 1).length ? 'To send earlier messages, cancel and change this in Context.' :
+      (!settings.earlier && earlierTurns(chat.turns, 1).length ? 'To send earlier messages, cancel and change this under What to share.' :
         'Your stopped or failed questions are left out.')
   }
 
@@ -497,6 +492,7 @@ export function mountChat(root, ctx) {
     temporary.input.setAttribute('aria-describedby', temporaryNote.id)
     const mode = element('div', '', 'chat-mode')
     mode.append(temporary.label, temporaryNote)
+    header.append(mode)
 
     async function setTemporary(value) {
       const target = chat
@@ -577,7 +573,7 @@ export function mountChat(root, ctx) {
     function rejectKey() {
       if (!/sk-[a-zA-Z0-9_-]{20,}/.test(input.value)) return false
       input.value = chat.draft = ''
-      showNotice('That looked like an OpenAI key, so it was removed. Add it in Settings → AI → Provider & model.')
+      showNotice('That looked like an OpenAI key, so it was removed. Add it in Settings → AI → AI key & model.')
       refresh()
       return true
     }
@@ -591,7 +587,7 @@ export function mountChat(root, ctx) {
     const picker = photoPicker()
     const context = contextSheet()
     const controls = element('div', '', 'chat-controls')
-    controls.append(tool('photo', 'Photos', picker.open), tool('context', 'Context', context.open), action)
+    controls.append(tool('photo', 'Photos', picker.open), tool('context', 'What to share', context.open), action)
     // Reopening a chat restores only its text. Offer the photos its latest
     // question used, unless the person removed them during this visit.
     function earlierPhotos() {
@@ -632,8 +628,8 @@ export function mountChat(root, ctx) {
       addKey.hidden = !!session.key || !setup.hidden && !chat.turns.length
       setupCost.textContent = 'OpenAI charges your account for each question. Each costs ' + limit + ' with ' + MODELS[settings.model][0] +
         '. Photos and long chats add a little. The rest of Hair Stills works without a key.'
-      costs.textContent = (sending ? 'Goes straight to OpenAI. ' + (request.unseen && !running ? 'The AI won’t see earlier messages. ' : '') : 'You check everything before it goes to OpenAI. ') +
-        'This question costs ' + limit + ' with ' + MODELS[settings.model][0] + '.' + (session.key ? '' : ' Needs an OpenAI key.')
+      costs.textContent = (sending ? 'Goes straight to OpenAI. ' + (request.unseen && !running ? 'The AI won’t see earlier messages. ' : '') : 'You check it first. ') +
+        'Costs ' + limit + ' (' + MODELS[settings.model][0] + ').' + (session.key ? '' : ' Needs an OpenAI key.')
       strip.hidden = !kind
       const before = kind || running ? null : earlierPhotos()
       stripNote.hidden = !kind && !before
@@ -660,11 +656,13 @@ export function mountChat(root, ctx) {
       }))
       stripNote.textContent = !before ? 'Cropped copies go with every question until you remove them.' +
         (kind && !chat.details && (checkInDetails(ctx.get(), attached()).some(row => row.lengthCm !== undefined || row.lengthsCm || row.notes) || eventDetails(ctx.get(), attached()).length)
-          ? ' Your recorded lengths, notes and events stay here. Tap Context to include them.' : '') :
+          ? ' Your recorded lengths, notes and events stay here. Tap What to share to include them.' : '') :
         'No photos attached. The photos from earlier in this chat won’t go with your next question.'
       attach.textContent = before?.found.length === 1 ? 'Attach that photo again' : 'Attach those ' + (before?.found.length ?? 0) + ' photos again'
       temporary.input.checked = chat.temporary !== false
       temporary.input.disabled = !data || !history
+      // A small screen hides the usual note once a chat has started, but never a problem.
+      temporaryNote.classList.toggle('chat-problem', history !== undefined && !history || chat.temporary === false && !!session.draftFailed)
       temporaryNote.textContent = history === undefined ? 'Checking saved chats…' :
         !history ? 'This browser could not open saved chats, so this chat is temporary.' :
         chat.temporary === false ? session.draftFailed ? 'Your messages are saved, but this unfinished question could not be. Send it or copy it before you leave.' :
@@ -710,7 +708,7 @@ export function mountChat(root, ctx) {
     }
 
     function contextSheet() {
-      const dialog = sheet('Context')
+      const dialog = sheet('What to share')
       const body = element('div', '', 'stack')
       dialog.append(body)
       return { dialog, open() {
@@ -725,7 +723,7 @@ export function mountChat(root, ctx) {
           chat.details = value
           refresh()
         })
-        details.caption.append(element('small', 'Hair condition, hair length and notes of the photos you attach, plus haircuts, products and other events between their dates.', 'hint'))
+        details.caption.append(element('small', 'Dry or wet hair, hair length and notes of the photos you attach, plus haircuts, products and other events between their dates.', 'hint'))
         body.replaceChildren(element('p', 'What goes to OpenAI with your question, besides the photos you attach. The review shows all of it.', 'hint'),
           earlier, element('p', answered ? count(answered, 'reply').replace('replys', 'replies') + ' in this chat so far. Follow-up questions need earlier messages to make sense.'
             : 'Follow-up questions need earlier messages to make sense.', 'hint'),
@@ -740,7 +738,7 @@ export function mountChat(root, ctx) {
 
     view = { refresh, showNotice, items, thread, live,
       get drawer() { return openHistory.disabled ? null : drawer } }
-    page.replaceChildren(header, mode, thread, notice, live, composer, footer, historySheet, restart, picker.dialog, context.dialog)
+    page.replaceChildren(header, thread, notice, live, composer, footer, historySheet, restart, picker.dialog, context.dialog)
     refresh()
     showNotice()
     // Focusing the field would raise a phone keyboard over the reply.

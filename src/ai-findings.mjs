@@ -2,6 +2,18 @@
 // use these, so the same finding never reads two ways.
 import { CHANGE_CODES, directionFor, outcomeCodes } from './ai-observations.mjs'
 import { METRIC_BY_ID } from './metrics.mjs'
+import { element } from './ui.mjs'
+import { resultName, scaleName, topicOf } from './topics.mjs'
+
+// Starts each line of a report that repeats the person's own measurements.
+export const OWN_LENGTH = 'Hair length you measured · '
+export const lengthLines = text => text.split('\n').filter(line => line.startsWith(OWN_LENGTH))
+export function ownLength(lines) {
+  const node = element('div', '', 'ai-own-length')
+  node.append(...lines.map(line => element('p', line)),
+    element('p', 'Taken from your journal, not from the photos. It was not sent to OpenAI.', 'hint'))
+  return node
+}
 
 export const ABSTAIN = 'cannot_assess'
 export const ISSUES = {
@@ -10,7 +22,7 @@ export const ISSUES = {
   styling: 'Different hair position or styling',
   focus: 'Blurry or low-detail image',
   hidden: 'Area hidden or outside the frame',
-  condition: 'Different recorded hair conditions',
+  condition: 'Hair not equally dry or wet',
   unclear: 'Appearance is unclear',
 }
 
@@ -18,11 +30,14 @@ export function describeOutcome(finding, { metric: id }) {
   if (finding.outcome === ABSTAIN) return 'Cannot assess from these photos.'
   const metric = METRIC_BY_ID[id]
   if (finding.comparability === 'single') return outcomeCodes(metric)[finding.outcome] + '.'
-  if (finding.outcome === 'similar') return 'No clear difference in ' + metric.name.toLowerCase() + '.'
+  if (finding.outcome === 'similar') return 'No clear difference.'
   const direction = finding.outcome.endsWith('more') ? 'More ' : 'Less '
   return (finding.outcome.startsWith('possibly_') ? 'Possibly ' + direction.toLowerCase() : direction) +
     directionFor(id) + ' in the later photo.'
 }
+
+// The Crown topic on a Crown photo needs its name only once.
+export const findingTitle = (view, topics) => view === topics ? topics : view + ' · ' + topics
 
 export function findingDetail(finding) {
   const comparisons = { matched: 'Photos comparable', limited: 'Photos only partly comparable', unusable: 'Photos not comparable' }
@@ -31,10 +46,19 @@ export function findingDetail(finding) {
     ...finding.issues.map(issue => ISSUES[issue])].filter(Boolean).join(' · ')
 }
 
+// Reports saved before the topics were merged can hold two scales of one topic
+// for the same angle. Those keep their own names, so they stay apart.
+function namesFor(checks) {
+  const sharing = ({ metric, view }) => !topicOf(metric) ? 1 : new Set(checks.filter(other => other.view === view &&
+    topicOf(other.metric) === topicOf(metric)).map(other => other.metric)).size
+  return check => sharing(check) > 1 ? METRIC_BY_ID[check.metric].name : resultName(check.metric)
+}
+
 // Two topics can reach the same sentence about the same photos. Say it once.
 // Each row is {check, finding}. A check names its metric, view and photos.
 export function groupFindings(checks, findings) {
   const groups = new Map()
+  const nameOf = namesFor(checks)
   for (const [index, check] of checks.entries()) {
     const finding = findings[index]
     const sentence = describeOutcome(finding, check)
@@ -43,9 +67,10 @@ export function groupFindings(checks, findings) {
     groups.get(key).rows.push({ check, finding })
   }
   return [...groups.values()].map(({ sentence, rows }) => {
-    const name = ({ check }) => METRIC_BY_ID[check.metric].name
+    const name = ({ check }) => nameOf(check)
     const details = Map.groupBy(rows, ({ finding }) => findingDetail(finding))
     return { sentence, rows, topics: rows.map(name).join(', '),
+      scales: rows.map(row => scaleName(row.check.metric, name(row))).filter(Boolean).join(', '),
       details: [...details].map(([detail, shared]) =>
         details.size === 1 ? detail : shared.map(name).join(', ') + ': ' + detail) }
   })
@@ -54,12 +79,16 @@ export function groupFindings(checks, findings) {
 // The first thing to read. It repeats the findings and adds no judgment.
 export function summarize({ mode, checks }, findings) {
   const groups = { changed: new Set(), same: new Set(), unknown: new Set() }
+  const nameOf = namesFor(checks)
+  const kinds = findings.map(({ outcome }) => outcome === ABSTAIN ? 'unknown' : outcome === 'similar' ? 'same' : 'changed')
   let limited = false
   for (const [index, check] of checks.entries()) {
-    const { outcome, comparability } = findings[index]
-    const group = outcome === ABSTAIN ? 'unknown' : outcome === 'similar' ? 'same' : 'changed'
-    groups[group].add(METRIC_BY_ID[check.metric].name)
-    if (group === 'changed' && comparability === 'limited') limited = true
+    const group = kinds[index]
+    const name = nameOf(check)
+    // Angles can disagree about one topic. Say which angle each part is about.
+    const differs = checks.some((other, at) => kinds[at] !== group && nameOf(other) === name)
+    groups[group].add(differs && check.viewName ? name + ' (' + check.viewName + ')' : name)
+    if (group === 'changed' && findings[index].comparability === 'limited') limited = true
   }
   const names = set => [...set].join(', ')
   if (mode === 'baseline') return [
@@ -82,9 +111,10 @@ export function savedFinding(finding) {
 
 // Reports from before findings were stored, or with a topic that has no
 // wording here, return nothing. Their saved text is all there is to show.
-export function savedReview({ findings }) {
+export function savedReview({ findings, text = '' }, viewName = () => '') {
   if (!findings?.length || findings.some(({ metric }) => METRIC_BY_ID[metric]?.source !== 'photo')) return
   const outcomes = findings.map(savedFinding)
   const mode = findings.every(({ comparability }) => comparability === 'single') ? 'baseline' : 'comparison'
-  return { summary: summarize({ mode, checks: findings }, outcomes), groups: groupFindings(findings, outcomes) }
+  const checks = findings.map(finding => ({ ...finding, viewName: viewName(finding.view) }))
+  return { summary: summarize({ mode, checks }, outcomes), lengths: lengthLines(text), groups: groupFindings(findings, outcomes) }
 }

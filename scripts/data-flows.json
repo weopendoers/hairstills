@@ -16,7 +16,7 @@
     "browser key hair-stills-review-v1-openai-": "Each choice stays in this browser for this journal, outside backups, sync and exports.",
     "browser key hair-stills-update:": "This browser keeps display and update choices, last camera direction, lock time, your optional reminder interval and opaque journal selectors.",
     "browser key hair-stills:oauth:v2": "The browser temporarily keeps the sign-in verification details in this tab.",
-    "connect-src https://api.openai.com": "the browser sends prepared copies (full frame unless edited), dates, angle codes, recorded hair conditions, observation choices, any selected follow-up answers and your API credential directly to OpenAI.",
+    "connect-src https://api.openai.com": "the browser sends prepared copies (full frame unless edited), dates, angle codes, whether hair was dry or wet, the topics you chose, any selected follow-up answers and your API credential directly to OpenAI.",
     "connect-src https://www.googleapis.com": "When enabled, Hair Stills saves encrypted versions of the journal in My Drive/OpenDoers/HairStills/Journals and checks for changes while connected.",
     "database checkpoint": "This browser stores a Drive account identifier, sync status, version references, an encrypted copy of the last synced notes without photos, your choices about photos in Drive and any pending encrypted transfer so you can resume.",
     "private data sync-base": "This browser stores a Drive account identifier, sync status, version references, an encrypted copy of the last synced notes without photos, your choices about photos in Drive and any pending encrypted transfer so you can resume.",
@@ -31,7 +31,7 @@
     "feature caches": "This browser keeps display and update choices, last camera direction, lock time, your optional reminder interval and opaque journal selectors.",
     "feature camera": "This browser keeps display and update choices, last camera direction, lock time, your optional reminder interval and opaque journal selectors.",
     "feature clipboard": "If you choose Copy, it goes to your device’s clipboard, which other apps or your own devices may be able to read.",
-    "feature fetch": "the browser sends prepared copies (full frame unless edited), dates, angle codes, recorded hair conditions, observation choices, any selected follow-up answers and your API credential directly to OpenAI.",
+    "feature fetch": "the browser sends prepared copies (full frame unless edited), dates, angle codes, whether hair was dry or wet, the topics you chose, any selected follow-up answers and your API credential directly to OpenAI.",
     "feature file picker": "Downloaded JSON, CSV, Chat text and photo exports are readable by anyone with access to those files.",
     "feature indexedDB": "Your password encrypts your journal in this browser, including photos and earlier versions, drafts, dates, notes, measurements, events, preferences and saved reports.",
     "feature localStorage": "This browser keeps display and update choices, last camera direction, lock time, your optional reminder interval and opaque journal selectors.",
@@ -39,7 +39,7 @@
     "feature sessionStorage": "The browser temporarily keeps the sign-in verification details in this tab.",
     "feature share": "If your browser supports it, you can also hand the picture to another app through the device’s share menu.",
     "host accounts.google.com": "When you enable Google sign-in, Google provides the account chooser.",
-    "host api.openai.com": "the browser sends prepared copies (full frame unless edited), dates, angle codes, recorded hair conditions, observation choices, any selected follow-up answers and your API credential directly to OpenAI.",
+    "host api.openai.com": "the browser sends prepared copies (full frame unless edited), dates, angle codes, whether hair was dry or wet, the topics you chose, any selected follow-up answers and your API credential directly to OpenAI.",
     "host developers.google.com": {
       "link": "The policy links to Google’s user data terms."
     },

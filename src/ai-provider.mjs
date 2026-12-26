@@ -71,6 +71,12 @@ export function usageSummary(usage, model, maxOutput) {
     ' output tokens · estimated $' + estimate.toFixed(4) + ' USD'
 }
 
+// People see the cost. The counts behind it stay in Settings, under Usage & cost.
+export function costText(usage) {
+  const cost = / · estimated (\$[\d.]+) USD$/.exec(usage)?.[1]
+  return cost ? 'Cost about ' + cost : usage
+}
+
 // Keep the response body and transport exceptions out of the page and logs.
 export class ProviderError extends Error {
   constructor(status) {

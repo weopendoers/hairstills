@@ -1,4 +1,5 @@
-import { METRICS, METRIC_BY_ID, validObservationValue } from "./metrics.mjs"
+import { TOPICS, isTopic, topicName } from "./topics.mjs"
+import { METRICS, METRIC_BY_ID, ratingViews, validObservationValue } from "./metrics.mjs"
 import { VIEWS, newestFirst, today } from "./shared.mjs"
 import { dayCheckIn, detailConflicts, joinCheckIns } from "./capture-day.mjs"
 import { createEventEditor } from "./capture-events.mjs"
@@ -6,7 +7,6 @@ import { field, selectOptions } from "./capture-fields.mjs"
 import { obsoleteReports, photoObservations } from "./capture-journal.mjs"
 import { button, element } from "./ui.mjs"
 
-const SELF_REPORTS = METRICS.filter(metric => metric.source === "self")
 const LENGTH_METRIC = "32"
 // Ask about a likely typo without refusing a true measurement.
 const UNLIKELY_LENGTH = 200
@@ -95,7 +95,7 @@ export function createCaptureForm(state, page) {
   const notesField = field("Notes (optional)", notes)
   notesField.classList.add("capture-notes")
   detailsBody.append(
-    field("Hair condition", condition),
+    field("Was your hair dry or wet?", condition),
     lengthField,
     areaField,
     notesField
@@ -110,15 +110,22 @@ export function createCaptureForm(state, page) {
     page.updateDraft({ delayed: true })
   }
 
-  for (const metric of SELF_REPORTS) {
+  // The topics everyone sees, and any other personal rating this journal already holds.
+  const journal = ctx.get()
+  const used = new Set([draft, ...journal.sessions].flatMap(session => (session.observations ?? []).map(item => item.metric)))
+  for (const id of journal.prefs.favorites ?? []) used.add(id)
+  const selfReports = METRICS.filter(({ id, source }) => source === "self" && (isTopic(id) || used.has(id)))
+  for (const metric of selfReports) {
     const select = selectOptions([["", "Not recorded"], ...metric.labels.map((label, index) => [String(index), label])])
     select.value = String(draft.observations?.find(item => item.metric === metric.id && item.view === "")?.value ?? "")
     select.addEventListener("change", () => setObservation(metric.id, select.value === "" ? null : Number(select.value)))
-    optionalFields.append(field(metric.name, select))
+    optionalFields.append(field(topicName(metric.id), select))
   }
-  optional.append(element("summary", "Curl, dryness and scalp (optional)"), optionalFields)
+  optional.append(element("summary", "How your hair and scalp feel (optional)"), optionalFields)
 
-  detailsBody.append(optional, events.editor)
+  // A Front photo, for example, supports no rating. That is fine, so say what works.
+  const enough = element("p", "Length and notes work with any photo. To rate something like your crown in Trends later, add a photo of that area.", "hint")
+  detailsBody.append(enough, optional, events.editor)
   if (draft.observations?.some(item => item.view === "" && item.metric !== LENGTH_METRIC &&
     METRIC_BY_ID[item.metric]?.source === "self")) optional.open = true
 
@@ -144,7 +151,10 @@ export function createCaptureForm(state, page) {
   const discardSummary = element("summary", original ? "Discard changes" : "Discard draft")
   discard.append(discardSummary, discardConfirmation)
   discard.addEventListener("toggle", () => {
-    if (discard.open) discardConfirmation.scrollIntoView?.({ block: "center" })
+    // Wait out a double tap, or its second tap lands on whatever moved there.
+    if (discard.open) setTimeout(() => {
+      if (discard.open && discard.isConnected) discardConfirmation.scrollIntoView?.({ block: "center" })
+    }, 400)
   })
   detailsBody.append(saveReview)
   const keepDetails = selectOptions([])
@@ -195,6 +205,8 @@ export function createCaptureForm(state, page) {
     const hasDetails = draft.notes || draft.condition !== "unknown" || draft.events?.length ||
       draft.observations?.some(item => item.view === "")
     // Details alone stay in the draft. Say so where the save action belongs.
+    enough.hidden = !count || TOPICS.some(({ id }) => METRIC_BY_ID[id].source === "photo" &&
+      ratingViews(METRIC_BY_ID[id]).some(view => draft.photos[view]))
     const needsPhoto = !count && Boolean(hasDetails || detailsPanel.open || original)
     const warnings = []
     if (needsPhoto) warnings.push("Add a photo to save this check-in. Until then, your details stay in this draft." +
@@ -211,9 +223,9 @@ export function createCaptureForm(state, page) {
       warnings.push("Your notes will follow the ones already saved for this day.")
     }
     if (affected) warnings.push("Saving these changes removes " + affected +
-      (affected === 1 ? " report" : " reports") + " affected by photo removal or a change to the date or hair condition.")
+      (affected === 1 ? " report" : " reports") + " affected by photo removal or a change to the date or to dry or wet hair.")
     if (observations) warnings.push("Saving these changes clears " + observations +
-      (observations === 1 ? " manual observation for a changed photo." : " manual observations for changed photos."))
+      (observations === 1 ? " reading for a changed photo." : " readings for changed photos."))
     impact.textContent = warnings.join(" ")
     impact.hidden = !impact.textContent
     detailsLabel.textContent = hasDetails || original ? "Edit details" : "Add length or notes"
@@ -277,13 +289,18 @@ export function createCaptureForm(state, page) {
   notes.addEventListener("change", () => {
     page.persistPending()
   }, listenerOptions)
+  let reveal
+  // A tap means the person has moved on. The page must not move under it.
+  form.addEventListener("pointerdown", () => clearTimeout(reveal), { ...listenerOptions, capture: true })
   detailsPanel.addEventListener("toggle", () => {
     refresh()
+    clearTimeout(reveal)
     // The save bar can cover the fields that were just opened.
     const crowded = detailsPanel.getBoundingClientRect?.().top > innerHeight / 2
     // Wait out a double tap so the second one cannot land on a save button.
-    if (detailsPanel.open && crowded) setTimeout(() => {
-      if (state.working() && detailsPanel.open && !detailsBody.contains(document.activeElement)) {
+    const place = window.scrollY
+    if (detailsPanel.open && crowded) reveal = setTimeout(() => {
+      if (state.working() && detailsPanel.open && window.scrollY === place && !detailsBody.contains(document.activeElement)) {
         detailsPanel.scrollIntoView({ block: "start" })
       }
     }, 350)

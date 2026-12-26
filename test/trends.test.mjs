@@ -4,6 +4,7 @@ import { emptyJournal, VIEWS } from '../src/shared.mjs'
 import { validate } from '../src/vault.mjs'
 import { readableFile } from '../src/portability.mjs'
 import { insightsData } from '../src/insights-data.mjs'
+import { topicName } from '../src/topics.mjs'
 import { METRICS, measuredPercent, validMeasure } from '../src/metrics.mjs'
 import {
   DEFAULT_TOPICS, changeLabel, chartIds, chartSeries, chartSummary, periodAt, readingCount, readingLabel, trendSummaries, windowData,
@@ -46,7 +47,7 @@ test('all 33 metrics yield auditable quantitative summaries without an AI accoun
       assert.deepEqual(s.points, [])
     } else if (metric.kind === 'change') {
       // Both ratings, never a bare direction.
-      const { labels } = METRICS.find(({ name }) => name === s.meaning)
+      const { labels } = METRICS.find(({ id }) => topicName(id) === s.meaning)
       assert.equal(s.latest, labels[metric.id === '33' ? 0 : 1] + ' → ' + labels[2])
       assert.equal(s.points.length, 0)
     } else if (metric.kind === 'length') {

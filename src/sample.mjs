@@ -3,9 +3,9 @@ import {emptyJournal,STANDARD_VIEWS} from './shared.mjs'
 const sampleId = number => 'b8bb82e1-1e3b-4a7e-89d5-' + String(number).padStart(12, '0')
 const dates = ['2026-01-08', '2026-04-09', '2026-07-08']
 const observations = [
-  [['02','top',1], ['03','crown',3], ['07','front',1], ['12','',1], ['16','part',1], ['21','',3], ['23','',0], ['32','',52.4]],
-  [['02','top',2], ['12','',1], ['21','',2], ['25','',1], ['32','',51.8]],
-  [['02','top',1], ['03','crown',3], ['07','front',1], ['12','',1], ['16','part',2], ['21','',1], ['23','',0], ['32','',53.1]],
+  [['02','top',1], ['04','part',1], ['10','crown',3], ['16','part',1], ['21','',3], ['23','',0], ['32','',52.4]],
+  [['02','top',2], ['21','',2], ['32','',51.8]],
+  [['02','top',1], ['04','part',1], ['10','crown',3], ['16','part',2], ['21','',1], ['23','',0], ['32','',53.1]],
 ]
 
 // Only one fictional subject appears across dates. Earlier trend examples
@@ -47,7 +47,7 @@ export async function sample(){
   const j = emptyJournal()
   for (const [index, date] of dates.entries()) {
     const session = { id: sampleId(index + 1), date, created: Date.parse(date + 'T12:00:00Z'), notes: [
-      'New baseline. Morning light by the window.',
+      'First photos. Morning light by the window.',
       'Just washed my hair. I skipped the crown this time.',
       'Same window, dry hair. Comparing with January.',
     ][index], condition: index === 1 ? 'damp' : 'dry', photos: {} }
@@ -84,7 +84,7 @@ export async function sample(){
   ]
   jan.history = [{ view: 'crown', photo: await samplePhoto('crown', 2, 50), date: jan.date, condition: jan.condition }]
   j.prefs.baseline = jan.id
-  j.prefs.favorites = ['32', '02', '21', '16', '33']
+  j.prefs.favorites = ['32', '02', '04', '21', '16']
   // Fictional point counts use the same 25-cell tool as personal observations.
   for (const session of [jan, jul]) {
     session.observations.find(item => item.metric === '02').measure = { points: [2, 7, 12, 17, 22] }
@@ -103,9 +103,9 @@ export async function sample(){
     'The whorl is visible in the earlier January crown photo.')
   addReview(61, apr.date, [jan, apr], [
     finding('02', 'top', null, [jan.photos.top, apr.photos.top], 'unusable', 'high', ['condition']),
-  ], 'January and April show the top in different hair conditions. The April crown photo is missing.')
+  ], 'January and April show the top with dry and with wet hair. The April crown photo is missing.')
   addReview(62, jul.date, [jan, jul], [
-    finding('03', 'crown', 2, [jan.photos.crown, jul.photos.crown]),
+    finding('10', 'crown', 2, [jan.photos.crown, jul.photos.crown]),
     finding('07', 'front', 2, [jan.photos.front, jul.photos.front]),
     finding('16', 'part', 3, [jan.photos.part, jul.photos.part], 'matched', 'moderate'),
     finding('02', 'top', 1, [jul.photos.top], 'single'),

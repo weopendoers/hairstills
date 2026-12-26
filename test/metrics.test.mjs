@@ -3,10 +3,9 @@ import { test } from 'node:test'
 import { METRICS, METRIC_BY_ID, validObservationValue } from '../src/metrics.mjs'
 import { VIEWS } from '../src/shared.mjs'
 
-test('catalog has stable IDs, six groups and recognized evidence views', () => {
+test('catalog has stable IDs and recognized evidence views', () => {
   assert.deepEqual(METRICS.map(metric => metric.id),
     Array.from({ length: 33 }, (_, index) => String(index + 1).padStart(2, '0')))
-  const groups = new Map()
   for (const metric of METRICS) {
     assert.equal(METRIC_BY_ID[metric.id], metric)
     assert.ok(metric.name)
@@ -14,9 +13,7 @@ test('catalog has stable IDs, six groups and recognized evidence views', () => {
     assert.equal(new Set(metric.labels).size, metric.labels.length)
     if (metric.kind === 'ordinal' || metric.kind === 'change') assert.equal(metric.labels.length, 5)
     if (metric.kind === 'category') assert.ok(metric.labels.length > 1)
-    groups.set(metric.group, (groups.get(metric.group) ?? 0) + 1)
   }
-  assert.deepEqual([...groups.values()], [6, 5, 5, 6, 6, 5])
   assert.deepEqual(METRICS.filter(metric => metric.source === 'self').map(metric => metric.id),
     ['12', '21', '23', '25', '26'])
   assert.deepEqual(METRICS.filter(metric => metric.source === 'history').map(metric => metric.id),

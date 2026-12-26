@@ -163,7 +163,7 @@ test('Chat closes its sheets and drawer before the page', async ({ page }) => {
   await createJournal(page);
   await visit(page, 'Chat');
   await expect(page.getByRole('switch', { name: 'Temporary chat' })).toBeEnabled();
-  for (const name of ['History', 'Photos', 'Context']) {
+  for (const name of ['History', 'Photos', 'What to share']) {
     await page.getByRole('button', { name, exact: true }).click();
     await expect(open(page)).toHaveCount(1);
     await at(page, 3);

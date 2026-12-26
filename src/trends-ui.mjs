@@ -1,6 +1,7 @@
-import { METRICS, METRIC_BY_ID, GRID_FEATURE, DISTANCE_FEATURE } from './metrics.mjs'
+import { METRIC_BY_ID, GRID_FEATURE, DISTANCE_FEATURE } from './metrics.mjs'
 import { chartSeries, conditions, chartSummary, changeLabel, dateText, number, pairedLabel, readingLabel } from './trends.mjs'
 import { EVENT_NAMES, reading } from './insights-data.mjs'
+import { topicName } from './topics.mjs'
 import { button as plainButton, element as node } from './ui.mjs'
 
 export { node }
@@ -99,11 +100,7 @@ export function dateToolbar({ start, end, max, months, older, newer, popup, clos
   return bar
 }
 
-function metricOptions(ids) {
-  return METRICS.filter(m => !ids.includes(m.id)).map(m => [m.id, m.name])
-}
-
-export function customizeCharts({ ids, demo, popup, save }) {
+export function customizeCharts({ ids, offered, demo, popup, save }) {
   const order = [...ids]
   const content = node('div', undefined, 'stack')
   const rows = node('div', undefined, 'tr-order')
@@ -121,7 +118,7 @@ export function customizeCharts({ ids, demo, popup, save }) {
     let target
     order.forEach((id, index) => {
       const line = node('div', undefined, 'tr-order-row')
-      const name = METRIC_BY_ID[id].name
+      const name = topicName(id)
       const move = by => {
         order.splice(index, 1)
         order.splice(index + by, 0, id)
@@ -140,8 +137,8 @@ export function customizeCharts({ ids, demo, popup, save }) {
       line.append(node('strong', name), up, down, remove)
       rows.append(line)
     })
-    const add = selectField('Add topic', metricOptions(order), '', '+ Add topic')
-    add.select.disabled = order.length === METRICS.length
+    const add = selectField('Add topic', offered.filter(id => !order.includes(id)).map(id => [id, topicName(id)]), '', '+ Add topic')
+    add.select.disabled = offered.every(id => order.includes(id))
     add.select.setAttribute('aria-label', 'Add topic')
     add.select.addEventListener('change', () => {
       if (!add.select.value || order.includes(add.select.value)) return
@@ -164,7 +161,7 @@ function graph(series, range, actions, others, elsewhere) {
   const { points, kind, id } = series
   const chart = node('div', undefined, 'tr-plot')
   chart.setAttribute('role', 'group')
-  chart.setAttribute('aria-label', METRIC_BY_ID[id].name + ' chart')
+  chart.setAttribute('aria-label', topicName(id) + ' chart')
   if (kind === 'category') {
     chart.classList.add('tr-categories')
     const valid = points.filter(point => point.value !== null)
@@ -341,15 +338,16 @@ export function trendCard({ id, range, choices, opened, actions }) {
   const group = available.find(item => item.key === selected.key) ?? available[0]
   const summary = chartSummary(group)
   const card = node('section', undefined, 'panel tr-card')
-  card.setAttribute('aria-label', metric.name)
+  const { name } = summary
+  card.setAttribute('aria-label', name === topicName(id) ? name : name + ' · ' + topicName(id))
   const header = node('div', undefined, 'tr-card-head')
-  const title = node('h2', metric.name)
+  const title = node('h2', name)
   title.tabIndex = -1
   title.dataset.insightsFocus = 'chart-' + id
   header.append(title)
   if (metric.kind !== 'change') {
     const add = button('+ Add', () => actions.add(metric, view), 'quiet', 'add-' + id)
-    add.setAttribute('aria-label', 'Add a reading · ' + metric.name)
+    add.setAttribute('aria-label', 'Add a reading · ' + topicName(metric.id))
     header.append(add)
   }
   const headline = node('div', undefined, 'tr-headline')
@@ -360,14 +358,14 @@ export function trendCard({ id, range, choices, opened, actions }) {
   const missing = group.kind === 'change' ? 0 : actions.unrecorded(id, view)
   if (group.kind !== 'change' && (!change || missing)) card.append(node('p', group.condition === 'unknown'
     ? missing === 1 && group.points.length === 1 && !actions.more(id, group) ? 'Record whether hair was dry, damp or wet, so a later photo can be compared.' : 'No change is shown because it was not recorded whether hair was dry, damp or wet.' :
-    missing ? 'Ratings without a recorded hair condition are charted separately.' :
+    missing ? 'Ratings that do not say if hair was dry or wet have their own chart.' :
     actions.more(id, group) ? 'One comparable reading in this period. Choose a longer period to see a change.' : 'Add this reading to a check-in on another date to see a change.', 'hint'))
 
-  if (missing) card.append(button('Add hair condition', () => actions.conditions(metric, view), 'tr-newer', 'condition-' + id))
+  if (missing) card.append(button('Say if hair was dry or wet', () => actions.conditions(metric, view), 'tr-newer', 'condition-' + id))
 
   const controls = node('div', undefined, 'tr-controls')
   function pick(name, key, options, value, choose) {
-    const picker = selectField(name + ' for ' + metric.name, options, value)
+    const picker = selectField(name + ' for ' + topicName(metric.id), options, value)
     picker.select.setAttribute('aria-label', picker.name)
     picker.select.dataset.insightsFocus = key + '-' + id
     picker.select.addEventListener('change', () => {
@@ -423,7 +421,7 @@ export function trendCard({ id, range, choices, opened, actions }) {
       shortDate(date) + ': ' + marked.filter(event => event.date === date).map(event => EVENT_NAMES[event.type].toLowerCase()).join(', ')).join(' · '), 'tr-legend'))
   }
   if (marked.length && group.kind === 'length') card.append(node('p', 'Bars are evenly spaced, so gaps do not show how much time passed.', 'tr-legend tr-legend-plain'))
-  if (others.size) card.append(node('p', 'Lighter bars have a different or missing hair condition and are not part of the change.', 'tr-legend tr-legend-plain'))
+  if (others.size) card.append(node('p', 'Lighter bars are from drier or wetter hair, or do not say, and are not part of the change.', 'tr-legend tr-legend-plain'))
   const open = button(opened ? 'Hide readings' : metric.kind === 'change' ? 'Compare dates' : 'View readings',
     () => opened ? actions.close(id) : actions.detail(id, view, group), 'quiet tr-open', 'open-' + id)
   open.setAttribute('aria-expanded', String(opened))
@@ -431,15 +429,20 @@ export function trendCard({ id, range, choices, opened, actions }) {
   return card
 }
 
-const purposes = {
+export const purposes = {
   '32': 'Measure the same section each time.',
   '02': 'How much scalp shows through from above.',
   '04': 'How wide the line of scalp at your part looks.',
   '10': 'How well hair covers the crown.',
   '08': 'How far the hairline sets back at each temple.',
+  '16': 'How many gray or white strands show.',
+  '19': 'How many split tips show in a close-up.',
+  '21': 'How dry your hair feels to you.',
+  '23': 'How much flaking you notice yourself.',
+  '24': 'How much redness shows on the scalp.',
 }
 
-export function starterTopics({ ids, first, chosen, add, detail }) {
+export function starterTopics({ ids, purpose, first, chosen, add, detail }) {
   const section = node('section', undefined, 'panel tr-starters')
   section.append(node('h2', first ? 'Start with one topic' : chosen ? 'Your topics without a chart yet' : 'Also worth tracking'))
   const rows = node('ul', undefined, 'hm-insights-list')
@@ -447,11 +450,11 @@ export function starterTopics({ ids, first, chosen, add, detail }) {
     const metric = METRIC_BY_ID[id]
     const row = node('li', undefined, 'tr-starter')
     const text = node('div')
-    text.append(node('strong', metric.name))
-    if (purposes[id]) text.append(node('small', purposes[id]))
+    text.append(node('strong', topicName(metric.id)))
+    if (purpose(id)) text.append(node('small', purpose(id)))
     const start = metric.kind === 'change' ? button('Compare', () => detail(id), 'quiet', 'open-' + id)
       : button('+ Add', () => add(metric), 'quiet', 'add-' + id)
-    start.setAttribute('aria-label', start.textContent.replace('+ Add', 'Add a reading') + ' · ' + metric.name)
+    start.setAttribute('aria-label', start.textContent.replace('+ Add', 'Add a reading') + ' · ' + topicName(metric.id))
     row.append(text, start)
     rows.append(row)
   }

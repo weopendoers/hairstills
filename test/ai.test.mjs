@@ -9,7 +9,9 @@ import {
 import { groupFindings, savedReview, summarize } from '../src/ai-findings.mjs'
 import { emptyJournal, VIEWS } from '../src/shared.mjs'
 import { comparisonBlocker, followUpPlan } from '../src/ai-clarifications.mjs'
-import { metricCoverage, PHOTO_METRICS } from '../src/ai-observations.mjs'
+import { lengthChanges, topicCoverage } from '../src/ai-observations.mjs'
+import { METRIC_BY_ID } from '../src/metrics.mjs'
+import { REVIEW_METRICS, TOPICS, topicName, topicOf } from '../src/topics.mjs'
 import { insightsData, reading } from '../src/insights-data.mjs'
 import { validate } from '../src/vault.mjs'
 
@@ -106,7 +108,7 @@ test('selection keeps same-day check-ins separate and never fills missing slots 
   assert.deepEqual(plan.photos.map(photo => photo.title), ['Jan 10, 2026', 'Jul 12, 2026 (check-in 1)'])
   assert.deepEqual(plan.missing, ['Jul 12, 2026 (check-in 2) · Crown'])
   assert.throws(() => planAnalysis(journal, { ...selection, sessionIds: ['APR', 'JUL'] }), /at least two/)
-  assert.throws(() => planAnalysis(journal, { ...selection, views: ['front'] }), /matching observation/)
+  assert.throws(() => planAnalysis(journal, { ...selection, views: ['front'] }), /matching topic/)
   assert.throws(() => planAnalysis(journal, { ...selection, views: [] }), /at least one angle/)
   assert.throws(() => planAnalysis(journal, { ...selection, sessionIds: ['missing'] }), /Choose the check-ins/)
 })
@@ -374,8 +376,8 @@ test('fixed April baseline leaves its crown missing, while a fixed July baseline
   assert.deepEqual(april.checks.map(check => check.metric), ['07'])
   assert.deepEqual(april.photos.map(photo => photo.sessionId), ['APR', 'JUL'])
   assert.ok(april.gaps.some(gap => gap.isBaseline && gap.view === 'crown' && gap.sessionId === 'APR'))
-  assert.throws(() => planAnalysis(journal, { ...selection, baselineId: 'APR' }), /chosen baseline is missing/)
-  assert.throws(() => planAnalysis(journal, { ...fixed, baselineId: 'UNSELECTED_ID' }), /chosen baseline check-in/)
+  assert.throws(() => planAnalysis(journal, { ...selection, baselineId: 'APR' }), /starting photo has no photo/)
+  assert.throws(() => planAnalysis(journal, { ...fixed, baselineId: 'UNSELECTED_ID' }), /Include your starting photo/)
 
   const july = planAnalysis(journal, { ...fixed, baselineId: 'JUL' })
   const crown = july.checks.find(check => check.metric === '10')
@@ -403,12 +405,12 @@ test('every photo metric fits one complete baseline and saves schema-compatible 
   const plan = planAnalysis(journal, { sessionIds: [id], views, metrics: allMetricIds })
   const reviewed = prepareRequest(plan, copiesFor(plan), model, 'high')
   const context = JSON.parse(reviewed.contextText)
-  assert.deepEqual(Object.keys(context.observations).sort(), PHOTO_METRICS.map(metric => metric.id))
+  assert.deepEqual(Object.keys(context.observations).sort(), REVIEW_METRICS.map(metric => metric.id))
   assert.equal(plan.photos.length, views.length)
-  assert.ok(plan.checks.length > 32 && plan.checks.length <= 64)
-  assert.ok(reviewed.maxOutput > 4000)
+  assert.ok(plan.checks.length > 8 && plan.checks.length <= 64)
+  // One topic never rates the same photo twice.
+  assert.equal(new Set(plan.checks.map(check => check.view + ':' + topicOf(check.metric).id)).size, plan.checks.length)
   assert.ok(!reviewed.body.includes('EXCLUDED'))
-  assert.deepEqual(Object.values(context.observations['15'].outcomes).at(-1), 'Mixed or other color')
   const findings = readAnalysis(envelope(result(plan)), plan, reviewed)
   const report = makeReport(plan, findings, model, 'high', '')
   assert.equal(report.findings.length, plan.checks.length)
@@ -418,11 +420,10 @@ test('every photo metric fits one complete baseline and saves schema-compatible 
   assert.ok(report.text.length <= 12_000)
   journal.reports.push(report)
   validate(journal)
-  const coverage = metricCoverage(journal, plan, findings)
-  assert.equal(coverage.length, 33)
-  assert.equal(coverage.find(row => row.metric.id === '21').status, 'available')
-  assert.equal(coverage.find(row => row.metric.id === '32').status, 'gap')
-  assert.equal(coverage.find(row => row.metric.id === '33').status, 'gap')
+  const coverage = topicCoverage(journal, plan, findings)
+  assert.deepEqual(coverage.map(row => row.name), TOPICS.map(topic => topic.name))
+  assert.equal(coverage.find(row => row.id === '21').status, 'available')
+  assert.equal(coverage.find(row => row.id === '32').status, 'gap')
 })
 
 test('selection and prepared request enforce photo, finding and model bounds without sending', () => {
@@ -459,7 +460,7 @@ test('fictional damp comparison offers a scoped retake before and after the pres
   const sent = () => withText(root, 'button', 'Send for analysis')
   assert.equal(withText(root, 'summary', 'Missing photos (2)').parentNode.open, true)
   await preview(root)
-  assert.ok(withText(root, 'summary', 'Hair conditions differ for 1 pair'))
+  assert.ok(withText(root, 'summary', 'Hair was not equally dry in 1 pair'))
   assert.ok(!sent())
   withText(root, 'button', 'View sample report').click()
   assert.ok(withText(root, 'p', 'Cannot assess from these photos.'))
@@ -539,7 +540,7 @@ test('follow-up sends only answered choices and the original reviewed copies for
   withText(root, 'button', 'Save report').click()
   await tick()
   assert.equal(journal().reports.length, 2)
-  assert.match(journal().reports[1].text, /Clarification · Lighting · similar/)
+  assert.match(journal().reports[1].text, /Your answer · Lighting · similar/)
   assert.deepEqual(journal().reports[0], first)
   withText(root, 'button', 'Back to earlier report').click()
   assert.ok(withText(root, 'h1', 'AI review report'))
@@ -553,7 +554,7 @@ test('a missing hair condition is recorded in place', async t => {
   choose(root, 'Hair on Jul 12, 2026', 'dry')
   await tick()
   assert.equal(journal().sessions.find(session => session.id === 'JUL').condition, 'dry')
-  assert.equal(withText(root, 'h2', 'Add hair condition first'), undefined)
+  assert.equal(withText(root, 'h2', 'Was your hair dry or wet?'), undefined)
 })
 
 test('a check-in used by a saved report keeps its hair condition until it is edited', t => {
@@ -613,52 +614,28 @@ test('adverse style, color, lighting and unknown conditions require abstention e
   assert.throws(() => readAnalysis(envelope(result(unrecorded)), unrecorded, prepared), /unsupported result/)
 })
 
-test('longitudinal coverage requires comparable current photos and actual before and after evidence', () => {
-  const journal = journalFixture()
-  const april = journal.sessions.find(session => session.id === 'APR')
-  april.events = [{ type: 'routine', note: 'Kept local' }]
-  const plan = planAnalysis(journal, { ...selection, sessionIds: ['JAN', 'JUL'] })
-  const finding = {
-    metric: '10', view: 'crown', value: 2, comparability: 'matched', uncertainty: 'low', issues: [],
-    photoIds: plan.photos.map(photo => photo.id),
-  }
-  const current = id => metricCoverage(journal, plan).find(row => row.metric.id === id).status
-  assert.equal(current('33'), 'gap')
-  journal.reports.push({ created: 1, findings: [finding] })
-  assert.equal(current('29'), 'available')
-  assert.equal(current('33'), 'available')
-  finding.comparability = 'limited'
-  assert.equal(current('33'), 'gap')
-  finding.comparability = 'matched'
-  const july = journal.sessions.find(session => session.id === 'JUL')
-  july.condition = 'unknown'
-  assert.equal(current('29'), 'gap')
-  assert.equal(current('33'), 'gap')
-  july.condition = 'dry'
-  april.date = '2026-07-12'
-  assert.equal(current('33'), 'gap')
-  assert.equal(current('29'), 'available')
-  july.photos.crown = { ...july.photos.crown, id: 'RETAKE' }
-  assert.equal(current('29'), 'gap')
-})
-
 test('default scope includes every matching topic when it fits and respects a focused starting selection', async t => {
-  const expected = PHOTO_METRICS.filter(metric => metric.views.includes('crown'))
+  const expected = REVIEW_METRICS.filter(metric => metric.views.includes('crown') && metric.id !== '03')
   await t.test('without favorite or focus', async sub => {
     const { root } = mountFixture(sub, { options: { sessionIds: ['JAN'], views: ['crown'] } })
     await preview(root)
     const protocol = all(root, node => node.tag === 'pre')[0].textContent
     for (const metric of expected) assert.match(protocol, new RegExp(metric.name))
-    assert.ok(withText(root, 'li', 'Crown · ' + expected.map(metric => metric.name).join(', ') + ' · P1'))
+    assert.ok(withText(root, 'li', 'Crown · ' + expected.map(metric => topicName(metric.id)).join(', ') + ' · P1'))
   })
   await t.test('with explicit focus and optional expansion', async sub => {
     const { root } = mountFixture(sub, { options: { sessionIds: ['JAN'], views: ['crown'], metrics: ['10'] } })
     await preview(root)
-    assert.ok(withText(root, 'li', 'Crown · Crown coverage · P1'))
+    assert.ok(withText(root, 'li', 'Crown · P1'))
     withText(root, 'button', 'Edit selection').click()
-    withText(root, 'button', 'Select all matching observations').click()
+    for (const label of all(root, node => node.tag === 'label' && TOPICS.some(({ name }) => all(node, item => item.textContent === name).length))) {
+      const [box] = all(label, node => node.type === 'checkbox')
+      if (!box || box.checked || label.hidden) continue
+      box.checked = true
+      box.dispatchEvent(new Event('change'))
+    }
     await preview(root)
-    assert.ok(withText(root, 'li', 'Crown · ' + expected.map(metric => metric.name).join(', ') + ' · P1'))
+    assert.ok(withText(root, 'li', 'Crown · ' + expected.map(metric => topicName(metric.id)).join(', ') + ' · P1'))
   })
 })
 
@@ -715,13 +692,12 @@ test('a saved dry clarification keeps the same finding in the report, Insights a
   assert.equal(insights.photos.get(report.findings[0].photoIds[1]).condition, 'unknown')
   assert.equal(journal().sessions.find(session => session.id === ids.get('JUL')).condition, 'unknown')
   const plan = planAnalysis(journal(), options)
-  const coverage = metricCoverage(journal(), plan)
-  for (const id of ['10', '29', '33']) assert.equal(coverage.find(row => row.metric.id === id).status, 'available')
+  assert.equal(topicCoverage(journal(), plan).find(row => row.id === '10').status, 'available')
   const legacy = structuredClone(journal())
   delete legacy.reports[0].findings[0].clarifiedCondition
   validate(legacy)
   assert.equal(insightsData(legacy).changes[0].value, null)
-  assert.equal(metricCoverage(legacy, plan).find(row => row.metric.id === '29').status, 'gap')
+  assert.equal(topicCoverage(legacy, plan).find(row => row.id === '10').status, 'gap')
 })
 
 test('makeReport saves moisture only for usable pairs with matching explicit answers to every unknown', () => {
@@ -772,7 +748,7 @@ test('session settings share defaults, one revocable credential and content-free
   assert.ok(withText(analysis.root, 'button', 'Save report'))
   const next = mountScreen(t, mountAISettings, { aiSession, fetchMock })
   const usage = mountScreen(t, mountAIUsage, { aiSession, fetchMock })
-  assert.ok(all(usage.root, node => node.textContent.includes('400 input tokens')).length)
+  assert.ok(all(usage.root, node => node.textContent.includes('400 tokens sent')).length)
   assert.deepEqual(Object.keys(aiSession.readAI().usage[0]), ['feature', 'model', 'usage'])
   withText(next.root, 'button', 'Clear key').click()
   assert.equal(aiSession.readAI().key, undefined)
@@ -1087,19 +1063,21 @@ test('a paid report survives a backup that renames its photos, and links to the 
 
 test('a report counts limited findings as assessed and only abstentions as gaps', () => {
   const journal = journalFixture()
-  const plan = planAnalysis(journal, { sessionIds: ['JAN', 'JUL'], views: ['crown'], metrics: ['01', '02'] })
-  const status = outcome => metricCoverage(journal, plan, plan.checks.map(() => ({ outcome, comparability: 'limited' })))
-    .filter(row => ['01', '02'].includes(row.metric.id)).map(row => row.status)
+  const plan = planAnalysis(journal, { sessionIds: ['JAN', 'JUL'], views: ['crown'], metrics: ['02', '10'] })
+  const status = outcome => topicCoverage(journal, plan, plan.checks.map(() => ({ outcome, comparability: 'limited' })))
+    .filter(row => ['02', '10'].includes(row.id)).map(row => row.status)
   assert.deepEqual(status('possibly_more'), ['available', 'available'])
   assert.deepEqual(status('cannot_assess'), ['gap', 'gap'])
 })
 
 test('two topics with the same sentence about the same photos share one finding', () => {
   const journal = journalFixture()
-  const plan = planAnalysis(journal, { ...selection, sessionIds: ['JAN', 'JUL'], metrics: ['03', '05', '11'] })
+  // An older report can still hold several scales of one topic.
+  const plan = planAnalysis(journal, { ...selection, sessionIds: ['JAN', 'JUL'], metrics: ['10'] })
+  plan.checks = ['03', '05', '11'].map((metric, index) => ({ ...plan.checks[0], ref: 'c' + (index + 1), metric }))
   const findings = plan.checks.map(check => ({ check: check.ref, evidence: check.evidence, outcome: 'possibly_less',
     comparability: 'limited', uncertainty: 'moderate', issues: ['lighting'] }))
-  const names = id => PHOTO_METRICS.find(metric => metric.id === id).name
+  const names = id => METRIC_BY_ID[id].name
   const both = names('05') + ', ' + names('11')
   const shared = groupFindings(plan.checks, findings).filter(({ sentence }) => sentence.includes('sparse-looking'))
   assert.equal(shared.length, 1)
@@ -1143,7 +1121,7 @@ test('a model chosen in a review ends with it, unless it is made the default', a
   await preview(screen.root)
   pick('gpt-6-luna')
   assert.equal(aiSession.readAI().model, model)
-  assert.ok(withText(screen.root, 'p', 'For this review only. Your default stays GPT 6.2 Sol · medium.'))
+  assert.ok(withText(screen.root, 'p', 'For this review only. Your default stays GPT 6.2 Sol · Medium.'))
   screen.cleanup()
   const next = mountFixture(t, { aiSession })
   await preview(next.root)
@@ -1242,4 +1220,82 @@ test('a direct send waits for the check of the photos and never starts by itself
   assert.notEqual(send.className, 'primary')
   assert.ok(all(next.root, node => node.textContent.includes('show the same photo')).length)
   assert.equal(requests.length, sent)
+})
+
+test('a report repeats the length change the person measured, with dates, and never sends it', async t => {
+  const initial = journalFixture()
+  const length = (id, value, view = '') => {
+    (initial.sessions.find(session => session.id === id).observations ??= []).push({ metric: '32', view, value })
+  }
+  length('JAN', 31.25)
+  length('JUL', 34)
+  length('JUL', 20, 'back')
+  initial.sessions.find(session => session.id === 'APR').events = [{ type: 'cut', note: 'CUT_EXCLUDED' }]
+  const ids = new Map(initial.sessions.map((session, index) => [session.id, '30000000-0000-4000-8000-' + String(index).padStart(12, '0')]))
+  for (const [index, session] of initial.sessions.entries()) {
+    session.id = ids.get(session.id)
+    for (const [slot, photo] of Object.values(session.photos).entries())
+      photo.id = '4000000' + slot + '-0000-4000-8000-' + String(index).padStart(12, '0')
+  }
+  const bodies = []
+  const { root, journal } = mountFixture(t, {
+    initial, options: { sessionIds: [ids.get('JAN'), ids.get('JUL')], views: ['crown'], metrics: ['10'] },
+    fetchMock: async (_url, { body }) => {
+      bodies.push(body)
+      const context = JSON.parse(JSON.parse(body).input[0].content[0].text)
+      return Response.json(envelope({ findings: context.checks.map(({ ref, evidence }) => ({
+        check: ref, evidence, outcome: 'similar', comparability: 'matched', uncertainty: 'low', issues: [] })) }))
+    },
+  })
+  await preview(root)
+  enterKey(root)
+  withText(root, 'button', 'Send for analysis').click()
+  await tick()
+  assert.equal(bodies.length, 1)
+  assert.doesNotMatch(bodies[0], /31\.25|2\.75|CUT_EXCLUDED|[Ll]ength/)
+  const line = 'Hair length you measured · 31.25 cm on Jan 10, 2026 → 34 cm on Jul 12, 2026 (+2.75 cm). Haircut in between on Apr 10, 2026.'
+  assert.ok(withText(root, 'p', line))
+  assert.ok(withText(root, 'p', 'Taken from your journal, not from the photos. It was not sent to OpenAI.'))
+  withText(root, 'button', 'Save report').click()
+  await tick()
+  validate(journal())
+  const [report] = journal().reports
+  assert.ok(report.text.split('\n').includes(line))
+  assert.deepEqual(savedReview(report).lengths, [line])
+})
+
+test('a length change needs one clear reading for the same area on both dates', () => {
+  const journal = journalFixture()
+  const [jan, jul] = ['JAN', 'JUL'].map(id => journal.sessions.find(session => session.id === id))
+  const changes = () => lengthChanges(journal, [jan, jul]).map(({ view, difference }) => [view, difference])
+  jan.observations = [{ metric: '32', view: '', value: 10 }]
+  jul.observations = [{ metric: '32', view: 'back', value: 12 }]
+  assert.deepEqual(changes(), [])
+  jul.observations.push({ metric: '32', view: '', value: 9 })
+  assert.deepEqual(changes(), [['', -1]])
+  journal.sessions.push({ ...jul, id: 'JUL_LATE', observations: [{ metric: '32', view: '', value: 15 }] })
+  assert.deepEqual(lengthChanges(journal, [jan, jul, { id: 'JUL_LATE' }]), [])
+})
+
+test('new results use topic names, name the angle when angles disagree, and keep the exact scale', () => {
+  const journal = journalFixture()
+  const crown = planAnalysis(journal, { ...selection, sessionIds: ['JAN', 'JUL'] })
+  const views = [['07', 'front', 'Front'], ['08', 'left-temple', 'Left temple'], ['03', 'back', 'Back']]
+  const plan = { ...crown, checks: views.map(([metric, view, viewName], i) => ({ ...crown.checks[0], ref: 'c' + i, metric, view, viewName })) }
+  const findings = plan.checks.map((check, i) => ({ check: check.ref, evidence: check.evidence, issues: [],
+    outcome: i ? 'similar' : 'less', comparability: 'matched', uncertainty: 'low' }))
+  const report = makeReport(plan, findings, model, 'low', '')
+  assert.ok(report.text.includes('Front · Hairline\n'))
+  assert.ok(report.text.includes('Scale · Frontal hairline'))
+  assert.ok(report.text.includes('Back · Thinning\n'))
+  assert.deepEqual(report.findings.map(({ metric }) => metric), ['07', '08', '03'], 'stored scales stay as they are')
+  assert.equal(summarize(plan, findings),
+    'Possible difference: Hairline (Front). No clear difference: Hairline (Left temple), Thinning.')
+  const names = Object.fromEntries(views.map(([, view, name]) => [view, name]))
+  assert.equal(savedReview(report, view => names[view]).summary, summarize(plan, findings))
+
+  // An older report with two scales of one topic for one angle keeps them apart.
+  const older = ['02', '05'].map(metric => ({ ...plan.checks[0], metric, view: 'crown', viewName: 'Crown' }))
+  assert.deepEqual(groupFindings(older, findings.slice(1)).flatMap(({ topics }) => topics.split(', ')),
+    ['Scalp visibility', 'Localized thinning appearance'])
 })

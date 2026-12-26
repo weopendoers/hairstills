@@ -1102,7 +1102,7 @@ test('Usage & cost shows saved totals, says when a cost is unknown and clears af
   const shown = pattern => all(root, node => pattern.test(node.textContent)).length
   await t.waitFor(() => assert.equal(shown(/^2 requests · about \$\d\.\d{4} plus 1 with unknown cost$/), 2))
   assert.ok(shown(/stays after you lock/))
-  assert.ok(shown(/1,400 input tokens, 50 output tokens/))
+  assert.ok(shown(/1,400 tokens sent, 50 in the reply/))
   let answer = false
   replace(t, 'confirm', () => answer)
   withText(root, 'button', 'Clear usage history').click()

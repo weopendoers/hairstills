@@ -126,7 +126,7 @@ function renderPlan(panel, plan, save, urls, signal) {
     const title = numbers.get(session.id) + ' · ' + session.date + ' · ' + count(Object.keys(session.photos).length, 'photo') +
       (earlier ? ' + ' + count(earlier, 'earlier photo') : '')
     const details = item(boxes, session.id, title, 'Photos and notes')
-    details.append(element('p', 'Hair condition · ' + session.condition + ' · ' +
+    details.append(element('p', 'Dry or wet hair · ' + (session.condition === 'unknown' ? 'not noted' : session.condition) + ' · ' +
       count(session.observations?.length ?? 0, 'observation') + ' · ' + count(session.events?.length ?? 0, 'event')))
     if (session.notes) details.append(element('p', session.notes))
     for (const entry of session.observations ?? []) {
@@ -153,7 +153,7 @@ function renderPlan(panel, plan, save, urls, signal) {
     }
   }
 
-  panel.append(element('p', 'Selected check-ins include notes, observations, events and earlier photos. ' +
+  panel.append(element('p', 'Selected check-ins include notes, readings, events and earlier photos. ' +
     'Photos marked Preview stay at the smaller size saved in the backup.', 'hint'))
   const error = element('p', '', 'problem')
   error.setAttribute('role', 'alert')

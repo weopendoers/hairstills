@@ -5,7 +5,7 @@ import { insightsData, latestLengthInterval, monthlyReview } from '../src/insigh
 import { filterCheckIns } from '../src/overview.mjs'
 import { readableFile } from '../src/portability.mjs'
 import { angleNames, emptyJournal, removeSession } from '../src/shared.mjs'
-import { metricCoverage } from '../src/ai-observations.mjs'
+import { lengthChanges } from '../src/ai-observations.mjs'
 import { planAnalysis, prepareRequest } from '../src/ai.mjs'
 import { checkInDetails, eventDetails, photoChoices, prepareChat } from '../src/chat-request.mjs'
 import { mergeJournals } from '../src/journal-sync-merge.mjs'
@@ -192,12 +192,15 @@ test('the stored form stays out of readable files, AI requests and coverage', as
   assert.ok(!eventDetails(journal, latest).some(({ date }) => date === '2026-02-01'))
   const withEvents = prepareChat({ question: 'What changed?', photos, events }, new Map(photos.map(({ ref }) => [ref, image])), { model, effort })
   assert.deepEqual(JSON.parse(JSON.parse(withEvents.body).input[0].content[0].text).events, events)
-  const status = date => {
-    journal.sessions[0].events = [savedEvent({ type: 'routine', note: '', date }, journal.sessions[0])]
-    return metricCoverage(journal, plan).find(({ metric }) => metric.id === '33').status
+  // A haircut counts on its own date, not on the date of its check-in.
+  const [first, last] = [dates[0], dates.at(-1)].map(date => journal.sessions.find(session => session.date === date))
+  for (const [index, session] of [first, last].entries()) session.observations = [{ metric: '32', view: '', value: 10 + index }]
+  const cuts = date => {
+    first.events = [savedEvent({ type: 'cut', note: '', date }, first)]
+    return lengthChanges(journal, [first, last])[0].cuts
   }
-  assert.equal(status('2026-02-01'), 'available')
-  assert.equal(status('2025-12-01'), 'gap')
+  assert.deepEqual(cuts('2026-02-01'), ['2026-02-01'])
+  assert.deepEqual(cuts('2025-12-01'), [])
 })
 
 test('Chat details include lengths noted for an area in Trends', () => {
