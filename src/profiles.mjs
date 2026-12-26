@@ -121,6 +121,13 @@ export function journalName(options,link,connection){
   if(connection&&(!link||link.accountId===connection.accountId))return connection.email
   return options.slot||link?'Google Drive':'This browser'
 }
+export function syncedText(link,time=false,now=new Date()){
+  if(!link)return ''
+  if(!link.lastSynced)return 'Not synced yet'
+  const date=new Date(link.lastSynced)
+  return 'Last synced '+date.toLocaleString('en-US',{month:'short',day:'numeric',
+    ...date.getFullYear()!==now.getFullYear()&&{year:'numeric'},...time&&{hour:'numeric',minute:'2-digit'}})
+}
 export async function savedJournals(current,connection,{exists,originalId,checkpoint}){
   const found=[]
   for(const options of [{},...knownSlots().map(slot=>({slot}))]){
@@ -128,11 +135,13 @@ export async function savedJournals(current,connection,{exists,originalId,checkp
     // A damaged header or checkpoint still leaves a journal that can be repaired.
     const id=await originalId(options).catch(()=>null)
     const link=id&&await checkpoint(options.slot?vaultDatabase(options)+':'+id:id).read().catch(()=>null)
-    const detail=link?.lastSynced?'Last synced '+new Date(link.lastSynced).toLocaleString('en-US',{dateStyle:'long',timeStyle:'short'}):
-      link?'Not synced yet':options.slot?'Saved here. Sync is off.':'No account'
-    found.push({options,name:journalName(options,link,link&&connection),detail})
+    found.push({options,link,name:journalName(options,link,link&&connection)})
   }
-  return found
+  return found.map(({options,link,name})=>{
+    const day=syncedText(link)
+    const shared=link?.lastSynced&&found.some(other=>other.link!==link&&syncedText(other.link)===day)
+    return {options,name,detail:link?syncedText(link,shared):options.slot?'Saved here. Sync is off.':'No account'}
+  })
 }
 const signedOutKey = options => 'hair-stills-signed-out-'+vaultDatabase(options)
 const signedOutHere = new Set()

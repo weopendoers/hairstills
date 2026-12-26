@@ -56,7 +56,7 @@ function photoRepair(source, configured) {
   </section>`
 }
 
-function unlock({name, connection, configured, repairSource, loggedOut, addBackup}) {
+function unlock({name, connection, configured, repairSource, loggedOut, addBackup, returnTo}) {
   const reconnect = configured && !connection ? `<div class="stack entry-reconnect" id="drive-reconnect" hidden>
       <p>Not connected to Google Drive. You can still unlock.</p>
       <div class="stack" id="google-login">
@@ -70,6 +70,7 @@ function unlock({name, connection, configured, repairSource, loggedOut, addBacku
   return `<div class="stack" id="unlock-step">
     <h1>${loggedOut && !connection ? 'You’re logged out' : 'Unlock your journal'}</h1>
     <p class="entry-account" id="account-name">${esc(name)}</p>
+    <p id="account-detail"></p>
     <p id="unlock-info"></p>
     ${addBackup ? '<div id="backup-intent"><p>Unlock to review a backup. You’ll choose what to add.</p><button class="quiet" id="cancel-backup">Cancel</button></div>' : ''}
     <p class="problem" role="alert" id="problem" hidden></p>
@@ -83,7 +84,7 @@ function unlock({name, connection, configured, repairSource, loggedOut, addBacku
         <button class="quiet" id="switch-account">Switch Google account</button>
         <button class="quiet" id="logout-entry" ${connection ? 'disabled' : 'hidden'}>Log out</button>
       </div>` : ''}
-      ${connection ? '<button class="quiet" id="back">Back to saved journal</button>' : ''}
+      ${connection ? '<button class="quiet" id="back">Back to saved journal</button>' : returnTo ? '<button class="quiet" id="back">Back to the other journal</button>' : ''}
       ${more}
     </div>
   </div>

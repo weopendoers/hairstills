@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {chooseProfile,driveTarget,preferDriveTarget,previousProfile,rememberProfile,savedJournals} from '../src/profiles.mjs'
+import {chooseProfile,driveTarget,preferDriveTarget,previousProfile,rememberProfile,savedJournals,syncedText} from '../src/profiles.mjs'
 import {accountSlot,journalSlot,recoverySlot,vaultDatabase} from '../src/accounts.mjs'
 
 const journal = '1a'.repeat(16)
@@ -253,8 +253,17 @@ test('other saved journals are told apart by account, this browser and the last 
   const found=await savedJournals({slot:gone},null,deps)
   assert.deepEqual(found.map(({name})=>name),['This browser','Google Drive','Google Drive'])
   assert.equal(found[0].detail,'No account')
-  assert.match(found[1].detail,/^Last synced December 20, 2026/)
+  assert.match(found[1].detail,/^Last synced Dec 20/)
+  assert.doesNotMatch(found[1].detail,/:/)
   assert.equal(found[2].detail,'Saved here. Sync is off.')
+  // Two journals synced on one day need the time to be told apart.
+  const both=key=>links.set(vaultDatabase({slot:key})+':'+journal,{accountId:owner.accountId,lastSynced:Date.UTC(2026,11,20,key===a?12:13)})
+  both(a);both(b)
+  const same=await savedJournals({slot:gone},null,{...deps,originalId:async options=>headers.get(options.slot)})
+  assert.match(same[1].detail,/^Last synced Dec 20.*:00/)
+  assert.notEqual(same[1].detail,same[2].detail)
+  assert.equal(syncedText({lastSynced:null}),'Not synced yet')
+  assert.equal(syncedText({lastSynced:new Date(2025,11,24,12).getTime()},false,new Date(2026,0,2)),'Last synced Dec 24, 2025')
   const connected=await savedJournals({},{accountId:owner.accountId,email:'robin@example.com'},deps)
   assert.deepEqual(connected.map(({name})=>name),['robin@example.com','Google Drive'])
   assert.deepEqual(await savedJournals({},null,{...deps,exists:async options=>!options.slot}),[])

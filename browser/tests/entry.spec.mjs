@@ -204,6 +204,7 @@ drive('several journals in one browser all stay reachable without numbers', asyn
   await expect(page.locator('#global-sync')).toHaveAccessibleName(/No check-ins yet/, { timeout: 20_000 });
   await lock(page);
   await expect(page.locator('#account-name')).toHaveText('Google Drive');
+  await expect(page.locator('#account-detail')).toHaveText(/^Last synced [A-Z][a-z]{2} \d+$/);
   const stay = page.getByRole('checkbox', { name: 'Stay connected on this device' });
   await expect(stay).not.toBeChecked();
   await expect(stay).toHaveAccessibleDescription(/device you trust.*anyone who unlocks this journal can sync.*Log out/);
@@ -214,8 +215,19 @@ drive('several journals in one browser all stay reachable without numbers', asyn
   await expect(page.locator('#main')).not.toContainText(/Journal \d/);
   await look(page, 'more-google');
   await other.click();
+  await expect(page.locator('#account-name')).toHaveText('This browser');
+  await look(page, 'unlock-other');
+  // The wrong journal costs one tap, before and after opening it.
+  await button(page, 'Back to the other journal').click();
+  await expect(page.locator('#account-name')).toHaveText('Google Drive');
+  await more(page);
+  await other.click();
   await unlock(page);
   await lock(page);
+  await button(page, 'Back to the other journal').click();
+  await expect(page.locator('#account-name')).toHaveText('Google Drive');
+  await more(page);
+  await other.click();
   await more(page);
   await button(page, /^Google Drive\s*Last synced/).click();
   // Staying connected happens only after this explicit choice.

@@ -12,7 +12,7 @@ import {deviceAvailable} from './passkey.mjs'
 import {mountDevicePrompt} from './device-prompt.mjs'
 import {mountDeviceSettings} from './access-device.mjs'
 import {changedText,UNFINISHED} from './password-settings.mjs'
-import {knownSlots,signedOut,signOut,MAX_LOCK_MINUTES,lockMinutes,lockChoice,setLockChoice,lockDelay,onLockChoice,chooseProfile,driveTarget,preferDriveTarget,previousProfile,rememberProfile,journalName,savedJournals} from './profiles.mjs'
+import {knownSlots,signedOut,signOut,MAX_LOCK_MINUTES,lockMinutes,lockChoice,setLockChoice,lockDelay,onLockChoice,chooseProfile,driveTarget,preferDriveTarget,previousProfile,rememberProfile,journalName,syncedText,savedJournals} from './profiles.mjs'
 import {checkpoint} from './journal-sync-state.mjs'
 import * as vaultStore from './vault.mjs'
 import {customizeJournal,syncBadge,journalReminder,pageReturn,reviewReturns,comparisonReturn} from './journal-home.mjs'
@@ -121,6 +121,8 @@ history.scrollRestoration='manual'
 const changes=typeof BroadcastChannel==='function'?new BroadcastChannel('hair-stills-change'):null
 let refreshBadge=()=>{}
 let priorGoogleSelection
+// The journal someone left for another one here, so a wrong tap costs one tap.
+let leftJournal=null
 // What the unlock page of each storage slot should say about its password.
 const passwordNotes=new Map()
 // Keep the optional return ticket out of the Drive client and discard it
@@ -286,13 +288,14 @@ function clearView(){
 }
 function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,autoDevice=false,repairSource=connection,addBackup=false,more={}}={}){
   clearView()
-  steps.gate(['create','restore','more'].includes(mode)||connection?()=>byId('back')?.click():null)
+  const returnTo=mode==='unlock'&&!connection&&leftJournal?.slot!==profile.slot?leftJournal:null
+  steps.gate(['create','restore','more'].includes(mode)||connection||returnTo?()=>byId('back')?.click():null)
   activeView={gate:mode}
   header()
   const viewSignal=controller.signal
   const fresh=mode==='create', importing=mode==='restore'
   main.innerHTML=entryView(mode,{
-    ...more,name:journalName(profile,null,connection),loggedOut:signedOut(profile),configured:!!GOOGLE_CLIENT_ID,connection,repairSource,existing,addBackup,
+    ...more,name:journalName(profile,null,connection),loggedOut:signedOut(profile),configured:!!GOOGLE_CLIENT_ID,connection,repairSource,existing,addBackup,returnTo,
   })
   // Notes about this journal share one line and never replace each other.
   const addNote=text=>{
@@ -331,6 +334,7 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
       if(viewSignal.aborted)return
       const remembered=hasDriveChoice(id)
       byId('account-name').textContent=journalName(selected,link)
+      byId('account-detail').textContent=syncedText(link)
       if(!link&&!remembered)return
       if(!link)addNote('Drive access is saved here.')
       else if(!link.enabled)addNote('Sync is paused.')
@@ -387,6 +391,7 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
         if(!await exists(options))return notify('Journal unavailable. Reconnect with Google or use a backup.')
         viewSignal.throwIfAborted()
         priorGoogleSelection=null
+        leftJournal=existing?profile:null
         profile=options
         existing=true
         gate()
@@ -444,6 +449,11 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
   }
   if(byId('back'))byId('back').onclick=()=>{
     if(loginBusy)return
+    if(returnTo){
+      leftJournal=null
+      profile=returnTo
+      return gate()
+    }
     if(mode==='more'&&connection)return gate('unlock',connection,{resumeSync,repairSource})
     restoreSelection()
     if(more.from==='more')return void openMore()

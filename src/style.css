@@ -109,7 +109,8 @@ button.danger,.problem{color:#982d1c}
 .entry-shell .account-actions{justify-content:center;gap:0 8px}
 #auth .account-actions{margin-block:-6px}
 #backup-intent{display:grid;justify-items:center}
-#unlock-info:empty,#repair-status:empty{display:none}
+#account-detail,#unlock-info{margin-top:-6px}
+#account-detail:empty,#unlock-info:empty,#repair-status:empty{display:none}
 #credits{display:grid;justify-items:center;margin-top:12px;padding-bottom:env(safe-area-inset-bottom)}
 #credits .row{justify-content:center;gap:0 8px}
 #credits button{font-weight:510}

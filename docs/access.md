@@ -12,7 +12,7 @@ The [entry view](../src/entry.mjs) has three screens before a journal opens.
 | Unlock | The password, then Face ID or a passkey if set up. A linked journal that is not connected offers **Reconnect Google Drive** with the [saved-access choice](#google-selection). **Switch Google account** and **Log out** appear for linked journals. |
 | More ways to open a journal | One row for each way that applies: other journals saved here, a journal from Google Drive, a backup file, a separate journal without an account and the sample. |
 
-A journal is named by its Google email while that account is connected, otherwise by **Google Drive** or **This browser**. The email is never stored, so other saved journals also show when they last synced. Never number journals. The order is not something a person can recognize.
+A journal is named by its Google email while that account is connected, otherwise by **Google Drive** or **This browser**. The email is never stored, so a locked Google journal also shows when it last synced, with the time if two share a day. After you choose another saved journal, **Back to the other journal** returns with one tap until the page closes. Never number journals. The order is not something a person can recognize.
 
 A linked journal still opens without a connection. **Reconnect Google Drive** checks the selected journal and account on return. **Switch Google account** starts a separate choice without saved access. If the password does not match after sign-in, **Choose a journal from Drive** appears beside the message. **Back to saved journal** leaves the selection without changing the prior journal. **Log out** pauses device unlock and removes saved Drive access for this journal here.
 
