@@ -32,9 +32,10 @@ function smallerPhotos(journal, ids) {
 function deletedPhotos(journal, ids) {
   const { found, text } = named(journal, ids), { length } = found
   if (!length) return ''
-  const small = found.some(({ photo }) => photo.remote?.preview)
   return (length === 1 ? 'The photo of ' + text + ' was' : length + ' photos (' + text + ') were') + ' deleted in Google Drive. ' +
-    (length === 1 ? 'It is' : 'They are') + ' still on this device' + (small ? ', in a smaller size' : '') + '. Save ' + (length === 1 ? 'it' : 'them') + ' to Google Drive again?'
+    (length === 1 ? 'You still have it' : 'You still have them') + ' on this device. Save ' + (length === 1 ? 'it' : 'them') +
+    ' to Google Drive again? The full ' + (length === 1 ? 'photo comes' : 'photos come') + ' back if still in Drive Trash.' +
+    (found.some(({ photo }) => photo.remote?.preview) ? ' Otherwise this device saves its smaller version.' : '')
 }
 
 // The same words before a first upload, for the one-time question and on the
@@ -110,13 +111,13 @@ export function mountSyncNotice(root, { sync, get, signal, review, reconnecting 
     const told = notices.map(item => noticeText(item, get())).filter(Boolean)
     // News first, then what the person may decide.
     if (asksPhotos && !told.length && result.kind === 'synced') {
-      return show('Would you like to see your photos in Google Drive? They are encrypted there now. As ordinary pictures, each photo is saved once and you can open it without Hair Stills. So can anyone who has access to your Drive. Their names show the date and angle. Your notes and measurements stay encrypted.',
+      return show('Would you like to see your photos in Google Drive? They are encrypted there now. As ordinary pictures, each photo is saved once and you can open it without Hair Stills. So can anyone who has access to your Drive. Their names show the date and angle. Your notes and measurements stay encrypted. Update Hair Stills on your other devices too.',
         'Use ordinary pictures', () => sync.useOrdinaryPhotos(), false, { label: 'Keep encrypted', run: () => sync.keepEncryptedPhotos() })
     }
     const { count = 0, bytes = 0 } = inventory?.old ?? {}
     if (moving || (!told.length && readable && !keepsOld && count && result.kind === 'synced')) {
       return show(moving || 'Your photos are now ordinary pictures in Google Drive. ' + (count === 1 ? '1 older encrypted copy' : count + ' older encrypted copies') + ' of your journal still ' +
-        (count === 1 ? 'uses ' : 'use ') + sizeText(bytes) + ' there. Your journal no longer needs ' + (count === 1 ? 'it. It' : 'them. They') + ' can still hold check-ins you deleted.',
+        (count === 1 ? 'uses ' : 'use ') + sizeText(bytes) + ' there. Everything in your journal is safe without ' + (count === 1 ? 'it. It' : 'them. They') + ' can still hold check-ins you deleted.',
       'Move to Drive Trash', () => { void sync.moveOld().catch(() => {}) }, Boolean(moving), { label: 'Keep', run: () => sync.keepOldCopies() })
     }
     show(told.join(' '), 'OK', () => sync.dismissNotices())

@@ -427,7 +427,10 @@ export function createJournalSync({
   const keepEncryptedPhotos = () => remember(() => ({ keepsEncrypted: true }));
 
   // A photo was deleted in Drive. Without a yes it stays deleted there.
-  const leaveDeleted = () => remember(({ gone = [], left = [] }) => ({ gone: [], left: [...left, ...gone] }));
+  async function leaveDeleted() {
+    await remember(({ gone = [], left = [] }) => ({ gone: [], left: [...left, ...gone] }));
+    notify('Not saved to Google Drive again. Drive Trash can keep it for up to 30 days. Your other devices may ask once too.');
+  }
   async function restoreDeleted() {
     const account = drive.connection, gone = state?.gone ?? [];
     if (!account || job || putting || !gone.length) return;
@@ -442,6 +445,7 @@ export function createJournalSync({
         catch (error) { if (error.code !== 'RESTORE_REFUSED') throw error; }
       }
       await remember(latest => ({ gone: [], restore: [...(latest.restore ?? []), ...gone] }));
+      notify('Saving to Google Drive again…');
     } catch (error) {
       if (active.aborted) return;
       if (error?.reconnect && drive.connection === account) return disconnect();
