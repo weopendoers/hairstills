@@ -24,8 +24,8 @@ Choose **Don’t ask again** and send to skip future reviews for this kind of ch
 
 Every chat starts temporary until you choose otherwise. The **Temporary chat** switch shows the current state, and new chats start the way you last set it, also after a lock.
 
-- **On:** nothing is stored. The chat clears when you lock, reload or switch accounts.
-- **Off:** this chat is saved on this device as it grows, and new chats are saved too, up to the latest 20. Turning it on again deletes the saved copy of the open chat after you confirm. Other saved chats stay.
+- **On:** nothing is stored. The chat and any unfinished question clear when you lock, reload or switch accounts.
+- **Off:** this chat is saved on this device as it grows, and new chats are saved too, up to the latest 20. Turning it on again deletes the saved copy of the open chat after you confirm. Other saved chats stay. An unfinished question and references to its chosen photos are kept too, and return after a refresh or lock. Crops return with them.
 
 Saving is off at first because chat text can be sensitive and an accidental copy is harder to undo than a missing one. Saved chats hold text only: questions, replies and the date and angle of attached photos. They are encrypted on this device and left out of Drive sync and journal backups. **New chat** and opening another chat ask first if the current one would be lost.
 

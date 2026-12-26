@@ -163,7 +163,8 @@ export function mountChat(root, ctx) {
     const value = chosen()
     if (!settings.loaded || !data?.chatSettings || settings.saved === JSON.stringify(value)) return
     settings.saved = JSON.stringify(value)
-    void data.chatSettings.read().then(({ revision }) => data.chatSettings.save(revision, value)).catch(() => {})
+    settings.writing = (settings.writing ?? Promise.resolve()).then(async () =>
+      data.chatSettings.save((await data.chatSettings.read()).revision, value)).catch(() => {})
   }
   const urls = new Map()
   // The list of saved chats: undefined until read, null if it cannot be read.
@@ -228,9 +229,14 @@ export function mountChat(root, ctx) {
     const checked = chat
     // A chat saved during this read may be missing from it.
     const { stored } = checked
-    const state = await readHistory()
+    const [state, draft] = await Promise.all([readHistory(), data?.chatDraft?.read().catch(() => null) ?? null])
     if (!active || chat !== checked) return
     chat.saver = null
+    session.draftSaved = draft && JSON.stringify(draft)
+    if (!session.draftLoaded) {
+      session.draftLoaded = true
+      if (draft && state) restoreDraft(draft, state)
+    }
     if (chat.temporary === undefined) chat.temporary = !state?.limit || !!state.temporary
     else if (stored && chat.stored && state && !state.rows.some(row => row.id === chat.id)) {
       chat.stored = false
@@ -241,6 +247,42 @@ export function mountChat(root, ctx) {
     view?.refresh()
   }
   const ready = syncHistory()
+
+  // After a refresh or a lock, an unfinished question returns to its chat.
+  function restoreDraft({ id, text, photos }, state) {
+    const row = state.rows.find(item => item.id === id)
+    if (chat.draft || chat.turns.length || chat.run || !row && state.temporary) return
+    const picked = chat.photos
+    const choices = photoChoices(ctx.get())
+    if (row) openSaved(id)
+    chat.draft = text
+    chat.temporary = false
+    chat.photos = picked.length ? picked : photos.map(source => choices.find(item => item.source === source)).filter(Boolean)
+    compose()
+  }
+  // Follows the same choice as the chat itself. A temporary chat leaves nothing behind.
+  let draftTimer
+  function keepDraft() {
+    if (!data?.chatDraft || !session.draftLoaded) return
+    // Photos that stay after an answer are not a question. They can be attached again.
+    const value = chat.temporary === false && (chat.draft.trim() || chat.photos.length && !chat.turns.length)
+      ? { id: chat.id, text: chat.draft, photos: chat.photos.map(photo => photo.source) } : null
+    const next = value && JSON.stringify(value)
+    if (session.draftSaved === next) return
+    session.draftSaved = next
+    clearTimeout(draftTimer)
+    // Leaving an address waits for nothing, so write soon after the last key.
+    draftTimer = setTimeout(() => {
+      if (data.signal?.aborted) return
+      const end = ctx.beginTask?.()
+      void data.chatDraft.save(value).then(() => true, () => false).then(saved => {
+        end?.()
+        if (session.draftFailed === !saved) return
+        session.draftFailed = !saved
+        view?.refresh()
+      })
+    }, value ? 150 : 0)
+  }
 
   function persist(target) {
     if (target.temporary !== false || !data || !target.turns.length) return Promise.resolve(false)
@@ -570,6 +612,7 @@ export function mountChat(root, ctx) {
 
     function refresh() {
       if (view?.refresh !== refresh) return
+      keepDraft()
       const running = !!chat.run
       const kind = chat.photos.length
       const sending = direct()
@@ -622,8 +665,9 @@ export function mountChat(root, ctx) {
       temporary.input.disabled = !data || !history
       temporaryNote.textContent = history === undefined ? 'Checking saved chats…' :
         !history ? 'This browser could not open saved chats, so this chat is temporary.' :
-        chat.temporary === false ? 'Saved on this device as you go. Text only, encrypted.' :
-        'Clears when you lock or reload. Turn off to keep it.'
+        chat.temporary === false ? session.draftFailed ? 'Your messages are saved, but this unfinished question could not be. Send it or copy it before you leave.' :
+          'Saved on this device as you go, with your unfinished question. Encrypted, no photos.' :
+        'Clears when you lock or reload, with your unfinished question. Turn off to keep it.'
     }
 
     function photoPicker() {
@@ -759,6 +803,8 @@ export function mountChat(root, ctx) {
     }
     review = openReview({
       page, ctx, session, settings, request, framing: settings.framing, approval, saves: target.temporary === false, run,
+      // A crop outlasts a refresh, like the question and photo it belongs to.
+      onPrepared: keepSettings,
       onCancel(message) {
         review = null
         ctx.onBack?.(null)
