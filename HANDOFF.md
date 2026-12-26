@@ -266,6 +266,8 @@ Each session keeps its state in `.work/briefs/STATUS-*.md`, next to the full bri
 
 **Live: 0.16.0** at `40ccce1a7381a9ae585c4c106309190ac034fc40` (PR 13, deploy run 51930262445, 2026-12-26). Contains `drive-safety` stage 1 (`478aa39`) and `back-navigation` (`952e138`). Checks: 988 unit, 243 browser, 27 replays of a stuck 0.15.1 phone on the simulated Drive, the live sample at 390 × 844 and 1280 × 800, and the live test journal, which stayed open across the update and synced with real Google. Not checked with real Google: recovery after deleting files, Put it back, removed access. Not checked on real phones: Back. Next: confirm the owner's phone recovers, a new blind round, then stage 2 (readable photos, in progress on `claude/drive-safety-9b73ed`).
 
+**Blind round 6 (0.16.0, live):** 10 of 11 goals, no blocker, two major findings. Report: `.work/reports/blind-round6-0.16.0.md` (outside Git). Assigned: findings 2, 5, 8 and 13 to the drive-safety session together with stage 2. Finding 1, 3, 4, 6, 7, 12, the incorrect texts and the cosmetic ones to the back-navigation session on a new branch from `origin/main`, followed by next-wave item 3 (AI review). Then a new blind round.
+
 Push commands: in zsh write `"${SHA}:refs/heads/…"`. `$SHA:refs` is cut by a zsh modifier and fails.
 
 **Urgent.** The owner deleted the app's files in their own Drive, and 0.15.1 cannot sync since ("A version needed for sync is missing in Drive"). Session `drive-safety` fixes this first (stage 1, its own release), then the photo decision (stage 2). Google behaviors marked as assumed in the report need one check with the real test account.
