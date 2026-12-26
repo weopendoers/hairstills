@@ -161,3 +161,30 @@ test('two devices that replace a deleted folder at the same moment still find ea
   await settle(first, second);
   for (const item of [first, second]) assert.deepEqual(notes(item), ['four', 'one', 'three', 'two']);
 });
+
+for (const name of ['OpenDoers', 'HairStills', 'Journals']) {
+  test('a new copy from this device leaves ' + name + ' in Trash and other devices follow', async t => {
+    const { cloud, first, second } = await pair(t);
+    await add(second, '03', 'three');
+    const old = folder(cloud, name);
+    old.trashed = true;
+    const engine = createJournalSync({ ...first, drive: { connection: owner }, connect: cloud.api });
+    t.after(() => engine.close());
+    await engine.run();
+    assert.equal(engine.read().result.kind, 'trashed');
+    await engine.newCopy();
+    assert.equal(engine.read().result.kind, 'synced');
+    assert.deepEqual(engine.read().notices.map(item => item.kind), ['folder']);
+    assert.equal(old.trashed, true);
+    // The rest of the folders and the old versions stay as they were.
+    assert.equal([...cloud.folders.values()].filter(item => item.name === name && !item.trashed).length, 1);
+    engine.close();
+    await settle(second);
+    await settle(first, second);
+    for (const item of [first, second]) assert.deepEqual(notes(item), ['one', 'three', 'two']);
+    assert.equal([...cloud.folders.values()].filter(item => item.name === name && !item.trashed).length, 1);
+    const third = await join(cloud, first.vault.journalId);
+    assert.deepEqual(notes(third), ['one', 'three', 'two']);
+    third.vault.close();
+  });
+}

@@ -1,5 +1,5 @@
 import { angleNames } from './shared.mjs'
-import { isMissing, photoIdentity } from './photo-copies.mjs'
+import { hasFullInDrive, isMissing, photoIdentity } from './photo-copies.mjs'
 import { pictures } from './linked-photos.mjs'
 import { dateText } from './trends.mjs'
 
@@ -46,14 +46,22 @@ export function mountSyncNotice(root, { sync, get, signal, review, reconnecting 
   const text = document.createElement('p')
   text.setAttribute('role', 'status')
   const action = document.createElement('button')
-  box.append(text, action)
+  const other = document.createElement('button')
+  const actions = document.createElement('div')
+  actions.className = 'row'
+  actions.append(action, other)
+  box.append(text, actions)
   root.append(box)
-  function show(message, label, run, disabled = false) {
+  function show(message, label, run, disabled = false, second) {
     box.hidden = !message
     if (text.textContent !== message) text.textContent = message
     if (action.textContent !== label) action.textContent = label
     action.disabled = disabled
     action.onclick = run
+    other.hidden = !second
+    other.disabled = disabled
+    if (second && other.textContent !== second.label) other.textContent = second.label
+    other.onclick = second?.run
   }
   sync.subscribe(() => {
     if (signal.aborted) return
@@ -61,7 +69,12 @@ export function mountSyncNotice(root, { sync, get, signal, review, reconnecting 
     // Another tab went on with this journal and says how sync is going.
     if (stale) return show('')
     if (result.kind === 'trashed') {
-      return show(putting ? 'Putting the folder back…' : result.text, 'Put it back', () => sync.putBack(), putting)
+      const journal = get(), full = [...pictures(journal)].filter(({ photo }) => hasFullInDrive(photo)).length
+      const choice = journal.sessions.length ? 'You can also leave it there and make a new copy from this device.' +
+        (full ? ' That copy would have only smaller versions of ' + full + (full === 1 ? ' photo.' : ' photos. To keep the full ones, put the folder back.') : '') :
+        'You can also leave it there and start with a new folder.'
+      return show(putting ? 'Putting the folder back…' : result.text + ' ' + choice, 'Put it back', () => sync.putBack(), putting,
+        { label: journal.sessions.length ? 'Make a new copy from this device' : 'Use a new folder', run: () => sync.newCopy() })
     }
     if (question && review) {
       const { length } = question.checkIns

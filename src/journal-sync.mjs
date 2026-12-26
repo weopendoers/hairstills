@@ -34,7 +34,7 @@ export function createJournalSync({
   let state, inventory, result = { kind: 'loading' }, job, photoJob, photoStatus = '', queued = false;
   let timer, expiry, editedAt = 0, configuring = false;
   let putting = false, question = null;
-  let failures = 0, retryAt = 0, notBefore = 0, followUps = 0, unanswered = false, stuck = false;
+  let failures = 0, retryAt = 0, notBefore = 0, followUps = 0, unanswered = false, stuck = false, renewing = false;
   const channel = typeof BroadcastChannel === 'function' ?
     new BroadcastChannel('hair-stills-sync-settings-' + storageId) : null;
   let connectionController = new AbortController();
@@ -284,7 +284,7 @@ export function createJournalSync({
         set({ kind: 'busy', text: 'Checking for journal changes…' });
         const step = await reconcileJournal({
           vault, store, reservePhoto: reserveFor(account, operation), api: connect(account.token, operation), persistence, state, signal: operation,
-          progress: text => set({ kind: 'busy', text }), onRemoteChange, resolve: resolution, asked: question, checkRemote: true, interactive,
+          progress: text => set({ kind: 'busy', text }), onRemoteChange, resolve: resolution, asked: question, checkRemote: true, interactive, renew: renewing,
           onInventory: summary => { inventory = summary; emit(); },
         });
         operation.throwIfAborted();
@@ -295,6 +295,7 @@ export function createJournalSync({
           set(pendingResult());
         } else {
           resetRetries();
+          renewing = false;
           question = step.kind === 'conflict' ? step : null;
           set(step);
         }
@@ -369,6 +370,7 @@ export function createJournalSync({
     const account = drive.connection;
     if (!account || job || putting) return;
     putting = true;
+    renewing = false;
     emit();
     try {
       const api = connect(account.token, AbortSignal.any([active, connectionController.signal]));
@@ -388,6 +390,14 @@ export function createJournalSync({
       putting = false;
       emit();
     }
+    return run();
+  }
+
+  // The other way out of Trash: leave the old files there and save everything
+  // from this device in a new place.
+  async function newCopy() {
+    if (!drive.connection || job || putting) return;
+    renewing = true;
     return run();
   }
 
@@ -585,7 +595,7 @@ export function createJournalSync({
       stale = true;
       disconnect();
     },
-    changePassword, cleanup, changed, close, mountStatus, connected, disconnect, configure, run, subscribe, photoTransfer, putBack, dismissNotices,
+    changePassword, cleanup, changed, close, mountStatus, connected, disconnect, configure, run, subscribe, photoTransfer, putBack, newCopy, dismissNotices,
     busy: () => Boolean(job || photoJob || configuring || changingPassword),
     stopPhoto: () => photoJob?.abort(),
     read: () => ({ stale, empty: !store.get().sessions.length, unsaved: hasLocalChanges(), stuck, result, question: state?.enabled ? question : null, inventory, putting, notices: state?.notices?.filter(item => !item.waiting) ?? [], readable:Boolean(state?.readable), configuring, enabled: Boolean(state?.enabled), accountId: state?.accountId, paused: pauseError || Boolean(state && !state.enabled), photoStatus, statusText: statusText(), photoBusy: Boolean(photoJob), syncing: Boolean(job) }),

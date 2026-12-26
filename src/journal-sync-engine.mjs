@@ -50,7 +50,7 @@ export async function reconcileJournal(options) {
 }
 
 async function reconcile({
-  vault, store, api, persistence, state: original, signal, progress, reservePhoto, measure, encode, onRemoteChange, onInventory = () => {}, resolve, asked, checkRemote = false, interactive = false,
+  vault, store, api, persistence, state: original, signal, progress, reservePhoto, measure, encode, onRemoteChange, onInventory = () => {}, resolve, asked, checkRemote = false, interactive = false, renew = false,
 }) {
   let state = original, graph;
   const journalId = vault.journalId;
@@ -462,12 +462,12 @@ async function reconcile({
   if (api.checkFolder && (state.publisherId || state.head)) {
     progress('Checking your Drive folder…');
     let folder;
-    try { folder = await api.checkFolder(state.publisherId); }
+    try { folder = await api.checkFolder(state.publisherId, { renew }); }
     catch (error) {
       if (error.code !== 'SELECT_PARENT' || !interactive) throw error;
       folder = { id: await api.prepareParent(state.publisherId) };
     }
-    if (folder.id !== state.publisherId) {
+    if (folder.id !== state.publisherId || folder.replaced) {
       await verify();
       await save({ publisherId: folder.id, ...(folder.replaced ? { notices: addNotice(state.notices, { kind: 'folder', waiting: true }) } : {}) });
     }

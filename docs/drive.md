@@ -19,7 +19,7 @@ Hair Stills combines everything that does not conflict, including new check-ins,
 ### Files that disappear from Drive
 
 - **Older versions.** Sync does not need them. If the last version of this device is gone and the journal is here, Hair Stills saves a complete version again.
-- **The folder in Trash.** Nothing is uploaded until you decide. **Put it back** restores it. If Google refuses, the page explains how to restore it in Drive.
+- **The folder in Trash.** Nothing is uploaded until you decide. **Put it back** restores it. If Google refuses, the page explains how to restore it in Drive. **Make a new copy from this device** leaves the old files in Trash and saves the journal in a new folder. With readable photos, that copy has only the smaller version of any photo whose full version is in Trash, and the message says how many.
 - **The folder deleted for good.** Hair Stills makes a new private folder and saves this device's journal there. Other linked devices find it and combine their check-ins.
 - **One readable photo.** Notes, other photos and new devices keep working. A device with the full photo uploads it again. Otherwise the smaller copy is saved and the photo is marked **Smaller copy only**.
 - **Delete data in Hair Stills.** This is deliberate. A small text file, `Hair Stills journal deleted.txt` in My Drive, tells your other devices, so none of them brings the check-ins back. It holds no journal content.

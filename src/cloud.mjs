@@ -461,8 +461,9 @@ export function createCloud(token, signal, request = fetch, pickParent = chooseP
     response => response.status === 404 ? null : response.json(), [404]);
 
   // Look at the folders before anything else. A deleted one is replaced, one in
-  // Trash waits for the person, and one that only moved is never copied.
-  async function checkFolder(publisherId) {
+  // Trash waits for the person, and one that only moved is never copied. With
+  // renew, the person chose a new copy and what is in Trash stays there.
+  async function checkFolder(publisherId, { renew = false } = {}) {
     const fields = BASE_FIELDS + ',createdTime';
     const invalid = () => new CloudError('REQUEST_FAILED', 'Google Drive returned an incomplete folder list. Your photos and notes are safe on this device.');
     const inRoot = inFolder('OpenDoers', 'root');
@@ -475,9 +476,15 @@ export function createCloud(token, signal, request = fetch, pickParent = chooseP
     // Only the folders in the top level of My Drive answer this query.
     const tops = async () => (await find(inRoot, fields, invalid)).filter(privateOwned).sort(oldest);
     let folder = publisherId && live.find(file => file.id === publisherId);
-    const known = publisherId && (folder || await readFolder(publisherId));
+    let known = publisherId && (folder || await readFolder(publisherId));
+    if (known?.trashed) {
+      // Another device may have made a new copy already. Use that one.
+      const used = (await tops()).some(file => live.some(item => is(item, app) && item.parents?.[0] === file.id &&
+        item.appProperties?.publisherId === file.id));
+      if (!renew && !used) throw inTrash(known);
+      known = null;
+    }
     if (known) {
-      if (known.trashed) throw inTrash(known);
       if (known.name !== top) throw folderChanged('The folder OpenDoers in Google Drive has another name now. Rename it back to OpenDoers.');
       if (!privateOwned(known)) throw folderChanged('The folder OpenDoers in Google Drive is shared. Stop sharing it to continue.');
       if (!(await tops()).some(file => file.id === known.id)) {
@@ -499,7 +506,7 @@ export function createCloud(token, signal, request = fetch, pickParent = chooseP
           'The folder OpenDoers in Google Drive is shared. Stop sharing it to continue.');
       }
       if (!folder) {
-        const [lost] = publisherId ? [] : (await find(marked(top), fields, invalid, true)).sort(oldest);
+        const [lost] = publisherId || renew ? [] : (await find(marked(top), fields, invalid, true)).sort(oldest);
         if (lost) throw inTrash(lost);
         const made = await call(FILES + '?' + new URLSearchParams({ fields }), {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -512,7 +519,7 @@ export function createCloud(token, signal, request = fetch, pickParent = chooseP
         return { id: folder.id, replaced: true };
       }
     }
-    let parent = folder;
+    let parent = folder, left = false;
     const lost = [];
     for (const name of [app, 'Journals', 'Photos']) {
       const under = name === app ? folder : parent;
@@ -536,10 +543,11 @@ export function createCloud(token, signal, request = fetch, pickParent = chooseP
       const trashed = await find(lost.map(([name]) => marked(name)).join(' or '), fields, invalid, true);
       for (const [name, under] of lost) {
         const file = trashed.find(item => is(item, name) && item.parents?.[0] === under.id);
-        if (file) throw inTrash(file);
+        if (file && !renew) throw inTrash(file);
+        if (file) left = true;
       }
     }
-    return { id: folder.id, replaced: folder.id !== publisherId && Boolean(publisherId) };
+    return { id: folder.id, replaced: left || (folder.id !== publisherId && Boolean(publisherId)) };
   }
 
   // Take a file or folder out of Trash. A file inside a trashed folder needs
