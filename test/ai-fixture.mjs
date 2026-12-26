@@ -11,7 +11,9 @@ class TestNode extends EventTarget {
     this.children = []
     this.textContent = ''
     this.value = ''
-    this.classList = { toggle() {} }
+    this.classList = { add() {}, toggle() {} }
+    this.dataset = {}
+    this.style = { setProperty() {}, removeProperty() {} }
   }
 
   append(...nodes) {
@@ -38,6 +40,7 @@ class TestNode extends EventTarget {
 
   setAttribute(name, value) { this[name] = value }
   removeAttribute(name) { delete this[name] }
+  getAnimations() { return [] }
   focus() { document.activeElement = this }
 
   click() {

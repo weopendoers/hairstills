@@ -12,6 +12,7 @@ import {
 import { openReview } from './chat-review.mjs'
 import { sampleTurns } from './chat-sample.mjs'
 import { mountPrivateData } from './private-data.mjs'
+import { followSwipe, sideDrawer } from './chat-swipe.mjs'
 
 // Navigation options apply once. Refreshing the route must not repeat them.
 const consumed = new WeakSet()
@@ -52,11 +53,11 @@ function label(control, text) {
   control.setAttribute('aria-label', text)
 }
 
-function sheet(title, done = 'Done') {
+function sheet(title, done = 'Done', close) {
   const dialog = element('dialog', '', 'chat-sheet')
   dialog.setAttribute('aria-label', title)
   const head = element('div', '', 'hm-heading')
-  head.append(element('h2', title), button(done, () => dialog.close(), 'quiet'))
+  head.append(element('h2', title), button(done, close ?? (() => dialog.close()), 'quiet'))
   dialog.append(head)
   return dialog
 }
@@ -393,30 +394,34 @@ export function mountChat(root, ctx) {
       thread.append(welcome)
     }
 
-    const historySheet = sheet('History', 'Close')
+    const historySheet = sheet('History', 'Close', () => drawer.close())
+    historySheet.classList.add('chat-drawer')
     const saved = element('div')
     let closeSaved
     historySheet.append(saved)
+    const drawer = sideDrawer(historySheet, () => {
+      closeSaved = mountPrivateData(saved, { ...ctx, openChat(id) {
+        drawer.close(() => {
+          if (id === chat.id || !current()) return
+          leaveChat(() => {
+            void readHistory().then(() => {
+              if (current() && !openSaved(id)) {
+                chat.notice = 'That saved chat is no longer available.'
+                view?.showNotice()
+              }
+            })
+          })
+        })
+      } }, 'chats')
+    })
     historySheet.addEventListener('close', () => {
       closeSaved?.()
       closeSaved = null
       saved.replaceChildren()
+      // After a swipe there may be no earlier focus to return to.
+      if (document.activeElement === document.body) openHistory.focus({ preventScroll: true })
     })
-    const openHistory = tool('history', 'History', () => {
-      closeSaved = mountPrivateData(saved, { ...ctx, openChat(id) {
-        historySheet.close()
-        if (id === chat.id) return
-        leaveChat(() => {
-          void readHistory().then(() => {
-            if (current() && !openSaved(id)) {
-              chat.notice = 'That saved chat is no longer available.'
-              view?.showNotice()
-            }
-          })
-        })
-      } }, 'chats')
-      historySheet.showModal()
-    })
+    const openHistory = tool('history', 'History', drawer.open)
     const restart = sheet('This chat isn’t saved', 'Cancel')
     let proceed
     const keep = button('Save it, then continue', async () => {
@@ -685,7 +690,8 @@ export function mountChat(root, ctx) {
       } }
     }
 
-    view = { refresh, showNotice, items, thread, live }
+    view = { refresh, showNotice, items, thread, live,
+      get drawer() { return openHistory.disabled ? null : drawer } }
     page.replaceChildren(header, mode, thread, notice, live, composer, footer, historySheet, restart, picker.dialog, context.dialog)
     refresh()
     showNotice()
@@ -810,6 +816,7 @@ export function mountChat(root, ctx) {
   ctx.signal?.addEventListener('abort', cleanup, { signal })
   for (const name of ['conversations', 'chats']) data?.events?.addEventListener(name, syncHistory, { signal })
   document.addEventListener('keydown', escape, { signal })
+  followSwipe(page, () => view?.drawer, signal)
   receive(ctx.options)
   compose()
   ctx.onJournalChange?.(() => {

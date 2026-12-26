@@ -1,6 +1,7 @@
 export const APP_VERSION = '0.13.5'
 
 export const RELEASE_NOTES = [
+  'In Chat, swipe right to open History and swipe left to close it.',
   'After an update, pages show their new design right away.',
   'In Compare, the date stays on the part of the photo you can see, and Align says which photo you are moving.',
   'A new page in Settings, “Set up a new phone”, lists the steps and says what stays on this device.',

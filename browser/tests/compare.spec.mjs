@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { createJournal, expect, importPhotos, navigation, openSample, password, syntheticPhoto, test, visit } from './helpers.mjs';
+import { createJournal, expect, fingers, importPhotos, navigation, openSample, password, syntheticPhoto, test, visit } from './helpers.mjs';
 
 test.use({ actionTimeout: 5_000 });
 
@@ -10,27 +10,6 @@ const placement = locator => locator.evaluate(img => {
   const { a, e, f } = new DOMMatrix(getComputedStyle(img).transform);
   return [a, e, f].map(value => Math.round(value * 10) / 10);
 });
-
-// CDP delivers trusted touches through the browser's own scroll and gesture arbitration.
-async function touch(page, run) {
-  const session = await page.context().newCDPSession(page);
-  const send = (type, points) => session.send('Input.dispatchTouchEvent', {
-    type, touchPoints: points.map(([x, y], id) => ({ x, y, id })),
-  });
-  await run(send);
-  await session.detach();
-}
-
-async function fingers(page, from, to, steps = 12) {
-  await touch(page, async send => {
-    await send('touchStart', from);
-    for (let i = 1; i <= steps; i++) {
-      await send('touchMove', from.map(([x, y], n) => [x + (to[n][0] - x) * i / steps, y + (to[n][1] - y) * i / steps]));
-      await page.waitForTimeout(12);
-    }
-    await send('touchEnd', []);
-  });
-}
 
 async function drag(page, info, from, to) {
   if (isPhone(info)) return fingers(page, [from], [to]);
