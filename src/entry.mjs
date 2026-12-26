@@ -2,49 +2,24 @@ import {esc,VIEWS} from './shared.mjs'
 import {revealStyle} from './password-reveal.mjs'
 import {rememberLabel,rememberHint} from './drive-choice.mjs'
 
-const sample = '<button id="sample">Explore with sample photos</button>'
 const back = '<button class="quiet" id="back">Go back</button>'
-const switchAccount = '<button class="quiet" id="switch-account">Switch Google account</button>'
+const more = '<button class="quiet" id="more">More ways to open a journal</button>'
 
-function google(fresh) {
-  return `<div class="stack" id="google-login">
-    <label class="hm-remember" id="remember-choice">
-      <input id="remember-drive" type="checkbox" aria-label="${rememberLabel}" aria-describedby="remember-hint">
-      <span>${rememberLabel}<small id="remember-hint">${rememberHint}</small></span>
-    </label>
-    <button ${fresh ? 'class="primary"' : ''} id="google">Connect Google Drive</button>
-  </div>`
-}
-
-function backup(existing) {
-  return `<details id="restore-options"><summary>Open a backup file</summary>
-    <div class="stack">${existing ? `
-      <p>Unlock to review and add selected records from a backup of this journal made with your current password.</p>
-      <button id="add-backup">Unlock to review backup</button>
-      <p>For a separate copy, use a fresh browser profile or another device and the original backup password. Keep this browser’s data.</p>` : `
-      <p>Use your encrypted backup file and its original password.</p>
-      <button id="restore">Choose a backup</button>`}
-    </div>
-  </details>`
-}
-
-function welcome(configured, switcher) {
+function welcome(configured) {
+  const local = `<div class="entry-choice">
+      <button ${configured ? '' : 'class="primary" '}id="start" aria-describedby="start-hint">Use this browser only</button>
+      <p id="start-hint">No account. If you lose this browser’s data, you lose the journal unless you have a backup.</p>
+    </div>`
   return `<h1>Open or start a journal</h1>
-    <p>Compare photos of your hair from the same angle over time.</p>
-    ${configured ? `<label>Storage<select id="storage">
-      <option value="drive">Google Drive</option>
-      <option value="local">This browser only</option>
-    </select></label>
-    <div class="stack" id="drive-start">
-      <p>Already use Hair Stills? Connect the same Google account to open your journal here. New? Your journal is saved in your own Google Drive. Your photos are ordinary pictures there. Your notes are encrypted.</p>
-      ${google(true)}
+    ${configured ? `<div class="entry-choice">
+      <button class="primary" id="google" aria-describedby="google-hint">Continue with Google Drive</button>
+      <p id="google-hint">Your journal is kept in your own Drive. Photos are ordinary pictures there. Notes are encrypted.</p>
     </div>` : '<p>Google Drive is unavailable in this version.</p>'}
-    <div class="stack" id="local-start" ${configured ? 'hidden' : ''}>
-      <p>No account needed. Keep a backup in case you lose browser data.</p>
-      <button class="primary" id="start">Start a journal</button>
-    </div>
-    ${sample}
-    <div class="hm-options">${backup(false)}${switcher}</div>`
+    ${local}
+    <div class="entry-quiet">
+      <button class="quiet" id="sample">Explore with sample photos</button>
+      ${more}
+    </div>`
 }
 
 function passwordForm(importing = false) {
@@ -58,7 +33,7 @@ function passwordForm(importing = false) {
       <button type="button" class="quiet" id="show-password" hidden>Show password</button>
       ${importing ? '' : '<button type="button" class="quiet" id="forgot">Forgot password?</button>'}
     </div>
-    <button class="primary" id="submit-auth">${importing ? 'Restore backup' : 'Unlock <span aria-hidden="true">→</span>'}</button>
+    <button class="primary" id="submit-auth">${importing ? 'Restore backup' : 'Unlock'}</button>
   </form>`
 }
 
@@ -81,41 +56,66 @@ function photoRepair(source, configured) {
   </section>`
 }
 
-function unlock({connection, configured, resumeSync, repairSource, number, loggedOut}, switcher) {
-  const saved = (number ? 'Journal ' + number + ' · ' : '') + 'Saved in this browser'
-  const account = connection ? `
-    <div class="row account-actions">${switchAccount}<button class="quiet" id="logout-entry" disabled>Log out</button></div>
-    <button class="quiet" id="back">Back to saved journal</button>` :
-    configured ? `<div id="drive-reconnect" hidden></div>
-      <div id="linked-actions" class="row account-actions" hidden>${switchAccount}
-        <button class="quiet" id="logout-entry" hidden>Log out</button>
-      </div>` : ''
-  const localDrive = configured && !connection ? `
-    <details id="local-drive"><summary>Open a Google Drive journal</summary>
-      <div class="stack" id="login-choice"><p>Choose a Google account to open a synced journal. To sync this local journal, unlock and open Drive sync.</p>${google(false)}</div>
-    </details>` : ''
-  const others = connection ? `
-    <details id="entry-options"><summary>Other Drive journals</summary>
-      <div class="stack"><button id="drive-choose">Choose a journal from Drive</button>
-      ${resumeSync ? '' : '<button id="drive-copy" hidden>Restore a separate copy from Drive</button>'}</div>
-    </details>` : switcher
+function unlock({name, connection, configured, repairSource, loggedOut, addBackup}) {
+  const reconnect = configured && !connection ? `<div class="stack entry-reconnect" id="drive-reconnect" hidden>
+      <p>Not connected to Google Drive. You can still unlock.</p>
+      <div class="stack" id="google-login">
+        <button id="google">Connect Google Drive</button>
+        <label class="hm-remember">
+          <input id="remember-drive" type="checkbox" aria-label="${rememberLabel}" aria-describedby="remember-hint">
+          <span>${rememberLabel}<small id="remember-hint">${rememberHint}</small></span>
+        </label>
+      </div>
+    </div>` : ''
   return `<div class="stack" id="unlock-step">
     <h1>${loggedOut && !connection ? 'You’re logged out' : 'Unlock your journal'}</h1>
-    <div class="storage-summary">Storage<strong id="storage-current">${connection ? 'Google Drive · ' + esc(connection.email) : 'This browser'}</strong></div>
-    <p id="unlock-info">${saved}</p>
-    ${account}
-    <div class="stack" id="unlock-actions">
-      <div id="backup-intent" hidden><p>Unlock to review a backup. You’ll choose what to add.</p><button class="quiet" id="cancel-backup">Cancel</button></div>
-      <button class="primary" id="device" hidden>Unlock with Face ID or passkey</button>
-      <p id="device-hint" hidden>Your device may use a fingerprint, PIN or screen lock instead.</p>
-      <button class="quiet" id="use-password" hidden>Use password</button>
-      <p class="problem" role="alert" id="problem" hidden></p>
-      ${passwordForm()}
+    <p class="entry-account" id="account-name">${esc(name)}</p>
+    <p id="unlock-info"></p>
+    ${addBackup ? '<div id="backup-intent"><p>Unlock to review a backup. You’ll choose what to add.</p><button class="quiet" id="cancel-backup">Cancel</button></div>' : ''}
+    <p class="problem" role="alert" id="problem" hidden></p>
+    ${connection ? '<button id="drive-choose" hidden>Choose a journal from Drive</button>' : ''}
+    ${passwordForm()}
+    <button id="device" hidden>Unlock with Face ID or passkey</button>
+    <p id="device-hint" hidden>Your device may use a fingerprint, PIN or screen lock instead.</p>
+    ${reconnect}
+    <div class="entry-quiet">
+      ${configured ? `<div class="row account-actions" id="linked-actions" ${connection ? '' : 'hidden'}>
+        <button class="quiet" id="switch-account">Switch Google account</button>
+        <button class="quiet" id="logout-entry" ${connection ? 'disabled' : 'hidden'}>Log out</button>
+      </div>` : ''}
+      ${connection ? '<button class="quiet" id="back">Back to saved journal</button>' : ''}
+      ${more}
     </div>
-    ${sample}
-    <div class="hm-options">${localDrive}${backup(true)}${others}</div>
   </div>
   ${photoRepair(repairSource, configured)}`
+}
+
+const row = (id, title, detail) => `<li><button class="entry-row" id="${id}">
+    <span><strong>${title}</strong><small>${detail}</small></span>
+  </button></li>`
+
+// Every row says what happens next. Rows without a purpose here stay away.
+function moreWays({journals, configured, connection, existing, canStartLocal, recovery}) {
+  const saved = journals.map(({name, detail}, index) => row('journal-' + index, esc(name), esc(detail)))
+  const ways = []
+  if (connection) {
+    ways.push(row('drive-choose', 'Choose a journal from Google Drive', esc(connection.email)))
+    if (recovery) ways.push(row('drive-copy', recovery === 'saved' ? 'Open recovered copy' : 'Restore a separate copy from Drive',
+      recovery === 'saved' ? 'Saved in this browser. Sync is off.' : 'Your other journals stay unchanged.'))
+  } else if (configured && existing) {
+    ways.push(row('drive-open', 'Open a journal from Google Drive', 'Choose a Google account. The journal here stays saved.'))
+  }
+  if (existing) ways.push(row('add-backup', 'Add check-ins from a backup file', 'Unlock this journal, then choose what to add.'))
+  if (canStartLocal) {
+    ways.push(row('restore', 'Open a backup file', 'Use the file you saved and its password.'))
+    if (existing) ways.push(row('start', 'Start a journal in this browser', 'No account. Your other journals stay saved.'))
+  }
+  if (existing) ways.push(row('sample', 'Explore with sample photos', 'Fictional photos. Nothing is saved.'))
+  return `<h1>More ways to open a journal</h1>
+    ${saved.length ? `<h2>Also saved in this browser</h2><ul class="entry-rows">${saved.join('')}</ul>` : ''}
+    ${ways.length ? `${saved.length ? '<h2>Other ways</h2>' : ''}<ul class="entry-rows">${ways.join('')}</ul>` : ''}
+    ${canStartLocal ? '' : '<p>To open a whole backup separately, use another browser or device. Choose Open a backup file there.</p>'}
+    ${back}`
 }
 
 // Only these angles have approved example photos.
@@ -136,17 +136,13 @@ export function angleExamples(chosen = []) {
 }
 
 export function entryView(mode, options) {
-  const {configured, slots, number, hasSlot} = options
-  const alternatives = slots.length > (number ? 1 : 0)
-  const switcher = alternatives || hasSlot ? `<details id="entry-options">
-    <summary>Other saved journals</summary><div class="stack">
-      ${alternatives ? '<div class="row" id="journals"></div>' : ''}
-      ${hasSlot ? '<button id="original">Open browser-only storage</button>' : ''}
-    </div></details>` : ''
   let content
   switch (mode) {
     case 'home':
-      content = welcome(configured, switcher)
+      content = welcome(options.configured)
+      break
+    case 'more':
+      content = moreWays(options)
       break
     case 'create':
       content = `<h1>Create your journal</h1>
@@ -159,7 +155,7 @@ export function entryView(mode, options) {
         <p class="problem" role="alert" id="problem" hidden></p>${passwordForm(true)}${back}`
       break
     case 'unlock':
-      content = unlock(options, switcher)
+      content = unlock(options)
       break
     default:
       throw Error('Unknown journal entry screen')

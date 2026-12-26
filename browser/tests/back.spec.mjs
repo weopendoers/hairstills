@@ -281,7 +281,7 @@ test('a refresh keeps the way back, also with a photo open and in Settings', asy
 
 test('setup and the sample return to the first screen', async ({ page }) => {
   await page.goto('./');
-  const start = page.getByRole('button', { name: 'Start a journal' });
+  const start = page.getByRole('button', { name: 'Use this browser only' });
   await start.click();
   await expect(page.getByLabel('Confirm password')).toBeVisible();
   await back(page);

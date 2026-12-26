@@ -105,8 +105,8 @@ export async function chooseProfile(account, {exists, originalId, checkpoint}) {
   return {options, saved:false}
 }
 
-// Only opaque slot selectors are retained. Display stable, device-local numbers
-// so returning users can choose a journal even when Google is unreachable.
+// Only opaque slot selectors are retained, never an email. Returning users can
+// choose a journal even when Google is unreachable.
 const registered = 'hair-stills-profiles'
 export function knownSlots(){
   try {
@@ -114,6 +114,25 @@ export function knownSlots(){
     if(Array.isArray(slots))return [...new Set(slots.filter(id=>typeof id==='string'&&/^[a-f0-9]{64}$/.test(id)))]
   } catch {}
   return []
+}
+// Name a locked journal by where it lives. The email is known only while its
+// Google account is connected. The date of the last sync tells others apart.
+export function journalName(options,link,connection){
+  if(connection&&(!link||link.accountId===connection.accountId))return connection.email
+  return options.slot||link?'Google Drive':'This browser'
+}
+export async function savedJournals(current,connection,{exists,originalId,checkpoint}){
+  const found=[]
+  for(const options of [{},...knownSlots().map(slot=>({slot}))]){
+    if(options.slot===current.slot||!await exists(options).catch(()=>false))continue
+    // A damaged header or checkpoint still leaves a journal that can be repaired.
+    const id=await originalId(options).catch(()=>null)
+    const link=id&&await checkpoint(options.slot?vaultDatabase(options)+':'+id:id).read().catch(()=>null)
+    const detail=link?.lastSynced?'Last synced '+new Date(link.lastSynced).toLocaleString('en-US',{dateStyle:'long',timeStyle:'short'}):
+      link?'Not synced yet':options.slot?'Saved here. Sync is off.':'No account'
+    found.push({options,name:journalName(options,link,link&&connection),detail})
+  }
+  return found
 }
 const signedOutKey = options => 'hair-stills-signed-out-'+vaultDatabase(options)
 const signedOutHere = new Set()

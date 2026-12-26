@@ -396,7 +396,8 @@ test('alignment survives a lock, and is gone after another journal, log out or a
 
   // Another journal forgets it on opening, without a visit to Compare there.
   await lock();
-  await page.getByRole('button', { name: 'Explore with sample photos' }).click();
+  await page.getByRole('button', { name: 'More ways to open a journal' }).click();
+  await page.getByRole('button', { name: /^Explore with sample photos/ }).click();
   await page.getByRole('button', { name: 'Exit sample' }).first().click();
   await unlock();
   await adjust();

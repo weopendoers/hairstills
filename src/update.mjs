@@ -1,6 +1,7 @@
 export const APP_VERSION = '0.20.1'
 
 export const RELEASE_NOTES = [
+  'The first screen is simpler: continue with Google Drive, or use only this browser. Backup files and other journals saved here are together under “More ways to open a journal”, each with a clear name.',
   'If you use three devices and change the same check-in on more than one, Hair Stills now asks you what to keep. Before, sync could stay busy without asking. “Keep both” no longer repeats lines in a note, and it also works when both devices took new photos.',
   'Simpler words everywhere, such as “Starting photo” and “Was your hair dry or wet?”. AI results use the same topic names as Trends. Chat leaves more room to read on a phone, and AI review pages are shorter. Prices and what is sent are still shown before you send.',
   'Trends, Capture and AI review now show ten topics in everyday words instead of 33. Everything you recorded is kept, under its own name and scale. An AI review also repeats the length change you measured yourself.',

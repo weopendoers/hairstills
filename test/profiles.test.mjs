@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {chooseProfile,driveTarget,preferDriveTarget,previousProfile,rememberProfile} from '../src/profiles.mjs'
+import {chooseProfile,driveTarget,preferDriveTarget,previousProfile,rememberProfile,savedJournals} from '../src/profiles.mjs'
 import {accountSlot,journalSlot,recoverySlot,vaultDatabase} from '../src/accounts.mjs'
 
 const journal = '1a'.repeat(16)
@@ -236,4 +236,26 @@ test('passkeys require positive browser state and logout works even at quota',as
   assert.equal(signOut(account),true)
   const reload=await import('../src/profiles.mjs?reload')
   assert.equal(reload.signedOut(account),true)
+})
+
+test('other saved journals are told apart by account, this browser and the last sync, never by a number',async t=>{
+  const previous=Object.getOwnPropertyDescriptor(globalThis,'localStorage')
+  t.after(()=>{if(previous)Object.defineProperty(globalThis,'localStorage',previous);else delete globalThis.localStorage})
+  const [a,b,gone]=['a','b','c'].map(letter=>letter.repeat(64))
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:()=>JSON.stringify([a,b,gone])}})
+  const links=new Map([[vaultDatabase({slot:a})+':'+journal,{accountId:owner.accountId,lastSynced:Date.UTC(2026,11,20,12)}]])
+  const headers=new Map([[undefined,different],[a,journal],[b,journal]])
+  const deps={
+    exists:async options=>headers.has(options.slot),
+    originalId:async options=>{if(options.slot===b)throw Error('Damaged header');return headers.get(options.slot)},
+    checkpoint:id=>({read:async()=>links.get(id)}),
+  }
+  const found=await savedJournals({slot:gone},null,deps)
+  assert.deepEqual(found.map(({name})=>name),['This browser','Google Drive','Google Drive'])
+  assert.equal(found[0].detail,'No account')
+  assert.match(found[1].detail,/^Last synced December 20, 2026/)
+  assert.equal(found[2].detail,'Saved here. Sync is off.')
+  const connected=await savedJournals({},{accountId:owner.accountId,email:'robin@example.com'},deps)
+  assert.deepEqual(connected.map(({name})=>name),['robin@example.com','Google Drive'])
+  assert.deepEqual(await savedJournals({},null,{...deps,exists:async options=>!options.slot}),[])
 })

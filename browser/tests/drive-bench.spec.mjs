@@ -24,7 +24,7 @@ const test = base.extend({
 
 async function signIn(page, account = 'Robin Vale') {
   await page.goto('./');
-  await page.getByRole('button', { name: 'Connect Google Drive' }).click();
+  await page.getByRole('button', { name: 'Continue with Google Drive' }).click();
   await page.getByRole('button', { name: account }).click();
   await page.getByRole('button', { name: 'Continue' }).click();
 }
@@ -159,7 +159,7 @@ test('open pages take in a photo swap silently and still ask for news from anoth
   const other = await (await browser.newContext()).newPage();
   other.setDefaultTimeout(15_000);
   await other.goto(bench.app + '/');
-  await other.getByRole('button', { name: 'Connect Google Drive' }).click();
+  await other.getByRole('button', { name: 'Continue with Google Drive' }).click();
   await other.getByRole('button', { name: 'Robin Vale' }).click();
   await other.getByLabel('Drive journal password').fill(password);
   await other.getByRole('button', { name: 'Restore and sync journal' }).click();
@@ -217,7 +217,7 @@ test('a check-in changed on three devices is asked about, and one person settles
   for (let i = 0; i < 2; i++) {
     const other = await device(await (await browser.newContext()).newPage());
     await other.goto(bench.app + '/');
-    await other.getByRole('button', { name: 'Connect Google Drive' }).click();
+    await other.getByRole('button', { name: 'Continue with Google Drive' }).click();
     await other.getByRole('button', { name: 'Robin Vale' }).click();
     await other.getByLabel('Drive journal password').fill(password);
     await other.getByRole('button', { name: 'Restore and sync journal' }).click();
@@ -278,7 +278,7 @@ test('a check-in changed on three devices is asked about, and one person settles
 
 test('returns to the app when sign-in is canceled', async ({ page }) => {
   await page.goto('./');
-  await page.getByRole('button', { name: 'Connect Google Drive' }).click();
+  await page.getByRole('button', { name: 'Continue with Google Drive' }).click();
   await page.getByRole('button', { name: 'Robin Vale' }).click();
   await page.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByRole('alert')).toContainText('Google sign-in was canceled');
@@ -287,7 +287,7 @@ test('returns to the app when sign-in is canceled', async ({ page }) => {
 test('a pretend device acts only through visible names', async ({ bench }, info) => {
   const device = new Device({ name: 'phone', directory: info.outputPath('device'), home: { app: bench.app + '/', drive: bench.drive }, files: import.meta.dirname });
   try {
-    expect(await device.run(['open', 'app'])).toContain('Connect Google Drive');
+    expect(await device.run(['open', 'app'])).toContain('Continue with Google Drive');
     await expect(device.run(['tap', 'Create journal'])).rejects.toThrow('Nothing visible');
     expect(await device.run(['tap', 'Privacy & data'])).toContain('- Close');
   } finally { await device.stop(); }

@@ -79,24 +79,37 @@ button.danger,.problem{color:#982d1c}
 .entry-shell h1{font-size:1.36rem;text-align:center;margin-bottom:4px}
 .entry-shell .stack{gap:11px}
 .entry-shell #main p{font-size:.9rem;text-align:center;line-height:1.48}
-.entry-shell #main label:not(.hm-remember),.storage-summary{
+.entry-shell #main label:not(.hm-remember){
  display:grid;grid-template-columns:minmax(0,1fr);gap:5px;font-size:.9rem;font-weight:600
 }
 .entry-shell :is(input:not([type=checkbox]),select){width:100%;font-size:16px;font-weight:400}
-.storage-summary strong{font-size:1rem;font-weight:450;color:var(--muted);padding:9px 12px;border:1px solid var(--line);border-radius:12px}
+.entry-choice{display:grid;gap:6px}
+.entry-choice+.entry-choice{margin-top:5px}
+.entry-shell .entry-choice button{min-height:52px;font-size:1rem}
+.entry-shell #main .entry-choice p{font-size:.87rem;padding-inline:4px}
+.entry-quiet{display:grid;justify-items:center}
+.entry-shell #main .entry-account{color:var(--ink);font-size:1rem;font-weight:560}
+.entry-reconnect{border-block:1px solid var(--line);padding-block:12px}
+.entry-shell h2{font-size:1rem;margin-top:4px}
+.entry-rows{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.entry-rows li+li{border-top:1px solid var(--line)}
+.entry-row{width:100%;border:0;border-radius:0;justify-content:space-between;text-align:left;gap:12px;padding:11px 14px;min-height:60px}
+.entry-row::after{content:"";width:8px;height:8px;flex:none;border:solid currentColor;border-width:1.5px 1.5px 0 0;transform:rotate(45deg)}
+.entry-row:focus-visible{outline-offset:-3px;border-radius:14px}
+.entry-row span{min-width:0}
+.entry-row :is(strong,small){display:block;overflow-wrap:anywhere}
+.entry-row strong{font-weight:600}
+.entry-row small{font-weight:400;font-size:.87rem;margin-top:2px}
 .entry-shell .primary{min-height:49px;font-size:1rem}
 .entry-shell .quiet{padding:4px 8px;font-size:.91rem}
 .entry-shell .hm-remember{font-size:.91rem;font-weight:530;padding:3px 0}
 .entry-shell .hm-remember small{line-height:1.4}
 .entry-shell .hm-sync>.panel{border:0;padding:0}
 .entry-shell .hm-sync h1{margin:0}
-.entry-shell .account-actions{justify-content:center;gap:0 8px;margin-block:-6px}
-#forgot{margin-block:-8px;justify-self:center}
-#unlock-actions{margin-top:4px}
-#drive-reconnect:empty,#repair-status:empty{display:none}
-.hm-options details{border-top:1px solid var(--line)}
-.hm-options summary{color:var(--green);font-size:.94rem;font-weight:550;min-height:48px}
-.hm-options details>.stack{padding:4px 0 14px}
+.entry-shell .account-actions{justify-content:center;gap:0 8px}
+#auth .account-actions{margin-block:-6px}
+#backup-intent{display:grid;justify-items:center}
+#unlock-info:empty,#repair-status:empty{display:none}
 #credits{display:grid;justify-items:center;margin-top:12px;padding-bottom:env(safe-area-inset-bottom)}
 #credits .row{justify-content:center;gap:0 8px}
 #credits button{font-weight:510}

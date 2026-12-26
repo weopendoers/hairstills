@@ -2,7 +2,7 @@
 // navigation remain usable even if a browser delays or ignores cancellation.
 export function mountDevicePrompt({
   signal, automatic, button, hint, password, problem, ready, eligible, unlock, onOpen,
-  onAvailable = () => {}, blocked = () => false, page = document, host = window,
+  blocked = () => false, page = document, host = window,
 }) {
   let attempt, available = false
   const label = button.textContent
@@ -33,7 +33,6 @@ export function mountDevicePrompt({
       onOpen(vault, recover)
     } catch {
       if (request.signal.aborted || !current()) return
-      onAvailable(false)
       problem.textContent = 'Device verification didn’t finish. Try again or enter your journal password.'
       problem.hidden = false
     } finally {
@@ -57,7 +56,6 @@ export function mountDevicePrompt({
       cancel()
       available = false
       button.hidden = hint.hidden = true
-      onAvailable(false)
     }
   }, {signal})
   button.onclick = () => start()
@@ -65,7 +63,6 @@ export function mountDevicePrompt({
     if (signal.aborted || !enabled || !eligible()) return
     available = true
     button.hidden = hint.hidden = false
-    onAvailable(!password.value && page.activeElement !== password)
     tryAutomatic()
   }, () => {})
   return {cancel, recover: () => start(true), get busy() { return !!attempt }}
