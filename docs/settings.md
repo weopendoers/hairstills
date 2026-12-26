@@ -4,7 +4,7 @@ Settings has four groups. Each task has one home, and sections do not link to ea
 
 | Group | Sections |
 | --- | --- |
-| Data & backup | Storage & sync, Backups & export, Set up a new phone, Delete data |
+| Data & backup | Storage & sync, Backups & export, Set up a new phone, If something goes wrong, Delete data |
 | Access & privacy | Journal access, Who can see your data, Activity log |
 | AI | Provider & model, Review before sending, Usage & cost, Chat history |
 | App | Check-in reminders, About & updates |
@@ -14,6 +14,10 @@ On a phone, choose a section and use **Back to Settings** or Escape to return to
 **Check-in reminders** sets the interval for this browser and shows the next date, counted from the latest check-in. The app cannot alert you while it is closed. **Add to calendar** saves an `.ics` file with a repeating event at 9:00 local time and an alert. The event is called “Photo check-in” and names neither hair nor the app. It repeats on fixed dates, so later check-ins do not move it. Change or delete it in the calendar. **About & updates** holds the version, release notes, update checks and installation help. **Provider & model**, **Usage & cost** and **Review before sending** explain how to [use AI](ai.md) and check possible charges.
 
 The sample lists only Export photos and About & updates, plus **Exit sample**. Everything else needs a personal journal. Drive details, the photo size kept on this device and the sync limit appear only when Drive is available or sync is on. The size of new photos has one home, in **Capture → Choose angles → Photo quality**.
+
+## If something goes wrong
+
+**If something goes wrong** covers a deleted Drive folder, a lost phone and a forgotten password. It follows the open journal: with or without Drive sync, and with encrypted or ordinary photos. Drive sync links to it.
 
 ## Set up a new phone
 
@@ -29,7 +33,7 @@ The browser stores a random preference ID per action and journal. It stays out o
 
 ## Keep a recoverable copy
 
-1. Open **Storage & sync**. Check for pending edits or a paused connection. The browser estimate covers site storage, including app files. The photo size counts each saved image once even if the draft reuses it. Persistent storage, when granted, still allows you to clear site data. See [Drive sync and readable photos](drive.md).
+1. Open **Storage & sync**. Check for pending edits or a paused connection. The browser estimate covers site storage, including app files. The photo size counts each saved image once even if the draft reuses it. Persistent storage, when granted, still allows you to clear site data. See [Drive sync and photos](drive.md).
 2. Open **Backups & export**. If you need full photos and have previews here, get the full copies first. Choose **Download encrypted backup**. Keep the file and original password separately. A download request cannot confirm that a file reached your disk.
 3. Under **Verify a downloaded backup**, choose the saved file. Hair Stills uses the unlocked journal to check the encrypted manifest and photo objects locally. The check works on earlier files from the same journal with the same password. Verification leaves the active journal untouched. It cannot establish that the chosen file contains your latest edits or full-resolution copies.
 4. Before retiring a device, restore a copy in a separate, fresh browser profile. Use the original password and compare dates, photos, notes, drafts and reviews. Keep the original profile until the restored copy is usable.

@@ -117,6 +117,14 @@ export function describeGraph(files, { own = [], lineage = new Map() } = {}) {
   return { files, heads, ancestors, present, before: record => before(record, listed) };
 }
 
+// Complete encrypted copies, photos included, that came before a version with
+// ordinary photo files. Sync does not need them any more.
+export function replacedVersions(graph, head) {
+  if (graph.heads.length !== 1 || graph.heads[0].id !== head || !graph.heads[0].linked) return [];
+  const past = graph.ancestors(head);
+  return [...graph.files.values()].filter(file => !file.linked && past.has(shortId(file.id)));
+}
+
 // The version both sides started from. A file that is gone can still be that
 // version if this device remembers its content.
 export function commonBase(graph, left, right, remembered) {

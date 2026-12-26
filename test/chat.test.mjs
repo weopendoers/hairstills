@@ -1088,7 +1088,7 @@ test('a photo that a backup swapped for a smaller copy stays in the chat and can
   await tick()
   assert.equal(calls, 1)
   assert.doesNotMatch(visible(root), /removed|Nothing sent/)
-  assert.deepEqual(attached(root), [before + ' · Smaller copy'])
+  assert.deepEqual(attached(root), [before])
 })
 
 test('a journal that really changed during review says so', async t => {

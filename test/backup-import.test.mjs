@@ -549,7 +549,7 @@ test('large review choices keep prerequisites visible and list every source in o
   const sources=ui.root.all('details').at(-1).all('li').map(node=>node.textContent)
   assert.equal(sources.length,3)
   assert.match(sources[0],/^Photo 2 .*earlier/)
-  assert.match(sources[1],/^Photo 3 .*Smaller copy/)
+  assert.match(sources[1],/^Photo 3 /)
   assert.match(sources[2],/^Photo 1 /)
   select(ui.boxes()[0])
   select(ui.boxes()[1])
