@@ -851,7 +851,10 @@ export function mountSettings(root, ctx) {
     index.hidden = heading.hidden = detail
     back.hidden = !detail
     panel.hidden = title.hidden = !selected
+    ctx.onBack?.(detail ? () => show('') : null)
   }
+
+  ctx.snapshot = () => ({ section: selected, returnSync: ctx.options?.returnSync })
 
   function show(id, focus = true) {
     if (signal.aborted) return

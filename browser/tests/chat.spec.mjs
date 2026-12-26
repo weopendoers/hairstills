@@ -606,7 +606,7 @@ test('a swipe leaves scrolling, selection, typing, buttons and the browser edges
   await expect(temporary(page)).toBeChecked();
 });
 
-test('an installed app opens History from the very edge', async ({ page }, info) => {
+test('an installed app leaves the very edge to the phone’s Back swipe', async ({ page }, info) => {
   phoneOnly(info);
   await page.addInitScript(() => {
     const real = window.matchMedia.bind(window);
@@ -616,6 +616,9 @@ test('an installed app opens History from the very edge', async ({ page }, info)
   await visit(page, 'Chat');
   await expect(temporary(page)).toBeEnabled();
   await swipe(page, [4, 300], [250, 300]);
+  await page.waitForTimeout(300);
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  await swipe(page, [60, 300], [300, 300]);
   await expect.poll(() => inView(page)).toBe(1);
 });
 

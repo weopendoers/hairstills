@@ -2,6 +2,14 @@
 
 The owner requested a standalone application with familiar Menumoir workflows. The baseline is 9dc6f32. Keep app versions in the 0.x series until the owner declares the formal launch. Existing data identifiers, including internal format revisions, are compatibility contracts.
 
+## Back and Forward · 2026-12-25
+
+From `5160c67`, not released. A blind tester lost the open journal with every browser Back. [Back](integration.md#back-and-forward) now closes the top layer, then returns to the page before. The first page asks for a second Back before it leaves.
+
+A prompt from the browser (`beforeunload`) was rejected for the first page: phones often skip it and it cannot say that the journal locks. Adding a new entry after every Back was rejected too, because it traps people and browsers skip such entries. Installed apps now keep the outer 24 pixels free of the Chat History swipe, since the phone uses them to go back.
+
+Unit tests cover the order of closing and the history entries. Browser tests cover each kind of layer, page order, drafts, lock, refresh, quick Backs and the first page at 390 × 844 and 1280 × 800 in Chrome. Real edge swipes, the Android Back button, Safari and the return from live Google sign-in remain unverified.
+
 ## Automatic lock with Never · 2026-12-25
 
 Released with 0.15.1, prepared from `9d2ef9b`. The owner asked for a 2-minute default, minutes people type themselves and a Never choice behind a privacy warning. [One lock](access.md#automatic-lock) now covers the screen and the background, so the separate background timer is gone. Saved choices of 1, 5 and 15 minutes stay. An unknown value means 2 minutes.

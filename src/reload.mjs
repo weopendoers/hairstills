@@ -63,11 +63,12 @@ export function createReload(vault, options) {
   return {
     update,
     // Runs while the page unloads, so it must be synchronous.
-    arm(remaining, page) {
+    // trail names the pages before this one, so Back still works after a refresh.
+    arm(remaining, page, trail = []) {
       if (closed || !saved || saved !== vault.reloadPass || !(remaining > 0)) return false
       try {
         sessionStorage.setItem(slot, JSON.stringify({
-          id, page, secret: [...saved.secret], until: Date.now() + Math.min(LIMIT, remaining),
+          id, page, trail, secret: [...saved.secret], until: Date.now() + Math.min(LIMIT, remaining),
         }))
         closed = true
         return true
@@ -92,7 +93,7 @@ export function claimReload(win = window) {
   const refreshed = win.performance?.getEntriesByType?.('navigation')[0]?.type === 'reload'
   const secret = Array.isArray(claim.secret) && claim.secret.length === 32 ? new Uint8Array(claim.secret) : null
   if (refreshed && secret && claim.until > Date.now() && claim.until <= Date.now() + LIMIT)
-    return { id: claim.id, page: claim.page, secret }
+    return { id: claim.id, page: claim.page, trail: Array.isArray(claim.trail) ? claim.trail : [], secret }
   void forget(claim.id)
   return null
 }

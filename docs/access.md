@@ -74,7 +74,7 @@ A lock keeps the saved draft of a check-in. It clears an unsent chat question, a
 
 ## Refresh without the password
 
-[reload.mjs](../src/reload.mjs) keeps an open journal open when the same tab is refreshed. It returns to the same main page.
+[reload.mjs](../src/reload.mjs) keeps an open journal open when the same tab is refreshed. It returns to the same main page. The names of up to 30 earlier main pages travel with the secret, so [Back](integration.md#back-and-forward) still works. Nothing says what those pages showed.
 
 - On every unlock the vault wraps the journal key with a random 32-byte secret and keeps using a non-extractable copy. The wrapped key and the current Google connection, sealed with the journal key, go into a separate IndexedDB row. The secret stays in memory.
 - `pagehide` writes the secret to `sessionStorage` for at most 30 seconds, or less if the lock timer would end sooner. Startup reads and deletes it before anything else, and accepts it only when the browser reports a reload. The row works once.

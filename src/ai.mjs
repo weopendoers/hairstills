@@ -400,6 +400,13 @@ export function mountAI(root, ctx) {
   }
   const selectedMetrics = new Set(options.metrics ?? (favorites.length ? favorites : defaults))
   let baselineId = options.baselineId
+  // An unchanged selection keeps its object, and with it the check of its photos.
+  ctx.snapshot = () => {
+    const kept = { sessionIds: [...selectedSessions], views: [...selectedViews], metrics: [...selectedMetrics], baselineId }
+    if (!kept.sessionIds.length || !kept.views.length) return options
+    const same = incoming && ['sessionIds', 'views'].every(key => options[key].join() === kept[key].join())
+    return same ? Object.assign(options, { metrics: kept.metrics, baselineId }) : kept
+  }
   const framing = new Map()
   const recordedHere = new Set()
   const session = sessionFor(ctx)
@@ -548,6 +555,7 @@ export function mountAI(root, ctx) {
 
   function selectAnalysis(focus = true) {
     clearStage()
+    ctx.onBack?.(null)
     const saved = ctx.get()
     const sessions = newestFirst(saved)
     heading('AI review', ctx.demo
@@ -1014,6 +1022,8 @@ export function mountAI(root, ctx) {
     if (!ctx.demo) outgoing.append(fixed, controls.node, technical, disclosure, retry.label)
     const remember = onlyLimits ? undefined : rememberReview(outgoing, choice,
       'New photos use the full frame unless you preview and edit.' + (session.key ? '' : ' Direct send requires a session or saved key.'))
+    // Back first stops a running request, then leaves this step.
+    ctx.onBack?.(() => review.attempt ? review.attempt.abort() : back.click())
     page.append(photosPanel, contextPanel)
     if (plan.gaps.length) page.append(gapPanel(plan))
     if (!ctx.demo && !onlyLimits) page.append(outgoing)
@@ -1231,6 +1241,7 @@ export function mountAI(root, ctx) {
       actions.append(earlier)
     }
     page.append(status, actions, results, evidence, coverage)
+    ctx.onBack?.(() => back.click())
   }
 
   function cleanup() {

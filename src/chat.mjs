@@ -760,12 +760,14 @@ export function mountChat(root, ctx) {
       page, ctx, session, settings, request, framing: settings.framing, approval, saves: target.temporary === false, run,
       onCancel(message) {
         review = null
+        ctx.onBack?.(null)
         keepSettings()
         target.notice = message
         if (active) compose('question')
       },
       onStart() {
         review = null
+        ctx.onBack?.(null)
         keepSettings()
         target.run = run
         target.turns.push(turn)
@@ -780,6 +782,7 @@ export function mountChat(root, ctx) {
     })
     view = null
     page.className = 'stack chat-page'
+    if (review) ctx.onBack?.(() => review?.cancel())
   }
 
   // The latest mounted view draws replies, including one that began earlier.
