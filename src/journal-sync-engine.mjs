@@ -104,7 +104,7 @@ export async function reconcileJournal(options) {
 }
 
 async function reconcile({
-  vault, store, api, persistence, state: original, signal, progress, reservePhoto, measure, encode, onRemoteChange, onInventory = () => {}, resolve, asked, checkRemote = false, fresh = false,
+  vault, store, api, persistence, state: original, signal, progress, reservePhoto, measure, encode, onRemoteChange, onInventory = () => {}, resolve, asked, checkRemote = false,
 }) {
   let state = original, graph;
   const journalId = vault.journalId;
@@ -709,13 +709,13 @@ async function reconcile({
   // After access ended, a new sign-in may no longer show the app its earlier
   // files, and so not that note either. If nothing of this journal is there,
   // ask instead of saving it all again.
-  if ((fresh || state.erased?.unseen) && state.head && api.fileSeen && !(await api.journalFiles(journalId)).versions.length &&
+  if ((state.unchecked || state.erased?.unseen) && state.head && api.fileSeen && !(await api.journalFiles(journalId)).versions.length &&
       !await api.fileSeen(state.head) && !await api.fileSeen(state.publisherId)) {
     await verifySettings();
     if (!state.erased?.unseen) await save({ erased: { at: null, swept: true, unseen: true } });
-    return { kind: 'erased', at: null };
+    return { kind: 'erased', at: null, unseen: true };
   }
-  if (state.erased) await save({ erased: null });
+  if (state.erased || state.unchecked) await save({ erased: null, unchecked: false });
   // Find the folder in Drive, or make it if there is none.
   if (api.checkFolder) {
     progress('Checking your Drive folder…');

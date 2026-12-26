@@ -211,3 +211,22 @@ test('ending access counts only when Google confirmed it, and another site asks 
   assert.equal(await revokeGoogle(client, 'fictional', signal, { location: { origin: 'https://other.invalid' } }, answer(Response.json({ revoked: true }))), false);
   assert.equal(bodies.length, 2);
 });
+
+test('a new sign-in is checked first, even if only a later renewed connection gets that far', async t => {
+  const { first, api, cloud, measure } = await pair(t);
+  let online = false;
+  const hidden = { ...api, fileSeen: async () => false, journalFiles: async () => ({ versions: [], notes: [] }),
+    listErased: async () => { if (!online) throw Error('offline'); return []; } };
+  const sync = createJournalSync({ ...first, drive: { connection: null }, connect: () => hidden, measure, encode: async () => jpeg() });
+  t.after(() => sync.close());
+  const puts = cloud.puts.length;
+  await sync.connected({ ...owner });
+  await sync.run();
+  assert.equal(sync.read().result.kind, 'error');
+  online = true;
+  await sync.connected({ ...owner }, () => true);
+  await sync.run();
+  assert.equal(sync.read().result.kind, 'erased');
+  assert.match(sync.read().statusText, /no longer shows this journal/);
+  assert.equal(cloud.puts.length, puts);
+});

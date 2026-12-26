@@ -581,14 +581,18 @@ function clearAccessLeft(){try{localStorage.removeItem(accessLeft)}catch{}}
 // plan names the other journals the person was told about. leave goes on although
 // Google refused some files. Returns what Google refused, and then nothing was
 // deleted here.
-async function eraseJournal(current,mode,report,{plan={drive:[],local:[]},leave=false}={}){
+async function eraseJournal(current,mode,report,{plan={drive:[],local:[]},leave=false,alone=false}={}){
   const finish=beginTask()
   try{
     const {saved,erased,erasing,returning,accountId}=current.sync.read()
+    // The only copy must not go while Drive is half empty.
+    if(mode==='here'&&erasing)throw Error('Deleting is not finished.')
     await current.store.settled()
     const {journalId,revision}=current.vault
     const done=mode==='drive'?await current.sync.eraseDrive(report):
-      mode==='account'?await current.sync.eraseDrive(report,plan.drive.map(({id})=>id)):null
+      mode==='account'?await current.sync.eraseDrive(report,[...new Set([...plan.drive,...plan.local].map(({id})=>id))]):null
+    const connection=current.drive.connection
+    if(mode==='account'&&!connection)throw Object.assign(Error('Google Drive access ended.'),{code:'CONNECT'})
     if((done?.refusedPhotos||done?.refusedVersions)&&!leave)return done
     await current.store.settled()
     await current.vault.assertCurrent()
@@ -602,10 +606,9 @@ async function eraseJournal(current,mode,report,{plan={drive:[],local:[]},leave=
     if(mode==='later'&&!keepLeftover({journalId,at:Date.now(),...await current.sync.driveFiles()}))
       throw Error('Could not remember what is left.')
     if(account!==current)return
-    const connection=current.drive.connection
     report('Deleting on this device…')
     // Remember the access until Google confirms its end, even after a crash.
-    if(mode==='account')localStorage.setItem(accessLeft,'1')
+    if(mode==='account')localStorage.setItem(accessLeft,await accountSlot(connection.accountId))
     closeSession()
     let complete
     try{complete=await eraseLocal(target)}
@@ -616,8 +619,8 @@ async function eraseJournal(current,mode,report,{plan={drive:[],local:[]},leave=
       return message('Journal not deleted here','<p>The journal changed in another tab, or browser storage did not answer. Open it and try again.'+(done?' Google Drive is already done.':'')+'</p>')
     }
     changes?.postMessage({erased:vaultDatabase(options)})
-    if(mode==='account'||mode==='here'&&!accountId)counts.clear()
     if(mode==='account'){
+      counts.clear()
       let kept=0
       for(const item of plan.local){
         try{
@@ -629,11 +632,14 @@ async function eraseJournal(current,mode,report,{plan={drive:[],local:[]},leave=
       // Drive is done, so nothing needs this access any more.
       if(await revokeGoogle(GOOGLE_CLIENT_ID,connection.token,AbortSignal.timeout(30000)))clearAccessLeft()
       await leaveErased()
-      noteAccount({kept,complete,passkey,refused:done.refusedPhotos+done.refusedVersions})
+      noteAccount({kept,complete,passkey,refused:done.refusedPhotos+done.refusedVersions,damaged:done.damaged,staying:plan.staying})
       return
     }
     await leaveErased()
-    message(mode==='here'&&!accountId?'Account and all data deleted':'Journal deleted',deletedText(mode,done,{linked:saved&&!erased&&!erasing&&!returning,partly:erasing,passkey}).map(text=>'<p>'+esc(text)+'</p>').join('')+
+    // Without Google and without another journal here, nothing is left.
+    const last=alone&&!existing&&!knownSlots().length
+    if(last)counts.clear()
+    message(last?'Account and all data deleted':'Journal deleted',deletedText(mode,done,{linked:saved&&!erased&&!erasing&&!returning,partly:erasing,passkey}).map(text=>'<p>'+esc(text)+'</p>').join('')+
       (complete?'':'<p>Some settings could not be removed yet. Hair Stills tries again the next time you open it.</p>')+
       (mode==='drive'?'<p><a href="'+trashLink+'" target="_blank" rel="noopener noreferrer">Open Google Drive Trash</a></p>':''))
   }finally{finish()}
@@ -646,6 +652,8 @@ function noteAccount(done){
   const lines=[]
   if(done)lines.push('Your account and all data are deleted. Google keeps the files in <a href="'+trashLink+'" target="_blank" rel="noopener noreferrer">Drive Trash</a> for up to 30 days.')
   if(done?.refused)lines.push('Google did not let Hair Stills move '+(done.refused===1?'1 file':done.refused+' files')+' to Trash. Delete the rest yourself in Google Drive, in the folder OpenDoers / Hair Stills.')
+  if(done?.damaged)lines.push((done.damaged===1?'1 damaged file':done.damaged+' damaged files')+' in the folder OpenDoers / Hair Stills could not be matched to a journal and stayed. You can delete it yourself in Google Drive.')
+  if(done?.staying)lines.push('Journals that are only in this browser stayed here.')
   if(done?.kept)lines.push((done.kept===1?'1 other journal':done.kept+' other journals')+' in this browser changed meanwhile and stayed here. Open it to delete it.')
   if(done&&!done.complete)lines.push('Some settings could not be removed yet. Hair Stills tries again the next time you open it.')
   if(left)lines.push('<strong>Hair Stills may still have access to its files in your Google Drive.</strong> Google did not confirm that it ended. Remove Hair Stills in your <a href="'+accountAccess+'" target="_blank" rel="noopener noreferrer">Google Account connections</a>.')
@@ -800,7 +808,7 @@ function googleStart(returned,{copyTarget=null,browseOnly=false,returnSync=false
   main.focus({preventScroll:true})
 }
 
-function enter(vault,journal,connection,resumeSync=false,next=null,page='overview',trail=[]){
+function enter(vault,journal,connection,resumeSync=false,next=null,page='overview',trail=[],reloaded=false){
   steps.enter(trail)
   priorGoogleSelection=null
   // Every way into a journal passes here: unlock, create, restore, merge and sample.
@@ -833,7 +841,7 @@ function enter(vault,journal,connection,resumeSync=false,next=null,page='overvie
     }
     current.sync=createJournalSync({
       persistence:checkpoint(vault.storageId??vault.journalId),
-      vault,store:current.store,drive:current.drive,signal:lifetime.signal,
+      vault,store:current.store,drive:current.drive,signal:lifetime.signal,newSignIn:!reloaded,
       notify:text=>{if(account===current)notify(text)},
       // own: this device only swapped a photo for its smaller version.
       onRemoteChange:own=>{
@@ -1139,9 +1147,10 @@ function showPage(page,options,{entry,...how}={}){
     // What else belongs to this Google account, in Drive and in this browser.
     accountPlan:async()=>{
       const {accountId}=current.drive.connection
-      const [drive,local]=await Promise.all([current.sync.otherJournals(),
-        linkedJournals(profile,accountId,{exists,originalId:vaultStore.originalId,originalRevision:vaultStore.originalRevision,checkpoint})])
-      return {drive,local}
+      const [{journals:drive,damaged},local,all]=await Promise.all([current.sync.otherJournals(),
+        linkedJournals(profile,accountId,{exists,originalId:vaultStore.originalId,originalRevision:vaultStore.originalRevision,checkpoint}),
+        savedJournals(profile,null,{exists,originalId:vaultStore.originalId,checkpoint})])
+      return {drive,local,damaged,staying:all.length-local.length}
     },
     openBackupImport:root=>mountBackupImport(root,ctx),
     closeSettings:()=>{
@@ -1568,7 +1577,7 @@ async function reopen(claim){
   // No view exists yet for the first page to replace.
   controller??=new AbortController()
   enter(vault,vault.journal,connection,false,null,Object.hasOwn(navNames,claim.page)?claim.page:'overview',
-    claim.trail?.filter(name=>Object.hasOwn(navNames,name)))
+    claim.trail?.filter(name=>Object.hasOwn(navNames,name)),true)
   return true
 }
 const claim=claimReload()
@@ -1587,7 +1596,7 @@ async function loadProfile(){
   if(activeView)return
   clockIsOff=!!result.clock
   // Someone who signs in again wants the access.
-  if(result.connection)clearAccessLeft()
+  if(result.connection)void accountSlot(result.connection.accountId).then(slot=>{if(localStorage.getItem(accessLeft)===slot)clearAccessLeft()}).catch(()=>{})
   if(result.connection&&result.ticket!==undefined)tickets.set(result.connection,result.ticket)
   if(result.connection&&result.resume){
     const target=result.resume==='browser'?{}:{slot:result.resume}

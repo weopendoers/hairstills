@@ -93,7 +93,7 @@ export function mountSyncNotice(root, { sync, get, signal, review, erase, reconn
     // Another tab went on with this journal and says how sync is going.
     if (stale) return show('')
     if (erasing) return show(erase ? 'Deleting this journal is not finished.' : '', 'See what is left', erase)
-    if (erased) return show(apart || !erase ? '' : 'This journal was deleted from Google Drive. Your copy on this device is still here. Choose what to do with it.', 'Choose', erase)
+    if (erased) return show(apart || !erase ? '' : (erased.unseen ? 'Google Drive no longer shows this journal.' : 'This journal was deleted from Google Drive.') + ' Your copy on this device is still here. Choose what to do with it.', 'Choose', erase)
     if (question && review) {
       const { length } = question.checkIns
       return show((length === 1 ? 'A check-in was' : length + ' check-ins were') +

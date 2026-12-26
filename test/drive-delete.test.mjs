@@ -238,7 +238,10 @@ test('after a new sign-in that shows nothing of the journal, a device asks and s
   const fixture = await lab(t), { first, cloud, api, measure } = fixture;
   await first.store.update(next => { next.sessions.push(session('20', 'Not synced yet')); });
   const puts = cloud.puts.length, hidden = { ...api, fileSeen: async () => false, listErased: async () => [], journalFiles: async () => ({ versions: [], notes: [] }) };
-  const run = (api, fresh) => first.sync(null, { api, fresh, measure });
+  const run = async (api, unchecked) => {
+    if (unchecked) await first.persistence.write(await state(first), { ...await state(first), unchecked });
+    return first.sync(null, { api, measure });
+  };
   assert.equal((await run(hidden, true)).kind, 'erased');
   assert.deepEqual((await state(first)).erased, { at: null, swept: true, unseen: true });
   // It stays a question, also without a new sign-in.
@@ -246,6 +249,7 @@ test('after a new sign-in that shows nothing of the journal, a device asks and s
   assert.equal(cloud.puts.length, puts);
   assert.equal(rows(first).length, 3);
   // Files that show up again settle it.
-  await settle(() => run({ ...api, fileSeen: async () => true }, true));
+  await settle(() => run({ ...api, fileSeen: async () => true }));
+  assert.equal((await state(first)).unchecked, false);
   assert.equal((await state(first)).erased, null);
 });

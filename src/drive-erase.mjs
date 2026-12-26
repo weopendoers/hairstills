@@ -53,21 +53,19 @@ export async function eraseAccount({ api, journalId, confirmed, report = () => {
     }
     return { journals, damaged };
   };
-  const found = (await others()).journals;
-  for (const [index, { id }] of found.entries()) {
-    report('Moving your other journals to Drive Trash · ' + (index + 1));
+  // Also journals without a file in Drive. Another device can still have them.
+  const found = [...new Set([...confirmed, ...(await others()).journals.map(({ id }) => id)])];
+  for (const [index, id] of found.entries()) {
+    report('Moving your other journals to Drive Trash · ' + (index + 1) + ' of ' + found.length);
     await eraseInDrive({ api, journalId: id, keys: [], guard: options.guard });
   }
   const own = await eraseInDrive({ api, journalId, report, all: true, ...options });
   // Look again, because access ends after this and nothing can be finished then.
   report('Checking Google Drive…');
   const { journals, damaged } = await others();
-  let left = damaged;
-  for (const { id } of journals) {
-    const again = await eraseInDrive({ api, journalId: id, keys: [], guard: options.guard });
-    left += again.refusedVersions;
-  }
-  return { ...own, journals: found.length, refusedPhotos: (await api.photoFiles()).length, refusedVersions: own.refusedVersions + left };
+  let left = 0;
+  for (const { id } of journals) left += (await eraseInDrive({ api, journalId: id, keys: [], guard: options.guard })).refusedVersions;
+  return { ...own, damaged, journals: found.length, refusedPhotos: (await api.photoFiles()).length, refusedVersions: own.refusedVersions + left };
 }
 
 // Moves everything of one journal in Drive to Trash. First comes the note that

@@ -18,7 +18,7 @@ const day = at => new Date(at).toLocaleDateString('en-US', { dateStyle: 'medium'
 export function mountDeleteJournal(root, ctx, signal, { backup, stepBack, only = () => {} }) {
   const status = element('p', '', 'hint hs-setting-status')
   status.setAttribute('role', 'status')
-  let busy = false, shown
+  let busy = false, shown, asked
   const panel = element('div', '', 'stack')
   root.append(panel, status)
   const info = () => ctx.sync?.read() ?? {}
@@ -104,7 +104,7 @@ export function mountDeleteJournal(root, ctx, signal, { backup, stepBack, only =
     const parts = unseen && !apart ? [element('strong', 'Google Drive no longer shows this journal'),
       element('p', 'After you signed in again, Hair Stills found nothing of it there. It can be deleted, or Google no longer shows it to Hair Stills. This device still has a copy: ' + describe(counts) + '.')] :
       [element('strong', apart ? 'This journal is only in this browser' : 'This journal was deleted from Google Drive'),
-      element('p', apart ? 'It was deleted from Google Drive' + (at ? ' on ' + day(at) : '') + '. You kept this copy.' :
+      element('p', apart ? unseen ? 'Google Drive no longer showed it. You kept this copy.' : 'It was deleted from Google Drive' + (at ? ' on ' + day(at) : '') + '. You kept this copy.' :
         'It was deleted there' + (at ? ' on ' + day(at) : '') + '. This device still has a copy: ' + describe(counts) + '.')]
     if (!apart) {
       if (unsaved || counts.draft) parts.push(element('p', 'Your newest changes are only on this device.'))
@@ -144,7 +144,7 @@ export function mountDeleteJournal(root, ctx, signal, { backup, stepBack, only =
   const google = () => info().accountId ?? ctx.drive?.connection?.accountId
   function start() {
     const everything = button('Delete account and all data…', () => ask('account'), 'danger')
-    if (!google()) return panel.replaceChildren(element('p', 'You have no online account with Hair Stills. This deletes this journal and everything that belongs to it from this browser.'), row(everything))
+    if (!google()) return panel.replaceChildren(element('p', 'You have no online account with Hair Stills. This deletes this journal and everything that belongs to it from this browser. Other journals here stay.'), row(everything))
     panel.replaceChildren(element('p', 'Delete it only on this device, or here and in Google Drive.'),
       row(button('Delete this journal…', () => ask(), 'danger')),
       element('p', 'Or delete all your Hair Stills journals and end its access to your Google account.'), row(everything))
@@ -152,7 +152,9 @@ export function mountDeleteJournal(root, ctx, signal, { backup, stepBack, only =
 
   // The one confirmation for all of it.
   function ask(wish = '') {
-    const { accountId = google(), erased, unsynced, saved, returning } = info()
+    const { accountId = google(), erased, erasing, unsynced, saved, returning } = info()
+    // Drive can be half empty. Only finishing or keeping makes sense then.
+    if (erasing) wish = 'account'
     const linked = Boolean(accountId), drive = linked && !erased, complete = drive && saved && !returning
     const connection = ctx.drive?.connection?.accountId === accountId ? ctx.drive.connection : null
     const counts = inventory(ctx.get())
@@ -160,6 +162,7 @@ export function mountDeleteJournal(root, ctx, signal, { backup, stepBack, only =
     only(true)
     say('')
     let mode = linked ? wish || (drive ? '' : 'here') : 'here', plan, failedPlan = false
+    asked = { connection: ctx.drive?.connection ?? null, mode: () => mode }
     const box = element('div', '', 'stack hs-setting-confirm')
     const cancel = button('Cancel', () => {
       stepBack()
@@ -174,7 +177,7 @@ export function mountDeleteJournal(root, ctx, signal, { backup, stepBack, only =
     word.spellcheck = false
     const typed = element('label', 'Type delete to confirm', 'stack')
     typed.append(word)
-    const accept = button('Delete', () => { if (!accept.disabled) void run(mode, mode === 'account' ? { plan } : undefined) }, 'danger')
+    const accept = button('Delete', () => { if (!accept.disabled) void run(mode, mode === 'account' ? { plan } : { alone: !linked }) }, 'danger')
     function update() {
       const all = mode === 'account'
       accept.disabled = !mode || all && !plan || word.value.trim().toLowerCase() !== 'delete'
@@ -191,6 +194,7 @@ export function mountDeleteJournal(root, ctx, signal, { backup, stepBack, only =
         'Your other devices keep their copy until you decide on each of them.')
       if (mode === 'later') lines.push('Your journal stays in Google Drive for now, and your other devices still use it. To finish, open Hair Stills in this browser and continue with the same Google account.')
       if (all) lines.push(...accountLines())
+      if (['drive', 'account'].includes(mode) && (unsynced || counts.draft || erased || !saved)) lines.push('The newest changes of this journal are only on this device. They will not be in Google Drive Trash.')
       lines.push('Saved chats, your AI key, drafts, device unlock and saved Drive access ' + (all ? 'of these journals' : 'of this journal') + ' are deleted here too. Downloaded backups and exported files stay.')
       details.replaceChildren(...lines.map(text => typeof text === 'string' ? element('p', text) : text))
     }
@@ -201,7 +205,7 @@ export function mountDeleteJournal(root, ctx, signal, { backup, stepBack, only =
       if (!plan) return ['Checking which journals are in this Google account…']
       const parts = ['This deletes every Hair Stills journal and photo of ' + connection.email + ' and ends the app’s access to that account. Your Google account itself stays.']
       const here = new Map(plan.local.map(item => [item.id, item]))
-      const there = plan.drive.filter(item => !item.erased || here.has(item.id))
+      const there = plan.drive
       const others = [...there, ...plan.local.filter(({ id }) => !there.some(item => item.id === id))]
       if (others.length) {
         const list = element('ul')
@@ -211,8 +215,10 @@ export function mountDeleteJournal(root, ctx, signal, { backup, stepBack, only =
             (local?.unsaved ? '. It has changes that are only here.' : '')))
         }
         parts.push(element('strong', (others.length === 1 ? '1 other journal is' : others.length + ' other journals are') + ' deleted too'), list,
-          'Hair Stills cannot show what is in ' + (others.length === 1 ? 'it' : 'them') + ', because each journal is locked with its password. Open ' + (others.length === 1 ? 'it' : 'one') + ' first if you want to check it or save a backup.')
+          'Hair Stills cannot show what is in ' + (others.length === 1 ? 'it' : 'them') + ', because each journal is locked with its password. Open ' + (others.length === 1 ? 'it' : 'one') + ' first if you want to check it or save a backup.' + (plan.local.length ? ' Unfinished drafts go too.' : ''))
       } else parts.push('There is no other journal in this account.')
+      if (plan.staying) parts.push('Journals that are only in this browser stay.')
+      if (plan.damaged) parts.push(many(plan.damaged, 'damaged file') + ' in the folder OpenDoers / Hair Stills cannot be matched to a journal and ' + (plan.damaged === 1 ? 'stays.' : 'stay.'))
       parts.push('The files go to Google Drive Trash. Google keeps them there for up to 30 days, or until you empty the Trash. You cannot undo this in Hair Stills.',
         'Your other devices keep their copy, but lose access to Google Drive. After you sign in there again, they ask what to do with it. The small file “Hair Stills journal deleted” in My Drive tells them, so leave it there until then.')
       return parts
@@ -243,17 +249,17 @@ export function mountDeleteJournal(root, ctx, signal, { backup, stepBack, only =
       label.append(input, words)
       choices.append(label)
     }
-    if (drive) {
+    if (drive && !erasing) {
       choice('here', 'Only on this device', complete ? 'Google Drive keeps the journal.' : 'What is in Google Drive stays there.')
       if (connection) choice('drive', 'On this device and in Google Drive', connection.email)
       else choice('later', 'On this device now, in Google Drive later', ctx.drive?.connection ? 'A different Google account is connected.' : 'Google Drive is not connected.')
     }
     if (linked) {
-      if (!drive) choice('here', 'Only on this device', 'This copy of the journal.')
+      if (!drive && !erasing) choice('here', 'Only on this device', 'This copy of the journal.')
       choice('account', 'Delete account and all data', 'All journals of ' + (connection?.email ?? 'your Google account') + ', and the app’s access to it')
     }
     const shared = hint('')
-    if (drive && connection) void ctx.sync.otherJournals().then(journals => {
+    if (drive && connection) void ctx.sync.otherJournals().then(({ journals }) => {
       const count = journals.filter(item => !item.erased).length
       if (!count) return
       shared.textContent = 'Your other ' + (count === 1 ? 'journal' : 'journals') + ' in this Google account ' + (count === 1 ? 'stays' : 'stay') +
@@ -285,8 +291,10 @@ export function mountDeleteJournal(root, ctx, signal, { backup, stepBack, only =
   function render(force) {
     if (busy || signal.aborted) return
     const state = info()
-    const kind = state.erasing ? 'unfinished:' + Boolean(ctx.drive?.connection) : state.erased ? 'erased:' + state.apart + state.unsaved : 'start:' + Boolean(google())
+    const kind = state.erasing ? 'unfinished:' + Boolean(ctx.drive?.connection) : state.erased ? 'erased:' + state.apart + state.unsaved + state.erased.unseen + Boolean(ctx.drive?.connection) : 'start:' + Boolean(google())
     // An open question stays open while sync reports its progress.
+    // The question names the account, so it starts over when the connection changes.
+    if (!force && shown === 'ask' && asked && asked.connection !== (ctx.drive?.connection ?? null)) return ask(asked.mode())
     if (!force && (shown === kind || ['ask', 'refused'].includes(shown))) return
     shown = kind
     only(Boolean(state.erasing || state.erased && !state.apart))

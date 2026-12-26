@@ -49,12 +49,13 @@ Hair Stills moves files to Drive Trash and never deletes them for good. Google k
 **The account and all data.** Hair Stills has no account of its own. **Delete account and all data** covers every Hair Stills journal of the connected Google account and the app's access to it. The Google account stays. The question lists the other journals with the date of their last version. It needs a connection.
 
 1. The app lists the journals in Drive and the linked ones in this browser. Nothing can be confirmed before that. A journal that appears later stops the deletion and leads back to the question.
-2. Each other journal gets its note and its versions go. Then this journal goes, and with it all pictures the app marked in this account, because a picture does not name its journal.
+2. Each other journal gets its note, also one that is only in this browser, and its versions go. Then this journal goes, and with it all pictures the app marked in this account, because a picture does not name its journal.
 3. The app looks at Drive once more. If Google refused a file, nothing is deleted here and access stays until the person tries again or finishes without these files.
 4. This browser deletes this journal and the other linked ones. A journal that changed since the question stays, and the start screen says so. A copy kept in this browser only and journals of other accounts are not touched.
 5. The [sign-in service](../functions/oauth/session.js) passes the access token to Google's [revocation address](https://developers.google.com/identity/protocols/oauth2/web-server#tokenrevoke), which accepts no requests from other sites. Google then ends the renewal credential too, on every device. Before step 4 the browser sets `hair-stills-access-left` and removes it only when Google confirms. Until then the start screen links to Google Account connections.
 
-- **Another device** loses access. After a new sign-in it reads the note first and asks. If Google then no longer shows any earlier file of the journal, the note included, the device asks as well and uploads nothing. Renewed access never ended, so there a missing folder is still replaced as before.
+- **Another device** loses access. After a new sign-in it reads the note first and asks. If Google then no longer shows any earlier file of the journal, the note included, the device asks as well and uploads nothing. The device remembers that it still has to look (`unchecked` in its sync settings) until a sync has done so. Renewed access and a page refresh do not raise this question, so there a missing folder is still replaced as before.
+- **Damaged files** that name no journal stay. The question and the result give their number.
 - **Interrupted.** **Finish deleting** returns to the question. **Keep my journal** brings this journal back. Other journals already in Trash stay there.
 - **Without Google Drive** the same choice deletes the open journal from this browser.
 

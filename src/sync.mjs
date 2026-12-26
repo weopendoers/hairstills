@@ -877,7 +877,7 @@ function mountJournalControls(root,ctx,run,cloud){
       const text='Your encrypted journal file uses '+readableSize(inventory.bytes)+' in Drive, with '+(inventory.count===1?'1 saved version':inventory.count+' saved versions')+'.'+(linked&&!inventory.old?.count?' Your photos are saved separately.':'')
       if(storage.textContent!==text)storage.textContent=text
     }
-    const text=drive.connection?(erased?'This journal was deleted from Google Drive. Turning on sync saves it there again, and your other devices can use it again. ':'')+'Sync this journal to '+drive.connection.email+'. '+(ordinary?ordinaryPhotos:'Your photos stay encrypted there.'):''
+    const text=drive.connection?(erased?(erased.unseen?'Google Drive no longer shows this journal.':'This journal was deleted from Google Drive.')+' Turning on sync saves it there again, and your other devices can use it again. ':'')+'Sync this journal to '+drive.connection.email+'. '+(ordinary?ordinaryPhotos:'Your photos stay encrypted there.'):''
     if(consent.textContent!==text){
       consent.textContent=text
       choice.checked=false

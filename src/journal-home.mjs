@@ -74,7 +74,7 @@ export function syncBadge({ enabled, result, empty, unsaved, statusText, photoBu
   const labels = {
     loading: 'Checking', error: unsaved ? 'Not backed up' : 'Sync stopped', conflict: 'Review changes', offline: 'Offline',
     reconnect: 'Reconnect', unanswered: 'No answer', draft: 'Local draft', busy: 'Syncing', waiting: 'Pending',
-    synced: 'Synced', off: 'Local only', erased: 'Deleted in Drive', erasing: 'Deleting stopped',
+    synced: 'Synced', off: 'Local only', erased: result.unseen ? 'Not in Drive' : 'Deleted in Drive', erasing: 'Deleting stopped',
   }
   if (!enabled && !['error','loading','erasing'].includes(result.kind)) return [labels.off, 'Set up encrypted Drive sync']
   if (result.kind === 'synced' && syncing) return ['Checking', 'Checking for Drive changes']
