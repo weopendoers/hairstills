@@ -92,6 +92,7 @@ const updates=createAppUpdates({
     draft:!!account?.store.get().draft,
     saving:pendingJobs>0||settingsBusy(account?.vault),
     chatDraft:(chat=>!!(chat?.draft||chat?.temporary!==false&&chat?.turns?.length))(account?.aiSession.readAI?.().chat),
+    unsavedReport:!!account?.aiSession.readAI?.().unsaved.length,
     activeTask:activeView?.page==='settings'&&Array.from(main.querySelectorAll('input')).some(input=>
       (input.type==='file'&&input.files?.length)||(input.type==='password'&&input.value)),
     signingIn:loginBusy||activeView?.prompt?.busy||['google','create'].includes(activeView?.gate),

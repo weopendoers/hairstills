@@ -4,7 +4,7 @@ import { usageMonth } from './private-data-store.mjs'
 
 // Only the unlocked journal owns this handle. Keep its contents out of JSON.
 function makeSession(account, demo) {
-  const state = { account, demo, model: 'gpt-6.2-sol', effort: 'medium', usage: [], events: new EventTarget() }
+  const state = { account, demo, model: 'gpt-6.2-sol', effort: 'medium', usage: [], unsaved: [], events: new EventTarget() }
   return () => state
 }
 
@@ -14,6 +14,7 @@ export function clearAISession(session) {
   state.disconnect?.()
   delete state.key
   delete state.chat
+  state.unsaved.length = 0
   state.usage.length = 0
   delete session.readAI
 }
@@ -78,6 +79,19 @@ export async function prepareAI(ctx) {
   state.keyRevision = Symbol()
   if (state.device) state.key = key.value
   else delete state.key
+}
+
+// Writes run one after another, so the last choice wins. Resolves to false on failure.
+export function saveDefaults(ctx, state) {
+  const defaults = ctx.privateData?.aiDefaults
+  if (ctx.demo || !defaults) return
+  const { model, effort } = state
+  const end = ctx.beginTask?.()
+  return state.defaultsWrite = Promise.resolve(state.defaultsWrite).then(async () => {
+    if (ctx.aiSession.readAI?.() !== state) return false
+    state.defaultsRevision = await defaults.save(state.defaultsRevision, { model, effort })
+    return true
+  }).catch(() => false).finally(() => end?.())
 }
 
 export function aiSummary(ctx) {
@@ -268,17 +282,13 @@ export function mountAISettings(root, ctx) {
   saved.setAttribute('role', 'status')
   const fields = modelFields(state, () => {
     state.events.dispatchEvent(new Event('change'))
-    if (!data?.aiDefaults) return
-    const { model, effort } = state
-    const end = ctx.beginTask?.()
+    const job = saveDefaults(ctx, state)
+    if (!job) return
     saved.textContent = 'Saving defaults…'
-    const job = state.defaultsWrite = Promise.resolve(state.defaultsWrite).then(async () => {
-      if (ctx.aiSession.readAI?.() !== state) return
-      state.defaultsRevision = await data.aiDefaults.save(state.defaultsRevision, { model, effort })
-      if (valid() && state.defaultsWrite === job) saved.textContent = 'Defaults saved in this browser.'
-    }).catch(() => {
-      if (valid()) saved.textContent = 'Could not save defaults. Reopen Settings and try again.'
-    }).finally(() => end?.())
+    void job.then(done => {
+      if (!valid() || done && state.defaultsWrite !== job) return
+      saved.textContent = done ? 'Defaults saved in this browser.' : 'Could not save defaults. Reopen Settings and try again.'
+    })
   })
   const actions = element('div', '', 'row ai-key-actions')
   actions.append(remember, save, forget)

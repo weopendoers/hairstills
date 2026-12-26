@@ -267,7 +267,7 @@ test('an active worker alone does not prove readiness and verification can repai
 })
 
 test('chat, pending tasks and late drafts block rollback as well as activation',async t=>{
-  for(const name of ['chatDraft','chatBusy','activeTask'])assert.ok(updateBlock({page:'settings',[name]:true}))
+  for(const name of ['chatDraft','chatBusy','unsavedReport','activeTask'])assert.ok(updateBlock({page:'settings',[name]:true}))
   assert.ok(updateBlock({page:'chat'}))
   const {registration,waiting,update,reloads,block,state,nextReport}=fixture(t)
   const previous={id:'c'.repeat(64),version:APP_VERSION}

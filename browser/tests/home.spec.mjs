@@ -134,8 +134,13 @@ test('AI review records a missing hair condition, keeps its photos and saves a r
   await visit(page, 'Overview');
   await page.locator('#review').click();
   await page.getByLabel('Hair on Jan 8, 2026').selectOption('dry');
-  await expect(page.getByLabel('Hair on Jan 8, 2026')).toHaveCount(0);
+  await expect(page.getByLabel('Hair on Jan 8, 2026')).toHaveValue('dry');
+  // A slip can be corrected where it was made.
+  await page.getByLabel('Hair on Jul 8, 2026').selectOption('damp');
+  await expect(page.getByRole('heading', { name: 'Hair conditions differ' })).toBeVisible();
+  await expect(page.getByText('nothing can be sent')).toBeVisible();
   await page.getByLabel('Hair on Jul 8, 2026').selectOption('dry');
+  await expect(page.getByText('nothing can be sent')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Add hair condition first' })).toHaveCount(0);
   // Setting up a key and coming back keeps this selection.
   await page.getByRole('button', { name: 'Set up a key' }).click();
@@ -147,8 +152,14 @@ test('AI review records a missing hair condition, keeps its photos and saves a r
   }));
   await page.getByRole('button', { name: 'Prepare photo preview' }).click();
   await page.getByLabel(/project key/i).fill('sk-test-0123456789abcdefghijklmnop');
+  await page.getByRole('combobox', { name: /^Model/ }).selectOption('gpt-6-luna');
   await page.getByRole('button', { name: 'Send for analysis' }).click();
   await expect(page.getByRole('heading', { name: 'AI review report' })).toBeVisible();
+  // Leaving without saving must not lose an answer that cost money.
+  await visit(page, 'Trends');
+  await visit(page, 'Overview');
+  await page.locator('#review').click();
+  await page.getByRole('button', { name: 'Open report' }).click();
   await page.getByRole('button', { name: 'Save report' }).click();
   await expect(page.getByText('Saved to Trends.')).toBeVisible();
   // The saved date is the person's own day, also in the evening.
@@ -156,6 +167,12 @@ test('AI review records a missing hair condition, keeps its photos and saves a r
   await visit(page, 'Trends');
   await page.getByText('Saved AI reviews (1)').click();
   await expect(page.getByText('Review saved ' + day)).toBeVisible();
+  // The cheaper model is remembered for the next review.
+  await visit(page, 'Overview');
+  await page.locator('#review').click();
+  await expect(page.getByText('You have a report that is not saved')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Prepare photo preview' }).click();
+  await expect(page.getByRole('combobox', { name: /^Model/ })).toHaveValue('gpt-6-luna');
   await visit(page, 'Journal');
   await expect(page.locator('#records')).toContainText('Dry hair');
 });
