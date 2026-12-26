@@ -144,6 +144,37 @@ test('three devices that changed one check-in all ask, and one round of answers 
   }
 });
 
+test('a check-in deleted while a question is open does not come and go without end', async t => {
+  const { cloud, items: [a, b, c] } = await group(t, 3, session('01', 'base'));
+  const [{ id }] = a.store.get().sessions;
+  await note(a, id, 'first change');
+  await add(a, '02', 'deleted later');
+  await settle(a);
+  await settle(c);
+  // This device takes over day 2 while its own change waits for an answer.
+  await note(b, id, 'from b');
+  assert.equal((await settle(b)).kind, 'conflict');
+  await note(c, id, 'from c');
+  await edit(c, next => { next.sessions = next.sessions.filter(row => row.id === id); });
+  await note(a, id, 'from a');
+  for (let round = 0; round < 6; round++) for (const item of [c, a, b]) await item.sync();
+  const uploads = cloud.puts.length;
+  let last;
+  for (let round = 0; round < 6; round++) for (const item of [c, a, b]) {
+    last = await item.sync();
+    assert.equal(last.kind, 'conflict');
+  }
+  assert.equal(cloud.puts.length, uploads);
+  for (let i = 0; i < 12 && last.kind !== 'synced'; i++) last = await b.sync(last.kind === 'conflict' ? { ...last, choices: { [id]: 'both' } } : null);
+  await each(a, c, b);
+  for (const item of [a, b, c]) {
+    assert.deepEqual(notes(item), notes(a));
+    const text = notes(item).find(text => text !== 'deleted later');
+    assert.deepEqual(text.split('\n').sort(), ['from a', 'from b', 'from c']);
+    assert.equal((await item.sync()).kind, 'synced');
+  }
+});
+
 test('keeping both adds only note lines that are not there yet', () => {
   const row = session('01', 'base'), base = { ...emptyJournal(), sessions: [row] };
   const change = notes => ({ ...base, sessions: [{ ...row, notes }] });

@@ -1,7 +1,7 @@
 import { adoptPhotos, downloadVersion, resolveIndex, localize, linkPhotos, localEdge, repairLinks, smallerLocalCopy } from './linked-photos.mjs';
 import { JOURNAL_LIMIT, OLDER_LIMIT, sha256 } from './cloud.mjs';
 import { commonBase, describeGraph, journalGraph, replacementIds, replacedVersions, replacementLimit, shortId } from './journal-graph.mjs';
-import { equivalent, mergeJournals, normalized } from './journal-sync-merge.mjs';
+import { equivalent, mergeJournals, normalized, unordered } from './journal-sync-merge.mjs';
 import { JournalSyncError, addNotice, withSyncSettings } from './journal-sync-state.mjs';
 import { photoIdentity, smallerId } from './photo-copies.mjs';
 import { cloneJournal, removeSession } from './shared.mjs';
@@ -22,6 +22,9 @@ function checkVersion(saved, record) {
     throw new JournalSyncError('JOURNAL_REMOTE', 'The Drive version differs from the expected upload. Check the encrypted files before retrying.');
   }
 }
+
+// How many states one open question remembers.
+const takenLimit = 50;
 
 export function journalFingerprint(journal, journalId) {
   // The local checkpoint keeps a salted content fingerprint instead of a
@@ -68,6 +71,7 @@ async function reconcile({
     await verify();
     if (state.revision !== vault.revision) return { kind: 'again' };
     await remember();
+    if (state.taken) await save({ taken: null });
     // Say that the journal was emptied on purpose before forgetting it.
     if (state.emptied) {
       await api.noteDeletion?.(journalId, state.emptied, verifySettings);
@@ -711,7 +715,11 @@ async function reconcile({
       }
       // Take over everything else now, as an ordinary change on this device.
       // Its version of the open check-ins stays until the person answers.
-      if (!equivalent(left, next)) {
+      // Never go back to a state from before while the question is open. Two
+      // devices could otherwise hand each other a deletion without end.
+      const mark = journal => journalFingerprint(unordered(normalized(journal)), journalId);
+      const taken = state.taken ?? [await mark(left)], now = await mark(next);
+      if (!equivalent(left, next) && !taken.includes(now)) {
         if (!protectsDraft(store.get(), next)) return { kind: 'draft' };
         await verify();
         await store.update(value => {
@@ -719,6 +727,7 @@ async function reconcile({
           if (vault.revision !== revision || !protectsDraft(value, next)) throw localEdit();
           Object.assign(value, next, { draft: value.draft });
         }, signal);
+        await save({ taken: [...taken, now].slice(-takenLimit) });
         onRemoteChange();
         return { kind: 'again' };
       }

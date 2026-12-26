@@ -17,7 +17,7 @@ export function normalized(value) {
 // Merges that start from different versions list them differently. Taking that
 // for a change made devices send each other a new order without end.
 const nameIn = item => item?.id ?? item?.photo?.id ?? (item?.metric && item.metric + ':' + item.view);
-function unordered(value) {
+export function unordered(value) {
   if (Array.isArray(value)) {
     const items = value.map(unordered), names = new Map(items.map(item => [item, nameIn(item)]));
     return items.every(item => typeof names.get(item) === 'string') ?
