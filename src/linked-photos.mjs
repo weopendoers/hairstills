@@ -116,10 +116,29 @@ export async function smallerLocalCopy(journal, links, api, edge, signal, encode
     Object.assign(photo, {id, blob:preview, remote:{fileId:row.fileId, sha256:row.sha256, sourceId:row.photoId, preview:true}})
   }
   if (!ids.size) return
-  for (const report of next.reports) {
+  return renamePhotos(next, ids)
+}
+
+function renamePhotos(journal, ids) {
+  for (const report of journal.reports) {
     for (const item of [report, ...(report.findings ?? [])]) item.photoIds = item.photoIds.map(id => ids.get(id) ?? id)
   }
-  return next
+  return journal
+}
+
+// A remembered version names the photos as they were. This device can have
+// made a smaller copy of the same photo since then.
+export function adoptPhotos(earlier, local) {
+  const known = new Map([...pictures(local)].map(item => [source(item.photo), item.photo]))
+  const ids = new Map()
+  for (const { photo } of pictures(earlier)) {
+    const saved = known.get(source(photo))
+    if (!saved) continue
+    ids.set(photo.id, saved.id)
+    delete photo.remote
+    Object.assign(photo, saved)
+  }
+  return renamePhotos(earlier, ids)
 }
 
 // Resolution is local. Compare and merge using the same local photo and
@@ -139,8 +158,5 @@ export async function localize(remote, local) {
     delete photo.remote
     Object.assign(photo, saved)
   }
-  for (const report of next.reports) {
-    for (const item of [report, ...(report.findings ?? [])]) item.photoIds = item.photoIds.map(id => ids.get(id) ?? id)
-  }
-  return next
+  return renamePhotos(next, ids)
 }

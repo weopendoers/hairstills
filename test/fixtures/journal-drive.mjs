@@ -1,0 +1,255 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { createCloud } from '../../src/cloud.mjs';
+import { checkpoint, initialCheckpoint } from '../../src/journal-sync-state.mjs';
+import { reconcileJournal } from '../../src/journal-sync-engine.mjs';
+import { writer } from '../../src/shared.mjs';
+
+export function memoryDatabase() {
+  const databases = new Map();
+  let tail = Promise.resolve();
+  return {
+    photoRows() {
+      return [...databases.values()].flatMap(stores=>[...(stores.get('photos')?.values() ?? [])]);
+    },
+    open(name) {
+      const request = {};
+      queueMicrotask(() => {
+        const exists = databases.has(name);
+        if (!exists) databases.set(name, new Map());
+        const stores = databases.get(name);
+        request.result = {
+          close() {},
+          createObjectStore(key) { stores.set(key, new Map()); },
+          transaction() {
+            const tasks = [];
+            let aborted = false;
+            let copy;
+            const tx = {
+              abort() { aborted = true; },
+              objectStore(key) {
+                function enqueue(operation) {
+                  const result = {};
+                  tasks.push(() => {
+                    result.result = operation(copy.get(key));
+                    result.onsuccess?.();
+                  });
+                  return result;
+                }
+                return {
+                  get: id => enqueue(store => store.get(id)),
+                  getAll: () => enqueue(store => [...store.values()]),
+                  count: () => enqueue(store => store.size),
+                  delete: id => enqueue(store => store.delete(id)),
+                  put: (value, id) => enqueue(store => store.set(id, structuredClone(value))),
+                  add: value => enqueue(store => {
+                    assert.ok(!store.has(value.key));
+                    store.set(value.key, structuredClone(value));
+                  }),
+                };
+              },
+            };
+            tail = tail.then(() => {
+              copy = structuredClone(stores);
+              for (const action of tasks) {
+                if (aborted) break;
+                action();
+              }
+              if (aborted) tx.onabort?.();
+              else {
+                for (const [key, value] of copy) stores.set(key, value);
+                tx.oncomplete?.();
+              }
+            });
+            return tx;
+          },
+        };
+        if (!exists) request.onupgradeneeded?.();
+        request.onsuccess();
+      });
+      return request;
+    },
+  };
+}
+
+export const password = 'Fictional journal password';
+export const jpeg = () => new Blob([Uint8Array.of(255, 216, 255, 217)], { type: 'image/jpeg' });
+export const session = (day, notes) => ({
+  id: crypto.randomUUID(), date: '2026-11-' + day, created: Date.UTC(2026, 10, Number(day)),
+  condition: 'dry', notes, photos: { front: { id: crypto.randomUUID(), blob: jpeg() } },
+});
+export const binary = 'application/octet-stream';
+export const signal = () => new AbortController().signal;
+export const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+export const owner = { token: 'fictional-token', accountId: 'fictional-id', email: 'fictional@example.invalid',
+  expires: Date.now() + 600_000 };
+
+export function simulatedDrive({ beforeMultipart, afterMultipart, pickParent } = {}) {
+  const files = new Map();
+  const folders = new Map();
+  const puts = [];
+  const requests = [];
+  const uploads = new Map();
+  const unavailable = new Set();
+  let reserved = 0, loseNext = false, failAuth = false;
+  let changeOnFolderRead, denyFolder = false;
+  const folderType = 'application/vnd.google-apps.folder';
+  const rootId = 'fixture-my-drive';
+  const publisher = { id: 'publisher', name: 'OpenDoers', parents: [rootId], mimeType: folderType,
+    appProperties: { 'hair-stills': 'publisher-folder-v1' },
+    ownedByMe: true, shared: false, trashed: false };
+  folders.set(publisher.id, publisher);
+  const metadata = ({bytes,...file}) => file;
+  function save(file, bytes) {
+    const entry = { ...file, bytes, ownedByMe: true, shared: false, trashed: false,
+      createdTime: new Date(1000 * reserved).toISOString(), size: String(bytes.length), sha256Checksum: hash(bytes) };
+    assert.equal(file.mimeType, binary);
+    assert.equal(file.parents.length, 1);
+    const folder = folders.get(file.parents[0]);
+    const app = folders.get(folder.parents[0]);
+    const publisher = folders.get(app.parents[0]);
+    assert.deepEqual([publisher.name, app.name, folder.name], ['OpenDoers', 'HairStills', 'Journals']);
+    assert.ok([publisher, app, folder].every(item => item.shared === false && item.ownedByMe === true));
+    assert.deepEqual(publisher.parents, [rootId]);
+    assert.equal(file.appProperties['hair-stills'], 'journal-snapshot-v1');
+    assert.equal(file.name, file.appProperties.linkedDigest ?
+      `Hair Stills encrypted index ${file.appProperties.revision}.hair-index` :
+      `Hair Stills encrypted journal ${file.appProperties.revision}.hair-stills`);
+    assert.ok(!files.has(file.id), 'reserved IDs cannot create a duplicate version');
+    assert.ok(!bytes.includes('Fictional check-in'), 'only encrypted journal bytes leave the browser');
+    files.set(file.id, entry);
+    return entry;
+  }
+  async function request(target, options) {
+    const url = new URL(target);
+    const method = options.method ?? 'GET';
+    const { pathname, searchParams } = url;
+    const id = pathname.split('/').at(-1);
+    requests.push({ method, pathname, id });
+    assert.equal(options.headers.Authorization, 'Bearer fictional-token');
+    options.signal.throwIfAborted();
+    if (failAuth) return new Response('', { status: 401 });
+    if (id === 'generateIds') return Response.json({ ids: ['reserved-' + ++reserved] });
+    if (searchParams.has('q')) {
+      const query = searchParams.get('q');
+      if (query.includes(folderType) || query.includes('-folder-v')) {
+        if (changeOnFolderRead && query.includes(' or ') && query.includes("name = 'OpenDoers'")) {
+          Object.assign(folders.get('publisher'), changeOnFolderRead);
+          changeOnFolderRead = undefined;
+        }
+        const queries = query.split(' or ').map(part => {
+          const name = part.match(/name = '([^']+)'/)?.[1];
+          const parent = part.match(/'([^']+)' in parents/)?.[1];
+          const marker = part.match(/key='hair-stills' and value='([^']+)'/)?.[1];
+          return folder => (!name || folder.name === name) &&
+            (!parent || folder.parents.includes(parent === 'root' ? rootId : parent)) &&
+            (!marker || folder.appProperties?.['hair-stills'] === marker);
+        });
+        return Response.json({ files: [...folders.values()].filter(folder =>
+          !folder.trashed && queries.some(matches => matches(folder))) });
+      }
+      const journalId = query.match(/key='journalId' and value='([^']+)'/)?.[1];
+      return Response.json({ files: [...files.values()].filter(file =>
+        !file.trashed && !unavailable.has(file.id) && (!journalId || file.appProperties.journalId === journalId),
+      ).map(metadata) });
+    }
+    if (method === 'GET') {
+      if (folders.has(id)) {
+        const folder = folders.get(id);
+        if (changeOnFolderRead) {
+          Object.assign(folder, changeOnFolderRead);
+          changeOnFolderRead = undefined;
+        }
+        return Response.json(folder);
+      }
+      if (!files.has(id) || unavailable.has(id)) return new Response('', { status: 404 });
+      const file = files.get(id);
+      if (searchParams.get('alt') === 'media') {
+        return new Response(file.bytes, { headers: { 'Content-Type': binary } });
+      }
+      return Response.json(metadata(file), {headers:{etag:'"'+file.sha256Checksum+'"'}});
+    }
+    if (method === 'PATCH') {
+      const file = files.get(id);
+      assert.equal(options.headers['If-Match'], '"'+file.sha256Checksum+'"');
+      assert.equal(file.trashed,false);
+      assert.deepEqual(JSON.parse(options.body), {trashed:true});
+      file.trashed = true;
+      return Response.json(metadata(file));
+    }
+    if (pathname === '/drive/v3/files' && method === 'POST') {
+      const folder = JSON.parse(options.body);
+      if (denyFolder === true || denyFolder === folder.name) return new Response('', { status: 403 });
+      const marker = { HairStills: 'app-folder-v1', Journals: 'journal-folder-v2' }[folder.name];
+      assert.ok(marker);
+      const appProperties = { 'hair-stills': marker };
+      if (folder.name === 'HairStills') appProperties.publisherId = folder.parents[0];
+      assert.deepEqual(folder, { mimeType: folderType, name: folder.name, parents: [folder.parents[0]], appProperties });
+      const id = 'journal-folder-' + (folders.size + 1);
+      const entry = { ...folder, id, parents: folder.parents[0] === 'root' ? [rootId] : folder.parents, ownedByMe: true, shared: false, trashed: false };
+      folders.set(id, entry);
+      return Response.json(entry);
+    }
+    if (searchParams.get('uploadType') === 'resumable' && method === 'POST') {
+      const file = JSON.parse(options.body);
+      uploads.set(file.id, { file, parts: [] });
+      return new Response('', { headers: {
+        location: 'https://www.googleapis.com/upload/drive/v3/files?upload_id=' + file.id,
+      } });
+    }
+    if (method === 'PUT') {
+      const transfer = uploads.get(searchParams.get('upload_id'));
+      const range = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(options.headers['Content-Range']).slice(1).map(Number);
+      const [start, end, total] = range;
+      const bytes = Buffer.from(await options.body.arrayBuffer());
+      assert.equal(bytes.length, end - start + 1);
+      assert.equal(start, transfer.parts.reduce((sum, part) => sum + part.length, 0));
+      transfer.parts.push(bytes);
+      puts.push({ id: transfer.file.id, size: bytes.length });
+      if (end + 1 < total) return new Response(null, { status: 308, headers: { range: 'bytes=0-' + end } });
+      return Response.json(metadata(save(transfer.file, Buffer.concat(transfer.parts))));
+    }
+    assert.equal(searchParams.get('uploadType'), 'multipart');
+    const boundary = options.headers['Content-Type'].split('boundary=')[1];
+    const buffer = Buffer.from(await options.body.arrayBuffer());
+    const jsonStart = buffer.indexOf('\r\n\r\n') + 4;
+    const mediaBoundary = buffer.indexOf('\r\n--' + boundary, jsonStart);
+    const file = JSON.parse(buffer.subarray(jsonStart, mediaBoundary));
+    const mediaStart = buffer.indexOf('\r\n\r\n', mediaBoundary) + 4;
+    const mediaEnd = buffer.indexOf('\r\n--' + boundary, mediaStart);
+    puts.push({ id: file.id, size: mediaEnd - mediaStart });
+    beforeMultipart?.(file);
+    const entry = save(file, buffer.subarray(mediaStart, mediaEnd));
+    if (afterMultipart) await afterMultipart(entry);
+    if (loseNext) {
+      loseNext = false;
+      unavailable.add(entry.id);
+      throw new Error('Fictional upload acknowledgment lost');
+    }
+    return Response.json(metadata(entry));
+  }
+  return {
+    files, folders, puts, requests,
+    denyFolder: value => { denyFolder = value; },
+    changeOnFolderRead: change => { changeOnFolderRead = change; },
+    api: (token = owner.token, pending = signal()) => createCloud(token, pending, request, pickParent),
+    interrupt: () => { loseNext = true; },
+    recover: id => id ? unavailable.delete(id) : unavailable.clear(),
+    expire: () => { failAuth = true; },
+  };
+}
+
+export async function device(vault, database, cloud, start) {
+  const persistence = checkpoint(vault.journalId, database);
+  if (start !== undefined) {
+    await persistence.write(null, initialCheckpoint(owner.accountId, start, start ? vault.revision : null));
+  }
+  const store = writer(vault, vault.journal, () => true);
+  return {
+    vault, store, persistence,
+    async sync(resolve, overrides = {}) {
+      return reconcileJournal({ vault, store, api: cloud.api(), persistence, state: await persistence.read(),
+        signal: signal(), progress() {}, onRemoteChange() {}, resolve, ...overrides });
+    },
+  };
+}

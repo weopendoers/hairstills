@@ -651,6 +651,30 @@ export function replacements(props, id, parents) {
   return result;
 }
 
+// Drive allows 30 private properties per file, 124 bytes each. The names of
+// earlier versions use what is left. App versions without them ignore these.
+const PROPERTY_LIMIT = 30;
+const OLDER_FIELDS = 7;
+const OLDER_PER_FIELD = 9;
+export const OLDER_LIMIT = OLDER_FIELDS * OLDER_PER_FIELD;
+const OLDER_ID = /^[A-Za-z0-9_-]{1,12}$/;
+
+function olderFields(older = [], used) {
+  const fields = {};
+  const room = Math.min(OLDER_FIELDS, PROPERTY_LIMIT - used);
+  for (let i = 0; i < room && i * OLDER_PER_FIELD < older.length; i++) {
+    fields['older' + (i + 1)] = older.slice(i * OLDER_PER_FIELD, (i + 1) * OLDER_PER_FIELD).join(',');
+  }
+  return fields;
+}
+
+function olderVersions(props) {
+  if (props.older1 === undefined) return {};
+  const older = Array.from({ length: OLDER_FIELDS }, (_, i) => props['older' + (i + 1)]?.split(',') ?? [])
+    .flat().filter(id => OLDER_ID.test(id));
+  return { older };
+}
+
 export function sameReplacements(a, b) {
   return a.supersedes === b.supersedes && a.supersededIds?.length === b.supersededIds?.length &&
     (a.supersededIds === undefined || a.supersededIds.every((id, i) => id === b.supersededIds[i]));
@@ -685,7 +709,7 @@ function journalCloud({ call, find, fileURL, signal, directoryResolver }) {
         !Number.isSafeInteger(size) || size <= 0 || size > JOURNAL_LIMIT ||
         !validHash(file.sha256Checksum) || file.sha256Checksum !== (linked ? props.linkedDigest : props.digest) || !Number.isFinite(created)) throw journalError();
     return { id: file.id, journalId: props.journalId, revision: props.revision, parents,
-      ...replacements(props, file.id, parents), size, sha256: file.sha256Checksum, created,
+      ...replacements(props, file.id, parents), ...olderVersions(props), size, sha256: file.sha256Checksum, created,
       ...(linked ? { linked: true } : {}),
       ...(alias ? { originalId: alias, originalHash: props.originalHash, originalTime: Number(props.originalTime) } : {}) };
   }
@@ -857,6 +881,7 @@ function journalCloud({ call, find, fileURL, signal, directoryResolver }) {
       originalHash: record.originalHash, originalTime: String(record.originalTime) });
     Object.assign(appProperties, replacementFields(record));
     for (const [index, parent] of record.parents.entries()) appProperties['parent' + (index + 1)] = parent;
+    Object.assign(appProperties, olderFields(record.older, Object.keys(appProperties).length));
     const resolve = directoryResolver({ interactive, publisherId, write: start => dispatch(verify, start, false), journalError: folderError });
     const folder = await resolve(JOURNAL_PATH);
     const name = record.linked ? 'Hair Stills encrypted index ' + record.revision + '.hair-index' :
