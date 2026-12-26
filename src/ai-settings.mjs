@@ -273,7 +273,7 @@ export function mountAISettings(root, ctx) {
   })
   const actions = element('div', '', 'row ai-key-actions')
   actions.append(remember, save, forget)
-  section.append(element('p', 'Chat and photo analysis are optional and use your own OpenAI account. A key is like a password that lets Hair Stills use that account. OpenAI bills you for each request. Everything else works without one.'),
+  section.append(element('p', 'Chat and AI review are optional and use your own OpenAI account. A key is like a password that lets Hair Stills use that account. OpenAI bills you for each request. Everything else works without one.'),
     status, reload, label, getKey, warning, actions,
     element('p', 'Adding a key sends nothing. A compromised page or extension can read it while unlocked. OpenAI may charge for requests.', 'hint'),
     element('h3', 'Chat and photo defaults'), fields, saved)
@@ -376,7 +376,7 @@ export function mountAIUsage(root, ctx) {
     const recent = element('details', '', 'ai-details')
     recent.append(element('summary', 'Recent requests (' + rows.length + ')'),
       ...rows.map(row => element('p', new Date(row.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) +
-        ' · ' + (row.feature === 'Chat' ? 'Chat' : 'Photo analysis') + ' · ' + modelName(row.model) + ' · ' +
+        ' · ' + (row.feature === 'Chat' ? 'Chat' : 'AI review') + ' · ' + modelName(row.model) + ' · ' +
         (row.cost === undefined ? 'Cost unknown' : dollars(row.cost) + ' · ' + plural(row.input, 'input token') + ', ' +
           plural(row.output, 'output token')), 'hint')))
     body.append(recent, clearButton('Clear usage history', revision,

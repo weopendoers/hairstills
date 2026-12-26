@@ -14,7 +14,7 @@ const SELF_REPORTS = METRICS.filter(metric => metric.source === "self")
 const LENGTH_METRIC = "32"
 // Ask about a likely typo without refusing a true measurement.
 const UNLIKELY_LENGTH = 200
-const EVENT_TYPES = [["cut", "Haircut"], ["color", "Color change"], ["routine", "Routine change"], ["other", "Other event"]]
+const EVENT_TYPES = [["cut", "Haircut"], ["color", "Color change"], ["routine", "Routine or product change"], ["other", "Other event"]]
 export const PHOTO_QUALITY = {
   compact: { label: "Compact", edge: 1600, jpeg: 0.86 },
   balanced: { label: "Balanced", edge: 2560, jpeg: 0.9 },

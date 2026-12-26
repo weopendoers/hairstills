@@ -354,10 +354,10 @@ test('Compare and Insights handoffs select current versions by exact ID, preserv
     return reply({ p1: 'clear', p2: 'glare', p3: 'partial' })
   } })
   assert.deepEqual(all(root, node => node.tag === 'li').map(node => node.textContent), [
-    '2026-03-12 (check-in 1) · Crown · Custom 1 · Current',
-    '2026-03-12 (check-in 1) · Crown · Current',
-    '2026-03-12 (check-in 2) · Crown · Current',
-    'Missing · 2026-03-12 (check-in 2) · Crown · Custom 1',
+    'Mar 12, 2026 (check-in 1) · Crown · Custom 1 · Current',
+    'Mar 12, 2026 (check-in 1) · Crown · Current',
+    'Mar 12, 2026 (check-in 2) · Crown · Current',
+    'Missing · Mar 12, 2026 (check-in 2) · Crown · Custom 1',
   ])
   assert.equal(all(root, node => node.checked).length, 3)
   review(root)

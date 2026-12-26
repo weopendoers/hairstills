@@ -92,13 +92,13 @@ test('photos start with tools collapsed and shortcuts preserve a later pin', t =
   root.button('6 months ago').click();
   root.button('Review').click();
   assert.deepEqual(navigation, []);
-  root.button('Review with AI').click();
+  root.button('AI review').click();
   root.button('Ask in chat').click();
   const selected = { sessionIds: ['jan', 'jul'], views: [custom] };
   assert.deepEqual(navigation, [['ai', { ...selected, baselineId: 'jul' }], ['chat', selected]]);
   journal.sessions[0] = { ...journal.sessions[0], photos: { [custom]: photo('retake') } };
   root.button('Ask in chat').click();
-  root.button('Review with AI').click();
+  root.button('AI review').click();
   assert.equal(navigation.length, 2);
   assert.equal(notices.length, 2);
 });
@@ -231,7 +231,7 @@ test('a concurrent pin survives and a failed pin restores the last displayed sel
   journal.prefs.baseline = 'apr';
   const baseline = root.querySelectorAll('select')[1];
   baseline.change('jan');
-  assert.ok(root.button('Review with AI').disabled);
+  assert.ok(root.button('AI review').disabled);
   assert.ok(root.button('Ask in chat').disabled);
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(journal.prefs.baseline, 'apr');
@@ -246,7 +246,7 @@ test('changing the baseline saves only an explicit pin and updates the AI refere
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(journal.prefs.baseline, 'jan');
   root.button('Review').click();
-  root.button('Review with AI').click();
+  root.button('AI review').click();
   assert.deepEqual(navigation, [['ai', { sessionIds: ids, views: [custom], baselineId: 'jan' }]]);
 });
 
@@ -492,7 +492,7 @@ for (const [name, change] of [
     const { root, journal, notices, navigation } = fixture(t);
     change(journal);
     root.button('Review').click();
-    root.button('Review with AI').click();
+    root.button('AI review').click();
     root.button('Ask in chat').click();
     root.button('Share').click();
     assert.equal(root.one('dialog'), undefined);
@@ -545,7 +545,7 @@ test('stacked photos preserve the selected baseline and shows a shared condition
   assert.match(pair.one('img').alt, /Jul 8, 2026/);
   assert.equal(root.one('.compare-angle-title').one('.hint').textContent, 'Dry');
   assert.equal(pair.one('.compare-caption').one('.hint'), undefined);
-  root.button('Review with AI').click();
+  root.button('AI review').click();
   assert.deepEqual(navigation, [['ai', {sessionIds: ['jan','jul'], views: [custom], baselineId:'jul'}]]);
 })
 

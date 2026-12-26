@@ -863,6 +863,7 @@ html:has(.capture-viewfinder[open]) { overflow: hidden; }
 .camera-help img { width: 35%; height: auto; border-radius: 7px; }
 .capture-reference-controls select {
   width: 100%;
+  appearance: auto;
   padding-inline: 5px;
   background: #33473c;
   border-color: #536657;

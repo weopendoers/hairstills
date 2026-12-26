@@ -95,7 +95,7 @@
 .tr-headline{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 12px}
 .tr-headline strong{font-size:clamp(1.5rem,2.4vw,1.85rem);line-height:1.25;letter-spacing:-.035em}
 .tr-headline span{color:var(--green);font-weight:570}
-.tr-card select,.tr-order select{padding:8px 10px;min-height:44px;font-size:.95rem;border-color:var(--line);width:min(100%,290px);text-overflow:ellipsis}
+.tr-card select,.tr-order select{padding:8px 34px 8px 10px;min-height:44px;font-size:.95rem;border-color:var(--line);width:min(100%,290px);text-overflow:ellipsis}
 .tr-controls{gap:8px 12px;flex-wrap:wrap}
 .tr-controls select{max-width:100%;width:auto}
 .tr-caption{font-size:.89rem;font-weight:500;color:var(--muted)}

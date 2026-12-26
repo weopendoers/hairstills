@@ -224,11 +224,11 @@ test('an event keeps the day it happened on the chart, in the journal and in Cap
   await page.getByRole('dialog').getByRole('combobox').selectOption('routine');
   await page.getByLabel('Note (optional)').fill('New shampoo');
   await page.getByRole('button', { name: 'Save event' }).click();
-  await expect(page.getByRole('button', { name: 'Routine change · ' + dates[1].text })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Routine or product change · ' + dates[1].text })).toBeVisible();
   const length = card(page, 'Hair length');
   await expect(length.locator('.tr-event-line')).toHaveCount(1);
   await expect(length.locator('.tr-mark')).toHaveCount(0);
-  await expect(length.getByText(/: routine change$/)).toBeVisible();
+  await expect(length.getByText(/: routine or product change$/)).toBeVisible();
   await length.scrollIntoViewIfNeeded();
   await noOverflow(page);
 
@@ -248,7 +248,7 @@ test('an event keeps the day it happened on the chart, in the journal and in Cap
   await expect(length.locator('.tr-event-line')).toHaveCount(1);
 
   await visit(page, 'Journal');
-  await expect(page.locator('.hm-event')).toHaveText('Routine change · ' + dates[1].text + 'New shampoo');
+  await expect(page.locator('.hm-event')).toHaveText('Routine or product change · ' + dates[1].text + 'New shampoo');
 
   // A corrected check-in date leaves the event where it was.
   await page.getByLabel(/^Check-in options/).last().click();
@@ -276,18 +276,18 @@ test('an event keeps the day it happened on the chart, in the journal and in Cap
   await expect(page.getByLabel('Event date')).toHaveValue(dates[1].iso);
   await noOverflow(page);
   await page.getByRole('button', { name: 'Save changes' }).click();
-  await expect(page.locator('.hm-event')).toHaveText('Routine change · ' + dates[1].text + 'New shampoo');
+  await expect(page.locator('.hm-event')).toHaveText('Routine or product change · ' + dates[1].text + 'New shampoo');
 
   // Deleting that check-in says what happens to its events, and the dated one stays.
   await page.getByLabel(/^Check-in options/).last().click();
   await page.locator('details[open]').getByRole('button', { name: 'Delete', exact: true }).click();
-  await expect(page.getByText('Routine change (' + dates[1].text + ') stays in your journal.')).toBeVisible();
+  await expect(page.getByText('Routine or product change (' + dates[1].text + ') stays in your journal.')).toBeVisible();
   await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(page.getByLabel(/^Check-in options/)).toHaveCount(1);
-  await expect(page.locator('.hm-event')).toHaveText('Routine change · ' + dates[1].text + 'New shampoo');
+  await expect(page.locator('.hm-event')).toHaveText('Routine or product change · ' + dates[1].text + 'New shampoo');
   await page.getByLabel(/^Check-in options/).click();
   await page.locator('details[open]').getByRole('button', { name: 'Delete', exact: true }).click();
-  await expect(page.getByText('This also deletes Routine change (' + dates[1].text + ').')).toBeVisible();
+  await expect(page.getByText('This also deletes Routine or product change (' + dates[1].text + ').')).toBeVisible();
 });
 
 test('an older reading added later never leads as the current result', async ({ page }) => {

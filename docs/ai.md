@@ -1,6 +1,6 @@
-# Optional AI photo analysis
+# Optional AI review
 
-Hair Stills’s manual journal and comparison work without a provider account. To try AI, open **AI analysis** or start from a comparison. Choose one check-in for an appearance baseline or multiple check-ins for a comparison. Select angles and observations, then choose **Prepare photo preview**.
+Hair Stills’s manual journal and comparison work without a provider account. To try AI, open **AI review** or start from a comparison. Choose one check-in for an appearance baseline or multiple check-ins for a comparison. Select angles and observations, then choose **Prepare photo preview**.
 
 ## Selection and review
 
@@ -20,12 +20,12 @@ Choose **Don’t ask again** and send to enable direct analysis and follow-ups f
 
 Hair Stills posts directly to the [OpenAI Responses API](https://api.openai.com/v1/responses) with the provided project key, `store: false`, no tools, no background work and no conversation identifier. Hair Stills ships its own model list, reasoning levels and reference rates. OpenAI can change availability, rates and retention. Check [API pricing](https://openai.com/api/pricing/) and [API data policies](https://platform.openai.com/docs/guides/your-data). The review shows the selected model’s per-token rates and an output charge estimate for the request’s token limit. The limit starts at 4,000 tokens and rises for larger finding sets. Image input contributes additional tokens. A valid usage breakdown gives a post-request estimate in USD. OpenAI’s billing records are authoritative.
 
-**Settings → Provider & model** sets the OpenAI model and reasoning defaults for Chat and photo analysis for this journal in this browser. Changes save automatically in encrypted local storage. Adjusting them at review affects that workflow only. **Usage & cost** keeps encrypted totals for this month, earlier months and all time in this browser, plus the latest 50 requests with their model, token counts and estimated cost. Locking keeps them. **Clear usage history** removes them. Valid usage is recorded even if the answer fails validation. Unknown usage can include charges.
+**Settings → Provider & model** sets the OpenAI model and reasoning defaults for Chat and AI review for this journal in this browser. Changes save automatically in encrypted local storage. Adjusting them at review affects that workflow only. **Usage & cost** keeps encrypted totals for this month, earlier months and all time in this browser, plus the latest 50 requests with their model, token counts and estimated cost. Locking keeps them. **Clear usage history** removes them. Valid usage is recorded even if the answer fails validation. Unknown usage can include charges.
 
 Use a dedicated, revocable project key. Adding a key makes no request. A compromised page or browser extension can access credentials while the journal is unlocked.
 
 - **Once** is the default. Enter a key during review. The field clears on dispatch or leaving the screen. **Use another key once** overrides a session or saved key for just this request.
-- **Use until lock** keeps the key in memory for Chat and photo analysis. Locking, reloading or switching accounts ends the session and removes its temporary key.
+- **Use until lock** keeps the key in memory for Chat and AI review. Locking, reloading or switching accounts ends the session and removes its temporary key.
 - **Save on this device** encrypts the key with the journal’s key in this browser. It becomes available for AI use after unlocking the same journal. Anyone able to unlock the journal here can use it. Clearing site data can erase it. Key and default settings use separate revisions in [private storage](private-data.md), outside the journal manifest, backups, exports and sync.
 - **Clear key** removes the current session key or clears the encrypted copy here. Other tabs verify a saved key’s revision before sending. Clearing a key cannot cancel an earlier request or revoke the credential at OpenAI. Revoke it with OpenAI if needed. Other devices, browsers and separately entered temporary keys stay independent.
 

@@ -70,4 +70,4 @@ npm test --prefix browser
 
 ## Architecture and release
 
-One static browser client supports offline capture and comparison. Optional providers handle photo analysis and storage. A closed app cannot guarantee transfers. Test new-device recovery, conflict resolution and camera framing with fictional data before relying on a new installation. See the [integration contract](docs/integration.md) and [owner-approved GitHub release procedure](docs/release.md).
+One static browser client supports offline capture and comparison. Optional providers handle AI review and storage. A closed app cannot guarantee transfers. Test new-device recovery, conflict resolution and camera framing with fictional data before relying on a new installation. See the [integration contract](docs/integration.md) and [owner-approved GitHub release procedure](docs/release.md).

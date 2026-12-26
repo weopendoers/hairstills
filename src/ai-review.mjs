@@ -5,7 +5,7 @@ export class ReviewError extends Error {}
 export const reviewGroups = {
   text: 'Text chat',
   photos: 'Chat with photos',
-  analysis: 'Photo analysis and follow-ups',
+  analysis: 'AI review and follow-ups',
 }
 
 // Only a random approval ID is stored. A reset followed by a new approval

@@ -687,17 +687,17 @@ test('an event keeps the day it happened, moves to the nearest check-in and neve
   await fill('2026-02-01', 'New shampoo')
   const [{ note }] = current().sessions[0].events
   assert.equal(note, '2026-02-01\u2060 · New shampoo')
-  assert.deepEqual(messages, ['Routine change saved for Feb 1, 2026.'])
+  assert.deepEqual(messages, ['Routine or product change saved for Feb 1, 2026.'])
 
-  labeled(events(), 'strong', 'Routine change · Feb 1, 2026').parentElement.dispatchEvent(new Event('click'))
+  labeled(events(), 'strong', 'Routine or product change · Feb 1, 2026').parentElement.dispatchEvent(new Event('click'))
   assert.equal(root.querySelector('form').querySelector('textarea').value, 'New shampoo')
   await fill('2026-05-20', 'New shampoo')
   assert.deepEqual(current().sessions[0].events, [])
   assert.equal(current().sessions[1].events.length, 1)
 
-  labeled(events(), 'strong', 'Routine change · May 20, 2026').parentElement.dispatchEvent(new Event('click'))
+  labeled(events(), 'strong', 'Routine or product change · May 20, 2026').parentElement.dispatchEvent(new Event('click'))
   await fill('2024-03-03', '')
-  assert.ok(labeled(events(), 'strong', 'Routine change · Mar 3, 2024'))
+  assert.ok(labeled(events(), 'strong', 'Routine or product change · Mar 3, 2024'))
   click(events(), 'Add event')
   await fill('2999-01-01', '')
   assert.ok(find(root, item => item.role === 'alert' && item.textContent.startsWith('Choose the day it happened')).length)

@@ -53,7 +53,7 @@ function envelope(value) {
 test('request preview and the captured OpenAI hop use exactly the same prepared bytes and scoped context', async () => {
   const journal = journalFixture()
   const plan = planAnalysis(journal, { ...selection, views: ['crown', custom] })
-  assert.deepEqual(plan.missing, ['2026-04-10 · Crown', '2026-04-10 · CUSTOM_LABEL_EXCLUDED'])
+  assert.deepEqual(plan.missing, ['Apr 10, 2026 · Crown', 'Apr 10, 2026 · CUSTOM_LABEL_EXCLUDED'])
   assert.deepEqual(plan.checks.map(check => check.evidence), [['p1', 'p2'], ['p3', 'p4']])
   const copies = copiesFor(plan)
   const reviewed = prepareRequest(plan, copies, model, 'high')
@@ -102,8 +102,8 @@ test('selection keeps same-day check-ins separate and never fills missing slots 
   const july = journal.sessions.find(session => session.id === 'JUL')
   journal.sessions.push({ ...july, id: 'JUL_LATE', created: july.created + 60, photos: { front: july.photos.front } })
   const plan = planAnalysis(journal, { ...selection, sessionIds: ['JUL_LATE', 'JUL', 'JAN'] })
-  assert.deepEqual(plan.photos.map(photo => photo.title), ['2026-01-10', '2026-07-12 (check-in 1)'])
-  assert.deepEqual(plan.missing, ['2026-07-12 (check-in 2) · Crown'])
+  assert.deepEqual(plan.photos.map(photo => photo.title), ['Jan 10, 2026', 'Jul 12, 2026 (check-in 1)'])
+  assert.deepEqual(plan.missing, ['Jul 12, 2026 (check-in 2) · Crown'])
   assert.throws(() => planAnalysis(journal, { ...selection, sessionIds: ['APR', 'JUL'] }), /at least two/)
   assert.throws(() => planAnalysis(journal, { ...selection, views: ['front'] }), /matching observation/)
   assert.throws(() => planAnalysis(journal, { ...selection, views: [] }), /at least one angle/)
@@ -541,7 +541,7 @@ test('follow-up sends only answered choices and the original reviewed copies for
   assert.match(journal().reports[1].text, /Clarification · Lighting · similar/)
   assert.deepEqual(journal().reports[0], first)
   withText(root, 'button', 'Back to earlier report').click()
-  assert.ok(withText(root, 'h1', 'Analysis report'))
+  assert.ok(withText(root, 'h1', 'AI review report'))
   assert.equal(withText(root, 'button', 'Save report').hidden, true)
 })
 
@@ -555,7 +555,7 @@ test('unrecorded moisture stays unassessed locally until matching answers are co
   assert.ok(withText(root, 'h1', 'Comparison limits'))
   const next = withText(root, 'button', 'Prepare follow-up preview')
   assert.ok(next.disabled)
-  const title = 'Was the hair dry, damp or wet in P2 · 2026-07-12?'
+  const title = 'Was the hair dry, damp or wet in P2 · Jul 12, 2026?'
   choose(root, title, 'wet')
   assert.ok(next.disabled)
   choose(root, title, 'dry')
@@ -674,7 +674,7 @@ test('a saved dry clarification keeps the same finding in the report, Insights a
   choose(root, 'Photo framing', 'cover')
   await tick()
   withText(root, 'button', 'See comparison limits').click()
-  choose(root, 'Was the hair dry, damp or wet in P2 · 2026-07-12?', 'dry')
+  choose(root, 'Was the hair dry, damp or wet in P2 · Jul 12, 2026?', 'dry')
   withText(root, 'button', 'Prepare follow-up preview').click()
   enterKey(root)
   withText(root, 'button', 'Send follow-up for analysis').click()
@@ -793,7 +793,7 @@ test('Compare and Insights handoffs preserve selected check-ins, exact custom an
   await preview(root)
   const captions = all(root, node => node.tag === 'figcaption').map(node => node.textContent)
   assert.deepEqual(captions, [
-    'P1 · 2026-01-10 · Crown · Custom 1 · dry', 'P2 · 2026-07-12 · Crown · Custom 1 · dry',
+    'P1 · Jan 10, 2026 · Crown · Custom 1 · dry', 'P2 · Jul 12, 2026 · Crown · Custom 1 · dry',
   ])
   const protocol = all(root, node => node.tag === 'pre')[0].textContent
   const context = JSON.parse(protocol.split('Selected context\n')[1].split('\n\n')[0])

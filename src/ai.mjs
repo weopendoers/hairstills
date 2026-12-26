@@ -444,6 +444,23 @@ export function mountAI(root, ctx) {
     return details
   }
 
+  // Say this while choosing photos. A pair stays unassessed unless both
+  // conditions are recorded and match.
+  function conditionNotes(plan) {
+    if (plan?.mode !== 'comparison') return []
+    const used = new Set(plan.checks.flatMap(check => check.evidence))
+    const unrecorded = new Set(plan.photos.filter(photo => used.has(photo.ref) && photo.condition === 'unknown')
+      .map(photo => photo.sessionId))
+    if (!unrecorded.size) return []
+    const dates = plan.dates.filter(date => unrecorded.has(date.id))
+    const note = panel('Add hair condition first', 'AI compares two dates only when both say the same hair condition, such as dry. It is missing for these check-ins.')
+    const draft = ctx.get().draft
+    for (const { id, title } of dates) note.append(draft && draft.id !== id
+      ? element('p', title + ' · Finish your open check-in before editing this one.')
+      : button('Add for ' + title, () => ctx.go('capture', { editId: id })))
+    return [note]
+  }
+
   function gapPanel(plan) {
     const details = element('details', '', 'panel ai-details ai-gaps')
     if (plan.gaps.some(gap => gap.isBaseline)) details.open = true
@@ -488,7 +505,7 @@ export function mountAI(root, ctx) {
     clearStage()
     const saved = ctx.get()
     const sessions = newestFirst(saved)
-    heading('AI analysis', ctx.demo
+    heading('AI review', ctx.demo
       ? 'Choose photos for a sample review.'
       : 'Describe one check-in or compare the same angles over time. You choose which photos OpenAI receives.', focus)
 
@@ -517,6 +534,7 @@ export function mountAI(root, ctx) {
     scope.setAttribute('role', 'status')
     const status = element('p', '', 'ai-status')
     status.setAttribute('role', 'status')
+    const conditions = element('div')
     const coverage = element('div')
     const gaps = element('div')
     const choice = reviewChoice(ctx, 'analysis')
@@ -563,6 +581,7 @@ export function mountAI(root, ctx) {
           (plan.photos.length > MAX_PHOTOS || plan.checks.length > MAX_CHECKS ? ' · Narrow the selection to 12 photos and 64 findings.' : '')
         : ''
       send.hidden = !plan?.checks.length || plan.checks.every(check => comparisonBlocker(plan, check))
+      conditions.replaceChildren(...conditionNotes(plan))
       const coverageOpen = coverageDetails?.open ?? false
       coverageDetails = coveragePanel(plan)
       coverageDetails.open = coverageOpen
@@ -654,7 +673,7 @@ export function mountAI(root, ctx) {
     refreshAngles()
     const actions = element('div', '', 'row ai-actions')
     actions.append(next)
-    page.append(datesPanel, anglesPanel, metricPanel, scope)
+    page.append(datesPanel, anglesPanel, metricPanel, scope, conditions)
     if (direct) {
       actions.append(send)
       page.append(element('p', 'OpenAI · ' + MODELS[model][0] + ' · Charges may apply. Preview to crop or cover photos before sending. New photos use the full frame.', 'hint'))
@@ -1004,7 +1023,7 @@ export function mountAI(root, ctx) {
     clearStage()
     const { plan, copies, findings, usage, demo, previous, local } = result
     const title = demo ? previous ? 'Sample follow-up' : 'Sample report'
-      : local ? 'Comparison limits' : previous ? 'Follow-up report' : 'Analysis report'
+      : local ? 'Comparison limits' : previous ? 'Follow-up report' : 'AI review report'
     heading(title, demo ? 'Fictional example with preset findings.'
       : local ? 'Review these limits and decide whether to answer questions or take another photo.'
         : 'Review each AI observation alongside the photos. For medical concerns, ask a clinician.', true)

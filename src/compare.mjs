@@ -274,7 +274,7 @@ export function mountCompare(root, ctx) {
   viewGroup.append(el('legend', '', 'Angles'), viewAllLabel, viewChoices);
   const viewButton = tool('angles', 'Angles', viewGroup);
   const photos = el('div', 'stack compare-results');
-  const ai = button('Review with AI');
+  const ai = button('AI review');
   const chat = button('Ask in chat');
   const scope = el('p');
   const actions = el('div', 'row');

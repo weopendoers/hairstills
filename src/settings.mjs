@@ -390,7 +390,7 @@ function privacyDetails(root, ctx, signal) {
     google,
     block('Files you save', node('p', 'Anyone who has the file.'),
       hint('Exported photos, JSON and CSV open without a password. An encrypted backup needs yours.')),
-    block('OpenAI', node('p', ctx.chat === false ? 'Only what you send from photo analysis.' : 'Only what you send from Chat or photo analysis.'),
+    block('OpenAI', node('p', ctx.chat === false ? 'Only what you send for an AI review.' : 'Only what you send from Chat or for an AI review.'),
       hint('Nothing goes there unless you add a key and send. OpenAI may keep requests under its own policies.')),
     block('OpenDoers', node('p', 'We never receive your photos, notes or password.'),
       hint('The hosting service receives normal web requests when you load or update the app.'), signIn),
@@ -562,7 +562,7 @@ function reminderDetails(root, ctx, signal, summaries) {
     const due = nextCheckIn(latest ?? today(), days)
     const overdue = !!due && due <= today()
     first = overdue ? nextCheckIn(today(), days) : due
-    next.textContent = !due ? '' : overdue ? 'Your next check-in is due now.' : 'Next check-in: ' + show(due)
+    next.textContent = !due ? '' : overdue ? 'Your last check-in was ' + show(latest) + '. Take the next one whenever you are ready.' : 'Next check-in: ' + show(due)
   }
   select.onchange = () => {
     if (signal.aborted) return

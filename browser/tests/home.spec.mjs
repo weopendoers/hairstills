@@ -105,6 +105,38 @@ test('AI review says it needs a paid key before any photos are chosen', async ({
   await expect(page.getByText('It needs your own OpenAI key')).toBeInViewport();
 });
 
+test('AI review names dates without a hair condition while photos are being chosen', async ({ page }) => {
+  await createJournal(page);
+  for (const [date, hue] of [['2026-01-08', 30], ['2026-07-08', 200]]) {
+    await visit(page, 'Capture');
+    await importPhotos(page, [await syntheticPhoto(page, { hue })]);
+    await page.getByLabel('Date', { exact: true }).fill(date);
+    await page.getByRole('button', { name: 'Save check-in' }).click();
+    await expect(page).toHaveTitle('Hair Stills · Journal');
+  }
+  await visit(page, 'Overview');
+  await page.locator('#review').click();
+  await expect(page.getByRole('heading', { name: 'Add hair condition first' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add for Jul 8, 2026' })).toBeVisible();
+  await page.getByRole('button', { name: 'Add for Jan 8, 2026' }).click();
+  await expect(page).toHaveTitle('Hair Stills · Capture');
+  await expect(page.getByLabel('Date', { exact: true })).toHaveValue('2026-01-08');
+});
+
+test('a choice can be canceled and a drop-down arrow keeps its distance from the edge', async ({ page }) => {
+  await createJournal(page);
+  await visit(page, 'Capture');
+  await importPhotos(page, [await syntheticPhoto(page)]);
+  await page.getByRole('button', { name: 'Save check-in' }).click();
+  await page.getByLabel(/^Check-in options/).click();
+  await page.locator('details[open]').getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByLabel(/^Check-in options/)).toHaveCount(1);
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByText('Journal access', { exact: true }).click();
+  await expect(page.locator('#lock-delay')).toHaveCSS('background-position', /calc\(100% - 12px\)|right 12px/);
+});
+
 test('a new journal shows example pictures for its angles', async ({ page }) => {
   await createJournal(page);
   const examples = page.locator('.hm-study [role=img] > div');

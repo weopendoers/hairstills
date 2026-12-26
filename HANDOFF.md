@@ -231,7 +231,11 @@ Each session keeps its state in `.work/briefs/STATUS-*.md`, next to the full bri
 
 **0.12.0 desktop tester:** reached all seven goals, no blocker, would keep using it. The empty example pictures are fixed above. The offline setup message comes from the test pane, which cannot register service workers. Minors left: “Routine change” does not mention products, dated events appear inside an earlier check-in in Journal, a newer baseline reverses before and after, “due now” for an old last photo, no inches, and no warning before the automatic lock.
 
-**Release 0.12.0** was started from `main` at `75e95e6` on 2026-12-25 in [this run](https://github.com/weopendoers/hairstills/actions/runs/51863189352). First step on resuming: confirm that the run passed and that https://hairstills.weopendoers.org/update.mjs says 0.12.0, then check the live sample at phone and desktop sizes. If the run failed, 0.11.0 may still be live. Read the run before starting a new one.
+**Release 0.12.0** is live since 2026-12-25 from `main` at `75e95e6`. The [release run](https://github.com/weopendoers/hairstills/actions/runs/51863189352) passed. The lead checked all five pages of the live sample at phone and desktop sizes.
+
+**3B leftovers** are done on `fix/real-features` for 0.13.0: drop-down arrows, readable dates on AI pages, “Cancel” beside a choice, “Routine or product change”, one name for “AI review”, a clearer lock and log out text, a calmer overdue reminder, and an early notice for check-ins without a hair condition. Left for later, no fault: inches, a warning before the automatic lock, a quick add under older dates, the last own photo as the Capture guide. Drive wording without Drive only appears in local builds.
+
+**3A code structure** runs in its own session on `refactor/capture-split`, branched from `fix/real-features`. It must not touch Chat files. Merge it only after 0.13.0 is live.
 
 **2A update.** `fix/chat-conversations` is at `a62ace7` with 0.12.0 merged. With Chat shown, 870 unit and 148 browser tests pass. One last desktop tester was still running. Its session keeps `2a-chat-findings.md` and `2a-show-chat.patch` in its notes folder. Next: read both, merge the branch, apply the patch, replace the “Chat is being rebuilt” release note and Settings text, raise the version to 0.13.0, run both suites and the release check, then release by the same steps.
 

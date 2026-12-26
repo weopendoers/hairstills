@@ -157,6 +157,7 @@ function message(title,html,action,fn){
   const accept=byId('accept')
   accept.hidden=!action
   accept.textContent=action||''
+  byId('dismiss').textContent=action?'Cancel':'Close'
   accept.onclick=()=>{dialog.close(); fn?.()}
   dialog.showModal()
   body.scrollTop=0
@@ -697,7 +698,7 @@ function accessPanel(root,ctx){
   root.innerHTML='<div class="stack"><label>Lock when not in use for<select id="lock-delay">'+
     [1,5,15].map(n=>'<option value="'+n+'">'+n+' minute'+(n===1?'':'s')+'</option>').join('')+
     '</select></label><p class="hint">This counts whether the page is open on screen or in the background. It applies to all journals in this browser. Closing the page locks immediately.</p>'+
-    '<div id="device-panel"></div><p class="hint">Lock keeps your passkey shortcut. Log out also pauses that shortcut until you enter your password. Lock stops Google access until unlock. Log out forgets saved Drive access for this journal here. Saved journals and your Google sign-in outside Hair Stills stay in place.</p></div>'
+    '<div id="device-panel"></div><p class="hint"><strong>Lock</strong> closes the journal. Open it again with your password or passkey.</p><p class="hint"><strong>Log out</strong> also asks for your password next time'+(GOOGLE_CLIENT_ID?' and forgets saved Drive access here':'')+'. Your journal stays in this browser.</p></div>'
   const delay=root.querySelector('#lock-delay')
   delay.value=String(lockMinutes())
   delay.onchange=()=>{

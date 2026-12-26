@@ -23,6 +23,7 @@ p,.hint,small{color:var(--muted);overflow-wrap:anywhere}
 .hint,small{font-size:.93rem}
 button,input,select,textarea{font:inherit;color:inherit;max-width:100%;min-width:0}
 input,textarea,select{background:white;padding:10px 12px;border:1px solid #c0cfc6;border-radius:12px;accent-color:var(--green)}
+select{appearance:none;padding-inline-end:34px;background:white no-repeat right 12px center/14px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231b332c' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 9 7 7 7-7'/%3E%3C/svg%3E")}
 input[type=checkbox],input[type=radio],input[type=range]{padding:0}
 button,summary,select,input[type=checkbox],input[type=radio]{cursor:pointer}
 button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:44px;border:1px solid #cbd9d0;color:var(--green);background:var(--white);border-radius:12px;padding:9px 15px;line-height:1.33;font-weight:570;font-size:.94rem;transition:background .15s}

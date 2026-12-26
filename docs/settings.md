@@ -17,7 +17,7 @@ The sample lists only Export photos and About & updates, plus **Exit sample**. E
 
 ## Review before sending
 
-**Settings → AI → Review before sending** has one switch each for text chat, chat with photos, and photo analysis with its follow-ups. All start on, so Hair Stills asks every time. Turning one off sends that kind of request straight to OpenAI when you tap Send, after stating that it may cost money. Changing a switch never sends anything.
+**Settings → AI → Review before sending** has one switch each for text chat, chat with photos, and AI review with its follow-ups. All start on, so Hair Stills asks every time. Turning one off sends that kind of request straight to OpenAI when you tap Send, after stating that it may cost money. Changing a switch never sends anything.
 
 **Don’t ask again** in a review changes the same stored choice when you send. Canceling the review leaves it unchanged. Direct sending requires a session or saved key. With a one-time key you still see the review. Choose **Preview** in Chat or **Prepare photo preview** in analysis to check or change one request.
 

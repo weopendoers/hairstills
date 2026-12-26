@@ -1,5 +1,6 @@
 import { reviewNames } from './ai-selection.mjs'
 import { newestFirst, VIEWS } from './shared.mjs'
+import { dateText } from './trends.mjs'
 import { MAX_JPEG_CHARS, PHOTO_URL, sessionTitles } from './ai-photos.mjs'
 import { EFFORTS, MODELS, hasKeys, invalidReply, structuredOutput } from './ai-provider.mjs'
 
@@ -17,7 +18,7 @@ export function photoChoices(journal) {
     function choice(view, date, photo, current) {
       const version = (versions.get(view) ?? 0) + 1
       versions.set(view, version)
-      const title = current ? titles.get(session.id) : date + ' · from ' + titles.get(session.id)
+      const title = current ? titles.get(session.id) : dateText(date) + ' · from ' + titles.get(session.id)
       const viewName = names[view] + (current ? ' · Current' : ' · Earlier ' + version) +
         (photo.remote?.preview ? ' · Local preview' : '')
       return { sessionId: session.id, id: photo.id, view, date, title, viewName, current, blob: photo.blob }
@@ -52,7 +53,7 @@ const guidance = {
   condition: 'Wet or styled hair can change how much scalp shows. Match dryness, styling and time since washing.',
   compare: 'Choose the same angle on two dates in Compare. Check the light, framing and part before judging a difference.',
   limits: 'A photo cannot establish a cause or a hair count. One date alone cannot show a trend.',
-  evidence: 'For an appearance review, open AI analysis and choose the dates, angles and observations you want checked.',
+  evidence: 'For an appearance review, open AI review and choose the dates, angles and observations you want checked.',
   timeline: 'Write down what you noticed, when you first noticed it and any changes in your routine. Keep dates with your photos.',
   visit: 'Bring a few dated photos from the same angle. Ask your clinician which changes matter and what to track next.',
   clinician: 'A clinician can assess your concern and discuss treatment. I can help you prepare photos and questions for that visit.',

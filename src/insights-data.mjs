@@ -2,7 +2,7 @@ import { chronologicalSessions } from './compare-selection.mjs'
 import { eventDate, eventNote } from './event-date.mjs'
 import { METRIC_BY_ID, ratingViews, validObservationValue } from './metrics.mjs'
 
-export const EVENT_NAMES = { cut: 'Haircut', color: 'Color change', routine: 'Routine change', other: 'Other event' }
+export const EVENT_NAMES = { cut: 'Haircut', color: 'Color change', routine: 'Routine or product change', other: 'Other event' }
 
 const knownConditions = new Set(['dry', 'damp', 'wet'])
 const chronological = (a, b) => a.date.localeCompare(b.date) || a.created - b.created

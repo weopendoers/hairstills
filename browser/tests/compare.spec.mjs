@@ -325,7 +325,7 @@ test('alignment survives a lock, and is gone after another journal, log out or a
   };
 
   await adjust();
-  await expect(align).toContainText('until you log out or close this page');
+  await expect(align).toContainText('until you close this page or log out');
   await lock();
   await unlock();
   await expect(summary).toContainText('Adjusted');

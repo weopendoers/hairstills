@@ -1,3 +1,4 @@
+import { dateText } from './trends.mjs'
 import { button, element, selectField } from './ai-ui.mjs'
 
 const MAX_SIDE = 1024
@@ -12,7 +13,7 @@ export function sessionTitles(sessions) {
   const titles = new Map()
   for (const [date, sameDate] of dates) {
     sameDate.sort((a, b) => a.created - b.created)
-    sameDate.forEach(({ id }, index) => titles.set(id, sameDate.length === 1 ? date : date + ' (check-in ' + (index + 1) + ')'))
+    sameDate.forEach(({ id }, index) => titles.set(id, sameDate.length === 1 ? dateText(date) : dateText(date) + ' (check-in ' + (index + 1) + ')'))
   }
   return titles
 }
