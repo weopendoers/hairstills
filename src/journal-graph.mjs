@@ -127,13 +127,10 @@ export function commonBase(graph, left, right, remembered) {
     const record = graph.present.get(id);
     if (record) for (const parent of graph.before(record)) latest.delete(parent);
   }
-  const files = [...latest].map(id => graph.present.get(id));
+  const files = [...latest].map(id => graph.present.get(id)).filter(Boolean);
   const known = remembered && latest.has(shortId(remembered));
-  let base = null;
-  if (files.length === 1) base = files[0] ?? null;
-  else if (!known && files.includes(undefined)) {
-    // The order around a gap is unknown. Any shared version is a safe start.
-    base = files.filter(Boolean).sort((a, b) => b.created - a.created)[0] ?? null;
-  }
-  return { connected: shared.length > 0, base, remembered: !base && Boolean(known) };
+  // Two devices can make the same merge, and the order around a gap is
+  // unknown. Any shared version is a safe start.
+  const base = known ? graph.files.get(remembered) : files.sort((a, b) => b.created - a.created)[0];
+  return { base: base ?? null, remembered: Boolean(known) && !base };
 }

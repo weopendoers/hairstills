@@ -50,7 +50,7 @@ export async function reconcileJournal(options) {
 }
 
 async function reconcile({
-  vault, store, api, persistence, state: original, signal, progress, reservePhoto, measure, encode, onRemoteChange, onInventory = () => {}, resolve, checkRemote = false, interactive = false,
+  vault, store, api, persistence, state: original, signal, progress, reservePhoto, measure, encode, onRemoteChange, onInventory = () => {}, resolve, asked, checkRemote = false, interactive = false,
 }) {
   let state = original, graph;
   const journalId = vault.journalId;
@@ -625,40 +625,61 @@ async function reconcile({
   }
 
   if (!canUpload()) return { kind: 'draft' };
-  // Include the local head first so a conflict can identify this device's copy.
-  heads = [...heads].sort((a, b) => Number(b.id === state.head) - Number(a.id === state.head));
-  const [a, b] = heads;
-  const parents = [a.id, b.id];
-  if (resolve && (resolve.parents.join(' ') !== parents.join(' ') || !parents.includes(resolve.id) || resolve.revision !== revision)) {
-    throw localEdit();
+  // The version of this device comes first. If other devices went on from it,
+  // continue with one of theirs.
+  const rank = head => Number(head.id === state.head) * 2 + Number(follows(head));
+  heads = [...heads].sort((a, b) => rank(b) - rank(a));
+  const [a, ...others] = heads;
+  const held = a.id === state.head;
+  const versions = heads.map(head => head.id).join(' ');
+  if (resolve && (!held || resolve.versions !== versions || resolve.revision !== revision)) throw localEdit();
+  // Nothing changed since the person was asked. Do not download it again.
+  if (!resolve && asked?.versions === versions && asked.revision === revision) return asked;
+  const left = held ? local() : await read(a);
+  let question;
+  for (const b of others) {
+    const right = await read(b);
+    const { base, remembered } = commonBase(graph, a.id, b.id, state.base?.head);
+    const equal = equivalent(left, right);
+    const newer = a.created - b.created || a.id.localeCompare(b.id);
+    const { journal: next, conflicts } = mergeJournals(!equal && (base ? await read(base, true) : remembered && await recall()),
+      left, right, { newer: newer > 0 ? 'left' : 'right', choices: resolve?.parent === b.id ? resolve.choices : {} });
+    if (vault.revision !== revision) throw localEdit();
+    if (conflicts.length) {
+      if (!held) {
+        const applied = await apply(left, revision, { head: a.id, equivalentHead: null });
+        return { kind: applied ? 'again' : 'draft' };
+      }
+      // Take over everything else now, as an ordinary change on this device.
+      // Its version of the open check-ins stays until the person answers.
+      if (!equivalent(left, next)) {
+        if (!protectsDraft(store.get(), next)) return { kind: 'draft' };
+        await verify();
+        await store.update(value => {
+          signal.throwIfAborted();
+          if (vault.revision !== revision || !protectsDraft(value, next)) throw localEdit();
+          Object.assign(value, next, { draft: value.draft });
+        }, signal);
+        onRemoteChange();
+        return { kind: 'again' };
+      }
+      question ??= { kind: 'conflict', revision, versions, parent: b.id, checkIns: conflicts, at: b.created };
+      continue;
+    }
+    const parents = [a.id, b.id];
+    if (equal && heads.length === 2) {
+      // Two devices may independently produce the same merge. Keep both as
+      // parents of the next real edit rather than uploading another full copy.
+      const [head, equivalentHead] = [...parents].sort();
+      const applied = await apply(next, revision, { head, equivalentHead });
+      if (!applied) return { kind: 'draft' };
+      return synced();
+    }
+    const applied = await apply(next, revision, { parents });
+    if (!applied || !canUpload()) return { kind: 'draft' };
+    await upload(state.mergeParents, vault.revision);
+    // Another device may have published while this merge was transferring.
+    return { kind: 'again' };
   }
-  const left = a.id === state.head ? local() : await read(a);
-  const right = b.id === state.head ? local() : await read(b);
-  const equal = equivalent(left, right);
-  // Never link disconnected roots automatically. One may be a correction
-  // for a write that has yet to appear in another device's inventory.
-  const { connected, base, remembered } = commonBase(graph, a.id, b.id, state.base?.head);
-  const next = resolve ? (resolve.id === a.id ? left : right) : connected ? mergeJournals(!equal &&
-    (base ? await read(base, true) : remembered && await recall()), left, right) : null;
-  if (vault.revision !== revision) throw localEdit();
-  if (!next) {
-    return { kind: 'conflict', revision, parents, choices: [
-      { file: a, local: a.id === state.head, count: left.sessions.length },
-      { file: b, local: b.id === state.head, count: right.sessions.length },
-    ] };
-  }
-
-  if (!resolve && equal && heads.length === 2) {
-    // Two devices may independently produce the same merge. Keep both as
-    // parents of the next real edit rather than uploading another full copy.
-    const [head, equivalentHead] = [...parents].sort();
-    const applied = await apply(next, revision, { head, equivalentHead });
-    if (!applied) return { kind: 'draft' };
-    return synced();
-  }
-  const applied = await apply(next, revision, { parents });
-  if (!applied || !canUpload()) return { kind: 'draft' };
-  await upload(state.mergeParents, vault.revision);
-  // Another device may have published while this merge was transferring.
-  return { kind: 'again' };
+  return question;
 }

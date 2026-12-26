@@ -1,3 +1,5 @@
+import { isMissing, smallerId } from './photo-copies.mjs';
+import { VIEWS } from './shared.mjs';
 import { validate } from './vault.mjs';
 
 // Authenticated photo IDs identify immutable bytes. Size and type add a check
@@ -26,12 +28,17 @@ function pick(before, a, b, combine) {
   throw conflict;
 }
 
-function records(before, a, b, key = item => item.id, combine) {
+function records(before, a, b, key = item => item.id, combine, prefer) {
   const maps = [before, a, b].map(list => new Map(list.map(item => [key(item), item])));
   const added = new Set([...maps[1].keys(), ...maps[2].keys()].filter(id => !maps[0].has(id)));
   // Both devices must produce the same array order for simultaneous additions.
   const ids = [...maps[0].keys(), ...[...added].sort()];
-  return ids.map(id => pick(...maps.map(map => map.get(id)), combine)).filter(Boolean);
+  return ids.map(id => {
+    const [was, left, right] = maps.map(map => map.get(id));
+    // With a preference, a deletion wins over a change to the same record.
+    if (prefer && !equivalent(left, right) && !(was && left && right)) return was ? undefined : left && right ? prefer(left, right) : left ?? right;
+    return pick(was, left, right, combine);
+  }).filter(Boolean);
 }
 
 function fields(before, a, b, overrides = {}) {
@@ -45,6 +52,18 @@ function fields(before, a, b, overrides = {}) {
   return result;
 }
 
+// Preferences and reviews never interrupt anyone. Combine lists, and use the
+// newer version for a single value that both sides changed.
+function settled(prefer, combine = (left, right) => prefer(left, right)) {
+  return (before, a, b) => {
+    try { return pick(before, a, b); }
+    catch (error) {
+      if (error !== conflict) throw error;
+      return a === undefined || b === undefined ? a ?? b : combine(a, b);
+    }
+  };
+}
+
 function optionalRecords(key) {
   return (before = [], a = [], b = []) => {
     const items = records(before, a, b, key);
@@ -52,11 +71,12 @@ function optionalRecords(key) {
   };
 }
 
-function mergeSession(before, a, b) {
+function mergeSession(before, a, b, overrides) {
   const next = fields(before, a, b, {
     photos: fields,
     observations: optionalRecords(item => item.metric + ':' + item.view),
     history: optionalRecords(item => item.photo.id),
+    ...overrides,
   });
   for (const source of [a, b]) {
     for (const [view, photo] of Object.entries(source.photos)) {
@@ -86,33 +106,126 @@ function evidence(journal) {
   return photos;
 }
 
-export function mergeJournals(base, left, right) {
-  if (equivalent(left, right)) return left;
-  if (!base) return null;
+const uid = () => crypto.randomUUID();
+const TEXT_LIMIT = 2000;
+const kept = (session, photo) => Object.values(session.photos).some(item => item.id === photo.id) ||
+  (session.history ?? []).some(item => item.photo.id === photo.id);
+
+// Photos of the other version stay in the check-in as earlier versions.
+function archive(session, other) {
+  const added = [
+    ...Object.entries(other.photos).map(([view, photo]) => ({ view, photo, date: other.date, condition: other.condition })),
+    ...other.history ?? [],
+  ].filter(({ photo }) => !kept(session, photo));
+  return added.length ? { ...session, history: [...session.history ?? [], ...added] } : session;
+}
+
+// Joining is enough when only text, events or photos of an angle compete.
+// Otherwise the other version becomes a check-in of its own.
+function keepBoth(before, left, right) {
   try {
-    const merged = {
-      sessions: records(base.sessions, left.sessions, right.sessions, undefined, mergeSession),
-      reports: records(base.reports, left.reports, right.reports),
-      draft: pick(base.draft, left.draft, right.draft),
-      prefs: fields(base.prefs, left.prefs, right.prefs),
-    };
-    validate(merged);
-    // Validation catches dangling references. A date or condition correction
-    // can also invalidate a new report without changing its photo IDs.
-    if (merged.reports.length) {
-      const photos = evidence(merged);
-      const kept = new Map(merged.reports.map(report => [report.id, report]));
-      for (const source of [left, right]) {
-        const original = evidence(source);
-        for (const report of source.reports) {
-          if (equivalent(kept.get(report.id), report) &&
-              report.photoIds.some(id => !equivalent(original.get(id), photos.get(id)))) throw conflict;
+    const joined = mergeSession(before ?? { photos: {} }, left, right, {
+      notes: settled(null, (a, b) => {
+        const text = [a, b].filter(Boolean).join('\n');
+        if (text.length > TEXT_LIMIT) throw conflict;
+        return text;
+      }),
+      events: settled(null, (a, b) => [...a, ...b.filter(item => !a.some(other => equivalent(other, item)))]),
+      photos: (was, a, b) => fields(was, a, b, Object.fromEntries(Object.keys({ ...a, ...b }).map(view => [view, settled(first => first)]))),
+    });
+    return [archive(joined, right)];
+  } catch (error) {
+    if (error !== conflict) throw error;
+  }
+  // The first check-in keeps every photo with its link to Drive. The second one
+  // holds copies, because a photo in Drive belongs to one check-in.
+  const { history, ...copy } = right;
+  const photos = Object.entries(right.photos).filter(([, photo]) => !isMissing(photo))
+    .map(([view, { blob, remote }]) => [view, { id: remote?.preview ? smallerId(uid()) : uid(), blob }]);
+  if (!photos.length) throw conflict;
+  return [archive(left, right), { ...copy, id: uid(), photos: Object.fromEntries(photos) }];
+}
+
+function mergePrefs(before, left, right, journalSessions, prefer) {
+  const custom = records(before.custom ?? [], left.custom, right.custom, undefined, (was, a, b) => prefer(a, b), prefer);
+  const used = new Set(journalSessions.flatMap(row => [...Object.keys(row.photos), ...(row.history ?? []).map(item => item.view)]));
+  // An angle can be removed on one device while the other one takes a photo with it.
+  for (const item of [...prefer(left, right).custom, ...left.custom, ...right.custom]) {
+    if (used.has(item.id) && !custom.some(entry => entry.id === item.id)) custom.push(item);
+  }
+  const prefs = fields({ ...before, custom }, { ...left, custom }, { ...right, custom },
+    Object.fromEntries(['views', 'baseline', 'quality', 'favorites'].map(key => [key, settled(prefer,
+      key === 'favorites' ? (a, b) => [...new Set([...prefer(a, b), ...a, ...b])] : undefined)])));
+  const views = new Set([...Object.keys(VIEWS), ...custom.map(item => item.id)]);
+  prefs.views = prefs.views.filter(view => views.has(view));
+  if (!journalSessions.some(row => row.id === prefs.baseline)) prefs.baseline = null;
+  return prefs;
+}
+
+// Reviews of a check-in that still needs an answer stay as they are here.
+function mergeReports(before, left, right, journalSessions, prefer, open) {
+  const waiting = report => report.sessionIds.some(id => open.has(id));
+  const decided = reports => reports.filter(report => !waiting(report));
+  const photos = evidence({ sessions: journalSessions });
+  const ids = new Set(journalSessions.map(row => row.id));
+  const originals = [left, right].map(evidence);
+  // A review describes exact photos on an exact date. Without them it is void.
+  const merged = records(...[before, left, right].map(({ reports }) => decided(reports)), undefined, (was, a, b) => prefer(a, b), prefer)
+    .filter(report => report.sessionIds.every(id => ids.has(id)) && report.photoIds.every(id => photos.has(id) &&
+      [left, right].every((source, index) => !source.reports.some(item => equivalent(item, report)) ||
+        equivalent(originals[index].get(id), photos.get(id)))));
+  return [...merged, ...left.reports.filter(waiting)];
+}
+
+// Combine two versions of a journal. Without a common version every check-in
+// of both sides stays. conflicts lists the check-ins that only the person can
+// decide about. choices maps their IDs to 'left', 'right' or 'both'. Until
+// then the journal keeps the left version of each.
+export function mergeJournals(base, left, right, { choices = {}, newer = 'left' } = {}) {
+  if (equivalent(left, right)) return { journal: left, conflicts: [] };
+  const before = base || { sessions: [], reports: [], draft: null, prefs: {} };
+  const prefer = (a, b) => newer === 'left' ? a : b;
+  const maps = [before, left, right].map(journal => new Map(journal.sessions.map(row => [row.id, row])));
+  const added = [...new Set([...maps[1].keys(), ...maps[2].keys()])].filter(id => !maps[0].has(id)).sort();
+  const sessions = [], conflicts = [];
+  const custom = new Map([...left.prefs.custom, ...right.prefs.custom].map(item => [item.id, item]));
+  // A combination can break a rule that both sides kept, such as the last
+  // photo of a check-in removed in two halves.
+  function checked(session) {
+    try {
+      validate({ sessions: [session], reports: [], draft: null,
+        prefs: { ...left.prefs, custom: [...custom.values()], baseline: null } });
+    } catch { throw conflict; }
+    return session;
+  }
+  for (const id of [...maps[0].keys(), ...added]) {
+    const [was, a, b] = maps.map(map => map.get(id));
+    try {
+      // Without a common version, whatever only one side has is an addition.
+      const row = was || !a || !b ? pick(was, a, b, mergeSession) :
+        equivalent(a, b) ? a : mergeSession({ photos: {} }, a, b);
+      if (row) sessions.push(checked(row));
+    } catch (error) {
+      if (error !== conflict) throw error;
+      const choice = choices[id];
+      let rows = [choice === 'right' ? b : choice === 'both' ? a ?? b : a], open = !choice;
+      if (choice === 'both' && a && b) {
+        try { rows = keepBoth(was, a, b).map(checked); }
+        catch (failure) {
+          if (failure !== conflict) throw failure;
+          open = true;
         }
       }
+      sessions.push(...rows.filter(Boolean));
+      if (open) conflicts.push({ id, left: a ?? null, right: b ?? null });
     }
-    return merged;
-  } catch (error) {
-    if (error === conflict || error.code === 'INVALID_JOURNAL') return null;
-    throw error;
   }
+  const journal = {
+    sessions,
+    reports: mergeReports(before, left, right, sessions, prefer, new Set(conflicts.map(({ id }) => id))),
+    draft: left.draft ?? right.draft ?? null,
+    prefs: mergePrefs(before.prefs, left.prefs, right.prefs, sessions, prefer),
+  };
+  validate(journal);
+  return { journal, conflicts };
 }

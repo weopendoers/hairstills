@@ -74,7 +74,7 @@ test('a dated event survives sync, a backup restore and an edit on another devic
   second.vault.close();
 });
 
-test('a conflicting delete and edit stay separate until a current version is explicitly chosen', async () => {
+test('a conflicting delete and edit stay separate until the person chooses', async () => {
   const cloud = simulatedDrive();
   const firstDB = globalThis.indexedDB = memoryDatabase();
   const journal = emptyJournal();
@@ -88,19 +88,17 @@ test('a conflicting delete and edit stay separate until a current version is exp
   await first.store.update(next => { next.sessions = []; });
   await second.store.update(next => { next.sessions[0].notes = 'Conflicting offline note'; });
   await first.sync();
-  const conflict = await second.sync();
-  assert.equal(conflict.kind, 'conflict');
-  assert.deepEqual(conflict.choices.map(choice => choice.count), [1, 0]);
+  const question = await second.sync();
+  assert.equal(question.kind, 'conflict');
+  assert.deepEqual(question.checkIns.map(({ left, right }) => [left?.notes, right]), [['Conflicting offline note', null]]);
   assert.equal(second.store.get().sessions[0].notes, 'Conflicting offline note');
 
-  const { file } = conflict.choices[1];
-  await assert.rejects(second.sync({ id: file.id, parents: ['old', file.id], revision: conflict.revision }), { code: 'LOCAL_EDIT' });
-  assert.equal((await second.sync({ id: file.id, parents: conflict.parents, revision: conflict.revision })).kind, 'again');
+  const [{ id }] = question.checkIns;
+  await assert.rejects(second.sync({ ...question, versions: 'old', choices: { [id]: 'right' } }), { code: 'LOCAL_EDIT' });
+  assert.equal((await second.sync({ ...question, choices: { [id]: 'right' } })).kind, 'again');
   await first.sync();
   assert.deepEqual(first.store.get().sessions, []);
   assert.deepEqual(second.store.get().sessions, []);
-  const historical = await cloud.api().downloadJournal(conflict.choices[0].file);
-  assert.equal((await second.vault.readBackup(historical)).sessions[0].notes, 'Conflicting offline note');
   first.vault.close();
   second.vault.close();
 });
@@ -770,8 +768,8 @@ test('different fields, readings and retakes on the same check-in merge in eithe
   a.photos.crown = { id: crypto.randomUUID(), blob: jpeg() };
   b.photos.front = { id: crypto.randomUUID(), blob: jpeg() };
   for (const row of [a, b]) archiveRetakes(base.sessions[0], row);
-  const merged = mergeJournals(base, left, right);
-  assert.deepEqual(merged, mergeJournals(base, right, left));
+  const merged = mergeJournals(base, left, right).journal;
+  assert.deepEqual(merged, mergeJournals(base, right, left).journal);
   const [row, control] = merged.sessions;
   assert.equal(row.notes, a.notes);
   assert.deepEqual(row.events, b.events);
@@ -790,7 +788,7 @@ test('delete twice converges and competing values, deleted evidence or changed c
   const other = structuredClone(deleted);
   other.sessions[0].notes = 'Keep this note';
   for (const [left, right] of [[deleted, other], [other, deleted]]) {
-    assert.deepEqual(mergeJournals(base, left, right).sessions, [{ ...control, notes: 'Keep this note' }]);
+    assert.deepEqual(mergeJournals(base, left, right).journal.sessions, [{ ...control, notes: 'Keep this note' }]);
   }
 
   function edited(change) {
@@ -799,8 +797,11 @@ test('delete twice converges and competing values, deleted evidence or changed c
     return copy;
   }
   function conflict(a, b) {
-    assert.equal(mergeJournals(base, a, b), null);
-    assert.equal(mergeJournals(base, b, a), null);
+    for (const [left, right] of [[a, b], [b, a]]) {
+      const { journal, conflicts } = mergeJournals(base, left, right);
+      assert.deepEqual(conflicts.map(item => item.id), [original.id]);
+      assert.deepEqual(journal.sessions.find(row => row.id === original.id), left.sessions.find(row => row.id === original.id));
+    }
   }
   const note = edited(row => { row.notes = 'Morning'; });
   const retake = () => edited(row => {
@@ -822,10 +823,23 @@ test('delete twice converges and competing values, deleted evidence or changed c
   conflict(remove, reading(1));
   conflict(retake(), reading(0));
   conflict(retake(), changedCondition);
-  conflict(remove, report);
-  conflict(changedCondition, report);
-  conflict(deleted, edited((row, journal) => { journal.prefs.baseline = row.id; }));
-  assert.deepEqual(mergeJournals(base, report, retake()).reports, report.reports);
+  // Preferences and reviews never need an answer.
+  const settled = (a, b) => {
+    const [one, two] = [mergeJournals(base, a, b, { newer: 'left' }), mergeJournals(base, b, a, { newer: 'right' })];
+    assert.deepEqual([one.conflicts, two.conflicts], [[], []]);
+    assert.deepEqual(one.journal, two.journal);
+    return one.journal;
+  };
+  for (const change of [remove, changedCondition]) assert.deepEqual(settled(change, report).reports, []);
+  const pinned = edited((row, journal) => { journal.prefs.baseline = row.id; });
+  assert.equal(settled(deleted, pinned).prefs.baseline, null);
+  assert.deepEqual(settled(report, retake()).reports, report.reports);
+  const favorite = value => edited((row, journal) => { journal.prefs.favorites = [value]; journal.prefs.quality = value === '07' ? 'detail' : 'compact'; });
+  const { prefs } = settled(favorite('07'), favorite('21'));
+  assert.deepEqual([prefs.favorites, prefs.quality], [['07', '21'], 'detail']);
+  // Two halves of a check-in's photos were removed. Together none is left.
+  const half = view => edited(row => { delete row.photos[view]; });
+  if (Object.keys(original.photos).length === 2) conflict(...Object.keys(original.photos).map(half));
 });
 
 for (const chosenFirst of [true, false]) {
@@ -844,13 +858,9 @@ for (const chosenFirst of [true, false]) {
     await first.sync();
     const result = await second.sync();
     assert.equal(result.kind, 'conflict');
-    const versions = new Map();
-    for (const { file } of result.choices) {
-      const journal = await b.vault.readBackup(await cloud.api().downloadJournal(file));
-      versions.set(journal.sessions[0].notes, file.id);
-    }
-    assert.deepEqual([...versions.keys()].sort(), ['Evening', 'Morning']);
-    await second.sync({ id: versions.get('Morning'), parents: result.parents, revision: result.revision });
+    const [{ id, left, right }] = result.checkIns;
+    assert.deepEqual([left.notes, right.notes].sort(), ['Evening', 'Morning']);
+    await second.sync({ ...result, choices: { [id]: left.notes === 'Morning' ? 'left' : 'right' } });
     for (const local of [first, second]) {
       assert.equal((await local.sync()).kind, 'synced');
       assert.equal(local.store.get().sessions[0].notes, 'Morning');
@@ -1131,7 +1141,7 @@ for (const [code, delays] of [
   });
 }
 
-test('an early conflict choice preserves the deletion even when the old photo appears after both devices close', async () => {
+test('an early merge preserves the deletion even when the old photo appears after both devices close', async () => {
   const cloud = simulatedDrive();
   const db = globalThis.indexedDB = memoryDatabase();
   const a = await device(await create(password, emptyJournal()), db, cloud, null);
@@ -1148,13 +1158,9 @@ test('an early conflict choice preserves the deletion even when the old photo ap
   const correction = (await a.persistence.read()).head;
   a.vault.close();
 
-  // A concurrent preference change prompts a real choice before the photo is visible.
+  // A preference changed on both devices never interrupts.
   await b.store.update(next => { next.prefs.quality = 'compact'; });
-  const review = await b.sync();
-  assert.equal(review.kind, 'conflict');
-  assert.deepEqual(review.choices.map(entry => entry.count), [0, 0]);
-  assert.ok(review.parents.includes(correction));
-  await b.sync({ id: correction, revision: review.revision, parents: review.parents });
+  for (let i = 0; i < 3; i++) await b.sync();
   assert.equal((await b.sync()).kind, 'synced');
   const resolution = (await b.persistence.read()).head;
   b.vault.close();
@@ -1166,7 +1172,7 @@ test('an early conflict choice preserves the deletion even when the old photo ap
     const reopened = await device(await unlock(password), database, cloud);
     assert.equal((await reopened.sync()).kind, 'synced');
     assert.deepEqual(reopened.store.get().sessions, []);
-    assert.equal(reopened.store.get().prefs.quality, 'detail');
+    assert.equal(reopened.store.get().prefs.quality, 'compact');
     assert.equal((await reopened.persistence.read()).head, resolution);
     reopened.vault.close();
   }

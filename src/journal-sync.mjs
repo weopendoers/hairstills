@@ -25,7 +25,7 @@ export function createJournalSync({
   let stale = false, pauseError = false, changingPassword = false;
   let state, inventory, result = { kind: 'loading' }, job, photoJob, photoStatus = '', queued = false;
   let timer, expiry, editedAt = 0, configuring = false;
-  let putting = false;
+  let putting = false, question = null;
   let failures = 0, retryAt = 0, followUps = 0;
   const channel = typeof BroadcastChannel === 'function' ?
     new BroadcastChannel('hair-stills-sync-settings-' + storageId) : null;
@@ -238,6 +238,8 @@ export function createJournalSync({
     if (active.aborted || configuring || changingPassword || stale || pauseError) return;
     clearTimeout(timer);
     if (job) {
+      // An answer must not get lost behind a check that is already running.
+      if (resolution) return job.then(() => runNow(resolution, interactive));
       queued = true;
       return job;
     }
@@ -258,7 +260,7 @@ export function createJournalSync({
         set({ kind: 'busy', text: 'Checking for journal changes…' });
         const step = await reconcileJournal({
           vault, store, reservePhoto: reserveFor(account, operation), api: connect(account.token, operation), persistence, state, signal: operation,
-          progress: text => set({ kind: 'busy', text }), onRemoteChange, resolve: resolution, checkRemote: true, interactive,
+          progress: text => set({ kind: 'busy', text }), onRemoteChange, resolve: resolution, asked: question, checkRemote: true, interactive,
           onInventory: summary => { inventory = summary; emit(); },
         });
         operation.throwIfAborted();
@@ -269,6 +271,7 @@ export function createJournalSync({
           set(pendingResult());
         } else {
           resetRetries();
+          question = step.kind === 'conflict' ? step : null;
           set(step);
         }
       } catch (error) {
@@ -319,7 +322,7 @@ export function createJournalSync({
           } else if (!photoJob && !globalThis.document?.hidden) {
             if (retryAt) schedule();
             else if (again) schedule(Math.max(150, editedAt + editDelay - Date.now()));
-            else if (result.kind === 'synced') schedule(pollInterval);
+            else if (['synced', 'conflict'].includes(result.kind)) schedule(pollInterval);
           }
         }
         emit();
@@ -551,7 +554,7 @@ export function createJournalSync({
     changePassword, cleanup, changed, close, mountStatus, connected, disconnect, configure, run, subscribe, photoTransfer, putBack, dismissNotices,
     busy: () => Boolean(job || photoJob || configuring || changingPassword),
     stopPhoto: () => photoJob?.abort(),
-    read: () => ({ stale, result, inventory, putting, notices: state?.notices?.filter(item => !item.waiting) ?? [], readable:Boolean(state?.readable), configuring, enabled: Boolean(state?.enabled), accountId: state?.accountId, paused: pauseError || Boolean(state && !state.enabled), photoStatus, statusText: statusText(), photoBusy: Boolean(photoJob), syncing: Boolean(job) }),
+    read: () => ({ stale, result, question: state?.enabled ? question : null, inventory, putting, notices: state?.notices?.filter(item => !item.waiting) ?? [], readable:Boolean(state?.readable), configuring, enabled: Boolean(state?.enabled), accountId: state?.accountId, paused: pauseError || Boolean(state && !state.enabled), photoStatus, statusText: statusText(), photoBusy: Boolean(photoJob), syncing: Boolean(job) }),
     async downloadVersion(file, pending) {
       const account = drive.connection;
       if (!account || account.accountId !== state?.accountId) throw new JournalSyncError('ACCOUNT', 'Reconnect the journal’s Google account.');
@@ -587,7 +590,8 @@ export function journalStatus(result) {
     case 'reconnect': return 'Reconnect Google Drive to sync this journal.';
     case 'offline': return 'Changes are saved here. Journal sync resumes when you’re online.';
     case 'draft': return 'Draft saved on this device. Sync resumes after you save or discard it.';
-    case 'conflict': return 'Journal versions need review in Drive sync.';
+    case 'conflict': return (result.checkIns.length === 1 ? 'One check-in was' : result.checkIns.length + ' check-ins were') +
+      ' changed on two devices. Choose what to keep. Everything else is synced.';
     case 'synced':
       if (result.draft) return 'Saved changes synced. Your draft stays on this device.';
       return result.at ? 'Journal synced · ' + new Date(result.at).toLocaleString() : 'Journal is up to date.';

@@ -1,5 +1,6 @@
 import { element as el } from './ui.mjs'
 import { downloadVersion, localEdge } from './linked-photos.mjs'
+import {mountCheckInChoice} from './sync-choice.mjs'
 import { checkSnapshot } from './photo-repair.mjs'
 import { discoverVersions, mergeCandidates, previewMerge } from './drive-merge.mjs'
 import { rememberLabel, rememberHint } from './drive-choice.mjs'
@@ -741,6 +742,7 @@ function mountJournalControls(root,ctx,run,cloud){
   const storage=hint('')
   storage.hidden=true
   const review=el('div','','stack hm-journal-sync-review')
+  const showQuestion=mountCheckInChoice(review,ctx)
   const choice=el('input')
   choice.type='checkbox'
   const enable=button('Turn on journal sync',()=>run('Saving your sync choice…',async pending=>{
@@ -767,7 +769,6 @@ function mountJournalControls(root,ctx,run,cloud){
     }finally{pause.disabled=false}
   })
   const retry=button('Sync now',()=>sync.run(),'primary')
-  let lastConflict
   const connected=el('strong')
   const mergeHelp=hint('To merge with another Drive journal, pause sync first.')
   const mergeBox=el('div','','stack')
@@ -824,7 +825,7 @@ function mountJournalControls(root,ctx,run,cloud){
       cancel.focus?.()
     }finally{progress.textContent=''}
   }))
-  const full=button('Download full Drive backup',()=>run('Verifying full photos…',pending=>download(null,pending)))
+  const full=button('Download full Drive backup',()=>run('Verifying full photos…',download))
   const managed=el('div','','stack')
   managed.append(hint('Download the last synced version with full photos. Drafts stay here. Review downloads older versions and photos without changing Drive. Use Wi-Fi for large journals.'),
     full,cleanup,progress,preview)
@@ -832,24 +833,24 @@ function mountJournalControls(root,ctx,run,cloud){
   root.append(el('h2','Journal sync'),connected,
     hint('Sync saved check-ins, photos, preferences and reports. Drafts stay here. Changes to a draft’s source wait until you finish or discard it. You need your password to open the journal again.'),
     mode,
-    status,storage,mergeBox,readable,check,folder.label,actions,mergeHelp,review)
+    status,review,storage,mergeBox,readable,check,folder.label,actions,mergeHelp)
   actions.append(enable,retry,pause)
 
-  async function download(file,pending){
-    const {blob,missing}=await sync.downloadVersion(file,pending)
+  async function download(pending){
+    const {blob,missing}=await sync.downloadVersion(null,pending)
     const url=URL.createObjectURL(blob)
     const link=el('a')
     link.href=url
-    link.download=file?'Hair Stills encrypted version '+file.revision+'.hair-stills':'Hair Stills full Drive backup.hair-stills'
+    link.download='Hair Stills full Drive backup.hair-stills'
     root.append(link)
     link.click()
     link.remove()
     setTimeout(()=>URL.revokeObjectURL(url),0)
-    return 'Encrypted version downloaded.'+(missing?' '+missing+(missing===1?' photo is':' photos are')+' missing in Drive and marked in the file.':'')
+    return 'Encrypted backup downloaded.'+(missing?' '+missing+(missing===1?' photo is':' photos are')+' missing in Drive and marked in the file.':'')
   }
 
   return sync.subscribe(()=>{
-    const {enabled,result,syncing,inventory,statusText:summary,readable:linked,configuring,photoBusy}=sync.read()
+    const {enabled,result,question,syncing,inventory,statusText:summary,readable:linked,configuring,photoBusy}=sync.read()
     if(reviewedAccount!==drive.connection){
       reviewedAccount=drive.connection
       details.open=false
@@ -884,26 +885,7 @@ function mountJournalControls(root,ctx,run,cloud){
     retry.disabled=syncing
     pause.hidden=!enabled
     mergeHelp.hidden=!enabled||!drive.connection
-    if(result.kind==='conflict'&&result!==lastConflict){
-      lastConflict=result
-      review.replaceChildren(el('h3','Review competing versions'),
-        hint('Both encrypted versions are saved in Drive. Download either version to keep a copy. Choosing a version makes it the current journal on synced devices.'))
-      for(const {file,local,count} of result.choices){
-        const version=el('div','','panel stack')
-        const name=(local?'This device · ':'Drive version · ')+versionDate(file)
-        const row=el('div','','row')
-        const saveCopy=button('Download version',()=>run('Downloading encrypted version…',pending=>download(file,pending)))
-        saveCopy.setAttribute('aria-label','Download '+name)
-        const use=button('Use this version',()=>sync.run({id:file.id,parents:result.parents,revision:result.revision}))
-        use.setAttribute('aria-label','Use '+name)
-        row.append(saveCopy,use)
-        version.append(el('strong',name),hint(count+' saved '+(count===1?'check-in':'check-ins')),row)
-        review.append(version)
-      }
-    }else if(result.kind!=='conflict'&&lastConflict){
-      lastConflict=null
-      review.replaceChildren()
-    }
+    showQuestion(question,syncing)
   },signal)
 }
 

@@ -21,7 +21,7 @@ export const hasFullInDrive = photo => Boolean(photo?.remote?.preview) && !isMis
 
 export function copyNote(photo) {
   if (isMissing(photo)) return 'This photo is missing in Google Drive. If it is in Drive Trash, put it back there and it returns here.'
-  if (onlySmaller(photo)) return 'Smaller copy only. The full photo is no longer in Google Drive.'
+  if (onlySmaller(photo)) return 'Smaller copy only. Google Drive has no full photo for it.'
   return hasFullInDrive(photo) ? 'Smaller copy. The full photo is in Google Drive.' : ''
 }
 

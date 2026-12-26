@@ -136,7 +136,7 @@ export function simulatedDrive({ beforeMultipart, afterMultipart, pickParent } =
     const method = options.method ?? 'GET';
     const { pathname, searchParams } = url;
     const id = pathname.split('/').at(-1);
-    requests.push({ method, pathname, id });
+    requests.push({ method, pathname, id, ...(searchParams.get('alt') === 'media' ? { media: true } : {}) });
     assert.equal(options.headers.Authorization, 'Bearer fictional-token');
     options.signal.throwIfAborted();
     if (failAuth) return new Response('', { status: 401 });

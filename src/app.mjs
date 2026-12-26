@@ -999,7 +999,7 @@ function showPage(page,options){
   }
   notice.append(description,refresh)
   main.append(notice)
-  if(!ctx.demo)mountSyncNotice(main,{sync:current.sync,get:()=>current.store.get(),signal})
+  if(!ctx.demo)mountSyncNotice(main,{sync:current.sync,get:()=>current.store.get(),signal,review:page==='sync'?null:()=>go('sync')})
   const outlet=document.createElement('div')
   main.append(outlet)
   const mount={overview:current.store.get().sessions.length?(root,context)=>mountOverview(root,context,icon):mountJournal,journal:mountJournal,capture:mountCapture,compare:mountCompare,chat:mountChat,ai:mountAI,drive:mountDrive,sync:mountSync,settings:mountSettings,insights:mountInsights}[page]
