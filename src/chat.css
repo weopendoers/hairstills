@@ -170,7 +170,7 @@ html:has(.chat-review-bar) { scroll-padding-bottom:210px; }
 .chat-picked img { width:48px; height:48px; object-fit:cover; border-radius:10px; background:var(--line); }
 .chat-picked span { position:absolute; top:-4px; right:-4px; width:20px; height:20px; border-radius:50%; background:var(--white); box-shadow:0 1px 4px #0005; font-size:.9rem; line-height:19px; }
 
-/* Saved chats, in Chat and in Settings. */
+/* Saved chats in the History drawer. */
 .chat-saved { list-style:none; margin:0; padding:0; display:grid; }
 .chat-saved > li { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; border-bottom:1px solid var(--line); }
 .chat-saved button.chat-open { display:grid; justify-content:start; justify-items:start; gap:3px; text-align:left; padding:11px 6px; }
@@ -180,6 +180,8 @@ html:has(.chat-review-bar) { scroll-padding-bottom:210px; }
 .chat-row-menu[open] { grid-column:1 / -1; }
 .chat-row-menu > .row { padding:2px 6px 10px; }
 .chat-row-menu summary { font-size:.87rem; padding-inline:6px; }
+.chat-options { border:0; padding:0; }
+.chat-options > summary { font-size:.87rem; }
 
 /* Once it starts, leave the space to the conversation. */
 .chat-started .chat-strip img { height:44px; }

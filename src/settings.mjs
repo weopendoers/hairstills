@@ -219,7 +219,9 @@ function storageDetails(root, ctx, signal) {
     }
     mode.textContent = storageMode(ctx)
     const syncs = usesDrive(ctx)
-    mode.hidden = copies.hidden = !syncs
+    // While sync is on, the status below says the same in full.
+    mode.hidden = !syncs || google && ctx.sync.read().enabled
+    copies.hidden = !syncs
     limitBlock.hidden = !syncs || ctx.sync.read().readable
     if (!google) return
     const { enabled, result, stale } = ctx.sync.read()
@@ -429,7 +431,7 @@ function backupDetails(root, ctx, signal, summaries) {
   root.append(block('Encrypted backup', node('p', describe(counts)),
     ...(counts.photos ? [] : [node('p', 'There are no photos in your journal yet, so this copy would not contain any.', 'problem')]),
     hint('Keep this file somewhere else too, such as another device, a USB drive or a cloud folder. With the file and your password you can open your journal again if this device is lost.'),
-    hint('Includes earlier photos, drafts, notes and saved reviews at the quality available here. Saved chats are not included. Download them under Chat history. Keep the original password separately.'),
+    hint('Includes earlier photos, drafts, notes and saved reviews at the quality available here. Saved chats are not included. Download them in Chat, under History. Keep the original password separately.'),
     ...(counts.previews ? [node('p', ctx.sync?.read().readable ? 'This download includes smaller versions of photos. For full photos without drafts, choose Download full Drive backup in Drive sync.' : 'Some photos here are smaller versions. To back up the full photos, download them from Drive sync first.', 'problem')] : []),
     ...(counts.inDrive ? [node('p', (counts.inDrive === 1 ? '1 photo is' : counts.inDrive + ' photos are') + ' only in your Google Drive. With internet, the download gets ' + (counts.inDrive === 1 ? 'it' : 'them') + ' first.')] : []),
     encrypted, progress, partly,
@@ -466,7 +468,7 @@ function deviceDetails(root, ctx, signal, forgot) {
     'Send the file to the new phone or computer.',
     'Open Hair Stills there, choose More ways to open a journal, then Open a backup file, and enter the password you use now.')),
   node('p', 'Both ways need your journal password.'), button('Forgot it?', forgot, 'quiet'),
-  block('What does not move', node('p', 'Saved chats stay on this device. You can download them under Chat history.'),
+  block('What does not move', node('p', 'Saved chats stay on this device. You can download them in Chat, under History.'),
     node('p', 'An unfinished check-in stays here too, unless you use a backup file.')),
   hint('Keep Hair Stills on this device until you have seen your photos and notes on the new one.'))
 }
@@ -567,7 +569,8 @@ function privacyDetails(root, ctx, signal) {
   function refresh() {
     const { enabled, paused, readable } = ctx.sync?.read() ?? {}
     google.hidden = signIn.hidden = !usesDrive(ctx)
-    mode.textContent = !enabled && !paused ? 'Off. No journal copy is syncing.' : storageMode(ctx)
+    mode.hidden = !!enabled
+    mode.textContent = paused ? 'Paused. Copies already in Google Drive stay there.' : 'Off. No journal copy is syncing.'
     drive.textContent = readable ?
       'Your photos are ordinary pictures in your Google Drive. Google and anyone with access to those files can see current and earlier photos. Your notes and measurements are encrypted.' :
       'With sync on, Google stores encrypted copies it cannot open. It can see file sizes, identifiers and upload times.'
@@ -595,7 +598,7 @@ function privacyDetails(root, ctx, signal) {
 function deleteDetails(root, ctx, signal, summaries, stepBack) {
   const management = group('stack'), drive = usesDrive(ctx)
   root.append(node('p', 'To remove one check-in, use the menu beside its date in Journal.'), management,
-    node('p', 'Saved chats, the activity log and AI usage are kept separately. Delete them in Chat history, Activity log and Usage & cost.', 'hint'),
+    node('p', 'Saved chats, the activity log and AI usage are kept separately. Delete them in Chat under History, and here in Activity log and Usage & cost.', 'hint'),
     disclosure('Remove every copy when leaving Hair Stills',
       node('p', 'Keep and verify a backup first if you need one. ' + (drive ? 'Delete all entries here and wait until sync shows it is done. Otherwise another device saves the journal to Drive again. Pause sync on each device. ' : '') + 'Lock the journal and clear site data for this address in every browser profile.'),
       node('p', (drive ? 'Remove Drive files and empty their Trash separately. Revoke access in your Google Account connections. ' : '') +
@@ -678,13 +681,10 @@ function accessDetails(root, ctx) {
   const actions = row(button('Lock journal', () => ctx.lock()), button('Log out', () => ctx.logOut()))
   if (ctx.switchAccount) actions.append(button('Switch account', () => ctx.switchAccount()))
   const panel = group('stack')
-  const summary = node('p')
+  const summary = node('p', 'Your journal does not lock by itself. Use Lock journal before you step away or share this device.')
   root.append(summary, panel, actions)
   return ctx.openAccess(panel, () => {
-    const { never, minutes } = lockChoice()
-    summary.textContent = never ? 'Your journal does not lock by itself. Use Lock journal before you step away or share this device.' :
-      'Your journal locks by itself after ' + minutes + (minutes === 1 ? ' minute' : ' minutes') +
-        ' without use. Use Lock journal to close it right away before you step away or share this device.'
+    summary.hidden = !lockChoice().never
   })
 }
 
@@ -843,7 +843,6 @@ const paths = {
   help: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M9.5 9.2a2.6 2.6 0 1 1 3.6 2.4c-.8.4-1.1.9-1.1 1.7M12 16.8v.1',
   delete: 'M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6m4-6v6',
   activity: 'M4 6h.1M4 12h.1M4 18h.1M9 6h11M9 12h11M9 18h11',
-  chats: 'M4 4h16v12H10l-5 4v-4H4ZM8 8h8M8 12h5',
   review: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM8 12l3 3 5-6',
   updates: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM12 11v5m0-9v.4',
   next: 'm9 6 6 6-6 6',
@@ -870,7 +869,6 @@ const sections = [
   ['AI', 'ai', 'AI key & model'],
   ['AI', 'review', 'Review before sending'],
   ['AI', 'usage', 'Usage & cost'],
-  ['AI', 'chats', 'Chat history'],
   ['App', 'reminders', 'Check-in reminders'],
   ['App', 'updates', 'About & updates'],
 ]
@@ -1022,7 +1020,7 @@ export function mountSettings(root, ctx) {
       deleteDetails(content, ctx, detail, summaries, stepBack)
     } else if (id === 'privacy') {
       privacyDetails(content, ctx, detail)
-    } else if (id === 'activity' || id === 'chats') {
+    } else if (id === 'activity') {
       cleanup = mountPrivateData(content, ctx, id)
     } else if (id === 'access') {
       cleanup = accessDetails(content, ctx)

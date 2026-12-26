@@ -229,7 +229,7 @@ function privacy(){message('Your photos and data',
   '<p><strong>Google Drive</strong><br>If you use Google Drive, your photos are saved there as ordinary pictures. Google and anyone with access to your Drive can see them. Your notes and measurements are encrypted, and your journal password unlocks them. A journal from an earlier version can keep its photos encrypted there too. Drafts stay in this browser until saved or discarded. Deleting a check-in leaves its pictures in Drive, and older Drive versions can still contain deleted data.</p>'+
   '<p>On a trusted device, you can save encrypted Drive access separately for this journal. Anyone who unlocks it here can sync. Disconnect or log out to forget that access.</p>'+
   '<p><strong>Exports</strong><br>Photo exports make readable JPEG copies in the destination you choose. Deleting a check-in leaves separately exported files and downloaded backups in place.</p>'+
-  '<p><strong>AI and Chat</strong><br>Optional AI sends your selection to OpenAI using your own key. You can skip future reviews by request type and restore them in Settings → Review before sending. Charges and provider retention can apply. Use your key once, until lock or encrypted in this browser. Manage it in Settings → Provider &amp; model. Chat shares your question and chosen context. Optional saved text and activity stay encrypted in this browser, outside backups and sync. Manage them in Settings under Activity log, Chat history and Usage &amp; cost.</p>'+
+  '<p><strong>AI and Chat</strong><br>Optional AI sends your selection to OpenAI using your own key. You can skip future reviews by request type and restore them in Settings → Review before sending. Charges and provider retention can apply. Use your key once, until lock or encrypted in this browser. Manage it in Settings → AI key &amp; model. Chat shares your question and chosen context. Optional saved text and activity stay encrypted in this browser, outside backups and sync. Manage saved chats in Chat → History, and the rest in Settings under Activity log and Usage &amp; cost.</p>'+
   '<p>For personal observation. For sudden hair loss, painful or inflamed skin, seek professional care.</p><a href="./privacy.html" target="_blank" rel="noopener noreferrer">Privacy policy</a>')}
 function header(page){
   queueMicrotask(updates.refreshBlock)
@@ -1039,7 +1039,7 @@ function showPage(page,options,{entry,...how}={}){
       catch(e){if(account===current&&e.code==='CONFLICT')conflict();throw e}
       finally{finish()}
     }}
-  document.title='Hair Stills · '+(navNames[page]??({settings:'Settings',sync:'Drive sync',drive:'Photo exports',ai:'AI review'})[page])
+  document.title='Hair Stills · '+(navNames[page]??({settings:'Settings',sync:'Drive sync',drive:'Export photos',ai:'AI review'})[page])
   header(page)
   const notice=document.createElement('aside')
   notice.id='journal-change'

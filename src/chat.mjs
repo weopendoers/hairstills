@@ -265,7 +265,7 @@ export function mountChat(root, ctx) {
     } else if (!chat.temporary && state && !state.limit) chat.temporary = true
     view?.refresh()
   }
-  const ready = syncHistory()
+  void syncHistory()
 
   // After a refresh or a lock, an unfinished question returns to its chat.
   function restoreDraft({ id, text, photos }, state) {
@@ -346,24 +346,9 @@ export function mountChat(root, ctx) {
     return true
   }
 
-  // Attach a selection from Compare or Trends, or open a chat from Settings.
+  // Attach a selection from Compare or Trends.
   function receive(options) {
     if (!options || consumed.has(options)) return
-    if (options.chatId) {
-      consumed.add(options)
-      if (chat.id === options.chatId) return
-      if (chat.run) return void (chat.notice = 'Stop the current reply before opening another chat.')
-      void ready.then(() => {
-        if (!current()) return
-        leaveChat(() => {
-          if (!openSaved(options.chatId)) {
-            chat.notice = 'That saved chat is no longer available.'
-            view?.showNotice()
-          }
-        })
-      })
-      return
-    }
     if (!('sessionIds' in options || 'views' in options || 'photoIds' in options)) return
     consumed.add(options)
     try {

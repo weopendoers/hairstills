@@ -313,8 +313,8 @@ test('a failed question reads the same after reopening the saved chat', async t 
   assert.ok(visible(first.root).includes(said + ' Your question is back in the box.'))
   assert.equal(find(first.root, 'textarea').value, 'QUESTION_ONE')
   assert.equal(privateData.state.rows[0].turns[0].reason, 'offline')
-  const later = mount(t, { privateData, options: { chatId: privateData.state.rows[0].id } })
-  await flush()
+  const later = mount(t, { privateData })
+  await openSaved(t, later.root, 'QUESTION_ONE')
   assert.equal(outcome(later.root), said)
 })
 
@@ -864,6 +864,21 @@ function savedChats({ limit = 0, rows = [] } = {}) {
       return true
     } }
 }
+// Goes through the drawer, the only place that lists saved chats.
+async function openSaved(t, root, question, before) {
+  if (!('window' in globalThis)) {
+    globalThis.window = new EventTarget()
+    t.after(() => delete globalThis.window)
+  }
+  await flush()
+  const drawer = sheet(root, 'History')
+  Object.assign(drawer, { getBoundingClientRect: () => ({ right: 300, width: 300 }) })
+  action(root, 'History').click()
+  await flush()
+  before?.()
+  all(drawer, node => /\bchat-open\b/.test(node.className ?? '') && label(node).startsWith(question))[0].onclick()
+  await flush()
+}
 const flush = async () => { for (let i = 0; i < 6; i++) await tick() }
 const temporary = root => action(root, 'Temporary chat')
 const isTemporary = root => temporary(root)['aria-pressed'] === 'true'
@@ -953,13 +968,13 @@ test('a new chat asks about an unsaved one, and a deleted chat is never written 
   assert.equal(privateData.state.rows.length, 1)
 })
 
-test('a saved chat opens from a link, continues with its text and keeps photo numbers', async t => {
+test('a saved chat opens from History, continues with its text and keeps photo numbers', async t => {
   const id = crypto.randomUUID()
   const turn = { id: crypto.randomUUID(), at: 60000, status: 'done', question: 'SAVED_QUESTION', answer: 'SAVED_ANSWER', photos: ['P2 · Jan 5, 2026 · from Mar 12, 2026 (check-in 1) · Crown · Earlier 1'] }
   const privateData = savedChats({ limit: 20, rows: [{ id, at: 60000, turns: [turn] }] })
   const requests = []
-  const { root } = mount(t, { privateData, options: { chatId: id }, fetchMock: async (_, init) => { requests.push(init); return reply() } })
-  await flush()
+  const { root } = mount(t, { privateData, fetchMock: async (_, init) => { requests.push(init); return reply() } })
+  await openSaved(t, root, 'SAVED_QUESTION')
   assert.match(visible(root), /SAVED_QUESTION[^]*SAVED_ANSWER/)
   assert.match(visible(root), /Shown from your journal\. A cropped copy was sent\.[^]*Your earlier photo doesn’t go along/)
   assert.match(sentPictures(root)[0][0], /^P2 · Jan 5, 2026/)
@@ -974,8 +989,8 @@ test('a saved chat opens from a link, continues with its text and keeps photo nu
   await flush()
   assert.deepEqual(context(requests[0]).earlier, [{ question: 'SAVED_QUESTION', answer: 'SAVED_ANSWER' }])
   assert.deepEqual(privateData.state.rows.map(row => [row.id, row.turns.length]), [[id, 2]])
-  const missing = mount(t, { privateData, options: { chatId: crypto.randomUUID() } })
-  await flush()
+  const missing = mount(t, { privateData })
+  await openSaved(t, missing.root, 'SAVED_QUESTION', () => { privateData.state.rows = [] })
   assert.match(visible(missing.root), /no longer available/)
 })
 
@@ -1160,8 +1175,8 @@ test('a saved message whose photo left the journal says so, and nothing about ph
   const turn = { id: crypto.randomUUID(), at: 60000, status: 'done', question: 'Q', answer: 'A',
     photos: ['P1 · Jan 4, 2026 · Front', 'P2 · Feb 1, 2020 · Front'] }
   const privateData = savedChats({ limit: 20, rows: [{ id, at: 60000, turns: [turn] }] })
-  const { root } = mount(t, { privateData, options: { chatId: id }, fetchMock: async () => reply() })
-  await flush()
+  const { root } = mount(t, { privateData, fetchMock: async () => reply() })
+  await openSaved(t, root, 'Q')
   assert.deepEqual(sentPictures(root).map(([text]) => text), ['P1 · Jan 4, 2026 · Front'])
   assert.match(visible(root), /P2 · Feb 1, 2020 · Front · not found in your journal/)
   action(root, 'Send it along').click()

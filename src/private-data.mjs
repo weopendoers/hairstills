@@ -38,13 +38,13 @@ function activityControls(body, data, { enabled, rows, revision, missed }, run) 
 
 const saved = count => count + (count === 1 ? ' saved chat' : ' saved chats')
 
-function historyControls(body, data, { limit, temporary, rows, revision }, run, download, open) {
+function historyControls(body, data, { limit, temporary, rows, revision }, run, { download, open, shown }) {
   if (rows.length) {
     const list = node('ul', '', 'chat-saved')
     for (const { id, at, turns, older } of rows) {
       const title = turns[0].question
       const row = node('li')
-      const choose = button('', () => open?.(id), 'quiet chat-open')
+      const choose = button('', () => open(id), 'quiet chat-open')
       choose.append(node('span', title.length > 90 ? title.slice(0, 90) + '…' : title),
         node('small', time(at) + ' · ' + turns.length + (turns.length === 1 ? ' question' : ' questions') +
           (older ? ' · saved by an earlier version' : '')))
@@ -64,10 +64,17 @@ function historyControls(body, data, { limit, temporary, rows, revision }, run, 
       list.append(row)
     }
     body.append(list)
-  } else body.append(node('p', limit ? 'No saved chats yet.' : 'No saved chats. Saving is off.', 'hint'))
+  } else body.append(node('p', limit ? 'No saved chats yet.' : 'No saved chats. Saving is off. To keep a chat, turn off Temporary chat.', 'hint'))
 
+  // Rarely needed, so the list comes first. Stays open while its choices apply.
+  const options = node('details', '', 'chat-options')
+  options.open = shown.options
+  options.ontoggle = () => { shown.options = options.open }
+  const more = node('div', '', 'stack')
+  options.append(node('summary', 'Options'), more)
+  body.append(options)
   const controls = node('div', '', 'row')
-  if (limit) body.append(node('p', temporary ? 'New chats start temporary, because you last turned Temporary chat on.' : 'New chats are saved, unless you turn Temporary chat on.', 'hint'))
+  if (limit) more.append(node('p', temporary ? 'New chats start temporary, because you last turned Temporary chat on.' : 'New chats are saved, unless you turn Temporary chat on.', 'hint'))
   const label = node('label', 'Saved chats ', 'chat-limit')
   const select = node('select')
   for (const count of limits) {
@@ -91,8 +98,9 @@ function historyControls(body, data, { limit, temporary, rows, revision }, run, 
   apply.disabled = true
   select.onchange = () => { apply.disabled = Number(select.value) === limit }
   controls.append(label, apply)
-  body.append(controls)
-  if (!rows.length) return
+  more.append(controls)
+  const facts = node('p', 'Only text is saved, never photos. It is encrypted in this browser and left out of Drive sync and journal backups. Clearing browser data removes it. The oldest chat drops off when you reach your limit.', 'hint')
+  if (!rows.length) return more.append(facts)
   const transfers = node('div', '', 'row')
   transfers.append(button('Download all chats', () => {
     if (confirm('Download all saved chats as an unencrypted file? Anyone with the file can read it. Keep it somewhere private.'))
@@ -101,7 +109,7 @@ function historyControls(body, data, { limit, temporary, rows, revision }, run, 
     if (confirm('Delete ' + saved(rows.length) + '? This cannot be undone. Your saving choice and downloaded copies will remain.'))
       return run(() => data.clearHistory(revision), 'Saved chats deleted.')
   }, 'danger'))
-  body.append(transfers)
+  more.append(transfers, facts)
 }
 
 const lists = {
@@ -110,8 +118,7 @@ const lists = {
     description: 'See when this journal was unlocked here, plus Drive syncs, backups, exports and requests to OpenAI. It starts when you turn it on and cannot show anything earlier or wrong password attempts. It keeps the latest 50 with their time to the minute, and no names, photos or message text. A request can still fail after sending.',
   },
   chats: {
-    title: 'Chat history', events: ['conversations', 'chats'], read: data => data.history(), render: historyControls,
-    description: 'Open a saved chat to read it or carry on. Only the text is saved, never photos. Temporary chats never appear here. The oldest drops off when you reach your limit.',
+    title: 'Chat', events: ['conversations', 'chats'], read: data => data.history(), render: historyControls,
   },
 }
 
@@ -124,7 +131,7 @@ export function mountPrivateData(root, ctx, kind) {
     view.append(node('p', 'This browser could not open private storage for this journal.'))
     return () => view.remove()
   }
-  view.append(node('p', description),
+  if (description) view.append(node('p', description),
     node('p', 'Optional. Encrypted in this browser and left out of Drive sync and journal backups. Clearing browser data removes it.', 'hint'))
   const controller = new AbortController()
   const { signal } = controller
@@ -151,7 +158,7 @@ export function mountPrivateData(root, ctx, kind) {
     setTimeout(() => { if (urls.delete(url)) URL.revokeObjectURL(url) }, 30000)
   }
 
-  const open = ctx.openChat ?? (id => ctx.go?.('chat', { chatId: id }))
+  const shown = { options: false }
   const status = node('p', '', 'hint')
   status.setAttribute('role', 'status')
   const body = node('div', '', 'stack')
@@ -172,7 +179,7 @@ export function mountPrivateData(root, ctx, kind) {
       // A focus check should not close an exchange or reset a pending choice.
       if (displayed && state.revision === displayed.revision && state.missed === displayed.missed) return
       body.replaceChildren()
-      render(body, data, state, run, download, open)
+      render(body, data, state, run, { download, open: ctx.openChat, shown })
       displayed = { revision: state.revision, missed: state.missed }
       status.textContent = message
       status.hidden = !message

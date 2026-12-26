@@ -8,6 +8,7 @@ const input = page => page.getByRole('textbox', { name: 'Your question' });
 const thread = page => page.getByRole('region', { name: 'Conversation' });
 const temporary = page => page.getByRole('button', { name: 'Temporary chat' });
 const history = page => page.getByRole('dialog', { name: 'History' });
+const options = page => history(page).getByText('Options', { exact: true });
 
 // Streams inside the page, so a reply can pause halfway. Nothing leaves it.
 async function mockProvider(page, answer = reply) {
@@ -230,6 +231,8 @@ test('saves a chat only when asked, then finds, continues, exports and deletes i
   await noOverflow(page);
   await page.screenshot({ path: info.outputPath('history.png') });
   // The latest choice was temporary, so nothing is saved by surprise.
+  await expect(history(page).getByText(/New chats start temporary/)).toBeHidden();
+  await options(page).click();
   await expect(history(page).getByText(/New chats start temporary/)).toBeVisible();
   await saved.click();
   await expect(thread(page).getByText(/please see a clinician/)).toBeVisible();
@@ -237,21 +240,18 @@ test('saves a chat only when asked, then finds, continues, exports and deletes i
   await expect(thread(page).getByText(/You asked earlier: “Why does my part look wider/)).toBeVisible();
   expect(requests.at(-1).earlier).toHaveLength(1);
 
-  await visit(page, 'Settings');
-  await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Chat history' }).click();
-  const panel = page.locator('#hs-setting-detail');
-  await expect(panel.getByText(/2 questions/)).toBeVisible();
-  await page.screenshot({ path: info.outputPath('settings-history.png') });
+  await page.getByRole('button', { name: 'History', exact: true }).click();
+  await expect(history(page).getByText(/2 questions/)).toBeVisible();
+  await options(page).click();
   const event = page.waitForEvent('download');
-  await panel.getByRole('button', { name: 'Download all chats' }).click();
+  await history(page).getByRole('button', { name: 'Download all chats' }).click();
   const file = JSON.parse(await readFile(await (await event).path(), 'utf8'));
   expect(file.conversations).toHaveLength(1);
   expect(file.conversations[0].messages.map(item => item.question)).toEqual(['Why does my part look wider?', 'Which of those should I fix first?']);
-  await panel.getByText('More', { exact: true }).click();
-  await panel.getByRole('button', { name: 'Delete', exact: true }).click();
-  await expect(panel.getByText('No saved chats yet.')).toBeVisible();
-  await page.getByRole('button', { name: 'Close settings' }).click();
-  await visit(page, 'Chat');
+  await history(page).getByText('More', { exact: true }).click();
+  await history(page).getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(history(page).getByText('No saved chats yet.')).toBeVisible();
+  await history(page).getByRole('button', { name: 'Close' }).click();
   await expect(page.getByText(/deleted from your saved chats/)).toBeVisible();
   await expect(temporary(page)).toHaveAttribute('aria-pressed', 'true');
 });
@@ -437,7 +437,7 @@ test('History follows a finger, then opens or closes by distance or a flick', as
     await send('touchEnd', []);
   });
   await expect.poll(() => inView(page), 'half way opens').toBe(1);
-  await expect(history(page).getByText('No saved chats. Saving is off.')).toBeVisible();
+  await expect(history(page).getByText(/^No saved chats\. Saving is off\./)).toBeVisible();
   await page.screenshot({ path: info.outputPath('open-empty.png') });
 
   await touch(page, async send => {
@@ -704,6 +704,55 @@ test('History slides for the button, Close, Escape and a tap beside it, and retu
   await expect(history(page)).toBeHidden({ timeout: 300 });
 });
 
+test('History does everything a saved chat needs, and Settings no longer lists chats', async ({ page }, info) => {
+  await mockProvider(page);
+  const answers = { accept: true }, asked = [];
+  page.on('dialog', dialog => { asked.push(dialog.message()); return answers.accept ? dialog.accept() : dialog.dismiss(); });
+  await createJournal(page);
+  await addKey(page);
+  await saveChats(page, ['First question', 'Second question', 'Third question']);
+  const drawer = history(page), rows = drawer.locator('.chat-saved > li'), keep = drawer.getByLabel('Saved chats');
+  await openHistory(page);
+  await expect(rows).toHaveCount(3);
+  // The list comes first. Everything rare waits behind one word.
+  await expect(keep).toBeHidden();
+  await expect(drawer.getByRole('button', { name: 'Delete all chats' })).toBeHidden();
+  await page.screenshot({ path: info.outputPath('list.png') });
+
+  await rows.first().getByText('More', { exact: true }).click();
+  const event = page.waitForEvent('download');
+  await rows.first().getByRole('button', { name: 'Download', exact: true }).click();
+  const file = JSON.parse(await readFile(await (await event).path(), 'utf8'));
+  expect(file.conversations.map(chat => chat.messages[0].question)).toEqual(['Third question']);
+
+  await options(page).click();
+  await page.screenshot({ path: info.outputPath('options.png') });
+  await keep.selectOption('5');
+  await drawer.getByRole('button', { name: 'Apply' }).click();
+  await expect(drawer.getByText('Saving new chats. Keeping the latest 5.')).toBeVisible();
+  // The options stay open while someone works with them.
+  await expect(keep).toHaveValue('5');
+  await expect(keep).toBeVisible();
+
+  answers.accept = false;
+  await drawer.getByRole('button', { name: 'Delete all chats' }).click();
+  expect(asked.at(-1)).toMatch(/Delete 3 saved chats\? This cannot be undone/);
+  await expect(rows).toHaveCount(3);
+  answers.accept = true;
+  await drawer.getByRole('button', { name: 'Delete all chats' }).click();
+  await expect(drawer.getByText('No saved chats yet.')).toBeVisible();
+  await expect(keep).toHaveValue('5');
+  await keep.selectOption('0');
+  await drawer.getByRole('button', { name: 'Apply' }).click();
+  await expect(drawer.getByText(/Saving is off\. To keep a chat/)).toBeVisible();
+  await drawer.getByRole('button', { name: 'Close' }).click();
+
+  await visit(page, 'Settings');
+  const index = page.getByRole('navigation', { name: 'Settings categories' });
+  await expect(index.getByRole('button', { name: /^Usage & cost/ })).toBeVisible();
+  await expect(index.getByRole('button', { name: /chat/i })).toHaveCount(0);
+});
+
 test('long titles and many chats fit the drawer, and its chats still open and delete', async ({ page }, info) => {
   test.setTimeout(90_000);
   await mockProvider(page);
@@ -716,6 +765,7 @@ test('long titles and many chats fit the drawer, and its chats still open and de
   const rows = history(page).locator('.chat-saved > li');
   await expect(rows).toHaveCount(9);
   await page.screenshot({ path: info.outputPath('many.png') });
+  await options(page).click();
   const sizes = info.project.name === 'phone' ? [[390, 844], [320, 568], [844, 390]] : [[1280, 800], [1280, 480]];
   for (const [width, height] of sizes) {
     await page.setViewportSize({ width, height });
