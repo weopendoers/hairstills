@@ -43,9 +43,9 @@ test('gallery opens the exact angle, keeps navigation within one check-in and fo
   find('.gallery-nav button:last-child').onclick()
   assert.equal(stage.image.src,'blob:side')
   assert.equal(find('[role=status]').textContent,'Side · 3 of 3')
+  // Without an open connection, the Drive page helps with this photo.
   hd.onclick()
   assert.deepEqual(calls,[['sync',{fileId:'last'}]])
-  assert.ok(modal.removed)
 })
 test('a zoomed photo takes the arrow keys, the next photo opens in full and a lock closes the gallery',t=>{
   const {modal,find,life}=fixture(t,photos,1)

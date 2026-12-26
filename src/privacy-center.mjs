@@ -1,10 +1,14 @@
+import { isAbsent } from './photo-copies.mjs'
+import { sameJournal } from './linked-photos.mjs'
+
 // A draft can refer to photos already saved in its check-in.
 export function inventory(journal) {
   const ids = new Set()
-  let bytes = 0, previews = 0, earlier = 0
+  let bytes = 0, previews = 0, earlier = 0, inDrive = 0
   function count(photo) {
     if (ids.has(photo.id)) return
     ids.add(photo.id)
+    if (isAbsent(photo)) return void inDrive++
     bytes += photo.blob.size
     if (photo.remote?.preview) previews++
   }
@@ -16,16 +20,16 @@ export function inventory(journal) {
   }
   return {
     sessions: journal.sessions.length, reviews: journal.reports.length, draft: !!journal.draft,
-    photos: ids.size, earlier, previews, bytes,
+    photos: ids.size, earlier, previews, bytes, inDrive,
   }
 }
 
-export function describe({ sessions, photos, reviews, draft, previews }) {
+export function describe({ sessions, photos, reviews, draft, previews, inDrive }) {
   return [
     sessions + (sessions === 1 ? ' check-in' : ' check-ins'),
     photos + (photos === 1 ? ' photo' : ' photos'),
     reviews + (reviews === 1 ? ' review' : ' reviews'),
-    draft && '1 draft', previews && previews + ' preview-only',
+    draft && '1 draft', previews && previews + ' preview-only', inDrive && inDrive + ' only in Google Drive',
   ].filter(Boolean).join(' · ')
 }
 
@@ -60,7 +64,7 @@ export async function deleteReviewed(ctx, snapshot, scope) {
   await ctx.assertCurrent()
   await ctx.update(next => {
     ctx.signal.throwIfAborted()
-    if (ctx.get() !== snapshot) throw Object.assign(new Error('Review changes again.'), { code: 'VIEW_STALE' })
+    if (!sameJournal(snapshot, ctx.get())) throw Object.assign(new Error('Review changes again.'), { code: 'VIEW_STALE' })
     next.reports = []
     if (scope === 'entries') {
       next.sessions = []

@@ -1,4 +1,5 @@
 import { copyNote, hasFullInDrive } from './photo-copies.mjs'
+import { getFullPhoto, showPhoto } from './photo-loader.mjs'
 import { photoZoom } from './compare-zoom.mjs'
 
 // The journal owns the thumbnail URLs. The viewer borrows them only while
@@ -52,6 +53,7 @@ export function showGallery(root, ctx, title, photos, start) {
       zoom.bar.hidden = true
     }
     image.src = url
+    if (photo) showPhoto(image, photo, life.signal)
     stage.replaceChildren(image)
     zoom.bar.hidden = false
     zoom.reset()
@@ -63,9 +65,10 @@ export function showGallery(root, ctx, title, photos, start) {
     find('.gallery-preview p').textContent = note
     preview.hidden = !note
     full.hidden = !hasFullInDrive(photo)
-    full.onclick = full.hidden ? null : () => {
-      close()
-      ctx.go('sync',{fileId:photo.remote.fileId})
+    full.disabled = false
+    full.textContent = 'Get full photo'
+    full.onclick = full.hidden ? null : async () => {
+      if (await getFullPhoto(ctx, photo, full, life.signal) && photos[index].photo === photo) preview.hidden = true
     }
   }
   previous.onclick = () => show(index-1)

@@ -610,6 +610,16 @@ export function createCloud(token, signal, request = fetch, pickParent = chooseP
     return Boolean(file) && file.trashed !== true;
   }
 
+  // What Drive says about one photo, for a device that has not fetched it yet.
+  async function photoRow({ fileId: id, sha256, sourceId }) {
+    const file = await photoFile(id);
+    const row = file && file.trashed !== true ? verifiedPhoto(file) : null;
+    if (row?.sha256 !== sha256 || row.photoId !== sourceId) {
+      throw new CloudError('MISSING_PHOTO', 'The full photo is no longer in Google Drive.');
+    }
+    return row;
+  }
+
   async function verifyFile(item) {
     if (!validPhoto(item) || !fileId(item.fileId) || !validSize(item.size) || !validHash(item.sha256)) {
       throw invalidResponse();
@@ -770,7 +780,7 @@ export function createCloud(token, signal, request = fetch, pickParent = chooseP
     }
   }
 
-  return { list, upload, download, verifyFile, photoExists, photoFolderId, checkFolder, putBack, prepareParent, ...journalCloud({ call, find, fileURL, signal, directoryResolver }) };
+  return { list, upload, download, verifyFile, photoExists, photoRow, photoFolderId, checkFolder, putBack, prepareParent, ...journalCloud({ call, find, fileURL, signal, directoryResolver }) };
 }
 
 const JOURNAL = 'application/octet-stream';

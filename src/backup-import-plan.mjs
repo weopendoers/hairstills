@@ -1,4 +1,5 @@
 import { copyLabel } from './photo-copies.mjs'
+import { sameJournal } from './linked-photos.mjs'
 import { angleNames, labels, sorted } from './shared.mjs'
 import { validate } from './vault.mjs'
 
@@ -144,7 +145,8 @@ export async function previewBackup(ctx, file, signal) {
   function check() {
     signal.throwIfAborted()
     ctx.signal.throwIfAborted()
-    if (vault !== ctx.vault || revision !== vault.revision || current !== ctx.get()) throw stale()
+    const now = ctx.get()
+    if (vault !== ctx.vault || !sameJournal(current, now) || (now === current && revision !== vault.revision)) throw stale()
   }
 
   check()

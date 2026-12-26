@@ -28,7 +28,7 @@ test('plans only selected dates, retains same-day check-ins and versions, and us
     'Hair Stills/2026/2026-10/2026-10-14/session-8000000000000004/front-8000000000000003.jpg',
     'Hair Stills/2026/2026-10/2026-10-14/session-8000000000000004/custom-8000000000000004-8000000000000004.jpg',
   ]);
-  assert.deepEqual(Object.keys(entries[0]), ['date', 'viewId', 'blob', 'parts', 'path']);
+  assert.deepEqual(Object.keys(entries[0]), ['date', 'viewId', 'blob', 'photo', 'parts', 'path']);
   const [retake] = plan([checkIn({ crown: photo(retakeId) })]);
   assert.notEqual(retake.path, firstPath);
   assert.deepEqual(plan([checkIn()], []), []);

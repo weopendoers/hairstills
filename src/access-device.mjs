@@ -1,4 +1,5 @@
 import { mountPassword } from './access.mjs'
+import { ensurePhotos, gettingText, leftText } from './photo-loader.mjs'
 import { deviceAvailable } from './passkey.mjs'
 import { mountPasswordSettings } from './password-settings.mjs'
 
@@ -64,7 +65,7 @@ export function mountDeviceSettings(container, ctx) {
   if (vault.passwordCopy) {
     copy = element('details')
     const summary = element('summary', 'Save a copy with a new password')
-    const info = element('p', 'This creates a separate encrypted journal. Your current password, Drive sync and earlier backups stay unchanged. The copy includes drafts and saved photos at their current quality. Get HD first if you need full photos.')
+    const info = element('p', 'This creates a separate encrypted journal. Your current password, Drive sync and earlier backups stay unchanged. The copy includes drafts and saved photos at their current quality. Get the full photos first if you need them.')
     const setup = element('div')
     const result = element('p')
     result.setAttribute('role', 'status')
@@ -82,6 +83,11 @@ export function mountDeviceSettings(container, ctx) {
         async onReady(password) {
           const finish = beginTask?.()
           try {
+            const left = await ensurePhotos(null, pending, (done, total) => { result.textContent = gettingText(done, total) })
+            if (left) {
+              result.textContent = leftText(left) + ' Nothing was saved.'
+              return
+            }
             await assertCurrent()
             const blob = await vault.passwordCopy(password, { signal: pending })
             await assertCurrent()

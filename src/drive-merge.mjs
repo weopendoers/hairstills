@@ -1,4 +1,5 @@
 import { downloadVersion, localize } from './linked-photos.mjs'
+import { ensurePhotos, leftText } from './photo-loader.mjs'
 import { vaultDatabase } from './accounts.mjs'
 import { JOURNAL_LIMIT } from './cloud.mjs'
 import { combineJournals } from './combine-journals.mjs'
@@ -95,6 +96,9 @@ function singleHead(graph) {
 // or an independent journal as the common ancestor of two writers.
 export async function previewMerge(ctx, api, file, password, signal, {checkpoint = syncCheckpoint} = {}) {
   const account = ctx.drive.connection
+  // The other journal needs the photos themselves, not a stand-in.
+  const left = await ensurePhotos(null, signal)
+  if (left) stop(leftText(left))
   const local = ctx.get()
   const revision = ctx.vault.revision
   const id = file.journalId

@@ -1,6 +1,6 @@
 import { element as el } from './ui.mjs'
-import { downloadVersion, localEdge, pictures } from './linked-photos.mjs'
-import { deletedInDrive, isMissing } from './photo-copies.mjs'
+import { downloadVersion, latestPhotos, localEdge, pictures } from './linked-photos.mjs'
+import { deletedInDrive, isAbsent, isMissing } from './photo-copies.mjs'
 import {mountCheckInChoice} from './sync-choice.mjs'
 import { ordinaryPhotos } from './sync-notice.mjs'
 import { checkSnapshot } from './photo-repair.mjs'
@@ -400,7 +400,9 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
     const showReceipt=()=>{receipt.textContent=view.receipt?'Last export to '+drive.connection.email+' · '+view.receipt:''}
     showReceipt()
     const downloads=[...previews,...available].sort(newest)
-    const counts=[[full.length,'saved here and in Drive'],[previews.length,'in Drive and smaller here'],[available.length,'only in Drive'],[pending.length,'not in Drive yet']]
+    const absent=new Set([...pictures(j)].filter(({photo})=>isAbsent(photo)).map(({photo})=>photo.remote.fileId))
+    const waiting=new Set(previews.map(row=>row.fileId).filter(id=>absent.has(id)))
+    const counts=[[full.length,'saved here and in Drive'],[previews.length-waiting.size,'in Drive and smaller here'],[waiting.size,'in Drive and not on this device yet'],[available.length,'only in Drive'],[pending.length,'not in Drive yet']]
       .filter(([count])=>count).map(([count,label])=>count+' '+label)
     if(counts.length||!conflicts.length)account.append(hint(counts.length?'Photos · '+counts.join(' · '):'No photos here or in Drive yet.'))
     const lost=conflicts.filter(item=>!deletedInDrive(item.photoId)).length, gone=conflicts.length-lost
@@ -418,7 +420,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
         const line=el('div','','hm-heading')
         const name=title(row)
         const detail=el('div')
-        detail.append(el('strong',name),hint(readableSize(row.size)+' in Drive · '+(previewIds.has(row.fileId)?'smaller here':'only in Drive')))
+        detail.append(el('strong',name),hint(readableSize(row.size)+' in Drive · '+(waiting.has(row.fileId)?'not on this device yet':previewIds.has(row.fileId)?'smaller here':'only in Drive')))
         const localDate=j.sessions.find(s=>s.id===row.sessionId)?.date
         if(localDate && localDate!==row.date)detail.append(hint('Drive shows a different date. This photo will use your journal date of '+localDate+'.'))
         const action=row.edge>=PREVIEW_MIN_EDGE?'Get full photo':'Get photo'
@@ -863,7 +865,9 @@ function mountJournalControls(root,ctx,run,cloud){
   return sync.subscribe(()=>{
     const {enabled,result,question,syncing,inventory,statusText:summary,readable:linked,configuring,photoBusy,moving,accountId}=sync.read()
     const edge=localEdge(ctx.vault?.storageId??ctx.vault?.journalId)
-    local.textContent=edge?'This device keeps encrypted copies of your photos, up to '+edge+' px. The full photos are in Google Drive. Change this in Settings → Storage & sync.':'This device keeps your full photos, encrypted.'
+    const absent=ctx.vault?[...pictures(ctx.get())].filter(({photo})=>isAbsent(photo)).length:0
+    local.textContent=(edge?'This device keeps encrypted copies of your photos, up to '+edge+' px. The full photos are in Google Drive.':'This device keeps full photos, encrypted.')+
+      (absent?' '+(absent===1?'1 photo is':absent+' photos are')+' not on this device yet. '+(absent===1?'It loads':'They load')+' when you open the date.':'')+' Change this in Settings → Storage & sync.'
     const ordinary=linked||!accountId
     mode.textContent=ordinary?ordinaryPhotos+' Deleting a check-in here leaves its pictures in Drive.':'Every version is a complete encrypted copy with all photos. All versions count toward your Drive storage. Earlier copies can include photos you later delete.'
     photos.hidden=!enabled||!!linked||!drive.connection
@@ -1160,7 +1164,9 @@ export function mountGoogleStart(root,{
       }
       pending.throwIfAborted()
       const missing=[]
-      const blob=await downloadVersion(connect(account.token,pending),selected,{password,missing})
+      const blob=await downloadVersion(connect(account.token,pending),selected,{password,missing,
+        // A copy without sync cannot fetch photos later, so it needs them all now.
+        ...(localOnly?{}:{wanted:latestPhotos})})
       pending.throwIfAborted()
       await checkSnapshot(blob,selected)
       pending.throwIfAborted()

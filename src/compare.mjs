@@ -1,4 +1,5 @@
 import { copyLabel, hasFullInDrive } from './photo-copies.mjs';
+import { getFullPhoto, showPhoto } from './photo-loader.mjs';
 import { samePhotos, samePhotoTexts } from './same-photo.mjs';
 import { previewComparison } from './compare-export.mjs';
 import { alignmentsFor, alignPhoto, showAlignment } from './compare-adjust.mjs';
@@ -449,8 +450,9 @@ export function mountCompare(root, ctx) {
     }, { once: true });
     img.addEventListener('load', () => {
       if (img.naturalWidth >= img.naturalHeight) viewport.dataset.landscape = 'true';
-    }, { once: true });
+    });
     img.src = urls.get(blob);
+    showPhoto(img, frame.photo, signal);
     viewport.append(img);
     return viewport;
   }
@@ -471,7 +473,7 @@ export function mountCompare(root, ctx) {
     // Last, so that the buttons of two photos share a line.
     if (hasFullInDrive(frame.photo)) {
       const hd = button('Get full photo');
-      hd.addEventListener('click', () => ctx.go('sync', {fileId: frame.photo.remote.fileId}));
+      hd.addEventListener('click', () => void getFullPhoto(ctx, frame.photo, hd, signal));
       content.append(hd);
     }
     return content;

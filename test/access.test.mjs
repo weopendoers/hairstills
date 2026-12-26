@@ -296,7 +296,7 @@ test('a device-unlocked user can request a separate password copy and cancel bef
   const [a, b] = walk(form).filter(node => node.tag === 'input')
   a.value = b.value = 'Example new password'
   const task = form.onsubmit({ preventDefault() {} })
-  await Promise.resolve()
+  await new Promise(resolve => setImmediate(resolve))
   assert.equal(chosen, 'Example new password')
   details.open = false
   details.ontoggle()

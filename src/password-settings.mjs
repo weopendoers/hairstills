@@ -1,3 +1,5 @@
+import { pictures } from './linked-photos.mjs'
+import { isAbsent } from './photo-copies.mjs'
 import { NEW_PASSWORD_MIN } from './new-password.mjs'
 import { newPasswordFields } from './new-password-fields.mjs'
 import { placeProblem } from './password-reveal.mjs'
@@ -114,6 +116,8 @@ export function mountPasswordSettings(root, ctx, { signal, refreshDevice, setBus
       enabled ? 'Sync all devices before changing your password. Already changed it elsewhere? Use the latest password from your Drive journal.' :
         'This changes the journal in this browser only.'
     if (canChange()) hint.textContent += ` New passwords need at least ${NEW_PASSWORD_MIN} characters. A shorter one you already use keeps working, but changing it protects your backups and Drive copies better.`
+    const absent = canChange() && ctx.get ? [...pictures(ctx.get())].filter(({ photo }) => isAbsent(photo)).length : 0
+    if (absent) hint.textContent += ' ' + (absent === 1 ? '1 photo is' : absent + ' photos are') + ' only in your Google Drive. As ordinary pictures there, they are safe and do not need the password.'
     if (recovering && enrolled) edit(false, true)
   }
   function renderProof() {

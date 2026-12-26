@@ -1,4 +1,5 @@
 import { GOOGLE_CLIENT_ID } from './config.mjs';
+import { ensurePhotos, gettingText, leftText, photoBytes, showPhoto } from './photo-loader.mjs';
 import { angleNames, VIEWS } from './shared.mjs';
 import { button, element as node } from './ui.mjs';
 
@@ -55,7 +56,7 @@ export function planPhotoExport(sessions, dates) {
       const path = parts.join('/');
       if (paths.has(path)) throw new ExportError('Two selected photos have the same export name.');
       paths.add(path);
-      entries.push({ date, viewId, blob: photo.blob, parts, path });
+      entries.push({ date, viewId, blob: photo.blob, photo, parts, path });
     }
   }
   return entries;
@@ -268,7 +269,7 @@ export function mountDrive(root, ctx, { client = GOOGLE_CLIENT_ID } = {}) {
 
   const preview = node('div', '', 'drive-preview stack');
   const destinations = node('section', '', 'drive-destinations panel stack');
-  const privacy = node('p', 'Exported JPEGs are unencrypted. Anyone with access to the destination can view them. ZIP and folder exports use the images saved on this device, including any previews. Removing them from your journal does not remove exported copies.', 'hint');
+  const privacy = node('p', 'Exported JPEGs are unencrypted. Anyone with access to the destination can view them. ZIP and folder exports use the size this device keeps, which can be smaller than the photos in Google Drive. Removing them from your journal does not remove exported copies.', 'hint');
   const localActions = node('div', '', 'row drive-actions');
   const verify = demo ? noop : () => ctx.assertCurrent();
   const zipDownload = button('Download ZIP', () => run('Checking photos…', async signal => {
@@ -339,6 +340,7 @@ export function mountDrive(root, ctx, { client = GOOGLE_CLIENT_ID } = {}) {
           const url = URL.createObjectURL(photo.blob);
           previewURLs.push(url);
           image.src = url;
+          showPhoto(image, photo.photo, lifetime.signal);
           tile.append(image, node('figcaption', label));
           grid.append(tile);
         }
@@ -368,6 +370,13 @@ export function mountDrive(root, ctx, { client = GOOGLE_CLIENT_ID } = {}) {
     }
   }
 
+  // Never export the stand-in of a photo that is only in Google Drive.
+  async function collect(signal) {
+    const left = await ensurePhotos(entries.map(entry => entry.photo), signal, (done, total) => showStatus(gettingText(done, total)));
+    if (left) throw new ExportError(leftText(left) + ' Nothing was exported.');
+    for (const entry of entries) entry.blob = await photoBytes(entry.photo, signal);
+  }
+
   function writePhotos(kind) {
     let written = 0;
     let skipped = 0;
@@ -395,6 +404,7 @@ export function mountDrive(root, ctx, { client = GOOGLE_CLIENT_ID } = {}) {
       signal.throwIfAborted();
       await exclusive(kind, signal, async () => {
         await verify();
+        await collect(signal);
         return exportToDirectory(folder, entries, signal, report, verify);
       });
       signal.throwIfAborted();
@@ -406,6 +416,7 @@ export function mountDrive(root, ctx, { client = GOOGLE_CLIENT_ID } = {}) {
   const zipPrepare = button('Prepare ZIP', () => run('Preparing ZIP…', async signal => {
     clearZip();
     await verify();
+    await collect(signal);
     const archive = await createPhotoZip(entries, signal);
     await verify();
     signal.throwIfAborted();

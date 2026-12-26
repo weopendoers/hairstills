@@ -3,6 +3,7 @@ import { field, selectOptions } from "./capture-fields.mjs"
 import { placementDiagram } from "./capture-guidance.mjs"
 import { lensError, openLens, permissionDenied, rememberLens, stopTracks } from "./capture-lens.mjs"
 import { PHOTO_QUALITY, prepareCapture } from "./capture-photo.mjs"
+import { showPhoto } from "./photo-loader.mjs"
 import { button, element } from "./ui.mjs"
 
 const CAMERA_PAUSED = "Camera paused. Wait for the preview or choose Library."
@@ -195,6 +196,7 @@ export function createCamera(state, { shotStatus, shotFeedback, recovery, angleS
         const photo = references[Number(options.value)].session.photos[view]
         referenceUrl = URL.createObjectURL(photo.blob)
         overlay.src = referenceUrl
+        showPhoto(overlay, photo, state.signal)
         referenceLayer.append(overlay)
       }
       overlay.style.opacity = String(referenceOpacity / 100)

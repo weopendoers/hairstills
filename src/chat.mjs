@@ -3,6 +3,7 @@ import { reviewChoice } from './ai-review.mjs'
 import { bindSelection } from './ai-selection.mjs'
 import { button, checkbox, element, selectField } from './ai-ui.mjs'
 import { photoCaption } from './ai-photos.mjs'
+import { showPhoto } from './photo-loader.mjs'
 import { EFFORTS, MODELS, usageSummary } from './ai-provider.mjs'
 import { isCurrent, modelFields, sessionFor } from './ai-settings.mjs'
 import { answerNodes, safetyNotes } from './chat-answer.mjs'
@@ -643,6 +644,7 @@ export function mountChat(root, ctx) {
         const image = element('img')
         image.src = photoURL(photo)
         image.alt = ''
+        showPhoto(image, photo, ctx.signal)
         const remove = button('×', () => {
           chat.photos = chat.photos.filter(row => row.id !== photo.id)
           showNotice('')
@@ -697,6 +699,7 @@ export function mountChat(root, ctx) {
           image.loading = 'lazy'
           image.alt = ''
           image.src = photoURL(photo)
+          showPhoto(image, photo, ctx.signal)
           field.caption.append(element('small', photo.title))
           field.label.append(image)
           return field.label

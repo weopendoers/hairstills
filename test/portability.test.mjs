@@ -146,7 +146,7 @@ test('deletion rechecks the reviewed version inside the writer, preserves settin
   const store = writer(null, journal, () => true)
   const ctx = { ...store, signal: new AbortController().signal, vault: {}, assertCurrent: async () => {} }
   assert.deepEqual(inventory(journal), {
-    sessions: 2, photos: 5, draft: true, earlier: 1, reviews: 1, previews: 1, bytes: 55,
+    sessions: 2, photos: 5, draft: true, earlier: 1, reviews: 1, previews: 1, bytes: 55, inDrive: 0,
   })
   await assert.rejects(deleteReviewed({ ...ctx, demo: true }, journal, 'entries'))
   await assert.rejects(deleteReviewed(ctx, journal, 'unknown'))
