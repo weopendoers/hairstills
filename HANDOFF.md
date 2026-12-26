@@ -264,6 +264,8 @@ Each session keeps its state in `.work/briefs/STATUS-*.md`, next to the full bri
 
 **Owner decision of 2026-12-26, photos in Drive.** Photos are uploaded as ordinary image files on purpose, so people can view them without Hair Stills. Do not store encrypted photos in Drive and never store the same photo twice. The photo cache on the device must stay encrypted. The journal file in Drive stays encrypted and holds no photos. This makes fetching only the latest 5 check-ins possible. Journals that sync encrypted photos today ask once before they change over.
 
+**0.16.0 candidate.** Contains `drive-safety` stage 1 (`90cb936`) and `back-navigation` (`952e138`), merged and tested together: 986 unit and 243 browser tests. It waits only for a repeated check beside a 0.15.1 device. After the release: check the owner's phone, then look at the real Google behavior the bench only assumes.
+
 **Urgent.** The owner deleted the app's files in their own Drive, and 0.15.1 cannot sync since ("A version needed for sync is missing in Drive"). Session `drive-safety` fixes this first (stage 1, its own release), then the photo decision (stage 2). Google behaviors marked as assumed in the report need one check with the real test account.
 
 **Next wave, Drive recovery and on-demand photos (owner request of 2026-12-25).** Nothing is built yet.
