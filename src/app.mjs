@@ -11,7 +11,7 @@ import {deviceAvailable} from './passkey.mjs'
 import {mountDevicePrompt} from './device-prompt.mjs'
 import {mountDeviceSettings} from './access-device.mjs'
 import {changedText,UNFINISHED} from './password-settings.mjs'
-import {knownSlots,signedOut,signOut,LOCK_CHOICES,lockChoice,setLockChoice,lockDelay,onLockChoice,chooseProfile,driveTarget,preferDriveTarget,previousProfile,rememberProfile} from './profiles.mjs'
+import {knownSlots,signedOut,signOut,MAX_LOCK_MINUTES,lockMinutes,lockChoice,setLockChoice,lockDelay,onLockChoice,chooseProfile,driveTarget,preferDriveTarget,previousProfile,rememberProfile} from './profiles.mjs'
 import {checkpoint} from './journal-sync-state.mjs'
 import * as vaultStore from './vault.mjs'
 import {customizeJournal,syncBadge,journalReminder,settingsReturn,reviewReturns,comparisonReturn} from './journal-home.mjs'
@@ -704,19 +704,45 @@ function enter(vault,journal,connection,resumeSync=false,next=null,page='overvie
     if(activeView?.gate==='google')next?destination():go('sync')
   })
 }
-function accessPanel(root,ctx){
+function accessPanel(root,ctx,changed){
   const owner=account
-  root.innerHTML='<div class="stack"><label>Lock when not in use<select id="lock-delay">'+
-    LOCK_CHOICES.map(choice=>'<option value="'+choice+'">'+(choice==='never'?'Never':'After '+choice+' minute'+(choice==='1'?'':'s'))+'</option>').join('')+
-    '</select></label><p class="hint"><strong>Never</strong> means that anyone who can use this browser can open your journal while this page is open.</p>'+
+  root.innerHTML='<div class="stack"><label class="hs-setting-picker">Minutes without use before locking<input id="lock-minutes" inputmode="numeric" autocomplete="off" maxlength="6" aria-describedby="lock-status"></label>'+
+    '<p id="lock-status" class="hint hs-setting-status" role="status"></p>'+
+    '<label class="hs-setting-toggle">Never lock automatically<input id="lock-never" class="hs-switch" type="checkbox" role="switch"></label>'+
     '<p class="hint">Closing the page always locks the journal. Refreshing it does not. Your choice applies to all journals in this browser, on screen or in the background.</p>'+
     '<div id="device-panel"></div><p class="hint"><strong>Lock</strong> closes the journal. Open it again with your password or passkey.</p><p class="hint"><strong>Log out</strong> also asks for your password next time'+(GOOGLE_CLIENT_ID?' and forgets saved Drive access here':'')+'. Your journal stays in this browser.</p></div>'
-  const delay=root.querySelector('#lock-delay')
-  delay.value=lockChoice()
-  delay.onchange=()=>{
-    if(!setLockChoice(delay.value))ctx.notify('Could not change the lock time on this browser.')
-    delay.value=lockChoice()
-    idle.start()
+  const field=root.querySelector('#lock-minutes'),toggle=root.querySelector('#lock-never'),result=root.querySelector('#lock-status')
+  const count=minutes=>minutes+(minutes===1?' minute':' minutes')
+  function show(text){
+    const {never,minutes}=lockChoice()
+    field.value=String(minutes)
+    field.disabled=toggle.checked=never
+    field.setAttribute('aria-invalid','false')
+    result.textContent=text
+    changed()
+  }
+  function save(choice){
+    const saved=setLockChoice(choice)
+    show(!saved?'Could not change this on your browser.':choice.never?
+      'Saved. Stays open until you lock it or close the page.':'Saved. Locks after '+count(choice.minutes)+' without use.')
+    if(saved)idle.start()
+  }
+  show('')
+  // A change arrives when the person leaves the field or presses Enter, never halfway through a number.
+  field.onchange=()=>{
+    const minutes=lockMinutes(field.value.trim())
+    if(minutes)return save({minutes})
+    field.setAttribute('aria-invalid','true')
+    result.textContent='Enter a whole number from 1 to '+MAX_LOCK_MINUTES+'. Your journal still locks after '+count(lockChoice().minutes)+'.'
+  }
+  toggle.onchange=()=>{
+    const {minutes}=lockChoice()
+    if(!toggle.checked)return save({minutes})
+    // Stays off until the person confirms, however they close the question.
+    toggle.checked=false
+    message('Never lock automatically?','<p>Anyone who can use this browser can see your photos and notes for as long as this page stays open.</p><p>Closing the page still locks your journal.</p>',
+      'Never lock',()=>{if(!ctx.signal.aborted)save({never:true,minutes})})
+    byId('dismiss').textContent='Keep auto-lock'
   }
   return mountDeviceSettings(root.querySelector('#device-panel'),{...ctx,
     // The page is about to go. The unlock screen explains which password to use.
@@ -885,7 +911,7 @@ function showPage(page,options){
       notify(remembered?'Merge saved here. Check Drive sync before switching devices.':'Merge saved here. Choose the merged journal from Drive next time.')
     },
     switchAccount:GOOGLE_CLIENT_ID?()=>leave(()=>{lock();forgetAlignments();googleStart()}):null,
-    openAccess:root=>accessPanel(root,ctx),openAISettings:root=>mountAISettings(root,ctx),
+    openAccess:(root,changed)=>accessPanel(root,ctx,changed),openAISettings:root=>mountAISettings(root,ctx),
     beginTask,sessionNotice:text=>{if(account===current)notify(text)},
     privateData:current.privateData,
     openBackupImport:root=>mountBackupImport(root,ctx),

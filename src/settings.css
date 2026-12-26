@@ -22,7 +22,7 @@ body:has(.hs-settings){min-height:0;height:100vh;height:100dvh;padding-bottom:0;
 .hs-setting-panel{padding:24px 28px 32px;outline-offset:-4px}
 .hs-setting-panel :is(button,summary){min-height:44px}
 .hs-setting-panel :is(select,input:not([type=checkbox],[type=radio])){width:100%;min-height:46px;font-weight:400;font-size:16px}
-.hs-setting-panel :is(.hs-setting-picker,label:has(#lock-delay)){display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
+.hs-setting-panel .hs-setting-picker{display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
 .hs-setting-panel .panel{padding:14px 0 4px;border:0;border-radius:0;background:transparent;border-top:1px solid var(--line)}
 .hs-setting-panel h2{font-size:1.4rem;letter-spacing:-.025em}
 .hs-setting-panel .panel h2{font-size:1.1rem}
@@ -50,6 +50,11 @@ body:has(.hs-settings){min-height:0;height:100vh;height:100dvh;padding-bottom:0;
 .hs-setting-choice{display:flex;gap:10px;align-items:flex-start;cursor:pointer}
 .hs-setting-choice input{flex:none;width:1.15rem;height:1.15rem;margin:3px 0}
 .hs-setting-picker{font-weight:600;margin-top:8px}
+.hs-setting-toggle{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:44px;font-weight:600;cursor:pointer}
+.hs-setting-panel #lock-minutes{max-width:9rem}
+#lock-minutes:disabled{opacity:.5}
+#lock-minutes[aria-invalid=true]{border-color:#982d1c}
+.hs-setting-panel:has(#lock-minutes[aria-invalid=true]) #lock-status{border-color:#982d1c}
 .hs-setting-picker input{font-weight:400;width:100%;padding:9px}
 .hs-setting-confirm{background:#fff6f2;border:1px solid #ead2c8;border-radius:12px;padding:14px}
 .hs-setting-panel :is(label,button,summary){overflow-wrap:anywhere}

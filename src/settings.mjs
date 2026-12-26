@@ -500,32 +500,18 @@ function extension(root, mount) {
   return mount(target)
 }
 
-const minutes = count => count + (count === '1' ? ' minute' : ' minutes')
-
 function accessDetails(root, ctx) {
   const actions = row(button('Lock journal', () => ctx.lock()), button('Log out', () => ctx.logOut()))
   if (ctx.switchAccount) actions.append(button('Switch account', () => ctx.switchAccount()))
-  const result = status('lock-status')
   const panel = group('stack')
   const summary = node('p')
-  const explain = () => {
-    const choice = lockChoice()
-    summary.textContent = choice === 'never' ? 'Your journal does not lock by itself. Use Lock journal before you step away or share this device.' :
-      'Your journal locks by itself after ' + minutes(choice) + ' without use. Use Lock journal to close it right away before you step away or share this device.'
-  }
-  explain()
-  root.append(summary, result, panel, actions)
-  // The shell's own handler runs between these two. It puts the old value back
-  // when the browser could not save the choice.
-  let chosen
-  panel.addEventListener('change', ({ target }) => { chosen = target.value }, true)
-  panel.addEventListener('change', ({ target }) => {
-    if (target.id !== 'lock-delay') return
-    explain()
-    result.textContent = target.value !== chosen ? '' : chosen === 'never' ?
-      'Saved. Stays open until you lock it or close the page.' : 'Saved. Locks after ' + minutes(chosen) + ' without use.'
+  root.append(summary, panel, actions)
+  return ctx.openAccess(panel, () => {
+    const { never, minutes } = lockChoice()
+    summary.textContent = never ? 'Your journal does not lock by itself. Use Lock journal before you step away or share this device.' :
+      'Your journal locks by itself after ' + minutes + (minutes === 1 ? ' minute' : ' minutes') +
+        ' without use. Use Lock journal to close it right away before you step away or share this device.'
   })
-  return ctx.openAccess(panel)
 }
 
 function appDetails(root, ctx) {

@@ -217,7 +217,8 @@ test('keeps the reminder and activity choices, and the lock delay', async ({ pag
   await panel(page).getByRole('button', { name: 'Keep an activity log' }).click();
   await expect(panel(page).getByText('Recording is on.')).toBeVisible();
   await open(page, 'Journal access');
-  await panel(page).getByLabel(/Lock when not in use/).selectOption('1');
+  await panel(page).getByLabel('Minutes without use before locking').fill('1');
+  await page.keyboard.press('Enter');
   await expect(panel(page).getByText('Saved. Locks after 1 minute without use.')).toBeVisible();
   await relock(page);
   await visit(page, 'Settings');
@@ -228,7 +229,7 @@ test('keeps the reminder and activity choices, and the lock delay', async ({ pag
   await panel(page).getByText(/^Recent activity/).click();
   await expect(panel(page).getByText(/^Journal unlocked · /)).toBeVisible();
   await open(page, 'Journal access');
-  await expect(panel(page).getByLabel(/Lock when not in use/)).toHaveValue('1');
+  await expect(panel(page).getByLabel('Minutes without use before locking')).toHaveValue('1');
 });
 
 test('the sample shows only settings that work there', async ({ page }, info) => {

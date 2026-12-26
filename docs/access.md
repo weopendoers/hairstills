@@ -60,9 +60,9 @@ The optional offline exchange uses a separate sign-in proof. The service encrypt
 
 ## Automatic lock
 
-An open journal locks after 2 minutes without use, on screen or in the background. **Settings → Journal access** offers 1, 2, 5 and 15 minutes and **Never**. The choice belongs to this browser and applies to every journal and open tab at once. A missing or unknown stored value means 2 minutes.
+An open journal locks after 2 minutes without use, on screen or in the background. **Settings → Journal access** takes any whole number of minutes from 1 to 1440, or **Never lock automatically**. The choice belongs to this browser and applies to every journal and open tab at once. A missing or unknown stored value means 2 minutes.
 
-**Never** sets no timer. The journal stays open until someone locks it, logs out or closes the page. Anyone who can use the browser can read it until then.
+**Never lock automatically** sets no timer. The journal stays open until someone locks it, logs out or closes the page. Anyone who can use the browser can read it until then, so a dialog explains this and only **Never lock** saves the choice. Turning it off needs no dialog and brings back the last number of minutes.
 
 - Pointer, keyboard, text input and scrolling count as use.
 - A Chat reply, an AI review, a save or another `ctx.beginTask()` job counts as use while it runs. The full time starts again when it ends.

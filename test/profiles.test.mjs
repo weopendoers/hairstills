@@ -181,7 +181,7 @@ test('offline selectors contain no account details and logout only pauses the se
 })
 
 test('the lock choice defaults to 2 minutes, keeps a saved choice and never guesses Never',async t=>{
-  const {LOCK_CHOICES,lockChoice,lockDelay,setLockChoice,onLockChoice}=await import('../src/profiles.mjs')
+  const {lockMinutes,lockChoice,lockDelay,setLockChoice,onLockChoice}=await import('../src/profiles.mjs')
   const storage=Object.getOwnPropertyDescriptor(globalThis,'localStorage')
   t.after(()=>{if(storage)Object.defineProperty(globalThis,'localStorage',storage);else delete globalThis.localStorage})
   const key='hair-stills-lock-minutes',data=new Map()
@@ -190,25 +190,28 @@ test('the lock choice defaults to 2 minutes, keeps a saved choice and never gues
   Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
     getItem:k=>{fail();return data.get(k)??null},setItem:(k,v)=>{fail();data.set(k,v)}
   }})
-  assert.deepEqual(LOCK_CHOICES,['1','2','5','15','never'])
-  assert.equal(lockChoice(),'2')
+  assert.deepEqual(lockChoice(),{never:false,minutes:2})
   assert.equal(lockDelay(),120000)
-  for(const saved of ['1','5','15']){
-    data.set(key,saved)
-    assert.equal(lockChoice(),saved)
-    assert.equal(lockDelay(),saved*60000)
+  for(const minutes of [1,5,15,1440]){
+    data.set(key,String(minutes))
+    assert.deepEqual(lockChoice(),{never:false,minutes})
+    assert.equal(lockDelay(),minutes*60000)
   }
-  for(const unknown of ['','0','-1','3','NaN','Infinity','Never','null','1e9','{}']){
+  // Browsers fire a longer timer at once.
+  assert.ok(lockDelay()<2**31)
+  for(const unknown of ['','0','-1','1441','2.5','99999999999','NaN','Infinity','Never','never','never 0','null','1e9','{}']){
     data.set(key,unknown)
     assert.equal(lockDelay(),120000,unknown)
   }
-  assert.equal(setLockChoice('never'),true)
+  for(const text of ['','0','00','-5','2.5','2,5','1e2','1441','abc','5 min'])assert.equal(lockMinutes(text),null,text)
+  assert.deepEqual(['1','015','1440'].map(lockMinutes),[1,15,1440])
+  assert.equal(setLockChoice({never:true,minutes:15}),true)
   assert.equal(lockDelay(),Infinity)
-  for(const wrong of ['0','Infinity',Infinity,undefined])assert.equal(setLockChoice(wrong),false)
-  assert.equal(lockChoice(),'never')
+  for(const minutes of [0,1.5,1441,Infinity,undefined,'5'])assert.equal(setLockChoice({minutes}),false)
+  assert.deepEqual(lockChoice(),{never:true,minutes:15})
   refused=true
   assert.equal(lockDelay(),120000)
-  assert.equal(setLockChoice('never'),false)
+  assert.equal(setLockChoice({never:true,minutes:2}),false)
   const tab=new EventTarget()
   let changed=0
   onLockChoice(()=>changed++,tab)
