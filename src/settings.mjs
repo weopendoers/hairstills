@@ -141,7 +141,7 @@ function localCopies(ctx, signal) {
   }
   field.append(select)
   return block('Photos on this device', keepAllPhotos(ctx, id, select, signal), field,
-    hint('When your photos are ordinary pictures in Google Drive, this device can keep them smaller to save space. They are always encrypted here. This includes older photos. Choose Get full photo below a photo to have it in full size.'),
+    hint('When your photos are ordinary pictures in Google Drive, this device can keep them smaller to save space. They are always encrypted here. This includes older photos. To have one in full size, open it and choose Get full photo.'),
     message)
 }
 
@@ -162,7 +162,7 @@ function keepAllPhotos(ctx, id, edge, signal) {
   input.setAttribute('aria-describedby', 'keep-all-note keep-all-state')
   const label = node('label', '', 'hs-review-row')
   label.append(node('strong', 'Keep all photos on this device'), input)
-  const note = hint('Good for looking at every photo without internet. New photos from your other devices come here too. When this is off, a device you add gets the photos of the latest 5 check-ins. Older ones load when you open them. Photos already here stay here.')
+  const note = hint('Good for looking at every photo without internet, in the size chosen below. New photos from your other devices come here too. When this is off, a device you add gets the photos of the latest 5 check-ins. Older ones load when you open them. Photos already here stay here.')
   note.id = 'keep-all-note'
   const state = status('keep-all-state')
   let free = Infinity, failed = false
@@ -414,13 +414,14 @@ function backupDetails(root, ctx, signal, summaries) {
       }
       const data = backup ? await vault.backup() : readableFile(snapshot, format, includeText)
       await checkSnapshot()
-      download(data, format, signal)
+      // The name tells an incomplete backup from a complete one later.
+      download(data, format, signal, 'Hair-Stills-' + today() + (left ? '-without-' + left + (left === 1 ? '-photo' : '-photos') : ''))
       void ctx.privateData?.record(backup ? 'backup' : 'export')
       const scope = backup ? 'Encrypted backup' : format.toUpperCase() + (includeText ? ' with text' : ' without notes or review text')
       return receipt(vault, backup ? 'backup' : 'readable', scope + ' · ' + size(data.size) +
         ' · Download requested. Look in your downloads for the file that starts with Hair-Stills.' +
         (left ? ' It does not contain ' + (left === 1 ? '1 photo' : left + ' photos') + ' that ' + (left === 1 ? 'is' : 'are') + ' only in your Google Drive.' : '') +
-        (backup ? ' Then choose it under Verify a downloaded backup to check that the copy is complete.' : ''))
+        (left ? ' Make another one when they can be downloaded.' : backup ? ' Then choose it under Verify a downloaded backup to check that the copy is complete.' : ''))
     })
   }
 
@@ -430,7 +431,7 @@ function backupDetails(root, ctx, signal, summaries) {
     hint('Keep this file somewhere else too, such as another device, a USB drive or a cloud folder. With the file and your password you can open your journal again if this device is lost.'),
     hint('Includes earlier photos, drafts, notes and saved reviews at the quality available here. Saved chats are not included. Download them under Chat history. Keep the original password separately.'),
     ...(counts.previews ? [node('p', ctx.sync?.read().readable ? 'This download includes smaller photo copies. For full photos without drafts, choose Download full Drive backup in Drive sync.' : 'Some photos here are smaller copies. To back up the full photos, download them from Drive sync first.', 'problem')] : []),
-    ...(counts.inDrive ? [node('p', (counts.inDrive === 1 ? '1 photo is' : counts.inDrive + ' photos are') + ' only in your Google Drive. The download gets ' + (counts.inDrive === 1 ? 'it' : 'them') + ' first.')] : []),
+    ...(counts.inDrive ? [node('p', (counts.inDrive === 1 ? '1 photo is' : counts.inDrive + ' photos are') + ' only in your Google Drive. With internet, the download gets ' + (counts.inDrive === 1 ? 'it' : 'them') + ' first.')] : []),
     encrypted, progress, partly,
     disclosure('Verify a downloaded backup', hint('Choose a file from this journal. Verification checks its contents locally without replacing anything.'), picker),
     verified, added),

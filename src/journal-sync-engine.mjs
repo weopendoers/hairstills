@@ -468,7 +468,7 @@ async function reconcile({
       catch (error) {
         if (!unavailable(error)) throw error;
         const held = shown(id);
-        picture = held && !isAbsent(held) && !isMissing(held) ? held : { id: missingId(photo.id), blob: missingPicture() };
+        picture = held && !isAbsent(held) && !isMissing(held) ? { ...held, id: held === here.get(id) ? held.id : crypto.randomUUID() } : { id: missingId(photo.id), blob: missingPicture() };
       }
       changes.set(id, { ...picture, remote: picture.remote?.sha256 === photo.remote.sha256 ? picture.remote : photo.remote });
     }

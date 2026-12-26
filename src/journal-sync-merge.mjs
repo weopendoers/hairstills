@@ -117,7 +117,11 @@ function archive(session, other) {
     ...Object.entries(other.photos).map(([view, photo]) => ({ view, photo, date: other.date, condition: other.condition })),
     ...other.history ?? [],
   ].filter(({ photo }) => !kept(session, photo));
-  return added.length ? { ...session, history: [...session.history ?? [], ...added] } : session;
+  // One device can show a photo that the other one has replaced. List it once.
+  const shown = new Set(Object.values(session.photos).map(({ id }) => id));
+  const { history = [], ...rest } = session;
+  const earlier = [...history, ...added].filter(({ photo }) => !shown.has(photo.id));
+  return earlier.length ? { ...rest, history: earlier } : rest;
 }
 
 // Joining is enough when only text, events or photos of an angle compete.

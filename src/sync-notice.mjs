@@ -34,7 +34,7 @@ function deletedPhotos(journal, ids) {
   const { found, text } = named(journal, ids), { length } = found
   if (!length) return ''
   return (length === 1 ? 'The photo of ' + text + ' was' : length + ' photos (' + text + ') were') + ' deleted in Google Drive. ' +
-    (length === 1 ? 'You still have it' : 'You still have them') + ' on this device. Save ' + (length === 1 ? 'it' : 'them') +
+    (length === 1 ? 'You still have it' : 'You still have them') + ' on this device, and ' + (length === 1 ? 'it stays' : 'they stay') + ' here either way. Save ' + (length === 1 ? 'it' : 'them') +
     ' to Google Drive again? The full ' + (length === 1 ? 'photo comes' : 'photos come') + ' back if still in Drive Trash.' +
     (found.some(({ photo }) => photo.remote?.preview) ? ' Otherwise this device saves its smaller version.' : '')
 }

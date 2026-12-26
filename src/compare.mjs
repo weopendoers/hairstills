@@ -1,5 +1,5 @@
 import { copyLabel, hasFullInDrive } from './photo-copies.mjs';
-import { getFullPhoto, showPhoto } from './photo-loader.mjs';
+import { getFullPhoto, photoNow, showPhoto, watchWait } from './photo-loader.mjs';
 import { samePhotos, samePhotoTexts } from './same-photo.mjs';
 import { previewComparison } from './compare-export.mjs';
 import { alignmentsFor, alignPhoto, showAlignment } from './compare-adjust.mjs';
@@ -471,11 +471,12 @@ export function mountCompare(root, ctx) {
     if (isBaseline) content.append(el('span', 'compare-baseline',
       savedBaseline && savedBaseline !== frame.session.id ? 'Earliest' : 'Baseline'));
     // Last, so that the buttons of two photos share a line.
-    if (hasFullInDrive(frame.photo)) {
-      const hd = button('Get full photo');
-      hd.addEventListener('click', () => void getFullPhoto(ctx, frame.photo, hd, signal));
-      content.append(hd);
-    }
+    const hd = button('Get full photo');
+    const offerFull = () => { if (hasFullInDrive(photoNow(frame.photo))) content.append(hd); };
+    hd.addEventListener('click', () => void getFullPhoto(ctx, photoNow(frame.photo), hd, signal));
+    offerFull();
+    // A photo that is still on its way gets the button when it is here.
+    if (frame.photo) watchWait(frame.photo, signal, text => { if (!text && !hd.hidden) offerFull(); });
     return content;
   }
 

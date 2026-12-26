@@ -73,6 +73,9 @@ const lateList = () => new JournalSyncError('PHOTO_LIST',
 // one, and onLost records photos that come back without a question.
 export async function linkPhotos(journal, api, { signal, upload, measure = photoEdge, repairs, saved, restore = [], left = [], lostFolder = false, onLost } = {}) {
   const preferred = new Set([...pictures(journal)].map(({photo}) => photo.remote?.fileId))
+  // A check-in can hold a photo and its smaller version. They stay two photos.
+  const named = new Set([...pictures(journal)].map(({ photo }) => source(photo)))
+  const fullRow = photoId => isSmallerId(photoId) && !named.has(fullId(photoId)) ? links.get(fullId(photoId)) : undefined
   const blocked = new Set()
   const rows = await api.list(preferred, blocked)
   const links = new Map(rows.map(row => [row.photoId, row]))
@@ -96,7 +99,7 @@ export async function linkPhotos(journal, api, { signal, upload, measure = photo
     const { remote } = photo
     if (remote && isAbsent(photo)) {
       // Nothing to compare or to upload here. Only follow the file in Drive.
-      const full = isSmallerId(photoId) && links.get(fullId(photoId))
+      const full = fullRow(photoId)
       const found = belongs(full, session, view) ? full : row
       if (row) known++
       const same = found?.sha256 === remote.sha256
@@ -109,7 +112,7 @@ export async function linkPhotos(journal, api, { signal, upload, measure = photo
     const held = !remote?.preview
     if (row || remote) known++
     if (repairs) {
-      const full = isSmallerId(photoId) && links.get(fullId(photoId))
+      const full = fullRow(photoId)
       if (belongs(full, session, view)) {
         repairs.push({ kind: 'link', photo, row: full })
         continue
@@ -184,13 +187,13 @@ export async function linkPhotos(journal, api, { signal, upload, measure = photo
 // Change only what the journal says about each photo. The uploads that follow
 // store the best copy this device holds. No local photo is dropped here.
 export async function repairLinks(journal, repairs, api, measure = photoEdge) {
-  const changes = new Map()
+  const changes = new Map(), named = new Set([...pictures(journal)].map(({ photo }) => source(photo)))
   for (const { kind, photo, row } of repairs) {
     const { id, blob, remote } = photo
     const link = { fileId: row?.fileId, sha256: row?.sha256, sourceId: row?.photoId, preview: true }
     if (kind === 'release') changes.set(id, { id, blob })
     if (kind === 'renew') changes.set(id, { id: crypto.randomUUID(), blob })
-    if (kind === 'smaller') changes.set(id, { id: smallerId(remote.sourceId), blob })
+    if (kind === 'smaller') changes.set(id, { id: smallerId(named.has(smallerId(remote.sourceId)) ? crypto.randomUUID() : remote.sourceId), blob })
     // The only copy was in Drive. Keep pointing there, because it can come back.
     if (kind === 'lose') changes.set(id, { id: missingId(id), blob: missingPicture(), remote })
     if (kind === 'fetch') changes.set(id, { id: row.photoId, blob: await verifiedJpeg(api, row, measure) })
@@ -337,10 +340,12 @@ export async function localize(remote, local, kept = []) {
   const known = new Map([...pictures(local)].map(item => [source(item.photo),item]))
   const ids = new Map()
   const next = cloneJournal(remote)
+  const named = new Set([...pictures(next)].map(({ photo }) => source(photo)))
   for (const {session,view,photo} of pictures(next)) {
     const id = source(photo)
     let prior = known.get(id)
-    if (!prior && isSmallerId(id)) {
+    // Only one of them can be the photo on this device.
+    if (!prior && isSmallerId(id) && !named.has(fullId(id))) {
       const full = known.get(fullId(id))
       if (full && !full.photo.remote?.preview && full.session.id === session.id && full.view === view) {
         prior = full

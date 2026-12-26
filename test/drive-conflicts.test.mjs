@@ -184,3 +184,19 @@ for (const later of [false, true]) {
     for (const item of [a, c]) assert.ok(!notes(item).includes('new on new'));
   });
 }
+
+test('Keep both lists a photo once that one side shows and the other replaced', () => {
+  const row = session('04', 'Start'), old = row.photos.front;
+  const picture = text => ({ id: crypto.randomUUID(), blob: new Blob([text], { type: 'image/jpeg' }) });
+  const journal = item => ({ ...emptyJournal(), sessions: [item] });
+  const earlier = photo => ({ view: 'front', date: row.date, condition: row.condition, photo });
+  const left = { ...row, notes: 'Left' };
+  const right = { ...row, notes: 'Right', photos: { front: picture('new') }, history: [earlier(old)] };
+  // Without a common version, the photo is on the left and in the history on the right.
+  const { journal: both, conflicts } = mergeJournals(null, journal(left), journal(right), { choices: { [row.id]: 'both' } });
+  assert.deepEqual(conflicts, []);
+  const ids = both.sessions.flatMap(item => [...Object.values(item.photos), ...(item.history ?? []).map(entry => entry.photo)]).map(({ id }) => id);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.ok(ids.includes(old.id) && ids.includes(right.photos.front.id));
+  assert.match(both.sessions.map(item => item.notes).join(), /Left[^]*Right/);
+});

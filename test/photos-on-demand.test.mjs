@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { savePictures } from '../src/journal-sync-engine.mjs';
 import { createJournalSync } from '../src/journal-sync.mjs';
-import { latestPhotos, pictures, sameJournal } from '../src/linked-photos.mjs';
-import { copyLabel, copyNote, hasFullInDrive, isAbsent, isMissing, photoIdentity } from '../src/photo-copies.mjs';
+import { latestPhotos, linkPhotos, pictures, repairLinks, sameJournal } from '../src/linked-photos.mjs';
+import { copyLabel, copyNote, hasFullInDrive, isAbsent, isMissing, photoIdentity, smallerId } from '../src/photo-copies.mjs';
 import { changeJournalPassword } from '../src/password-change.mjs';
 import { createPhotoLoader } from '../src/photo-loader.mjs';
+import { emptyJournal } from '../src/shared.mjs';
 import { inspectBackup } from '../src/vault.mjs';
 import { jpeg, linkedFixture, owner, password, session } from './fixtures/journal-drive.mjs';
 
@@ -466,4 +467,23 @@ test('a picture that waited for a sync does not change an open check-in', async 
   loader.hold(false);
   await loader.save();
   assert.deepEqual(absent(second), ['02', '03']);
+});
+
+test('a repair never turns a photo and its smaller version into the same photo', async () => {
+  const id = crypto.randomUUID(), row = session('04', 'Both forms');
+  const link = (sourceId, fileId) => ({ fileId, sha256: 'a'.repeat(64), sourceId, preview: true });
+  row.photos.front = { id: crypto.randomUUID(), blob: jpeg(), remote: link(id, 'full-file') };
+  row.history = [{ view: 'front', date: row.date, condition: row.condition,
+    photo: { id: crypto.randomUUID(), blob: jpeg(), remote: link(smallerId(id), 'smaller-file') } }];
+  const journal = { ...emptyJournal(), sessions: [row] };
+  const names = next => [...pictures(next)].map(({ photo }) => photoIdentity(photo));
+  // The full photo is back in Drive. The smaller version keeps its own file.
+  const entry = (photoId, fileId) => ({ photoId, fileId, sha256: 'a'.repeat(64), size: 4, edge: 1024, sessionId: row.id, created: row.created, viewId: 'front' });
+  const repairs = [];
+  await linkPhotos(journal, { list: async () => [entry(id, 'full-file'), entry(smallerId(id), 'smaller-file')] },
+    { signal: new AbortController().signal, measure: async () => 1024, repairs });
+  assert.deepEqual(repairs, []);
+  // The full photo is lost. What is left of it is a photo of its own.
+  const next = await repairLinks(journal, [{ kind: 'smaller', photo: row.photos.front }], {});
+  assert.equal(new Set(names(next)).size, 2);
 });

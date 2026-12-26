@@ -242,7 +242,13 @@ export function createPhotoLoader({ store, storageId, signal, account, connect, 
   globalThis.addEventListener?.('offline', () => { pump(); emit() }, { signal })
 
   return {
-    picture, bytes, watch, refresh, wake, tryAgain, save,
+    picture, bytes, watch,
+    // What a photo from an earlier look at the journal is by now.
+    now(photo) {
+      const saved = find(nameOf(photo))
+      return saved && !isAbsent(saved) ? saved : fetched.get(nameOf(photo)) ?? photo
+    },
+    refresh, wake, tryAgain, save,
     // Capture holds the photos it opened. Keep new pictures afterwards.
     hold(value) {
       held = value
@@ -308,6 +314,7 @@ export function watchWait(photo, signal, say) {
   current?.subscribe(refresh, signal)
   refresh()
 }
+export const photoNow = photo => isAbsent(photo) && current ? current.now(photo) : photo
 export const waitReason = photo => isAbsent(photo) ? current ? current.reason(photo) : 'connect' : null
 // null stands for every photo of the journal. Returns how many are not here.
 export const ensurePhotos = async (photos, signal, progress) => current ? current.ensure(photos, signal, progress) : (photos ?? []).filter(isAbsent).length
