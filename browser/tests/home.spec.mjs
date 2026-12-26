@@ -1,5 +1,5 @@
 import { reviewReply } from '../mock-provider.mjs';
-import { createJournal, expect, importPhotos, openSample, syntheticPhoto, test, visit } from './helpers.mjs';
+import { createJournal, expect, importPhotos, openSample, password, syntheticPhoto, test, visit } from './helpers.mjs';
 
 test('Overview starts the first check-in and Journal explains what it will hold', async ({ page }) => {
   await createJournal(page);
@@ -176,7 +176,7 @@ test('AI review records a missing hair condition, keeps its photos and saves a r
   await page.getByText(/^Model and prices ·/).click();
   await page.getByRole('combobox', { name: /^Model/ }).selectOption('gpt-6-luna');
   await expect(page.getByText(/^Costs .* with GPT 6 Luna on your OpenAI account/)).toBeVisible();
-  await page.getByRole('button', { name: 'Send for analysis' }).click();
+  await page.getByRole('button', { name: 'Send to OpenAI' }).click();
   await expect(page.getByRole('heading', { name: 'AI review report' })).toBeVisible();
   await expect(page.locator('.ai-summary')).not.toBeEmpty();
   await expect(page.locator('.ai-finding').first()).toContainText(' → ');
@@ -260,4 +260,21 @@ test('a new journal shows example pictures for its angles', async ({ page }) => 
     await expect(example).toHaveCSS('background-image', /guide-(long|short)\.[0-9a-f]{12}\.jpg/);
     expect((await example.boundingBox()).height).toBeGreaterThan(40);
   }
+});
+
+test('the Journal has no Show more dates for a single remaining check-in', async ({ page }) => {
+  await page.goto('./');
+  await page.evaluate(async password => {
+    const [{ create }, { emptyJournal, uid }] = await Promise.all([import('/vault.mjs'), import('/shared.mjs')]);
+    const journal = emptyJournal();
+    journal.sessions = Array.from({ length: 9 }, (_, i) => ({ id: uid(), created: i + 1, date: '2026-01-0' + (i + 1), notes: '', condition: 'dry',
+      photos: { front: { id: uid(), blob: new Blob([new Uint8Array([255, 216, 255])], { type: 'image/jpeg' }) } } }));
+    (await create(password, journal)).close();
+  }, password);
+  await page.reload();
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await visit(page, 'Journal');
+  await expect(page.locator('.hm-record')).toHaveCount(9);
+  await expect(page.getByRole('button', { name: 'Show more dates' })).toBeHidden();
 });

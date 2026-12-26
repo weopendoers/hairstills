@@ -467,8 +467,8 @@ export const purposes = {
   '08': 'How far the hairline sets back at each temple.',
   '16': 'How many gray or white strands show.',
   '19': 'How many split tips show in a close-up.',
-  '21': 'How dry your hair feels to you.',
-  '23': 'How much flaking you notice yourself.',
+  '21': 'How dry your hair feels, or how much frizz shows.',
+  '23': 'How much flakes bother you.',
   '24': 'How much redness shows on the scalp.',
 }
 

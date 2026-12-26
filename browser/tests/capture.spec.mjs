@@ -162,6 +162,17 @@ test('explains a missing photo, keeps length and notes, and edits the saved chec
   // Two quick taps must never discard anything.
   const discard = page.locator('summary', { hasText: 'Discard changes' });
   const confirm = page.getByRole('button', { name: 'Yes, discard changes' });
+  await discard.scrollIntoViewIfNeeded();
+  const before = await discard.boundingBox();
+  await discard.click();
+  await page.waitForTimeout(600);
+  expect((await discard.boundingBox()).y).toBeCloseTo(before.y, 0);
+  const danger = await confirm.boundingBox();
+  const at = { x: before.x + before.width / 2, y: before.y + before.height / 2 };
+  expect(at.x > danger.x && at.x < danger.x + danger.width && at.y > danger.y && at.y < danger.y + danger.height).toBe(false);
+  await expect(confirm).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: test.info().outputPath('discard.png') });
+  await discard.click();
   await discard.dblclick({ delay: 40 });
   await expect(page.getByRole('heading', { name: 'Edit check-in' })).toBeVisible();
   if (!await confirm.isVisible()) await discard.click();
@@ -410,4 +421,14 @@ test('a Front photo alone can be rated, noted and measured', async ({ page }) =>
   await page.getByLabel('Description').selectOption('1');
   await page.getByRole('button', { name: 'Save reading' }).click();
   await expect(page.getByRole('region', { name: 'Hairline', exact: true })).toContainText('Shallow indentation');
+});
+
+test('a new check-in starts on the angle this person uses', async ({ page }) => {
+  await createJournal(page);
+  await visit(page, 'Capture');
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await importPhotos(page, [await syntheticPhoto(page, { name: 'Back.jpg', width: 450, height: 600 })]);
+  await page.getByRole('button', { name: 'Save check-in' }).click();
+  await visit(page, 'Capture');
+  await expect(page.getByRole('button', { name: 'Back', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });

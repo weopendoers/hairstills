@@ -4,6 +4,7 @@ import { mountInsights } from '../src/insights.mjs'
 import { isTopic, topicName, topicOf } from '../src/topics.mjs'
 import { METRICS, METRIC_BY_ID, comparedFeature } from '../src/metrics.mjs'
 import { emptyJournal, today } from '../src/shared.mjs'
+import { dateText } from '../src/trends.mjs'
 
 class Element extends EventTarget {
   constructor(tag) {
@@ -127,7 +128,7 @@ test('Trends edits a sample measurement and scopes a routine review to the exact
   assert.deepEqual(current().sessions[2].observations, [{ metric: '32', view: '', value: 13.5 }])
   assert.deepEqual(current().draft.observations, current().sessions[2].observations)
   assert.equal(current().draft.notes, 'Unsaved note in Capture')
-  assert.deepEqual(messages, ['Hair length saved: 13.5 cm.'])
+  assert.deepEqual(messages, ['Hair length saved for Jul 8, 2026: 13.5 cm.'])
 
   find(root, item => item.dataset.insightsFocus === 'open-33')[0].dispatchEvent(new Event('click'))
   choose(root, 'Routine event', '0')
@@ -620,7 +621,7 @@ test('a reading for today waits in the draft, stays visible and never lands on a
   assert.equal(current().draft.date, today())
   assert.deepEqual(current().draft.photos, {})
   assert.deepEqual(current().sessions.map(row => row.observations), before)
-  assert.deepEqual(messages, ['Hair length noted: 14.5 cm.'])
+  assert.deepEqual(messages, ['Hair length noted for ' + dateText(today()) + ': 14.5 cm.'])
   assert.ok(labeled(root.querySelector('.tr-pending'), 'strong', '14.5 cm'))
   assert.equal(document.activeElement.textContent, 'Noted today')
 

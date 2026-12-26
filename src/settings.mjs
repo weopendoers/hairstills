@@ -366,7 +366,7 @@ function backupDetails(root, ctx, signal, summaries) {
   return extension(added, ctx.openBackupImport)
 }
 
-function deviceDetails(root, ctx, signal) {
+function deviceDetails(root, ctx, signal, forgot) {
   const steps = (...items) => {
     const list = node('ol')
     list.append(...items.map(item => node('li', item)))
@@ -387,6 +387,7 @@ function deviceDetails(root, ctx, signal) {
   root.append(block('With a backup file', steps('On this device, download an encrypted backup under Backups & export.',
     'Send the file to the new phone or computer.',
     'Open Hair Stills there, choose Open a backup file and enter the password you use now.')),
+  node('p', 'Both ways need your journal password.'), button('Forgot it?', forgot, 'quiet'),
   block('What does not move', node('p', 'Saved chats stay on this device. You can download them under Chat history.'),
     node('p', 'An unfinished check-in stays here too, unless you use a backup file.')),
   hint('Keep Hair Stills on this device until you have seen your photos and notes on the new one.'))
@@ -409,11 +410,13 @@ function helpDetails(root, ctx, signal) {
         node('p', 'Saved chats and an unfinished check-in were only on the lost device.')] :
         [node('p', 'This journal is not in Google Drive. Without a backup file, it is lost together with this device. With a backup file, open Hair Stills on another device and choose Open a backup file.')],
       node('p', 'Someone who finds the phone needs your journal password, or your phone’s own unlock if you set up Face ID or a passkey.')))
-    parts.push(block('You forgot your password',
+    const forgot = block('You forgot your password',
       node('p', 'Nobody can reset it or recover it, including Google and OpenDoers. Without it, this journal cannot be opened.'),
       node('p', 'If Face ID or a passkey opens this journal, unlock with it and change the password under Journal access.'),
       ...enabled && readable ? [node('p', 'Your photos in Google Drive are ordinary pictures. You can open them there without the password.')] : [],
-      node('p', 'Write the password down now and keep it somewhere safe, away from this phone.')))
+      node('p', 'Write the password down now and keep it somewhere safe, away from this phone.'))
+    forgot.className += ' hs-forgot'
+    parts.push(forgot)
     root.replaceChildren(...parts)
   }
   render()
@@ -660,7 +663,7 @@ function reminderDetails(root, ctx, signal, summaries) {
   const next = node('strong', '', '', 'reminder-next')
   const alert = node('p', '', '', 'reminder-alert')
   const result = status()
-  const show = date => new Date(date + 'T12:00:00').toLocaleDateString('en-US', { dateStyle: 'long' })
+  const show = date => new Date(date + 'T12:00:00').toLocaleDateString('en-US', { dateStyle: 'medium' })
   let first = ''
   const add = button('Add to calendar', () => {
     if (signal.aborted || !first) return
@@ -930,7 +933,10 @@ export function mountSettings(root, ctx) {
     } else if (id === 'backups') {
       cleanup = backupDetails(content, ctx, detail, summaries)
     } else if (id === 'device') {
-      deviceDetails(content, ctx, detail)
+      deviceDetails(content, ctx, detail, () => {
+        show('help')
+        content.querySelector('.hs-forgot')?.scrollIntoView({ block: 'nearest' })
+      })
     } else if (id === 'help') {
       helpDetails(content, ctx, detail)
     } else if (id === 'delete') {

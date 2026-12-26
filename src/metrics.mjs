@@ -53,7 +53,7 @@ export const METRICS = Object.freeze([
   metric('17', 'Shine', appearanceViews, 'ordinal',
     ['Matte appearance', 'Faint highlights', 'Some highlights', 'Clear highlights', 'Strong highlights']),
   metric('18', 'Frizz', [...sides, 'back'], 'ordinal',
-    ['No stray halo', 'A few stray strands', 'Patchy stray halo', 'Continuous stray halo', 'Prominent stray halo']),
+    ['No stray hairs', 'A few stray hairs', 'Stray hairs in places', 'Stray hairs all around', 'Many stray hairs all around']),
   metric('19', 'Visible split ends', ['ends'], 'ordinal',
     ['None among visible tips', 'Isolated split tips', 'Scattered split tips', 'Many split tips', 'Splits dominate visible tips']),
   metric('20', 'Visible breakage cues', ['ends', 'scalp'], 'ordinal',
@@ -64,7 +64,7 @@ export const METRICS = Object.freeze([
     ['No visible rough or frayed areas', 'Isolated rough or frayed areas', 'Scattered rough or frayed areas', 'Many rough or frayed areas', 'Rough or frayed areas throughout']),
 
   metric('23', 'Dandruff concern', ['scalp'], 'ordinal',
-    ['No concern', 'Slight concern', 'Moderate concern', 'High concern', 'Very high concern'], 'self'),
+    ['Not bothered', 'Slightly bothered', 'Somewhat bothered', 'Very bothered', 'Extremely bothered'], 'self'),
   metric('24', 'Visible scalp redness', ['scalp'], 'ordinal',
     ['No visible redness', 'Faint redness', 'Noticeable redness', 'Clear redness', 'Prominent redness']),
   metric('25', 'Scalp oiliness', [], 'ordinal',

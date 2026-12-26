@@ -719,9 +719,9 @@ test('a reminder shows its date and saves a private repeating calendar event', a
     assert.match(text, /BEGIN:VALARM[^]*TRIGGER:PT0M/)
     assert.doesNotMatch(text, /hair/i)
   }
-  await check('2026-12-20', 'Next check-in: January 19, 2027', '20270119')
-  await check('2026-11-01', 'Your last check-in was November 1, 2026, so the next one is due now.', '20270124')
-  await check('', 'Next check-in: January 24, 2027', '20270124')
+  await check('2026-12-20', 'Next check-in: Jan 19, 2027', '20270119')
+  await check('2026-11-01', 'Your last check-in was Nov 1, 2026, so the next one is due now.', '20270124')
+  await check('', 'Next check-in: Jan 24, 2027', '20270124')
 })
 
 test('local copy size is saved for this device and never enters the journal', t => {

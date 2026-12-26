@@ -266,7 +266,7 @@ test('a key typed during review works once, and a reopened chat offers its photo
   await input(page).fill('Is my crown in focus?');
   await page.getByRole('button', { name: 'Review before sending' }).click();
   const send = page.getByRole('button', { name: 'Send to OpenAI' });
-  await page.getByText('Adjust crop', { exact: true }).click();
+  await page.getByText('Adjust photo', { exact: true }).click();
   await page.getByLabel('Trim top').fill('10');
   await expect(send).toBeDisabled();
   const typed = page.getByLabel('OpenAI project key');
@@ -294,7 +294,7 @@ test('a key typed during review works once, and a reopened chat offers its photo
   // A tighter crop was a choice about privacy, so it survives the lock.
   await input(page).fill('And now?');
   await page.getByRole('button', { name: 'Review before sending' }).click();
-  await page.getByText('Adjust crop', { exact: true }).click();
+  await page.getByText('Adjust photo', { exact: true }).click();
   await expect(page.getByLabel('Trim top')).toHaveValue('10');
 });
 
@@ -369,7 +369,7 @@ test('a length and an event noted in Trends reach Chat, and a back photo keeps i
   await page.getByRole('button', { name: 'Review before sending' }).click();
   await expect(page.getByText(/35 cm long · Back/)).toBeVisible();
   await expect(page.getByText(/Routine or product change · New shampoo/)).toBeVisible();
-  await page.getByText('Adjust crop', { exact: true }).click();
+  await page.getByText('Adjust photo', { exact: true }).click();
   await expect(page.getByLabel('Trim bottom')).toHaveValue('0');
   await noOverflow(page);
   await page.screenshot({ path: info.outputPath('details-review.png'), fullPage: true });

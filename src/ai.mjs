@@ -691,7 +691,7 @@ export function mountAI(root, ctx) {
     const choice = reviewChoice(ctx, 'analysis')
     const direct = choice.skip && session.key && !session.stale
     const next = button('Prepare photo preview', () => proceed(), direct ? '' : 'primary')
-    const send = button('Send for analysis', () => proceed(choice), 'primary')
+    const send = button('Send to OpenAI', () => proceed(choice), 'primary')
     function proceed(approval) {
       if (!active || !page.contains(next)) return
       let plan
@@ -986,7 +986,7 @@ export function mountAI(root, ctx) {
       showResult(result)
     }
     const sendText = ctx.demo ? previous ? 'View sample follow-up' : 'View sample report'
-      : onlyLimits ? 'See comparison limits' : previous ? 'Send follow-up for analysis' : 'Send for analysis'
+      : onlyLimits ? 'See comparison limits' : previous ? 'Send follow-up to OpenAI' : 'Send to OpenAI'
     const send = button(sendText, () => {
       if (ctx.demo || onlyLimits) {
         if (review.copies.size === plan.photos.length && current())
@@ -1179,7 +1179,7 @@ export function mountAI(root, ctx) {
     })
     const choice = reviewChoice(ctx, 'analysis')
     const review = button('Prepare follow-up preview', () => proceed())
-    const send = button('Send follow-up for analysis', () => proceed(choice), 'primary')
+    const send = button('Send follow-up to OpenAI', () => proceed(choice), 'primary')
     function proceed(approval) {
       if (!active || !page.contains(review)) return
       const followUp = followUpPlan(plan, check, finding.issues, selected)

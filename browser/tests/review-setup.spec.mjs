@@ -112,7 +112,7 @@ test('questions about several findings appear once in the report', async ({ page
   await page.getByRole('checkbox', { name: /^Crown ·/ }).check();
   await prepare(page).click();
   await page.getByLabel(/project key/i).fill('sk-test-0123456789abcdefghijklmnop');
-  await page.getByRole('button', { name: 'Send for analysis' }).click();
+  await page.getByRole('button', { name: 'Send to OpenAI' }).click();
   await expect(page.getByRole('heading', { name: 'AI review report' })).toBeVisible();
   await expect(page.locator('.ai-finding').nth(1)).toBeVisible();
   await expect(page.getByText('Questions before a retake')).toHaveCount(1);
@@ -147,7 +147,7 @@ test('a review folds models and prices, keeps the cost by the send button, and s
   await page.getByText('Model and prices · GPT 6.2 Sol').click();
   await expect(page.getByRole('combobox', { name: /^Model/ })).toHaveValue('gpt-6.2-sol');
   await expect(page.getByText(/about 750,000 words cost \$2\.00 to send .* and \$10\.00 in replies/)).toBeVisible();
-  await page.getByRole('button', { name: 'Send for analysis' }).click();
+  await page.getByRole('button', { name: 'Send to OpenAI' }).click();
   await expect(page.getByRole('heading', { name: 'Front · Hairline' })).toBeVisible();
   const [first, second] = await Promise.all([0, 1].map(index => page.locator('.ai-photo').nth(index).boundingBox()));
   expect(Math.abs(first.y - second.y)).toBeLessThan(2);
@@ -172,7 +172,7 @@ test('a finding says less of what, and a Back photo counts for Thinning everywhe
   await page.screenshot({ path: info.outputPath('setup.png'), fullPage: true });
   await prepare(page).click();
   await page.getByLabel(/project key/i).fill('sk-test-0123456789abcdefghijklmnop');
-  await page.getByRole('button', { name: 'Send for analysis' }).click();
+  await page.getByRole('button', { name: 'Send to OpenAI' }).click();
   await expect(page.locator('.ai-summary')).toHaveText('Possibly less visible scalp in the later photo (Thinning).');
   await page.screenshot({ path: info.outputPath('report.png'), fullPage: true });
   await page.getByRole('button', { name: 'Save report' }).click();

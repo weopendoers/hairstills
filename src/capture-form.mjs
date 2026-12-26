@@ -139,7 +139,6 @@ export function createCaptureForm(state, page) {
   const discardConfirmation = element("div", "", "capture-discard-confirmation")
   discardConfirmation.append(
     element("p", original ? "Your saved check-in will stay as it is." : "Photos and notes in this draft will be deleted."),
-    // Keep comes first because it can land where Discard was just tapped.
     button(original ? "Keep editing" : "Keep draft", () => {
       discard.open = false
       discardSummary.focus()
@@ -149,10 +148,8 @@ export function createCaptureForm(state, page) {
   const discardSummary = element("summary", original ? "Discard changes" : "Discard draft")
   discard.append(discardSummary, discardConfirmation)
   discard.addEventListener("toggle", () => {
-    // Wait out a double tap, or its second tap lands on whatever moved there.
-    if (discard.open) setTimeout(() => {
-      if (discard.open && discard.isConnected) discardConfirmation.scrollIntoView?.({ block: "center" })
-    }, 400)
+    // Opens over the page, so nothing moves and no answer appears under the finger.
+    if (discard.open) discard.classList.toggle("capture-discard-below", discardSummary.getBoundingClientRect().top < 220)
   })
   detailsBody.append(saveReview)
   const keepDetails = selectOptions([])

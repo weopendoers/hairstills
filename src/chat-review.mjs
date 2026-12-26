@@ -68,7 +68,7 @@ export function openReview({ page, ctx, session, settings, request, framing, app
     for (const { date, type, note } of events)
       context.append(element('p', [dateText(date), EVENT_NAMES[type], note].filter(Boolean).join(' · '), 'chat-text'))
   }
-  const images = panel('Cropped copies', 'Most copies start without their bottom quarter, where a face often shows. Photos of the back and hair ends keep it, so the length stays visible. Use Adjust crop to change that. At least one edge is always trimmed. Check for faces and other identifying details. The originals stay in your journal.')
+  const images = panel('Cropped copies', 'Most copies start without their bottom quarter, where a face often shows. Photos of the back and hair ends keep it, so the length stays visible. Use Adjust photo to change that. At least one edge is always trimmed. Check for faces and other identifying details. The originals stay in your journal.')
   const grid = element('div', '', 'ai-grid')
   images.append(grid)
   const status = stage.status = element('p', '', 'ai-status')

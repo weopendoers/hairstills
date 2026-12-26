@@ -18,6 +18,7 @@ import {
 
 // Catches slips such as a missing decimal point. Longer saved values stay readable.
 const MAX_LENGTH = 300
+const DRY_OR_FRIZZY = [['21', 'How dry it feels'], ['18', 'Frizz in a photo']]
 const monthFormat = new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric', timeZone: 'UTC' })
 const countLabel = (n, noun) => n + ' ' + noun + (n === 1 ? '' : 's')
 const createdLabel = created => {
@@ -489,10 +490,17 @@ export function mountInsights(root, ctx) {
     if (pick) {
       // The ten topics, and any other that this journal already follows.
       const order = [...new Set([...ids, ...TOPICS.map(({ id }) => id)])].filter(id => METRIC_BY_ID[id].kind !== 'change')
-      const topic = selectField('Topic', order.map(id => [id, topicName(id)]), metric.id)
+      const topic = selectField('Topic', order.map(id => [id, topicName(id)]), order.includes(metric.id) ? metric.id : topicOf(metric.id).id)
       topic.select.dataset.insightsFocus = 'form-topic'
       topic.select.addEventListener('change', () => reopen(METRIC_BY_ID[topic.select.value], undefined, 'form-topic'))
       content.append(control(topic))
+    }
+    // One topic, two questions. Each keeps its own scale and chart.
+    if (!fixedSession && !update && DRY_OR_FRIZZY.some(([id]) => id === metric.id)) {
+      const kind = selectField('What do you want to note?', DRY_OR_FRIZZY, metric.id)
+      kind.select.dataset.insightsFocus = 'form-kind'
+      kind.select.addEventListener('change', () => reopen(METRIC_BY_ID[kind.select.value], undefined, 'form-kind'))
+      content.append(control(kind))
     }
     if (!fixedSession && angles.length > 1) {
       const area = selectField(personal ? 'Area' : 'Angle', angles.map(id => [id, viewName(id)]), chosenView)
@@ -776,7 +784,7 @@ export function mountInsights(root, ctx) {
       for (const field of [checkIn.select, hair.select, input, submit, remove]) field.disabled = true
       measurement.inert = true
       const saved = metric.kind === 'length' ? number(value) + ' cm' : metric.labels[value]
-      await save(changeObservation(value, measure, conditionField.hidden ? undefined : hair.select.value), topicName(metric.id) + (session === newCheckIn ? ' noted: ' : ' saved: ') + saved + '.', returnKey, text => { error.textContent = text })
+      await save(changeObservation(value, measure, conditionField.hidden ? undefined : hair.select.value), topicName(metric.id) + (session === newCheckIn ? ' noted for ' : ' saved for ') + dateText(session.date) + ': ' + saved + '.', returnKey, text => { error.textContent = text })
       measurement.inert = false
       checkIn.select.disabled = !!fixedSession
       input.disabled = hair.select.disabled = submit.disabled = remove.disabled = false

@@ -68,11 +68,11 @@ test('more topics hold every other reading and open it for editing', async ({ pa
   await page.getByRole('button', { name: 'Flakes 2 readings' }).click();
   const heading = page.getByRole('heading', { name: 'Flakes', exact: true });
   await expect(heading).toBeInViewport();
-  await page.getByRole('button', { name: /^Jul 8, 2026.*No concern/ }).click();
+  await page.getByRole('button', { name: /^Jul 8, 2026.*Not bothered/ }).click();
   await page.getByRole('button', { name: 'Edit reading' }).click();
-  await page.getByLabel('Description').selectOption({ label: '3 · Moderate concern' });
+  await page.getByLabel('Description').selectOption({ label: '3 · Somewhat bothered' });
   await page.getByRole('button', { name: 'Update reading' }).click();
-  await expect(page.getByRole('button', { name: /^Jul 8, 2026.*Moderate concern/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Jul 8, 2026.*Somewhat bothered/ })).toBeVisible();
   await noOverflow(page);
 });
 
@@ -446,16 +446,39 @@ test('a long chart opens on its newest reading and says how many dates are out o
   if (info.project.name === 'phone') {
     await expect(length.getByRole('button', { name: /^‹ \d+ dates earlier$/ })).toBeVisible();
     await expect(length.getByRole('button', { name: 'Latest date' })).toBeDisabled();
-    await page.screenshot({ path: info.outputPath('long.png'), fullPage: true });
+    await length.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath('long.png') });
+    // Turning the phone keeps the newest reading in view.
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect(length.getByRole('button', { name: 'Latest date' })).toBeDisabled();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(length.getByRole('button', { name: 'Latest date' })).toBeDisabled();
     while (await length.getByRole('button', { name: /earlier$/ }).count()) {
       await length.getByRole('button', { name: /earlier$/ }).click();
       await page.waitForTimeout(600);
     }
     await expect(length.getByRole('button', { name: 'First date' })).toBeDisabled();
     await expect(length.getByRole('button', { name: /later ›$/ })).toBeEnabled();
-  } else await page.screenshot({ path: info.outputPath('long.png'), fullPage: true });
+  } else await page.screenshot({ path: info.outputPath('long.png') });
   await noOverflow(page);
   // The general form starts on the area this person measures.
   await page.getByRole('button', { name: 'Add a reading', exact: true }).click();
   await expect(page.getByRole('dialog').getByRole('combobox', { name: /^Area/ })).toHaveValue('back');
+});
+
+test('Dry or frizzy hair takes how dry it feels or the frizz a photo shows', async ({ page }, info) => {
+  await openSample(page);
+  await visit(page, 'Trends');
+  await page.getByRole('button', { name: 'Add a reading', exact: true }).click();
+  const form = page.getByRole('dialog');
+  await form.getByLabel('Topic').selectOption({ label: 'Dry or frizzy hair' });
+  await expect(form.getByLabel('Description')).toContainText('Somewhat dry');
+  await form.getByLabel('What do you want to note?').selectOption({ label: 'Frizz in a photo' });
+  await expect(form.getByLabel('Topic').locator('option:checked')).toHaveText('Dry or frizzy hair');
+  await expect(form.getByLabel('Description')).toContainText('Stray hairs in places');
+  await page.screenshot({ path: info.outputPath('frizz.png') });
+  await form.getByLabel('Description').selectOption({ label: '3 · Stray hairs in places' });
+  await form.getByRole('button', { name: 'Save reading' }).click();
+  await expect(page.locator('#toast')).toHaveText(/^Frizz saved for [A-Z][a-z]{2} \d+, \d{4}: Stray hairs in places\.$/);
+  await expect(page.locator('main')).toContainText('Stray hairs in places');
 });

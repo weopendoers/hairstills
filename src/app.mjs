@@ -64,7 +64,7 @@ const icons={
   plus:'M5 12h14M12 5v14'
 }
 const icon=name=>'<svg aria-hidden="true" class="hm-symbol" viewBox="0 0 24 24"><path d="'+icons[name]+'"/></svg>'
-const dateLabel=date=>new Date(date+'T12:00:00').toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'})
+const dateLabel=date=>new Date(date+'T12:00:00').toLocaleDateString('en-US',{dateStyle:'medium'})
 let profile=previousProfile()
 let account,controller,cleanup,existing=false,toastTimer,loginBusy=false
 // Earlier versions left no marker when someone withdrew. Only the first
@@ -1328,18 +1328,20 @@ function mountJournal(root,ctx){
   }
   const more=byId('more')
   const release=()=>urls.splice(0).forEach(url=>URL.revokeObjectURL(url))
+  // A button that reveals only one or two dates is not worth a tap.
+  const page=shown=>matches.length-shown<3?matches.length:shown
   function display(){
     release()
     byId('records').replaceChildren()
-    limit=ctx.options.limit??8
+    limit=page(ctx.options.limit??8)
     delete ctx.options.limit
     matches.slice(0,limit).forEach(add)
     more.hidden=limit>=matches.length
   }
   more.onclick=()=>{
     const first=limit
-    matches.slice(limit,limit+8).forEach(add)
-    limit+=8
+    limit=page(first+8)
+    matches.slice(first,limit).forEach(add)
     more.hidden=limit>=matches.length
     const heading=byId('records').querySelectorAll('.hm-record')[first]?.querySelector('h2')
     if(heading){heading.tabIndex=-1;heading.focus()}

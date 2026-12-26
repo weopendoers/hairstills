@@ -38,7 +38,7 @@ async function review(page) {
   await page.locator('#review').click();
   await page.getByRole('button', { name: 'Prepare photo preview' }).click();
   await page.getByLabel(/project key/i).fill('sk-test-0123456789abcdefghijklmnop');
-  await page.getByRole('button', { name: 'Send for analysis' }).click();
+  await page.getByRole('button', { name: 'Send to OpenAI' }).click();
   await expect(page.getByRole('heading', { name: 'AI review report' })).toBeVisible();
 }
 
@@ -129,7 +129,7 @@ test('an AI review keeps its place, its own model and its unsaved report', async
   await expect(page.getByRole('heading', { name: 'Review photos' })).toBeVisible();
   await expect(model).toHaveValue('gpt-6-luna');
   await page.getByLabel(/project key/i).fill('sk-test-0123456789abcdefghijklmnop');
-  await page.getByRole('button', { name: 'Send for analysis' }).click();
+  await page.getByRole('button', { name: 'Send to OpenAI' }).click();
   await expect(page.getByRole('heading', { name: 'AI review report' })).toBeVisible();
   const reminder = page.getByText('Save this report first if you want to keep the findings.');
   await page.getByText('Questions before a retake').click();
@@ -178,14 +178,14 @@ test('an unfinished question and its photo survive a refresh and a lock, unless 
   // A tighter crop is a choice about privacy, so it must come back with the photo.
   const review = page.getByRole('button', { name: 'Review before sending' });
   await review.click();
-  await page.getByText('Adjust crop', { exact: true }).click();
+  await page.getByText('Adjust photo', { exact: true }).click();
   await page.getByLabel('Trim top').fill('10');
   await page.waitForTimeout(1500);
   await page.reload();
   await expect(question(page)).toHaveValue('Is this area in focus?');
   await expect(page.getByRole('button', { name: /^Remove P1 / })).toBeVisible();
   await review.click();
-  await page.getByText('Adjust crop', { exact: true }).click();
+  await page.getByText('Adjust photo', { exact: true }).click();
   await expect(page.getByLabel('Trim top')).toHaveValue('10');
   await page.getByRole('button', { name: 'Cancel' }).click();
   await navigation(page).getByRole('button', { name: 'Lock journal' }).click();
