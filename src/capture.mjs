@@ -1,4 +1,5 @@
 import { STANDARD_VIEWS, VIEWS, labels, today, uid } from "./shared.mjs"
+import { examplePair, hasExamples } from "./angle-photos.mjs"
 import { createAnglePicker } from "./capture-angles.mjs"
 import { createCamera } from "./capture-camera.mjs"
 import { createCorrections } from "./capture-corrections.mjs"
@@ -10,7 +11,7 @@ import { copySession, photoObservations } from "./capture-journal.mjs"
 import { MAX_VIEWS, createCaptureState } from "./capture-state.mjs"
 import { button, element } from "./ui.mjs"
 
-// Full names let the build add each picture's content digest.
+// Drawings for angles whose example photos are still missing.
 const guides = {
   "front": "./capture-guides/front.svg",
   "top": "./capture-guides/top.svg",
@@ -73,14 +74,7 @@ export function mountCapture(root, ctx) {
   const directionsText = element("p", "", "hint")
   const diagram = placementDiagram()
   const instruction = element("div", "", "capture-instruction")
-  const examples = element("div", "", "capture-examples")
-  examples.setAttribute("role", "img")
-  // These fictional pictures must never pass for the person's own photos.
-  examples.append(...["long", "short"].map(length => {
-    const example = element("div", "", "capture-example capture-example-" + length)
-    example.append(element("span", "Example"))
-    return example
-  }))
+  const examples = element("div")
   instruction.append(examples, diagram, directionsText)
   const preview = element("div", "", "capture-preview")
   const observationNotice = element("p",
@@ -216,15 +210,13 @@ export function mountCapture(root, ctx) {
     const missingSample = ctx.demo && !state.sampleFor(selected)
     const asset = builtIn ? new URL(guides[selected], import.meta.url).href : ""
     instruction.hidden = camera.live || Boolean(draft.photos[selected])
-    examples.hidden = !STANDARD_VIEWS.includes(selected)
-    if (!examples.hidden) {
-      examples.dataset.angle = selected
-      examples.setAttribute("aria-label", state.name(selected) + " examples with long and short hair")
-    }
-    diagram.hidden = !builtIn || !examples.hidden || instruction.hidden
+    const pair = hasExamples(selected) ? examplePair(selected) : ""
+    examples.hidden = !pair
+    examples.innerHTML = pair
+    diagram.hidden = !builtIn || Boolean(pair) || instruction.hidden
     if (!diagram.hidden) diagram.src = asset
     directionsText.textContent = text + (missingSample ? " Choose another angle to use a sample photo." : "")
-    if (camera.live) camera.showGuide(asset, text)
+    if (camera.live) camera.showGuide(pair, asset, text)
   }
 
   function releasePreview() {

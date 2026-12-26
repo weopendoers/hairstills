@@ -249,7 +249,7 @@ test('keeps keyboard focus on a photo action when the page is hidden and shown',
 test('dates an older photo beside it and keeps every action clear of the save bar', async ({ page }) => {
   await createJournal(page);
   await visit(page, 'Capture');
-  const examples = page.getByRole('img', { name: 'Front examples with long and short hair' });
+  const examples = page.getByRole('img', { name: 'Front, example photos of a woman and a man' });
   await expect(examples.getByText('Example', { exact: true })).toHaveCount(2);
   await importPhotos(page, [await syntheticPhoto(page)]);
   await expect(page.getByAltText('Front photo')).toBeVisible();
@@ -431,4 +431,23 @@ test('a new check-in starts on the angle this person uses', async ({ page }) => 
   await page.getByRole('button', { name: 'Save check-in' }).click();
   await visit(page, 'Capture');
   await expect(page.getByRole('button', { name: 'Back', exact: true })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('the examples keep one shape for every angle, on the page and in the camera', async ({ page }, info) => {
+  await openSample(page);
+  await visit(page, 'Capture');
+  const pair = page.locator('.capture-instruction .capture-examples');
+  let first;
+  for (const name of ['Front', 'Top', 'Crown', 'Back']) {
+    await page.getByRole('button', { name, exact: true }).click();
+    await expect(pair).toHaveAttribute('aria-label', name + ', example photos of a woman and a man');
+    const sizes = await pair.locator('.capture-example').evaluateAll(all => all.map(node => [node.offsetWidth, node.offsetHeight, getComputedStyle(node).borderRadius]));
+    first ??= sizes[0];
+    expect(sizes).toEqual([first, first]);
+    expect(first[0] / first[1]).toBeCloseTo(4 / 3, 1);
+  }
+  await page.getByRole('button', { name: 'Try camera' }).click();
+  await page.getByText('Guide', { exact: true }).click();
+  await expect(page.locator('.camera-examples').getByText('Example', { exact: true })).toHaveCount(2);
+  await page.screenshot({ path: info.outputPath('camera.png') });
 });

@@ -16,7 +16,6 @@ const source = {
   'hair-stills-header.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>',
   'hair-stills-icon.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>',
   'guide-long.jpg': 'Fictional hair example',
-  'guide-short.jpg': 'Short hair example',
   'sample-history.jpg': 'Sample history',
   'chat-camera.png': 'Camera artwork',
   'icon-192.png': 'Synthetic icon fixture',
@@ -74,7 +73,7 @@ test('builds the same checksummed shell, deploy headers and relative manifest tw
   assert.deepEqual(await deployment(), first);
   assert.deepEqual((await readdir(dist)).sort(), [
     'SHA256SUMS', '_headers', 'app.mjs', 'index.html', 'manifest.webmanifest', 'parts', 'sw.js', 'update.mjs',
-    ...['chat-camera.png', 'guide-long.jpg', 'guide-short.jpg', 'hair-stills-header.svg', 'hair-stills-icon.svg',
+    ...['chat-camera.png', 'guide-long.jpg', 'hair-stills-header.svg', 'hair-stills-icon.svg',
       'icon-192.png', 'icon-512.png', 'sample-history.jpg', 'style.css'].map(path => published(path)),
   ].sort());
 
@@ -1014,4 +1013,24 @@ test('a late task and skip survive a normal reopen, then an explicit retry switc
   assert.equal((await message(second, 'status')).current.id, offered.id);
   createAppUpdates({ page });
   assert.equal(page.location.href, scope);
+});
+
+test('an angle shows its example photos once both files are there', async t => {
+  const { src, root, build, dist } = await fixture(t);
+  await writeFile(join(src, 'angle-photos.mjs'), await readFile(new URL('../src/angle-photos.mjs', import.meta.url)));
+  await mkdir(join(src, 'angle-photos'));
+  const add = (name, text = name) => writeFile(join(src, 'angle-photos', name), text);
+  await add('front-woman.jpg');
+  assert.match(build().stderr, /Add both example photos\. Only src\/angle-photos\/front-woman\.jpg is there/);
+  await add('front-man.jpg');
+  assert.equal(build().status, 0);
+  const listed = async () => (await readFile(join(dist, 'angle-photos.mjs'), 'utf8')).match(/^  '[a-z-]+': \['.*/gm);
+  assert.equal((await listed()).length, 1);
+  assert.match((await listed())[0], /'front': \['\.\/angle-photos\/front-woman\.[0-9a-f]{12}\.jpg', '\.\/angle-photos\/front-man\.[0-9a-f]{12}\.jpg'\]/);
+  await add('part-woman.jpg');
+  await add('part-man.jpg');
+  assert.equal(build().status, 0);
+  assert.equal((await listed()).length, 2);
+  await add('nape-man.jpg');
+  assert.match(build().stderr, /No angle in src\/angle-photos\.mjs uses src\/angle-photos\/nape-man\.jpg/);
 });

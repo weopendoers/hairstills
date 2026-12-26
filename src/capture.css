@@ -320,18 +320,14 @@
 .capture-example {
   aspect-ratio: 4/3;
   border-radius: 14px;
-  background-size: 201% 201%;
-  background-position: var(--guide-position, left top);
+  overflow: hidden;
+  position: relative;
 }
-.capture-example-long { background-image: url("./guide-long.jpg"); }
-.capture-example-short { background-image: url("./guide-short.jpg"); }
-.capture-examples[data-angle="top"] { --guide-position: right top; }
-.capture-examples[data-angle="crown"] { --guide-position: left bottom; }
-.capture-examples[data-angle="back"] { --guide-position: right bottom; }
+.capture-example > img { display: block; width: 100%; height: 100%; object-fit: cover; }
 
 .capture-example > span {
-  display: inline-block;
-  margin: 8px;
+  position: absolute;
+  inset: 8px auto auto 8px;
   padding: 2px 9px;
   color: #fff;
   background: rgb(16 24 20 / .72);
@@ -875,7 +871,11 @@ html:has(.capture-viewfinder[open]) { overflow: hidden; }
 }
 .camera-help { display: flex; gap: 12px; align-items: center; }
 .camera-help p { color: white; }
-.camera-help img { width: 35%; height: auto; border-radius: 7px; }
+.camera-help > img { width: 35%; height: auto; border-radius: 7px; }
+.camera-examples { flex: 0 0 58%; }
+.camera-examples .capture-examples { gap: 6px; }
+.camera-examples .capture-example { border-radius: 9px; }
+.camera-examples .capture-example > span { inset: 5px auto auto 5px; padding: 1px 7px; font-size: .7rem; }
 .capture-reference-controls select {
   width: 100%;
   appearance: auto;

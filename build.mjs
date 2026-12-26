@@ -37,7 +37,9 @@ export const securityHeaders = {
   'X-Frame-Options': 'DENY',
 };
 
-const examplePhotos = ['guide-long.jpg', 'guide-short.jpg', 'sample-history.jpg'];
+const examplePhotos = ['guide-long.jpg', 'sample-history.jpg'];
+// One woman and one man for each built-in angle, listed in src/angle-photos.mjs.
+const anglePhoto = /^angle-photos\/[a-z-]+-(?:woman|man)\.jpg$/;
 
 async function sourceFiles(directory, relative = '') {
   const files = [];
@@ -48,7 +50,7 @@ async function sourceFiles(directory, relative = '') {
       files.push(...await sourceFiles(directory, path + '/'));
     } else if (entry.isFile() && Object.hasOwn(contentTypes, extname(path))) {
       // Never include arbitrary local photos in the offline shell.
-      if (extname(path) === '.jpg' && !examplePhotos.includes(path)) continue;
+      if (extname(path) === '.jpg' && !examplePhotos.includes(path) && !anglePhoto.test(path)) continue;
       if (/[\\\r\n]/.test(path)) throw new Error('Unsupported character in an asset path.');
       files.push(path);
     }
@@ -92,6 +94,23 @@ function nameByContent(output) {
   }
 }
 
+// An angle without its pair keeps the drawing, so adding both files is all it takes.
+function keepReadyAngles(output) {
+  const path = 'angle-photos.mjs';
+  if (!output.has(path)) return;
+  const listed = new Set();
+  output.set(path, Buffer.from(output.get(path).toString('utf8').replace(/^  '[a-z-]+': \[.*\],\n/gm, line => {
+    const files = [...line.matchAll(cachedReference)].map(([, target]) => target);
+    const present = files.filter(file => output.has(file));
+    if (present.length === 1) throw new Error(`Add both example photos. Only src/${present[0]} is there.`);
+    for (const file of present) listed.add(file);
+    return present.length ? line : '';
+  })));
+  for (const file of output.keys()) {
+    if (anglePhoto.test(file) && !listed.has(file)) throw new Error(`No angle in src/${path} uses src/${file}.`);
+  }
+}
+
 // Keep the public version independent of journal formats and build identifiers.
 export function validateAppVersion(metadata, source) {
   const exported = /^export const APP_VERSION\s*=\s*(['"])([^'"]+)\1;?$/m.exec(source)?.[2];
@@ -124,6 +143,7 @@ async function build() {
   }
   const worker = output.get('sw.js').toString('utf8');
   output.delete('sw.js');
+  keepReadyAngles(output);
   nameByContent(output);
   const headers = '/*\n' + Object.entries(securityHeaders)
     .map(([name, value]) => `  ${name}: ${value}\n`).join('')

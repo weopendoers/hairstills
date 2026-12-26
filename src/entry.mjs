@@ -1,3 +1,4 @@
+import {examplePair,hasExamples} from './angle-photos.mjs'
 import {esc,VIEWS} from './shared.mjs'
 import {revealStyle} from './password-reveal.mjs'
 import {rememberLabel,rememberHint} from './drive-choice.mjs'
@@ -118,17 +119,9 @@ function unlock({connection, configured, resumeSync, repairSource, number, logge
   ${photoRepair(repairSource, configured)}`
 }
 
-// Only these angles have approved example photos.
-const illustrated = ['front', 'top', 'crown', 'back']
-
 export function angleExamples(chosen = []) {
-  const shown = chosen.filter(view => illustrated.includes(view)).slice(0, 2)
-  const pair = view => `<figure>
-      <div class="capture-examples" data-angle="${view}" role="img" aria-label="${VIEWS[view]} examples with long and short hair">
-        <div class="capture-example capture-example-long"></div><div class="capture-example capture-example-short"></div>
-      </div>
-      <figcaption>${VIEWS[view]}</figcaption>
-    </figure>`
+  const shown = chosen.filter(hasExamples).slice(0, 2)
+  const pair = view => `<figure>${examplePair(view)}<figcaption>${VIEWS[view]}</figcaption></figure>`
   return `<div class="hm-study">
     <div class="hm-heading"><strong>Photo angles</strong><small>Fictional examples</small></div>
     ${(shown.length ? shown : ['top', 'back']).map(pair).join('')}

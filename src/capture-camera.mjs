@@ -41,9 +41,10 @@ export function createCamera(state, { shotStatus, shotFeedback, recovery, angleS
   const liveGuide = element("details", "", "capture-live-guide")
   const liveGuideSummary = element("summary")
   const liveDiagram = placementDiagram()
+  const liveExamples = element("div", "", "camera-examples")
   const liveDirections = element("p", "", "hint")
   const guideContent = element("div", "", "camera-help")
-  guideContent.append(liveDiagram, liveDirections)
+  guideContent.append(liveExamples, liveDiagram, liveDirections)
   liveGuide.append(liveGuideSummary, guideContent)
   const viewfinder = element("dialog", "", "capture-viewfinder")
   viewfinder.setAttribute("aria-label", "Take photos")
@@ -82,11 +83,13 @@ export function createCamera(state, { shotStatus, shotFeedback, recovery, angleS
     flip.disabled = state.busy
   }
 
-  function showGuide(asset, text) {
+  function showGuide(pair, asset, text) {
     liveGuideSummary.textContent = "Guide"
     liveGuideSummary.setAttribute("aria-label", state.name(state.selected) + " guide")
-    liveDiagram.hidden = !asset
-    if (asset) liveDiagram.src = asset
+    liveExamples.hidden = !pair
+    liveExamples.innerHTML = pair
+    liveDiagram.hidden = Boolean(pair) || !asset
+    if (!liveDiagram.hidden) liveDiagram.src = asset
     liveDirections.textContent = text
   }
 
