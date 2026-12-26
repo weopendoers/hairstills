@@ -2,6 +2,10 @@
 
 The owner requested a standalone application with familiar Menumoir workflows. The baseline is 9dc6f32. Keep app versions in the 0.x series until the owner declares the formal launch. Existing data identifiers, including internal format revisions, are compatibility contracts.
 
+## Sync asks instead of staying busy · 2026-12-26
+
+When one check-in was changed on three devices, sync could go on without end. While the question about it is open, each device takes over everything else but stays on its own version. The [merge](../src/journal-sync-merge.mjs) then listed check-ins in an order that depends on the shared version it started from. Devices took the other order for a change, uploaded again and never asked. A note stayed unseen on the other device. No format changed: comparing two versions now ignores the order of check-ins, reviews, angles and earlier photos, which nothing on screen depends on. **Keep both** adds only note lines that are not there yet. A [unit test](../test/drive-conflicts.test.mjs) and a [browser test](../browser/tests/drive-bench.spec.mjs) with three devices fail on 0.20.0. An older version next to an updated one can still send a new order when it syncs, but no longer without end.
+
 ## Everyday words and shorter pages · 2026-12-26
 
 Screens use [one everyday word for each idea](observations.md#words-people-see), and a [test](../test/words.test.mjs) keeps the old words out. New AI results go by their topic and name the exact scale once opened. Stored fields, IDs, scales and saved reports are unchanged. The words sent to OpenAI are unchanged too. In Chat at 390 × 844 with two photos attached, the answer area went from 339 to 469 px. In a review, models and prices moved into **Model and prices**. The most a request can cost and what is sent stay in view. Capture says that length and notes work with any photo when none of the photos supports a rating.

@@ -13,8 +13,23 @@ export function normalized(value) {
   return value;
 }
 
+// The order of check-ins, reviews, angles and earlier photos means nothing.
+// Merges that start from different versions list them differently. Taking that
+// for a change made devices send each other a new order without end.
+const nameIn = item => item?.id ?? item?.photo?.id ?? (item?.metric && item.metric + ':' + item.view);
+function unordered(value) {
+  if (Array.isArray(value)) {
+    const items = value.map(unordered), names = new Map(items.map(item => [item, nameIn(item)]));
+    return items.every(item => typeof names.get(item) === 'string') ?
+      items.sort((a, b) => names.get(a) < names.get(b) ? -1 : names.get(a) > names.get(b) ? 1 : 0) : items;
+  }
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, unordered(item)]));
+  return value;
+}
+
 export function equivalent(left, right) {
-  return left === right || JSON.stringify(normalized(left)) === JSON.stringify(normalized(right));
+  const text = value => JSON.stringify(unordered(normalized(value)));
+  return left === right || text(left) === text(right);
 }
 
 const conflict = Symbol();
@@ -126,7 +141,9 @@ function keepBoth(before, left, right) {
   try {
     const joined = mergeSession(before ?? { photos: {} }, left, right, {
       notes: settled(null, (a, b) => {
-        const text = [a, b].filter(Boolean).join('\n');
+        // An answer about a third device can bring text that is here already.
+        const [lines, more] = [a, b].map(notes => notes ? notes.split('\n') : []);
+        const text = [...lines, ...more.filter(line => !lines.includes(line))].join('\n');
         if (text.length > TEXT_LIMIT) throw conflict;
         return text;
       }),

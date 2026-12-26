@@ -458,6 +458,8 @@ async function reconcile({
     await verify();
     if (vault.revision !== expected) throw localEdit();
     if (!protectsDraft(store.get(), next)) return false;
+    // The order of the lists here can differ. The fingerprint includes it.
+    if (equivalent(local(), next)) next = local();
     const fingerprint = await journalFingerprint(next, journalId);
     if (vault.revision !== expected) throw localEdit();
     if (equivalent(local(), next)) {

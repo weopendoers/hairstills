@@ -100,6 +100,61 @@ test('an open question causes no uploads and no repeated downloads', async t => 
   assert.deepEqual(notes(a), ['from b\nfrom a']);
 });
 
+test('three devices that changed one check-in all ask, and one round of answers gives them the same notes', async t => {
+  const { cloud, items: [a, b, c] } = await group(t, 3, session('01', 'base'));
+  const [{ id }] = a.store.get().sessions;
+  const row = (first, day, text) => ({ ...session(day, text), id: first + crypto.randomUUID().slice(1) });
+  // Two devices know the check-in of day 2, the third one does not. Lists that
+  // grew from different versions then have a different order.
+  await note(a, id, 'first change');
+  await edit(a, next => { next.sessions.push(row('f', '02', 'day two')); });
+  await settle(a);
+  await settle(c);
+  await note(a, id, 'from a');
+  await edit(a, next => { next.sessions.push(row('0', '03', 'day three')); });
+  await note(b, id, 'from b');
+  await note(c, id, 'from c');
+  for (const item of [b, c]) await settle(item);
+  const engines = [a, b, c].map(item => createJournalSync({ ...item, drive: { connection: owner }, connect: cloud.api }));
+  t.after(() => { for (const engine of engines) engine.close(); });
+  const everyone = async () => {
+    for (let round = 0; round < 6; round++) for (const engine of engines) await engine.run();
+  };
+  await everyone();
+  // The question is there, it stays, and nothing is sent while it waits.
+  for (const engine of engines) {
+    assert.match(engine.read().statusText, /One check-in was changed on two devices/);
+    assert.deepEqual(engine.read().question.checkIns.map(item => item.id), [id]);
+  }
+  const uploads = cloud.puts.length;
+  await everyone();
+  assert.equal(cloud.puts.length, uploads);
+  let answers = 0;
+  for (; engines[0].read().question; answers++) {
+    assert.ok(answers < 3);
+    await engines[0].run({ ...engines[0].read().question, choices: { [id]: 'both' } });
+    for (let i = 0; i < 6; i++) await engines[0].run();
+  }
+  await everyone();
+  for (const [index, item] of [a, b, c].entries()) {
+    assert.deepEqual([engines[index].read().result.kind, engines[index].read().question], ['synced', null]);
+    assert.deepEqual(notes(item).slice(0, 2), ['day three', 'day two']);
+    assert.deepEqual(notes(item)[2].split('\n').sort(), ['from a', 'from b', 'from c']);
+    assert.equal(notes(item).length, 3);
+  }
+});
+
+test('keeping both adds only note lines that are not there yet', () => {
+  const row = session('01', 'base'), base = { ...emptyJournal(), sessions: [row] };
+  const change = notes => ({ ...base, sessions: [{ ...row, notes }] });
+  const text = (left, right) => mergeJournals(base, change(left), change(right), { choices: { [row.id]: 'both' } }).journal.sessions[0].notes;
+  assert.equal(text('from a\nfrom b', 'from b'), 'from a\nfrom b');
+  assert.equal(text('from a\nfrom b', 'from b\nfrom c'), 'from a\nfrom b\nfrom c');
+  assert.equal(text('dry\n\nlong', 'cut'), 'dry\n\nlong\ncut');
+  assert.equal(text('', 'cut'), 'cut');
+  assert.equal(text('cut', ''), 'cut');
+});
+
 test('versions without a common past are joined and nothing is dropped', async t => {
   const { items: [a, b], cloud, head } = await group(t, 2, session('01', 'base'), session('02', 'same'));
   const [{ id }] = a.store.get().sessions;
