@@ -2184,7 +2184,7 @@ test('stale Drive dimensions and unreadable media cannot replace a local full ph
   assert.equal((await api.list()).length,2);
 });
 
-test('retakes restore at full size with report IDs intact, drafts and later deletions remain outside the index',async t=>{
+test('retakes restore at full size with report IDs intact, and deleting the check-in moves both pictures to Trash',async t=>{
   const {first,enable,api,sync,measure,photos} = await linkedFixture(t);
   await enable(); await sync(); await sync();
   const previous=first.store.get().sessions[0].photos.front;
@@ -2207,8 +2207,8 @@ test('retakes restore at full size with report IDs intact, drafts and later dele
   assert.ok(restored.sessions[0].history[0].photo.blob.size>1024);
   await first.store.update(j=>{j.draft=null;removeSession(j,j.sessions[0].id);});
   await sync();
-  assert.equal((await api.list()).length,3);
-  assert.ok(photos.files.has(previous.remote.fileId));
+  assert.equal((await api.list()).length,1);
+  assert.equal(photos.files.get(previous.remote.fileId).trashed,true);
 });
 
 test('an interrupted move to Trash leaves a working journal and continues later',async t=>{

@@ -483,11 +483,13 @@ export function createCloud(token, signal, request = fetch) {
   // Two devices can start their first journal at the same moment. Drive keeps
   // the marks of both in one folder, so the later one sees the mark of the
   // earlier one, takes its own back and waits for that journal. Returns the
-  // marks of others. ignored are marks that no journal followed.
+  // marks of others. ignored are marks that no journal followed. A mark from
+  // before a journal was deleted here started that journal, not a new one.
   async function claimSetup(id, ignored = []) {
     const { app } = place, own = SETUP + id;
     const marks = file => Object.entries(file?.appProperties ?? {}).filter(([key]) => key.startsWith(SETUP) && key !== own);
-    const recent = ([, time]) => Math.abs(Date.now() - Number(time)) < SETUP_TIME;
+    const erased = Math.max(0, ...(await journals.listErased()).map(({ at }) => at));
+    const recent = ([, time]) => Math.abs(Date.now() - Number(time)) < SETUP_TIME && Number(time) > erased;
     const change = appProperties => call(fileURL(app.id, { fields: FOLDER_FIELDS }), {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ appProperties }),
     });
@@ -736,7 +738,8 @@ export function createCloud(token, signal, request = fetch) {
     }
   }
 
-  return { list, upload, download, verifyFile, photoExists, photoRow, photoFiles, trashFile, photoFolderId, checkFolder, claimSetup, putBack, ...journalCloud({ call, find, fileURL, signal, destination, readFolder }) };
+  const journals = journalCloud({ call, find, fileURL, signal, destination, readFolder });
+  return { list, upload, download, verifyFile, photoExists, photoRow, photoFiles, trashFile, photoFolderId, checkFolder, claimSetup, putBack, ...journals };
 }
 
 const JOURNAL = 'application/octet-stream';

@@ -84,7 +84,7 @@ export function mountDeleteJournal(root, ctx, signal, { backup, stepBack, only =
     const counts = inventory(ctx.get())
     const parts = [element('strong', apart ? 'This journal is only in this browser' : 'This journal was deleted from Google Drive'),
       element('p', apart ? 'It was deleted from Google Drive' + (at ? ' on ' + day(at) : '') + '. You kept this copy.' :
-        'Someone who uses this journal deleted it' + (at ? ' on ' + day(at) : '') + '. This device still has a copy: ' + describe(counts) + '.')]
+        'It was deleted there' + (at ? ' on ' + day(at) : '') + '. This device still has a copy: ' + describe(counts) + '.')]
     if (!apart) {
       if (unsaved || counts.draft) parts.push(element('p', 'Your newest changes are only on this device.'))
       parts.push(hint('Nothing happens here until you choose. Other devices ask on their own.'))
@@ -151,7 +151,7 @@ export function mountDeleteJournal(root, ctx, signal, { backup, stepBack, only =
           'Google Drive and your other devices keep it. You can open it here again with your Google account and your password.')
         if (drive && (unsaved || counts.draft)) lines.push('Your newest changes are not in Google Drive yet. They would be lost.')
       }
-      if (mode === 'drive') lines.push('Everything goes to Google Drive Trash. Google keeps it there for up to 30 days, or until you empty it. You cannot undo this in Hair Stills.',
+      if (mode === 'drive') lines.push('The journal and its photos go to Google Drive Trash. Google keeps them there for up to 30 days, or until you empty the Trash. You cannot undo this in Hair Stills.',
         'Your other devices keep their copy until you decide on each of them.')
       if (mode === 'later') lines.push('Your journal stays in Google Drive for now, and your other devices still use it. To finish, open Hair Stills in this browser and continue with the same Google account.')
       lines.push('Saved chats, your AI key, drafts, device unlock and saved Drive access of this journal are deleted here too. Downloaded backups and exported files stay.')
@@ -228,7 +228,7 @@ export function deletedText(mode, done, { linked, passkey } = {}) {
     parts.push('This journal is no longer on this device. Its check-ins and photos are in Google Drive Trash. Google keeps them there for up to 30 days. To remove them now, delete them in the Trash.')
     parts.push('The folders OpenDoers / Hair Stills stay, because Hair Stills cannot see what else is in them.' +
       (done.others ? ' ' + many(done.others, 'photo') + ' there ' + (done.others === 1 ? 'does' : 'do') + ' not belong to this journal, or can no longer be matched to it, and ' + (done.others === 1 ? 'stays' : 'stay') + ' too.' : ''))
-    parts.push('A device that still has a copy asks what to do with it. Update Hair Stills there first.')
+    parts.push('A device that still has a copy asks what to do with it. Update Hair Stills there first. The small file “Hair Stills journal deleted” in My Drive tells those devices, so leave it there until each has asked.')
   } else if (mode === 'later') parts.push('This journal is no longer on this device. It is still in Google Drive. To finish, continue with the same Google account in this browser.')
   else parts.push('This journal is no longer on this device.' + (linked ? ' It is still in Google Drive. Continue with Google Drive to open it again.' : ''))
   if (passkey) parts.push('Your passkey for Hair Stills can still be in your password manager. You can delete it there.')

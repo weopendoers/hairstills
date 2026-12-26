@@ -150,7 +150,9 @@ export function forgetProfile(options){
   localStorage.removeItem(signedOutKey(options))
   if((localStorage.getItem(last)??undefined)===slot)localStorage.removeItem(last)
   if(!slot)return
-  localStorage.setItem(registered,JSON.stringify(knownSlots().filter(known=>known!==slot)))
+  const rest=knownSlots().filter(known=>known!==slot)
+  if(rest.length)localStorage.setItem(registered,JSON.stringify(rest))
+  else localStorage.removeItem(registered)
   for(const key of Object.keys(localStorage))if(key.startsWith(preference(''))&&localStorage.getItem(key)===slot)localStorage.removeItem(key)
 }
 const signedOutKey = options => 'hair-stills-signed-out-'+vaultDatabase(options)
