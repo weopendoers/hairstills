@@ -469,7 +469,7 @@ export function createPrivateData(vault, signal) {
   return {
     signal, events, record, beginChat, exportHistory,
     aiDefaults: privateSetting('ai-defaults'),
-    chatSettings: privateSetting('chat-settings'),
+    chatSettings: privateSetting('chat-settings', 64 * 1024),
     aiKey: privateSetting('ai-key'),
     usage,
     async dispatchWithKey(revision, start) {

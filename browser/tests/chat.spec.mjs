@@ -243,6 +243,8 @@ test('a key typed during review works once, and a reopened chat offers its photo
   await input(page).fill('Is my crown in focus?');
   await page.getByRole('button', { name: 'Review before sending' }).click();
   const send = page.getByRole('button', { name: 'Send to OpenAI' });
+  await page.getByText('Adjust crop', { exact: true }).click();
+  await page.getByLabel('Trim top').fill('10');
   await expect(send).toBeDisabled();
   const typed = page.getByLabel('OpenAI project key');
   await typed.click();
@@ -266,6 +268,11 @@ test('a key typed during review works once, and a reopened chat offers its photo
   await page.screenshot({ path: info.outputPath('reopened.png') });
   await page.getByRole('button', { name: 'Attach that photo again' }).click();
   await expect(page.getByRole('button', { name: /^Remove P1 / })).toBeVisible();
+  // A tighter crop was a choice about privacy, so it survives the lock.
+  await input(page).fill('And now?');
+  await page.getByRole('button', { name: 'Review before sending' }).click();
+  await page.getByText('Adjust crop', { exact: true }).click();
+  await expect(page.getByLabel('Trim top')).toHaveValue('10');
 });
 
 test('attaches what fits from a large comparison and says what was left out', async ({ page }, info) => {

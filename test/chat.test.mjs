@@ -702,6 +702,36 @@ test('Context choices survive a new chat and a lock, before anything can be sent
   assert.equal(contextChoice(later.root), '0')
 })
 
+test('an extra trim stays with its photo in a new chat and after a lock', async t => {
+  const { vault } = reviewStorage(t)
+  let stored = { revision: null, value: null }
+  const chatSettings = { read: async () => stored, save: async (_, value) => { stored = { revision: 'next', value: structuredClone(value) } } }
+  const ctx = { vault, aiSession: {}, demo: false, fetchMock: async () => reply() }
+  const trim = root => all(root, node => node['aria-label'] === 'Trim top')[0]
+  sessionFor(ctx).key = key
+  const first = mount(t, { ...ctx, privateData: { ...savedChats(), chatSettings } })
+  await tick()
+  choosePhotos(first.root, 'Earlier 1')
+  review(first.root)
+  trim(first.root).value = '10'
+  trim(first.root).dispatchEvent(new Event('input'))
+  await tick()
+  action(first.root, 'Cancel').click()
+  await tick()
+  assert.deepEqual(stored.value.crops, [['PRIVATE-OLD', [10, 25, 0, 0]]])
+  action(first.root, 'New chat').click()
+  choosePhotos(first.root, 'Earlier 1')
+  review(first.root)
+  assert.equal(trim(first.root).value, 10)
+  clearAISession(ctx.aiSession)
+  sessionFor(ctx).key = key
+  const later = mount(t, { ...ctx, privateData: { ...savedChats(), chatSettings } })
+  await tick()
+  choosePhotos(later.root, 'Earlier 1')
+  review(later.root)
+  assert.equal(trim(later.root).value, 10)
+})
+
 test('a revoked device key blocks Chat before dispatch and preserves the question', async t => {
   let calls = 0
   const aiSession = {}

@@ -21,7 +21,7 @@ const described = photo => photo.title + ' · ' + photo.viewName
 const minute = () => Math.floor(Date.now() / 60000) * 60000
 
 const emptyChat = (draft = '') => ({
-  id: crypto.randomUUID(), draft, turns: [], notice: '', photos: [], framing: new Map(), refs: new Map(), lastRef: 0,
+  id: crypto.randomUUID(), draft, turns: [], notice: '', photos: [], refs: new Map(), lastRef: 0,
   details: false, temporary: undefined, stored: false, removed: [], saver: null, run: null,
 })
 
@@ -64,6 +64,19 @@ function sheet(title, done = 'Done') {
 function costText(usage) {
   const [tokens, cost] = usage.split(' · estimated ')
   return cost ? 'Cost about ' + cost.replace(' USD', '') + ' · ' + tokens : usage
+}
+
+// How each photo was trimmed for Chat. A tighter crop is a privacy choice, so it
+// applies in every chat and after a lock. Untouched photos are left out.
+const CROP = [['top', 0], ['bottom', 25], ['left', 0], ['right', 0]]
+const MAX_CROPS = 200
+const savedCrops = framing => [...framing].map(([id, { values }]) => [id, CROP.map(([edge]) => values[edge])])
+  .filter(([, crop]) => crop.some((value, i) => value !== CROP[i][1])).slice(-MAX_CROPS)
+function restoreCrops(framing, crops) {
+  for (const [id, crop] of Array.isArray(crops) ? crops : []) {
+    if (framing.has(id) || !CROP.every((_, i) => Number.isInteger(crop?.[i]) && crop[i] >= 0 && crop[i] <= 45)) continue
+    framing.set(id, { mode: 'crop', values: Object.fromEntries(CROP.map(([edge], i) => [edge, crop[i]])) })
+  }
 }
 
 const outcomes = {
@@ -120,27 +133,33 @@ export function mountChat(root, ctx) {
   const defaults = session.model + '/' + session.effort
   if (session.chatSettings?.defaults !== defaults) session.chatSettings = {
     defaults, model: session.model, effort: session.effort, earlier: session.chatSettings?.earlier ?? DEFAULT_EARLIER,
+    framing: session.chatSettings?.framing ?? new Map(),
   }
   const settings = session.chatSettings
   const data = ctx.privateData?.history ? ctx.privateData : null
-  const chosen = () => ({ defaults, model: settings.model, effort: settings.effort, earlier: settings.earlier })
+  const chosen = () => ({ defaults, model: settings.model, effort: settings.effort, earlier: settings.earlier,
+    crops: savedCrops(settings.framing) })
   if (!settings.loaded) {
     const before = settings.saved = JSON.stringify(chosen())
     if (!data?.chatSettings) settings.loaded = true
     else void data.chatSettings.read().then(({ value }) => {
-      if (!value || before !== JSON.stringify(chosen())) return
+      if (!value) return
+      const unchanged = before === JSON.stringify(chosen())
+      restoreCrops(settings.framing, value.crops)
+      if (!unchanged) return
       if (EARLIER.includes(value.earlier)) settings.earlier = value.earlier
       if (value.defaults === defaults && Object.hasOwn(MODELS, value.model) && EFFORTS.includes(value.effort))
         Object.assign(settings, { model: value.model, effort: value.effort })
       settings.saved = JSON.stringify(chosen())
     }).catch(() => {}).then(() => {
       settings.loaded = true
+      keepSettings()
       view?.refresh()
     })
   }
   function keepSettings() {
     const value = chosen()
-    if (!data?.chatSettings || settings.saved === JSON.stringify(value)) return
+    if (!settings.loaded || !data?.chatSettings || settings.saved === JSON.stringify(value)) return
     settings.saved = JSON.stringify(value)
     void data.chatSettings.read().then(({ revision }) => data.chatSettings.save(revision, value)).catch(() => {})
   }
@@ -713,9 +732,10 @@ export function mountChat(root, ctx) {
       },
     }
     review = openReview({
-      page, ctx, session, settings, request, framing: target.framing, approval, saves: target.temporary === false, run,
+      page, ctx, session, settings, request, framing: settings.framing, approval, saves: target.temporary === false, run,
       onCancel(message) {
         review = null
+        keepSettings()
         target.notice = message
         if (active) compose('question')
       },
