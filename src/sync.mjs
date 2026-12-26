@@ -140,7 +140,9 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
     if(ctx.get().sessions.length)content.append(button('Export photos',()=>ctx.go('drive')))
     return
   }
-  let operation,rows=null,unavailable,urls=[],expiry,photoWasBusy=false,lastConnection=drive.connection,lastReadable,lastSynced,lastWaits,extraOpen=false
+  let operation,rows=null,unavailable,urls=[],expiry,photoWasBusy=false,lastConnection=drive.connection,lastReadable,lastSynced,lastWaits,extraOpen=false,shown
+  // This page takes in changes by itself.
+  ctx.onJournalChange?.(()=>{if(rows&&!operation&&!sync?.read().photoBusy&&ctx.get()!==shown)render()})
   const release=()=>{for(const url of urls)URL.revokeObjectURL(url);urls=[]}
   const folder=el('div')
   let folderCheck
@@ -388,7 +390,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
   function renderPhotos(content,account){
     const photoBusy=sync?.read().photoBusy
     if(!rows||photoBusy)return
-    const j=ctx.get()
+    const j=shown=ctx.get()
     const {pending,previews,full,available,conflicts}=inventory(j,rows,unavailable)
     const reviewedAccount=drive.connection
     const names=angleNames(j)

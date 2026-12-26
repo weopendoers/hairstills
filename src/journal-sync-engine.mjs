@@ -101,7 +101,7 @@ async function reconcile({
         if (next) {
           await verify();
           if (localEdge(vault.storageId ?? journalId) !== edge) throw localEdit();
-          if (!await apply(next, revision, {head:state.head, equivalentHead:state.equivalentHead})) throw localEdit();
+          if (!await apply(next, revision, {head:state.head, equivalentHead:state.equivalentHead}, true)) throw localEdit();
         }
       }
     }
@@ -224,7 +224,7 @@ async function reconcile({
       if (vault.revision !== revision || value.draft) throw localEdit();
       Object.assign(value, next);
     }, signal);
-    onRemoteChange();
+    onRemoteChange(true);
     const photos = repairs.filter(({ kind }) => kind === 'smaller').map(({ photo }) => smallerId(photoIdentity(photo)));
     if (photos.length) await save({ notices: addNotice(state.notices, { kind: 'smaller', photos, waiting: true }) });
     return true;
@@ -453,7 +453,8 @@ async function reconcile({
     await save({ ...intent.lineage, applying: null, fingerprint: intent.fingerprint,
       revision: signature === intent.fingerprint ? revision : null, lastSynced: Date.now() });
   }
-  async function apply(next, expected, lineage) {
+  // own marks a change this device made by itself, such as a smaller copy.
+  async function apply(next, expected, lineage, own) {
     await verify();
     if (vault.revision !== expected) throw localEdit();
     if (!protectsDraft(store.get(), next)) return false;
@@ -477,7 +478,7 @@ async function reconcile({
     if (vault.syncMarker !== marker) {
       throw new JournalSyncError('STORAGE', 'Could not confirm the journal version in browser storage.');
     }
-    onRemoteChange();
+    onRemoteChange(own);
     await finishApply();
     return true;
   }

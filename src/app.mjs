@@ -687,7 +687,7 @@ function enter(vault,journal,connection,resumeSync=false,next=null,page='overvie
       void current.reload?.update(value)
     },
   }
-  const current={vault,demo:!vault,drive,aiSession,lifetime,remoteRevision:0}
+  const current={vault,demo:!vault,drive,aiSession,lifetime,remoteRevision:0,newsRevision:0}
   account=current
   stale=false
   current.store=writer(vault,journal,()=>account===current&&!stale)
@@ -704,9 +704,11 @@ function enter(vault,journal,connection,resumeSync=false,next=null,page='overvie
       persistence:checkpoint(vault.storageId??vault.journalId),
       vault,store:current.store,drive:current.drive,signal:lifetime.signal,
       notify:text=>{if(account===current)notify(text)},
-      onRemoteChange:()=>{
+      // own: this device only swapped a photo for its smaller version.
+      onRemoteChange:own=>{
         if(account!==current)return
         current.remoteRevision++
+        if(!own)current.newsRevision++
         changes?.postMessage('changed')
         if(!refreshIdleJournal())renderJournalNotice()
       },
@@ -929,9 +931,11 @@ function showPage(page,options,{entry,...how}={}){
   clearView()
   const current=account,signal=controller.signal
   const revision=current.remoteRevision
-  activeView={page,revision,options,returns,empty:!current.store.get().sessions.length}
+  activeView={page,revision,news:current.newsRevision,options,returns,empty:!current.store.get().sessions.length}
   const changedHere=()=>revision!==current.remoteRevision
-  const outdated=()=>Object.assign(new Error('Refresh this view to load the latest synced check-ins.'),{code:'VIEW_STALE'})
+  // Whatever is refused needs a way out on the page.
+  const askRefresh=()=>{if(!signal.aborted&&changedHere()){activeView.asks=true;renderJournalNotice()}}
+  const outdated=()=>(askRefresh(),Object.assign(new Error('Refresh this view to load the latest synced check-ins.'),{code:'VIEW_STALE'}))
   async function assertCurrent({finishOnNavigation=false}={}){
     const guard=finishOnNavigation?current.lifetime.signal:signal
     guard.throwIfAborted()
@@ -961,7 +965,7 @@ function showPage(page,options,{entry,...how}={}){
     changes?.addEventListener('message',recheck,{signal})
     window.addEventListener('focus',recheck,{signal})
   }
-  const ctx={demo:current.demo,signal,options,revision,get:current.store.get,
+  const ctx={demo:current.demo,signal,options,revision,askRefresh,get:current.store.get,
     counts:current.demo?null:counts,
     assertCurrent,drive:current.drive,sync:current.sync,access:current.access,
     vault:current.vault,settled:current.store.settled,aiSession:current.aiSession,resumeSlot:profile.slot,
@@ -1077,17 +1081,21 @@ function showPage(page,options,{entry,...how}={}){
 function refreshIdleJournal(){
   if(!account||!['overview','journal'].includes(activeView?.page)||activeView.revision===account.remoteRevision||
       stale||document.hidden||beforeLeave||pendingJobs||dialog.open||main.querySelectorAll('dialog[open]').length||updateState.applying||
-      window.scrollY!==0||byId('journal-query')?.value||byId('angle')?.selectedIndex>0||
+      (window.scrollY!==0&&activeView.news!==account.newsRevision)||byId('journal-query')?.value||byId('angle')?.selectedIndex>0||
       byId('from')?.value||byId('to')?.value||main.querySelectorAll('details[open]').length||
       (document.activeElement!==main&&document.activeElement!==document.body)||
       document.getSelection?.()?.isCollapsed===false)return false
+  const top=window.scrollY
   showPage(activeView.page,activeView.options)
+  if(top)restoreScroll(top,controller.signal)
   return true
 }
 function renderJournalNotice(){
   const notice=byId('journal-change')
   if(!notice||!account||!activeView?.page)return
-  const changed=activeView.revision!==account.remoteRevision&&!activeView.follow
+  // These pages show the same after a swap. The others hold on to a selection.
+  const quiet=['overview','journal','settings'].includes(activeView.page)&&activeView.news===account.newsRevision&&!activeView.asks
+  const changed=activeView.revision!==account.remoteRevision&&!activeView.follow&&!quiet
   // An empty page has nothing to lose. Show the first check-ins as they arrive.
   if(changed&&!stale&&activeView.empty&&['overview','journal'].includes(activeView.page)&&account.store.get().sessions.length){
     queueMicrotask(()=>{if(activeView?.empty&&['overview','journal'].includes(activeView.page))showPage(activeView.page,{})})
@@ -1262,7 +1270,7 @@ function mountJournal(root,ctx){
     }
     function compare(other){
       // Keep All angles following later date changes in Compare.
-      if(ctx.get()!==j)return ctx.notify('The journal changed. Refresh this view before comparing.')
+      if(ctx.get()!==j){ctx.askRefresh?.();return ctx.notify('The journal changed. Refresh this view before comparing.')}
       originId=s.id
       ctx.go('compare',{sessionIds:[other.id,s.id]})
     }

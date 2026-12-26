@@ -61,7 +61,8 @@ export function createJournalSync({
       if (!/safe (?:on this device|here)/.test(text)) text += ' Your photos and notes are safe on this device.';
       if (result.tried) text += ' Last try: ' + clockText(result.tried) + '.';
     }
-    if (state?.enabled && state.lastSynced && hasLocalChanges() && ['error', 'trashed', 'reconnect', 'offline', 'unanswered'].includes(result.kind)) {
+    if (state?.enabled && state.lastSynced && (result.kind === 'busy' ||
+        hasLocalChanges() && ['waiting', 'error', 'trashed', 'reconnect', 'offline', 'unanswered'].includes(result.kind))) {
       text += ' Last backup: ' + new Date(state.lastSynced).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }) + '.';
     }
     return result.kind === 'busy' && queued && hasLocalChanges() ?
@@ -582,7 +583,7 @@ export function createJournalSync({
       async update(mutator) {
         await store.update(mutator, pending);
         changed();
-        onRemoteChange();
+        onRemoteChange(true);
       },
     };
     report(label);
