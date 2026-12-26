@@ -1,353 +1,25 @@
-import { AREAS, STANDARD_VIEWS, VIEWS, archiveRetakes, labels, newestFirst, removeSession, today, uid } from "./shared.mjs"
+import { AREAS, STANDARD_VIEWS, VIEWS, labels, newestFirst, today, uid } from "./shared.mjs"
 import { EVENT_FIRST_DAY, EVENT_NOTE_LIMIT, eventDate, eventFor, eventNote, fitsNote, hasOwnDate, savedEvent } from "./event-date.mjs"
 import { METRICS, METRIC_BY_ID, validObservationValue } from "./metrics.mjs"
-import { MIN_CAPTURE_EDGE, angleNames, captureQualityHint } from "./capture-guidance.mjs"
+import { angleNames, directions, placementDiagram } from "./capture-guidance.mjs"
+import {
+  CaptureError, captureReferences, commitCapture, commitToDay, copySession, obsoleteReports, photoObservations,
+  saveCaptureDraft, writePreferences
+} from "./capture-journal.mjs"
+import { PHOTO_QUALITY, captureQuality, prepareCapture, prepareFile, prepareWithThumbnail } from "./capture-photo.mjs"
+import { field, selectOptions } from "./capture-fields.mjs"
+import { button, element } from "./ui.mjs"
 import { openLens, rememberLens, lensError, permissionDenied, stopTracks } from "./capture-lens.mjs"
 import { reviewImports } from "./capture-import.mjs"
 import { dayCheckIn, detailConflicts, joinCheckIns } from "./capture-day.mjs"
 
 const MAX_VIEWS = 16
-const MAX_JPEG_BYTES = 4 * 1024 * 1024
-const PREVIEW_EDGE = 1024
 const CAMERA_PAUSED = "Camera paused. Wait for the preview or choose Library."
 const SELF_REPORTS = METRICS.filter(metric => metric.source === "self")
 const LENGTH_METRIC = "32"
 // Ask about a likely typo without refusing a true measurement.
 const UNLIKELY_LENGTH = 200
 const EVENT_TYPES = [["cut", "Haircut"], ["color", "Color change"], ["routine", "Routine or product change"], ["other", "Other event"]]
-export const PHOTO_QUALITY = {
-  compact: { label: "Compact", edge: 1600, jpeg: 0.86 },
-  balanced: { label: "Balanced", edge: 2560, jpeg: 0.9 },
-  detail: { label: "Detail", edge: 3200, jpeg: 0.92 }
-}
-
-function captureQuality(value) {
-  return Object.hasOwn(PHOTO_QUALITY, value) ? value : "balanced"
-}
-
-const directions = {
-  front: "Hold the phone at your hairline. Brush your hair back.",
-  top: "Hold the phone directly above your head. Aim straight down.",
-  crown: "Aim down from behind to center the swirl.",
-  back: "Hold the phone behind you at ear height.",
-  "left-temple": "Bring the phone just in front of your own left temple. Gently move your hair so the hairline corner is visible.",
-  "right-temple": "Bring the phone just in front of your own right temple. Gently move your hair so the hairline corner is visible.",
-  "left-side": "Hold the phone level with your own left ear. Aim across at your profile and include the hair above your ear.",
-  "right-side": "Hold the phone level with your own right ear. Aim across at your profile and include the hair above your ear.",
-  part: "Make the same part each time. Hold the phone overhead and frame the exposed line from end to end.",
-  scalp: "Move the phone close to the same exposed area of scalp in similar light. Move back a little if the lens cannot focus.",
-  ends: "Hold a small section of hair against a plain background. Aim the phone at the tips in even light."
-}
-
-function element(tag, text = "", className = "") {
-  const node = document.createElement(tag)
-  if (text) node.textContent = text
-  if (className) node.className = className
-  return node
-}
-
-function button(text, action, className = "") {
-  const node = element("button", text, className)
-  node.type = "button"
-  node.addEventListener("click", action)
-  return node
-}
-
-function field(text, input) {
-  const label = element("label", "", "capture-field")
-  label.append(element("span", text), input)
-  return label
-}
-
-function selectOptions(options) {
-  const select = element("select")
-  for (const [value, label] of options) {
-    const option = element("option", label)
-    option.value = value
-    select.append(option)
-  }
-  return select
-}
-
-function copySession(session) {
-  const copy = { ...session, photos: { ...session.photos } }
-  for (const key of ["observations", "events", "history"]) {
-    if (session[key]) copy[key] = session[key].map(item => ({ ...item }))
-  }
-  return copy
-}
-
-class CaptureError extends Error {}
-
-function sessionChanged(latest, known) {
-  return latest.id !== known.id || latest.created !== known.created ||
-    sessionDetailsChanged(latest, known) ||
-    Object.keys(latest.photos).length !== Object.keys(known.photos).length ||
-    Object.entries(latest.photos).some(([view, photo]) => known.photos[view]?.id !== photo.id)
-}
-
-function assertDraftOwner(journal, session, editSource) {
-  if (journal.draft && journal.draft.id !== session.id) {
-    throw new CaptureError("Another draft is open. Return to Capture to resume it.")
-  }
-  if (!editSource) return -1
-  const index = journal.sessions.findIndex(item => item.id === session.id)
-  if (index === -1) throw new CaptureError("This check-in was deleted. The edit could not be saved.")
-  if (sessionChanged(journal.sessions[index], editSource)) {
-    throw new CaptureError("This check-in changed. Reopen it before editing.")
-  }
-  return index
-}
-
-function sessionDetailsChanged(first, second) {
-  return first.date !== second.date ||
-    first.condition !== second.condition ||
-    first.notes !== second.notes ||
-    JSON.stringify(first.observations ?? []) !== JSON.stringify(second.observations ?? []) ||
-    JSON.stringify(first.events ?? []) !== JSON.stringify(second.events ?? []) ||
-    JSON.stringify(first.history?.map(({ photo, ...entry }) => ({ ...entry, id: photo.id })) ?? []) !==
-      JSON.stringify(second.history?.map(({ photo, ...entry }) => ({ ...entry, id: photo.id })) ?? [])
-}
-
-function photoObservations(session, view) {
-  return (session?.observations ?? []).filter(item => METRIC_BY_ID[item.metric]?.source === "photo" &&
-    (view === undefined || item.view === view))
-}
-
-function writePreferences(journal, preferences) {
-  if (preferences) Object.assign(journal.prefs, preferences)
-}
-
-function copyWithCurrentPhotos(journal, session, index) {
-  const copy = copySession(session)
-  const saved = journal.sessions[index]
-  const openDraft = journal.draft?.id === session.id ? journal.draft : undefined
-  const savedPhotos = saved?.photos
-  const draftPhotos = openDraft?.photos
-  for (const [view, photo] of Object.entries(copy.photos)) {
-    const current = savedPhotos?.[view]?.id === photo.id ? savedPhotos[view] : draftPhotos?.[view]
-    if (current?.id === photo.id) copy.photos[view] = current
-  }
-  if (copy.observations) {
-    // Trends stores manual photo observations by angle. Use the previous
-    // photo ID in that angle to prevent a reading following a replacement.
-    const sourceIds = new Map()
-    const key = item => item.metric + ":" + item.view
-    for (const source of [openDraft, saved]) {
-      for (const item of photoObservations(source)) sourceIds.set(key(item), source.photos[item.view]?.id)
-    }
-    copy.observations = copy.observations.filter(item => {
-      if (METRIC_BY_ID[item.metric]?.source !== "photo") return true
-      const id = copy.photos[item.view]?.id
-      return Boolean(id) && (!sourceIds.has(key(item)) || sourceIds.get(key(item)) === id)
-    })
-    if (!copy.observations.length) delete copy.observations
-  }
-  if (saved) {
-    // Recompute newly archived versions from the saved check-in. Undo and
-    // explicit removal can change whether a draft replacement should survive.
-    if (saved.history) copy.history = saved.history.map(entry => ({ ...entry }))
-    else delete copy.history
-    archiveRetakes(saved, copy)
-  }
-  return copy
-}
-
-export function saveCaptureDraft(journal, session, editSource, preferences) {
-  const index = assertDraftOwner(journal, session, editSource)
-  journal.draft = copyWithCurrentPhotos(journal, session, index)
-  writePreferences(journal, preferences)
-}
-
-function obsoleteReports(journal, original, updated) {
-  const detailsChanged = original.date !== updated.date || original.condition !== updated.condition
-  const invalidIds = new Set(Object.entries(original.photos)
-    .filter(([view, photo]) => !updated.photos[view] || (detailsChanged && updated.photos[view].id === photo.id))
-    .map(([, photo]) => photo.id))
-  return journal.reports.filter(report => report.photoIds.some(id => invalidIds.has(id)))
-}
-
-export function commitCapture(journal, session, editSource, preferences) {
-  const index = assertDraftOwner(journal, session, editSource)
-  if (!Object.keys(session.photos).length) throw new CaptureError("Add a photo before saving.")
-  if (index < 0) {
-    if (journal.sessions.some(item => item.id === session.id)) {
-      throw new CaptureError("This check-in was already saved.")
-    }
-    journal.sessions.push(copyWithCurrentPhotos(journal, session, index))
-  } else {
-    const removed = new Set(obsoleteReports(journal, journal.sessions[index], session))
-    journal.sessions[index] = copyWithCurrentPhotos(journal, session, index)
-    journal.reports = journal.reports.filter(report => !removed.has(report))
-  }
-  journal.draft = null
-  writePreferences(journal, preferences)
-}
-
-// Adds the photos to a check-in already saved for the same date.
-export function commitToDay(journal, session, editSource, preferences, day, keep) {
-  const index = assertDraftOwner(journal, session, editSource)
-  if (!Object.keys(session.photos).length) throw new CaptureError("Add a photo before saving.")
-  const current = dayCheckIn(journal, session, editSource)?.session
-  if (current?.id !== day.id || sessionChanged(current, day)) {
-    throw new CaptureError("The other check-in for this date changed. Look at your choices again, then save.")
-  }
-  if (!keep && detailConflicts(current, session).length) throw new CaptureError("Choose which details to keep.")
-  const joined = joinCheckIns(copySession(current), copyWithCurrentPhotos(journal, session, index), keep)
-  const obsolete = new Set(obsoleteReports(journal, current, joined))
-  if (editSource) {
-    // Every photo and detail now lives in the other check-in.
-    const pinned = journal.prefs.baseline === session.id
-    // That includes events with their own dates, which a deletion would keep elsewhere.
-    journal.sessions[index] = { ...journal.sessions[index], events: [] }
-    removeSession(journal, session.id)
-    if (pinned) journal.prefs.baseline = current.id
-  }
-  journal.sessions = journal.sessions.map(item => item === current ? joined : item)
-  journal.reports = journal.reports.filter(report => !obsolete.has(report))
-  journal.draft = null
-  writePreferences(journal, preferences)
-}
-
-export function captureReferences(journal, session, view) {
-  // An edit can change the date. Place the draft where it would sort
-  // after saving and preserve the original ordinal for exact ties.
-  const sessions = journal.sessions.slice()
-  const index = sessions.findIndex(row => row.id === session.id)
-  if (index < 0) sessions.push(session)
-  else sessions[index] = session
-  const ordered = newestFirst({ sessions })
-  const earlier = ordered.slice(ordered.indexOf(session) + 1).find(item => item.photos[view])
-  const result = earlier ? [{ label: "Previous check-in", session: earlier }] : []
-  const pinned = journal.sessions.find(item =>
-    item.id === journal.prefs.baseline && item.id !== session.id && item.photos[view])
-  if (pinned && pinned.id !== earlier?.id) result.push({ label: "Pinned baseline", session: pinned })
-  return result
-}
-
-function resizeFrame(canvas, source, width, height, edge) {
-  const scale = Math.min(1, edge / Math.max(width, height))
-  canvas.width = Math.max(1, Math.round(width * scale))
-  canvas.height = Math.max(1, Math.round(height * scale))
-  const context = canvas.getContext("2d", { alpha: false })
-  if (!context) throw new Error("Photo processing is unavailable in this browser.")
-  context.fillStyle = "#fff"
-  context.fillRect(0, 0, canvas.width, canvas.height)
-  context.drawImage(source, 0, 0, canvas.width, canvas.height)
-}
-
-async function canvasJpeg(canvas, quality, signal) {
-  signal?.throwIfAborted()
-  let abort
-  try {
-    const blob = await new Promise((resolve, reject) => {
-      abort = () => reject(signal.reason)
-      signal?.addEventListener("abort", abort, { once: true })
-      canvas.toBlob(resolve, "image/jpeg", quality)
-    })
-    signal?.throwIfAborted()
-    if (blob?.type !== "image/jpeg" || !blob.size) throw new Error("This photo could not be saved as a JPEG.")
-    return blob
-  } finally {
-    signal?.removeEventListener("abort", abort)
-  }
-}
-
-function releaseCanvas(canvas) {
-  canvas.width = 0
-  canvas.height = 0
-}
-
-export async function encodeCaptureJpeg(source, width, height, choice = "balanced", signal) {
-  signal?.throwIfAborted()
-  if (!(width > 0 && height > 0)) throw new Error("The image is empty.")
-  const preset = PHOTO_QUALITY[captureQuality(choice)]
-  const edge = Math.min(preset.edge, Math.max(width, height))
-  const floor = Math.min(MIN_CAPTURE_EDGE, edge)
-  const frame = element("canvas")
-  let smaller
-  try {
-    // Hold the first frame so the camera can stop before asynchronous JPEG encoding finishes.
-    resizeFrame(frame, source, width, height, edge)
-    for (const quality of [preset.jpeg, ...[0.86, 0.82].filter(value => value < preset.jpeg)]) {
-      const blob = await canvasJpeg(frame, quality, signal)
-      if (blob.size <= MAX_JPEG_BYTES) return blob
-    }
-    for (let next = edge; next > floor;) {
-      next = Math.max(floor, Math.floor(next * 0.85))
-      smaller ??= element("canvas")
-      resizeFrame(smaller, frame, frame.width, frame.height, next)
-      const blob = await canvasJpeg(smaller, 0.82, signal)
-      if (blob.size <= MAX_JPEG_BYTES) return blob
-    }
-    throw Object.assign(new Error("This photo could not fit the 4 MiB limit. Try another photo."), {
-      code: "PHOTO_TOO_LARGE"
-    })
-  } finally {
-    releaseCanvas(frame)
-    if (smaller) releaseCanvas(smaller)
-  }
-}
-
-async function withDecodedPhoto(file, usePhoto, signal) {
-  signal?.throwIfAborted()
-  if (typeof createImageBitmap === "function") {
-    let bitmap
-    try {
-      bitmap = await createImageBitmap(file, { imageOrientation: "from-image" })
-    } catch {
-      // A browser's image element may support formats that ImageBitmap cannot decode.
-    }
-    if (bitmap) {
-      try {
-        signal?.throwIfAborted()
-        return await usePhoto(bitmap, bitmap.width, bitmap.height)
-      } finally {
-        bitmap.close()
-      }
-    }
-  }
-
-  signal?.throwIfAborted()
-  const url = URL.createObjectURL(file)
-  const image = element("img")
-  const abort = () => image.removeAttribute("src")
-  signal?.addEventListener("abort", abort, { once: true })
-  try {
-    image.src = url
-    await image.decode()
-    signal?.throwIfAborted()
-    return await usePhoto(image, image.naturalWidth, image.naturalHeight)
-  } finally {
-    signal?.removeEventListener("abort", abort)
-    image.removeAttribute("src")
-    URL.revokeObjectURL(url)
-  }
-}
-
-export async function photoEdge(blob) {
-  return withDecodedPhoto(blob, (_source, width, height) => Math.max(width, height))
-}
-
-export function makePreview(blob, edge = PREVIEW_EDGE) {
-  return withDecodedPhoto(blob, async (source, width, height) => {
-    if (Math.max(width, height) <= edge) return blob
-    const canvas = element("canvas")
-    try {
-      resizeFrame(canvas, source, width, height, edge)
-      return await canvasJpeg(canvas, 0.84)
-    } finally {
-      releaseCanvas(canvas)
-    }
-  })
-}
-
-async function prepareCapture(source, width, height, quality, signal) {
-  const hint = captureQualityHint(source, width, height)
-  const blob = await encodeCaptureJpeg(source, width, height, quality, signal)
-  return { blob, hint }
-}
-
 function errorText(error, fallback) {
   if (error?.code === "CONFLICT") return "This journal changed in another tab. Reopen the journal and try again."
   if (error?.name === "QuotaExceededError") {
@@ -520,13 +192,6 @@ export function mountCapture(root, ctx) {
   templateEditor.append(element("summary", "Add your own angle or change the order"), templateContent)
   settingsBody.append(angleChoices, templateEditor, otherAngles)
 
-  function placementDiagram() {
-    const image = element("img", "", "capture-diagram")
-    image.alt = ""
-    image.width = 286
-    image.height = 150
-    return image
-  }
   const directionsText = element("p", "", "hint")
   const diagram = placementDiagram()
   const instruction = element("div", "", "capture-instruction")
@@ -957,8 +622,7 @@ export function mountCapture(root, ctx) {
   }
 
   function prepareImport(blob, signal = events.signal) {
-    return withDecodedPhoto(blob, (source, width, height) =>
-      prepareCapture(source, width, height, preferences.quality, signal), signal)
+    return prepareFile(blob, () => preferences.quality, signal)
   }
 
   async function prepareSingleImport(file) {
@@ -982,17 +646,7 @@ export function mountCapture(root, ctx) {
   }
 
   function prepareForReview(file, signal) {
-    return withDecodedPhoto(file, async (source, width, height) => {
-      const photo = await prepareCapture(source, width, height, preferences.quality, signal)
-      signal.throwIfAborted()
-      const canvas = element("canvas")
-      try {
-        resizeFrame(canvas, source, width, height, 320)
-        return { ...photo, thumbnail: await canvasJpeg(canvas, 0.82, signal) }
-      } finally {
-        releaseCanvas(canvas)
-      }
-    }, signal)
+    return prepareWithThumbnail(file, () => preferences.quality, signal)
   }
 
   function draftMessage(message, allowRetry = false) {

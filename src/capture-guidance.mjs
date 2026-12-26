@@ -1,6 +1,30 @@
+import { element } from './ui.mjs'
+
 export const MIN_CAPTURE_EDGE = 1600
 
 export { angleNames } from './shared.mjs'
+
+export const directions = {
+  front: "Hold the phone at your hairline. Brush your hair back.",
+  top: "Hold the phone directly above your head. Aim straight down.",
+  crown: "Aim down from behind to center the swirl.",
+  back: "Hold the phone behind you at ear height.",
+  "left-temple": "Bring the phone just in front of your own left temple. Gently move your hair so the hairline corner is visible.",
+  "right-temple": "Bring the phone just in front of your own right temple. Gently move your hair so the hairline corner is visible.",
+  "left-side": "Hold the phone level with your own left ear. Aim across at your profile and include the hair above your ear.",
+  "right-side": "Hold the phone level with your own right ear. Aim across at your profile and include the hair above your ear.",
+  part: "Make the same part each time. Hold the phone overhead and frame the exposed line from end to end.",
+  scalp: "Move the phone close to the same exposed area of scalp in similar light. Move back a little if the lens cannot focus.",
+  ends: "Hold a small section of hair against a plain background. Aim the phone at the tips in even light."
+}
+
+export function placementDiagram() {
+  const image = element("img", "", "capture-diagram")
+  image.alt = ""
+  image.width = 286
+  image.height = 150
+  return image
+}
 
 export function qualityHintForPixels({ data, width, height }) {
   if (width < 24 || height < 24) return ""

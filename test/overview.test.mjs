@@ -95,7 +95,7 @@ test('journal, Overview and the default comparison agree on the previous check-i
 })
 
 test('capture and chat use the same latest visit as Overview on a restored timestamp tie',async()=>{
-  const {captureReferences}=await import('../src/capture.mjs')
+  const {captureReferences}=await import('../src/capture-journal.mjs')
   const {photoChoices}=await import('../src/chat-request.mjs')
   const j=example()
   const [first,a,b]=j.sessions
