@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { mountCapture } from "../src/capture.mjs"
-import { STANDARD_VIEWS, emptyJournal as newJournal, uid } from "../src/shared.mjs"
+import { STANDARD_VIEWS, VIEWS, emptyJournal as newJournal, uid } from "../src/shared.mjs"
 import { validate } from "../src/vault.mjs"
 
 class TestNode extends EventTarget {
@@ -938,7 +938,8 @@ test("review multiple photos locally, preserve filled angles and undo the group 
   assert.equal(add.disabled, true)
   const choices = dialog.querySelectorAll("select")
   assert.deepEqual(choices.map(node => node.value), ["", "", ""])
-  assert.deepEqual(choices[0].children.map(node => node.value), ["", "crown", "back", "skip"])
+  assert.deepEqual(choices[0].children.map(node => node.value), ["", "crown", "back",
+    ...Object.keys(VIEWS).filter(view => !STANDARD_VIEWS.includes(view)), "skip"])
   selectField(app, "Angle for photo 1", "front")
   add.click()
   assert.equal(app.updates.length, 0)
@@ -1268,7 +1269,8 @@ test("restored duplicate angle labels stay distinct from each other and Skip wit
   assert.ok(!normalized.includes(""))
   assert.equal(choices[1].textContent, "Crown")
   assert.equal(choices[2].textContent, "Crown · Custom 1")
-  for (const option of choices.slice(1, -1)) assert.equal(app.button(option.textContent).dataset.view, option.value)
+  // The angles of this journal come first and have a button. The rest are only offered here.
+  for (const option of choices.slice(1, 7)) assert.equal(app.button(option.textContent).dataset.view, option.value)
   selectField(app, "Angle for photo 1", "crown")
   selectField(app, "Angle for photo 2", custom[0].id)
   confirmDate(app)
@@ -2415,4 +2417,52 @@ test("an existing journal keeps its four angles, with or without photos of them"
   assert.deepEqual(app.root.querySelectorAll("button").filter(node => node.dataset.view).map(node => node.dataset.view),
     ["front", "top", "crown", "back"])
   assert.equal(app.updates.length, 0)
+})
+
+test("library photos can go to any angle in a journal that starts with Front and Top", async context => {
+  const app = fixture(context, newJournal())
+  mockLibraryCodec(context, app, async () => ({ width: 2000, height: 1500, close() {} }))
+  const input = app.root.querySelectorAll("input").find(node => node.type === "file")
+  assert.equal(input.multiple, true)
+  chooseFiles(app, [file(), file(), file()])
+  await tick()
+  selectField(app, "Angle for photo 1", "front")
+  selectField(app, "Angle for photo 2", "crown")
+  selectField(app, "Angle for photo 3", "back")
+  confirmDate(app)
+  app.button("Add to draft").click()
+  await tick()
+  app.updates[0].commit()
+  await tick()
+  assert.deepEqual(Object.keys(app.journal().draft.photos), ["front", "crown", "back"])
+  // One photo at a time does not decide which angles this person follows.
+  assert.deepEqual(app.journal().prefs.views, ["front", "top"])
+  app.button("Top").click()
+  assert.equal(input.multiple, true, "several photos still fit when Top is the only listed angle left")
+})
+
+test("library photos beyond sixteen in a check-in have to be skipped", async context => {
+  const journal = newJournal()
+  journal.prefs.custom = Array.from({ length: 6 }, (_, index) => ({ id: "custom-" + uid(), label: "Spot " + index }))
+  const angles = [...Object.keys(VIEWS), ...journal.prefs.custom.map(item => item.id)]
+  const session = checkIn()
+  const [photo] = Object.values(session.photos)
+  session.photos = Object.fromEntries(angles.slice(0, 14).map(view => [view, { ...photo, id: uid() }]))
+  journal.draft = session
+  journal.prefs.views = [angles[14]]
+  const app = fixture(context, journal)
+  mockLibraryCodec(context, app, async () => ({ width: 2000, height: 1500, close() {} }))
+  nextAngle(app)
+  const dialog = chooseFiles(app, [file(), file(), file()])
+  await tick()
+  for (const index of [0, 1, 2]) selectField(app, "Angle for photo " + (index + 1), angles[14 + index])
+  const confirm = dialog.querySelectorAll("input").find(node => node.type === "checkbox")
+  assert.equal(confirm.disabled, true)
+  selectField(app, "Angle for photo 3", "skip")
+  confirmDate(app)
+  app.button("Add to draft").click()
+  await tick()
+  app.updates[0].commit()
+  await tick()
+  assert.equal(Object.keys(app.journal().draft.photos).length, 16)
 })

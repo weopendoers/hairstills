@@ -416,6 +416,9 @@ test('adds a forgotten angle to the same day and keeps later choices separate', 
   await expect(records).toHaveCount(2);
 
   await visit(page, 'Capture');
+  await openChoices(page);
+  await choice(page, 'Crown').check();
+  await page.getByRole('button', { name: 'Continue to photos' }).click();
   await angle('Crown').click();
   await add(210);
   await expect(page.getByRole('checkbox', { name: 'Add to Check-in 2 (Front)' })).toBeChecked();
@@ -429,7 +432,7 @@ test('adds a forgotten angle to the same day and keeps later choices separate', 
 test('changing a saved date to a day with a check-in joins them once', async ({ page }) => {
   await createJournal(page);
   const records = page.locator('#records .hm-record');
-  for (const [day, view, note] of [['2026-01-15', 'Front', 'First'], ['2026-01-16', 'Crown', 'Second']]) {
+  for (const [day, view, note] of [['2026-01-15', 'Front', 'First'], ['2026-01-16', 'Top', 'Second']]) {
     await visit(page, 'Capture');
     await page.locator('.capture-angle-list').getByRole('button', { name: view }).click();
     await page.locator('input[type=file][accept="image/*"]').setInputFiles(await syntheticPhoto(page));

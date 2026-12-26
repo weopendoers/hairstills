@@ -183,7 +183,8 @@ export function mountCapture(root, ctx) {
       photographed ? "Retake with camera" : "Take photo"
     // Once any photo is present, saving becomes the primary action.
     openCamera.className = camera.covering || Object.keys(draft.photos).length ? "capture-take" : "capture-take primary"
-    fileInput.multiple = !ctx.demo && !photographed && Boolean(state.nextUnfilledAngle())
+    fileInput.multiple = !ctx.demo && !photographed && state.importAngles().length > 1 &&
+      Object.keys(draft.photos).length < MAX_VIEWS - 1
     importPhoto.textContent = canceling ? "Cancel import" : ctx.demo ? "Add sample photo" :
       photographed ? "Replace from library" : fileInput.multiple ? "Choose photos" : "Choose photo"
     camera.refreshControls()
@@ -323,7 +324,7 @@ export function mountCapture(root, ctx) {
       const { blob, hint, batch, batchDate } = prepared
       if (batch) {
         const imported = batch.map(item => item.view)
-        const available = state.allAngles().filter(angle => !draft.photos[angle])
+        const available = state.importAngles()
         if (new Set(imported).size !== imported.length || imported.some(angle => !available.includes(angle))) {
           shotStatus.textContent = "The available angles changed. Choose the photos again."
           return false

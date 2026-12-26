@@ -44,7 +44,7 @@ When editing a saved check-in, review warnings about photos, observations and re
 
 Select an empty angle and choose **Choose photos**. A single photo opens in the selected angle for review. Save it immediately or tap another angle to add a photo. While it is being prepared, choose **Cancel import** or press Escape to keep the current photo and any observations. Once the photo enters the draft, use **Undo** to reverse a replacement or **Delete photo** to remove a new photo.
 
-When at least two angles are empty you can select up to 16 files together.
+When at least two angles are empty you can select up to 16 files together. The angles you follow are listed first, then all others.
 
 - Choose a different empty angle or **Skip** for every readable photo. An assigned angle becomes unavailable for the other photos. To free it, change the first selection to **Skip** or another angle. Check the counts below the thumbnails. Unreadable files have numbered notices. You can continue with the others or use **Cancel** or Escape to leave the draft unchanged.
 - **Identical file** means the selected files have the same bytes, even if renamed. **Matching JPEG** means the prepared image matches another prepared photo in this batch or the current check-in. Edits and different encodings may go undetected. If a comparison fails, the review shows a warning. You can keep both copies by assigning different angles.
