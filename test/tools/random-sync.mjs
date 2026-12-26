@@ -114,6 +114,8 @@ async function run(seed, { fixture, removeSession, pictures, old }) {
     try {
       let result = await device.sync(null, settings);
       if (result.kind === 'conflict' && answers) {
+        log(name(device) + ' keeps both: ' + result.checkIns.map(({ left, right }) => [left, right].map(item => item ?
+          [item.date, item.condition, item.notes.replace(/\n/g, '/'), item.photos.front.id.slice(0, 4), item.history?.length ?? 0].join(' ') : 'deleted').join(' <> ')).join('; '));
         result = await device.sync({ ...result, choices: Object.fromEntries(result.checkIns.map(item => [item.id, 'both'])) }, settings);
       }
       return result.kind;
@@ -179,6 +181,7 @@ async function run(seed, { fixture, removeSession, pictures, old }) {
     const kinds = [];
     for (const device of devices) kinds.push(await sync(device));
     quiet = kinds.every(kind => kind === 'synced') ? quiet + 1 : 0;
+    log('with answers: ' + kinds + ', uploads ' + lab.cloud.puts.length);
   }
   if (quiet < 2) problems.push('does not settle after the answers' + (errors.size ? ': ' + [...errors].join('; ') : ''));
   const uploads = lab.cloud.puts.length;

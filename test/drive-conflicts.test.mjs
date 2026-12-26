@@ -201,6 +201,22 @@ test('a change that is undone after an answer is taken over while another questi
   assert.equal(day3(c), 'three');
 });
 
+test('keeping both works when the photo of one device is an earlier photo on the other', () => {
+  const row = session('01', 'base'), base = { ...emptyJournal(), sessions: [row] };
+  const [first, second] = [session('01').photos.front, session('01').photos.front];
+  const old = photo => ({ view: 'front', photo, date: row.date, condition: row.condition });
+  const taken = (photo, ...history) => ({ ...base, sessions: [{ ...row, photos: { front: photo }, history: history.map(old) }] });
+  const left = taken(first, row.photos.front), right = taken(second, row.photos.front, first);
+  for (const [a, b] of [[left, right], [right, left]]) {
+    const { journal, conflicts } = mergeJournals(base, a, b, { choices: { [row.id]: 'both' } });
+    assert.deepEqual(conflicts, []);
+    const [joined] = journal.sessions;
+    assert.equal(joined.photos.front.id, a.sessions[0].photos.front.id);
+    assert.deepEqual([joined.photos.front, ...joined.history.map(item => item.photo)].map(photo => photo.id).sort(),
+      [row.photos.front, first, second].map(photo => photo.id).sort());
+  }
+});
+
 test('pausing sync forgets which states an open question already had', async t => {
   const { cloud, items: [a, b] } = await group(t, 2, session('01', 'base'));
   const [{ id }] = a.store.get().sessions;

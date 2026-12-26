@@ -161,7 +161,10 @@ function keepBoth(before, left, right) {
       events: settled(null, (a, b) => [...a, ...b.filter(item => !a.some(other => equivalent(other, item)))]),
       photos: (was, a, b) => fields(was, a, b, Object.fromEntries(Object.keys({ ...a, ...b }).map(view => [view, settled(first => first)]))),
     });
-    return [archive(joined, right)];
+    // The current photo here can already be an earlier one on the other device.
+    const { history = [], ...current } = joined;
+    const earlier = history.filter(({ photo }) => !kept(current, photo));
+    return [archive({ ...current, ...(earlier.length ? { history: earlier } : {}) }, right)];
   } catch (error) {
     if (error !== conflict) throw error;
   }
