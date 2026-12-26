@@ -1,4 +1,4 @@
-export const APP_VERSION = '0.18.1'
+export const APP_VERSION = '0.19.0'
 
 export const RELEASE_NOTES = [
   'Trends, Capture and AI review now show ten topics in everyday words instead of 33. Everything you recorded is kept, under its own name and scale. An AI review also repeats the length change you measured yourself.',
