@@ -1,5 +1,6 @@
 import { GOOGLE_CLIENT_ID } from './config.mjs';
 import { angleNames, VIEWS } from './shared.mjs';
+import { button, element as node } from './ui.mjs';
 
 const MiB = 1024 * 1024;
 const ZIP_LIMIT = 128_000_000;
@@ -192,20 +193,6 @@ export async function exportToDirectory(root, entries, signal, progress = noop, 
     }
     progress('written');
   }
-}
-
-function node(tag, text, className) {
-  const element = document.createElement(tag);
-  if (text) element.textContent = text;
-  if (className) element.className = className;
-  return element;
-}
-
-function button(text, action, className) {
-  const element = node('button', text, className);
-  element.type = 'button';
-  element.addEventListener('click', action);
-  return element;
 }
 
 function details(title) {

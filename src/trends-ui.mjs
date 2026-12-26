@@ -1,19 +1,13 @@
 import { METRICS, METRIC_BY_ID, GRID_FEATURE, DISTANCE_FEATURE } from './metrics.mjs'
 import { chartSeries, conditions, chartSummary, changeLabel, dateText, number, pairedLabel, readingLabel } from './trends.mjs'
 import { EVENT_NAMES, reading } from './insights-data.mjs'
+import { button as plainButton, element as node } from './ui.mjs'
 
-export function node(tag, text, classes) {
-  const el = document.createElement(tag)
-  if (text !== undefined) el.textContent = text
-  if (classes) el.className = classes
-  return el
-}
+export { node }
 
 export function button(text, onClick, classes, key) {
-  const el = node('button', text, classes)
-  el.type = 'button'
+  const el = plainButton(text, onClick, classes)
   if (key) el.dataset.insightsFocus = key
-  el.addEventListener('click', onClick)
   return el
 }
 
