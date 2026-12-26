@@ -22,12 +22,12 @@ function connect(google) {
 }
 
 async function publish(cloud) {
-  const publisherId = await cloud.prepareParent(undefined, { create: true });
+  await cloud.checkFolder();
   const blob = new Blob(['fictional encrypted journal'], { type: 'application/octet-stream' });
   const record = { id: await cloud.reserveJournalId(), journalId: 'a'.repeat(32), revision: crypto.randomUUID(), parents: [], size: blob.size,
     sha256: createHash('sha256').update(await blob.bytes()).digest('hex') };
   const verify = Object.assign(start => start?.(), { supportsDispatch: true });
-  return { record, blob, send: () => cloud.publishJournal(record, blob, verify, undefined, { publisherId }) };
+  return { record, blob, send: () => cloud.publishJournal(record, blob, verify) };
 }
 
 test('the app’s own Drive client can save, list and read a journal', async () => {

@@ -97,7 +97,7 @@ export async function reconcileJournal(options) {
 }
 
 async function reconcile({
-  vault, store, api, persistence, state: original, signal, progress, reservePhoto, measure, encode, onRemoteChange, onInventory = () => {}, resolve, asked, checkRemote = false, interactive = false, renew = false,
+  vault, store, api, persistence, state: original, signal, progress, reservePhoto, measure, encode, onRemoteChange, onInventory = () => {}, resolve, asked, checkRemote = false,
 }) {
   let state = original, graph;
   const journalId = vault.journalId;
@@ -251,7 +251,7 @@ async function reconcile({
     progress('Uploading encrypted journal…');
     const saved = await api.publishJournal(record, blob, dispatch, (sent, total) => {
       progress('Uploading encrypted journal · ' + Math.round(100 * sent / total) + '%');
-    }, { interactive, publisherId: state.publisherId });
+    });
     await acknowledge(saved);
   }
   async function resolvePending() {
@@ -387,7 +387,7 @@ async function reconcile({
       await guard();
       return linkPhotos(source, api, {signal, measure, repairs, ...deletions(), upload: items =>
         api.upload(items, guard, (count, total) => progress('Saved ' + count + ' of ' + total + ' photos…'),
-          undefined, reservePhoto, state.publisherId, interactive)});
+          undefined, reservePhoto, journalId)});
     });
     await guard();
     if (await askAbout(repairs) || await repair(source, repairs, revision)) throw localEdit();
@@ -602,19 +602,14 @@ async function reconcile({
   }
   if (!rotating() && !checkRemote && store.get().draft && !state.pending && !state.mergeParents && !state.superseded?.length &&
       (!canUpload() || state.fingerprint === await journalFingerprint(local(), journalId))) return { kind: 'draft' };
-  // A device that has synced before replaces a folder that is gone. A first
-  // setup still asks the person for the folder.
-  if (api.checkFolder && (state.publisherId || state.head)) {
+  // Find the folder in Drive, or make it if there is none.
+  if (api.checkFolder) {
     progress('Checking your Drive folder…');
-    let folder;
-    try { folder = await api.checkFolder(state.publisherId, { renew }); }
-    catch (error) {
-      if (error.code !== 'SELECT_PARENT' || !interactive) throw error;
-      folder = { id: await api.prepareParent(state.publisherId) };
-    }
-    if (folder.id !== state.publisherId || folder.replaced) {
+    const folder = await api.checkFolder({ known: state.publisherId, journalId });
+    const news = state.head && (folder.restored ? 'restored' : folder.replaced && 'folder');
+    if (folder.id !== state.publisherId || news) {
       await verify();
-      await save({ publisherId: folder.id, ...(folder.replaced && state.head ? { notices: addNotice(state.notices, { kind: 'folder', waiting: true }) } : {}) });
+      await save({ publisherId: folder.id, ...(news ? { notices: addNotice(state.notices, { kind: news, waiting: true }) } : {}) });
     }
   }
   progress('Checking for journal changes…');

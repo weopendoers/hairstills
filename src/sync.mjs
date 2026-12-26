@@ -25,23 +25,19 @@ function button(label,action,cls=''){
   b.onclick=action
   return b
 }
-const folderHint='If Hair Stills has no OpenDoers folder to use yet, it creates a private one.'
-// Google hides folders that other apps created, so only the person can say this.
-function sharedFolderChoice(){
-  const label=el('label','','hm-journal-sync-choice hm-remember')
-  const box=el('input')
-  box.type='checkbox'
-  const text=el('span','I already have an OpenDoers folder in this Drive')
-  text.append(el('small',' For example from another OpenDoers app. Google then asks you to pick that folder, so you keep a single one.'))
-  label.append(box,text)
-  return {label,create:()=>!box.checked}
-}
 const hint=text=>el('p',text,'hint')
 const panel=title=>{
   const section=el('section','','panel stack')
   section.append(el('h2',title))
   return section
 }
+// This page keeps one mark while it starts a first journal.
+const setupId=crypto.randomUUID()
+const setupWaits=12
+const pause=(ms,signal)=>new Promise((resolve,reject)=>{
+  const timer=setTimeout(resolve,ms)
+  signal.addEventListener('abort',()=>{clearTimeout(timer);reject(signal.reason)},{once:true})
+})
 const readableSize=bytes=>{
   if(!bytes)return '0 bytes'
   if(bytes<1024)return bytes+' bytes'
@@ -438,8 +434,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
     }
     if(pending.length&&!sync?.read().readable){
       const upload=panel('New photos on this device')
-      upload.append(hint('Google receives the selected photos at their saved size, including small photos, plus dates, times, angles, sizes and identifiers. Photos go to My Drive/OpenDoers/HairStills/Photos. '+folderHint))
-      const folder=sharedFolderChoice()
+      upload.append(hint('Google receives the selected photos at their saved size, including small photos, plus dates, times, angles, sizes and identifiers. Photos go to My Drive/OpenDoers/Hair Stills/Photos.'))
       const group=el('div','','hm-sync-grid')
       const {selected}=view
       const boxes=[]
@@ -482,10 +477,9 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
               throw new SyncError('Drive confirmed the photo, but the link could not be saved here. Check browser storage and refresh the photo list.')
             }
             if(!signal.aborted&&rows)rows=[...rows.filter(row=>row.fileId!==item.fileId),item]
-          },journalContext.reservePhoto,journalContext.publisherId)
+          },journalContext.reservePhoto,ctx.vault?.journalId)
         const locks=globalThis.navigator?.locks
         try{
-          await api.prepareParent(journalContext.publisherId,{create:folder.create()})
           if(locks)await locks.request('hair-stills-photo-export-google',{signal:sig},upload)
           else await upload()
           sig.throwIfAborted()
@@ -530,8 +524,7 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
         count()
       },'quiet')
       count()
-      folder.label.hidden=!!sync?.read().enabled
-      upload.append(toggle,group,summary,folder.label,send)
+      upload.append(toggle,group,summary,send)
       content.append(upload)
     }
     if(downloadPanel)content.append(downloadPanel)
@@ -794,9 +787,8 @@ function mountJournalControls(root,ctx,run,cloud){
     if(!choice.checked||enable.hidden)throw new ExportError('Review the sync choice again.')
     // A journal that kept encrypted photos goes on that way until its person
     // answers the question about them.
-    await sync.configure(true,pending,!sync.read().accountId,folder.create())
+    await sync.configure(true,pending,!sync.read().accountId)
   }),'primary')
-  const folder=sharedFolderChoice()
   const check=el('label','','hm-journal-sync-choice')
   const consent=el('span')
   check.append(choice,consent)
@@ -825,7 +817,6 @@ function mountJournalControls(root,ctx,run,cloud){
     const {enabled,result}=info
     const hide=enabled||!drive.connection||result.kind==='loading'||(merge&&!merge.ready())
     check.hidden=enable.hidden=!!hide
-    folder.label.hidden=enabled||!drive.connection
     if(hide){choice.checked=false;enable.disabled=true}
   }
   const mode=hint('')
@@ -846,7 +837,7 @@ function mountJournalControls(root,ctx,run,cloud){
     hint('Sync saved check-ins, photos, preferences and reports. Drafts stay here. Changes to a draft’s source wait until you finish or discard it. You need your password to open the journal again.'),
     mode,storage)
   const help=button('If something goes wrong',()=>ctx.go('settings',{section:'help'}),'quiet')
-  root.append(el('h2','Journal sync'),connected,status,review,check,folder.label,actions,mergeBox,about,photos,managed,mergeHelp,help)
+  root.append(el('h2','Journal sync'),connected,status,review,check,actions,mergeBox,about,photos,managed,mergeHelp,help)
   actions.append(enable,retry,backup,pause)
 
   async function download(pending){
@@ -881,7 +872,7 @@ function mountJournalControls(root,ctx,run,cloud){
     root.hidden=!drive.connection&&!enabled
     connected.textContent=drive.connection?.email??''
     connected.hidden=!drive.connection
-    storage.hidden=!enabled||!inventory||!drive.connection||['error','trashed'].includes(result.kind)
+    storage.hidden=!enabled||!inventory||!drive.connection||result.kind==='error'
     if(!storage.hidden){
       const text='Your encrypted journal file uses '+readableSize(inventory.bytes)+' in Drive, with '+(inventory.count===1?'1 saved version':inventory.count+' saved versions')+'.'+(linked&&!inventory.old?.count?' Your photos are saved separately.':'')
       if(storage.textContent!==text)storage.textContent=text
@@ -900,7 +891,7 @@ function mountJournalControls(root,ctx,run,cloud){
     wasEnabled=enabled
     retry.hidden=!enabled||!drive.connection||!!question
     retry.disabled=syncing
-    backup.hidden=!['error','trashed'].includes(result.kind)
+    backup.hidden=result.kind!=='error'
     pause.hidden=!enabled
     mergeHelp.hidden=!enabled||!drive.connection
     showQuestion(question,syncing)
@@ -910,7 +901,7 @@ function mountJournalControls(root,ctx,run,cloud){
 export function mountGoogleStart(root,{
   signal,onOpen,onBack,client=GOOGLE_CLIENT_ID,authorize=beginGoogle,connect=createCloud,returned,
   createVault,restoreVault,getCheckpoint=checkpoint,offerCounts,
-  autoStart=false,copyOnly=false,browseOnly=false,remember=false,resumeSlot=null,browserJournal,selectJournal,selectRecovery,onAccount=async()=>false,
+  autoStart=false,copyOnly=false,browseOnly=false,remember=false,resumeSlot=null,browserJournal,selectJournal,selectRecovery,onAccount=async()=>false,setupPause=5000,
 }){
   root.className='stack hm-settings hm-sync'
   const status=hint('')
@@ -1020,7 +1011,7 @@ export function mountGoogleStart(root,{
         content.append(button('Start a separate journal',()=>{
           content.replaceChildren(el('strong',account.email),
             hint('A new journal uses a separate password. Existing Drive journals stay in place and need their original password.'))
-          showForm([])
+          showForm([],false,true)
           content.append(button('Back to journals',()=>{
             setupController?.abort()
             return open('Checking journals…',findVersions)
@@ -1075,27 +1066,49 @@ export function mountGoogleStart(root,{
     form.append(label)
     return field
   }
-  const disclosure='Everything is in the folder OpenDoers / HairStills in My Drive.'
-  function showForm(versions,localOnly=false){
+  const disclosure='Everything is in the folder OpenDoers / Hair Stills in My Drive.'
+  // Two devices can start at the same moment. The later one waits for the
+  // journal of the earlier one and opens that.
+  async function startedElsewhere(api,signal){
+    const listed=async()=>(await discoverVersions(api,signal)).files.length>0
+    let marks=[]
+    for(let tries=0;tries<=setupWaits;tries++){
+      const found=await listed()
+      if(!found&&(!tries||tries===setupWaits)){
+        marks=await api.claimSetup(setupId,marks)
+        if(!marks.length&&!await listed())return false
+      }
+      if(found||!marks.length){
+        await findVersions()
+        status.textContent='Your other device just started this journal. Open it here with the same password.'
+        return true
+      }
+      status.textContent='Your other device is starting a journal. Waiting for it…'
+      await pause(setupPause,signal)
+    }
+    throw new ExportError('Your other device is starting a journal. Try again in a moment.')
+  }
+  function showForm(versions,localOnly=false,separate=false){
     const fresh=!versions.length
     const title=localOnly?'Recover on this device':fresh?'Start your journal':browseOnly?'Open a Drive journal':'Restore your encrypted journal'
     const action=localOnly?'Verify and save locally':fresh?'Create and sync journal':browseOnly?'Open Drive journal':'Restore and sync journal'
     content.append(el('h2',title))
     if(fresh){
       const setup=el('div')
-      const folder=sharedFolderChoice()
       // People know what others can see before they choose a password.
       const photos=el('div','','hm-journal-change')
       photos.append(el('strong','Your photos'),el('p',ordinaryPhotos))
-      content.append(photos,folder.label,setup)
+      content.append(photos,setup)
       setupController=new AbortController()
       const signal=AbortSignal.any([pending,setupController.signal])
-      mountPassword(setup,{signal,action,disclosure:disclosure+' '+folderHint,offerCounts:offerCounts?.(),
+      mountPassword(setup,{signal,action,disclosure,offerCounts:offerCounts?.(),
         failureMessage:error=>driveError(error,''),onReady:async(password,skipCounts)=>{
         signal.throwIfAborted()
         await open('Checking your Drive folder…',async()=>{
           if(!checkAccess())throw new ExportError(status.textContent)
-          const publisherId=await connect(account.token,signal).prepareParent(undefined,{create:folder.create()})
+          const api=connect(account.token,signal)
+          const {id:publisherId}=await api.checkFolder()
+          if(!separate&&await startedElsewhere(api,signal))return
           signal.throwIfAborted()
           status.textContent='Creating encrypted journal…'
           await save(password,null,false,publisherId,skipCounts)
@@ -1181,7 +1194,7 @@ export function mountGoogleStart(root,{
         }
         pending.throwIfAborted()
       }
-      if(!localOnly&&selected.linked)publisherId=await connect(account.token,pending).prepareParent()
+      if(!localOnly&&selected.linked)publisherId=(await connect(account.token,pending).checkFolder({journalId:selected.journalId})).id
       vault=restoreVault?await restoreVault(blob,password,account):await restore(blob,password)
     }
     if(pending.aborted){vault.close();return}

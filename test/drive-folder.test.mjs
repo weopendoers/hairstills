@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createJournalSync } from '../src/journal-sync.mjs';
+import { createCloud } from '../src/cloud.mjs';
 import { journalGraph } from '../src/journal-sync-engine.mjs';
 import { create, restore } from '../src/vault.mjs';
 import { emptyJournal } from '../src/shared.mjs';
@@ -52,7 +52,7 @@ test('a deleted folder is replaced and both devices meet in the new one', async 
   cloud.removeFolder('publisher');
   assert.equal(cloud.files.size + cloud.folders.size, 0);
   await settle(first, second);
-  assert.deepEqual([...cloud.folders.values()].map(item => item.name).sort(), ['HairStills', 'Journals', 'OpenDoers']);
+  assert.deepEqual([...cloud.folders.values()].map(item => item.name).sort(), ['Hair Stills', 'Journals', 'OpenDoers']);
   for (const item of [first, second]) {
     assert.deepEqual(notes(item), ['one', 'three', 'two']);
     assert.equal((await item.persistence.read()).publisherId, folder(cloud, 'OpenDoers').id);
@@ -74,50 +74,197 @@ test('without check-ins a deleted folder becomes a new empty one', async () => {
   first.vault.close();
 });
 
-test('a folder in Trash waits for the person and nothing is uploaded meanwhile', async t => {
-  for (const name of ['OpenDoers', 'HairStills', 'Journals']) {
-    const { cloud, first } = await pair(t);
+for (const name of ['OpenDoers', 'Hair Stills', 'Journals']) {
+  test(name + ' in Trash goes back by itself and nothing is copied', async t => {
+    const { cloud, first, second } = await pair(t);
     await add(first, '03', 'three');
     folder(cloud, name).trashed = true;
-    const before = [cloud.puts.length, cloud.folders.size];
-    await assert.rejects(first.sync(), error => error.code === 'FOLDER_TRASHED' && error.folder.name === name);
-    assert.deepEqual([cloud.puts.length, cloud.folders.size], before);
-    const engine = createJournalSync({ ...first, drive: { connection: owner }, connect: cloud.api });
-    t.after(() => engine.close());
-    await engine.run();
-    assert.equal(engine.read().result.kind, 'trashed');
+    const before = [cloud.folders.size, cloud.files.size];
+    await settle(first);
+    assert.deepEqual(await kinds(first), ['restored']);
+    assert.equal(folder(cloud, name).trashed, false);
+    assert.deepEqual([cloud.folders.size, cloud.files.size], [before[0], before[1] + 1]);
+    await settle(second);
+    assert.deepEqual(await kinds(second), []);
+    for (const item of [first, second]) assert.deepEqual(notes(item), ['one', 'three', 'two']);
+  });
+
+  test('if Drive refuses to put ' + name + ' back, a new one takes its place and other devices follow', async t => {
+    const { cloud, first, second } = await pair(t);
+    await add(second, '03', 'three');
+    const old = folder(cloud, name);
+    old.trashed = true;
     cloud.refuseRestore(true);
-    await engine.putBack();
-    assert.match(engine.read().result.text, /choose Trash, select it and choose Restore/);
-    assert.deepEqual([cloud.puts.length, cloud.folders.size], before);
-    cloud.refuseRestore(false);
-    await engine.putBack();
-    assert.equal(engine.read().result.kind, 'synced');
-    assert.equal(cloud.folders.size, before[1]);
-    assert.equal(cloud.puts.length, before[0] + 1);
-    engine.close();
+    await settle(first);
+    assert.deepEqual(await kinds(first), ['folder']);
+    assert.equal(old.trashed, true);
+    assert.equal([...cloud.folders.values()].filter(item => item.name === name && !item.trashed).length, 1);
+    await settle(second);
+    await settle(first, second);
+    for (const item of [first, second]) assert.deepEqual(notes(item), ['one', 'three', 'two']);
+    assert.equal([...cloud.folders.values()].filter(item => item.name === name && !item.trashed).length, 1);
+    // Taking the old one out of Trash by hand later loses nothing.
+    await add(first, '04', 'four');
+    await settle(first);
+    old.trashed = false;
+    await settle(second);
+    await settle(first, second);
+    for (const item of [first, second]) assert.deepEqual(notes(item), ['four', 'one', 'three', 'two']);
+    const third = await join(cloud, first.vault.journalId);
+    assert.deepEqual(notes(third), ['four', 'one', 'three', 'two']);
+    third.vault.close();
+  });
+}
+
+test('with a second, empty folder in Trash or beside it, the one with the journal comes back', async t => {
+  for (const all of [true, false]) {
+    const { cloud, first } = await pair(t);
+    const app = folder(cloud, 'Hair Stills');
+    cloud.folders.set('empty', { ...app, id: 'empty', createdTime: '1970-01-01T00:00:00.000Z', appProperties: { ...app.appProperties } });
+    app.trashed = true;
+    cloud.folders.get('empty').trashed = all;
+    await add(first, '03', 'three');
+    const files = cloud.files.size;
+    await settle(first);
+    assert.equal(app.trashed, false);
+    assert.deepEqual(await kinds(first), ['restored']);
+    assert.equal(cloud.files.size, files + 1);
+    assert.equal(new Set([...cloud.files.values()].map(file => file.parents[0])).size, 1);
   }
 });
 
-test('a renamed, shared or moved folder is named and never copied', async t => {
-  const cases = [
-    ['OpenDoers', { name: 'Old' }, /OpenDoers in Google Drive has another name now/],
-    ['OpenDoers', { shared: true }, /OpenDoers in Google Drive is shared/],
-    ['OpenDoers', { parents: ['elsewhere'] }, /OpenDoers was moved/],
-    ['HairStills', { name: 'Old' }, /HairStills in Google Drive has another name now/],
-    ['HairStills', { parents: ['elsewhere'] }, /HairStills was moved/],
-    ['Journals', { parents: ['elsewhere'] }, /Journals was moved/],
-  ];
-  for (const [name, change, message] of cases) {
+test('a journal in the folder of its own from before 0.13 brings no news with every sync', async t => {
+  const { cloud, first } = await pair(t);
+  cloud.folders.set('old', { ...folder(cloud, 'Journals'), id: 'old', name: 'Hair Stills Journals', parents: ['fixture-my-drive'],
+    appProperties: { 'hair-stills': 'journal-folder-v1' } });
+  for (const file of cloud.files.values()) file.parents = ['old'];
+  cloud.folders.delete(folder(cloud, 'Journals').id);
+  await settle(first);
+  await settle(first);
+  assert.deepEqual(await kinds(first), []);
+});
+
+test('a renamed or moved folder stays in use, and a shared one is named', async t => {
+  for (const name of ['OpenDoers', 'Hair Stills', 'Journals']) {
+    for (const change of [{ name: 'Old' }, { parents: ['elsewhere'] }]) {
+      const { cloud, first } = await pair(t);
+      Object.assign(folder(cloud, name), change);
+      await add(first, '03', 'three');
+      const files = cloud.files.size;
+      assert.equal((await first.sync()).kind, 'synced');
+      assert.deepEqual([cloud.folders.size, cloud.files.size], [3, files + 1]);
+      assert.deepEqual(await kinds(first), []);
+    }
     const { cloud, first } = await pair(t);
-    const item = folder(cloud, name), original = { ...item };
-    Object.assign(item, change);
-    await assert.rejects(first.sync(), error => error.code === 'JOURNAL_FOLDER' && message.test(error.message) &&
+    // Drive shares everything inside a shared folder.
+    const names = ['OpenDoers', 'Hair Stills', 'Journals'];
+    const inside = names.slice(names.indexOf(name)).map(item => folder(cloud, item));
+    for (const item of inside) item.shared = true;
+    const before = [cloud.folders.size, cloud.puts.length];
+    await add(first, '03', 'three');
+    await assert.rejects(first.sync(), error => error.code === 'JOURNAL_FOLDER' && /is shared\. Stop sharing it/.test(error.message) &&
       /safe on this device/.test(error.message));
-    assert.equal(cloud.folders.size, 3);
-    Object.assign(item, original);
+    assert.deepEqual([cloud.folders.size, cloud.puts.length], before);
+    for (const item of inside) item.shared = false;
     assert.equal((await first.sync()).kind, 'synced');
   }
+});
+
+// The folder of version 0.21.0 and earlier.
+async function earlier(t) {
+  const found = await pair(t);
+  const app = folder(found.cloud, 'Hair Stills');
+  app.name = 'HairStills';
+  return { ...found, app };
+}
+
+test('the earlier folder gets its new name once, with the same files in place', async t => {
+  const { cloud, first, second, app } = await earlier(t);
+  const before = structuredClone([...cloud.files.values()].map(({ id, parents }) => ({ id, parents })));
+  await settle(first, second);
+  assert.equal(app.name, 'Hair Stills');
+  assert.deepEqual(cloud.renames, [app.id]);
+  assert.equal(cloud.folders.size, 3);
+  assert.deepEqual([...cloud.files.values()].map(({ id, parents }) => ({ id, parents })), before);
+  for (const item of [first, second]) assert.deepEqual(await kinds(item), []);
+});
+
+test('a rename that fails or loses its answer never stops sync or makes a second folder', async t => {
+  for (const when of ['before', 'after']) {
+    const { cloud, first, app } = await earlier(t);
+    cloud.failRename(when);
+    await add(first, '03', 'three');
+    assert.equal((await first.sync()).kind, 'synced');
+    assert.equal(app.name, when === 'after' ? 'Hair Stills' : 'HairStills');
+    cloud.failRename('');
+    await settle(first);
+    assert.equal(app.name, 'Hair Stills');
+    assert.equal(cloud.folders.size, 3);
+  }
+});
+
+test('two devices renaming at the same moment, and a new device, keep one journal', async t => {
+  const { cloud, first, second } = await earlier(t);
+  await Promise.all([first.sync(), second.sync()]);
+  await settle(first, second);
+  assert.equal(cloud.folders.size, 3);
+  const third = await join(cloud, first.vault.journalId);
+  assert.deepEqual(notes(third), ['one', 'two']);
+  assert.equal((await third.sync()).kind, 'synced');
+  assert.equal(cloud.folders.size, 3);
+  third.vault.close();
+});
+
+test('with both names in Drive nothing is renamed, both are read and the one with the journal is used', async t => {
+  const { cloud, first, second, app } = await earlier(t);
+  // An empty folder with the new name, even if it is older.
+  cloud.folders.set('beside', { ...app, id: 'beside', name: 'Hair Stills', createdTime: '1970-01-01T00:00:00.000Z', appProperties: { ...app.appProperties } });
+  await add(first, '03', 'three');
+  await add(second, '04', 'four');
+  await settle(first, second);
+  await settle(first);
+  assert.equal(app.name, 'HairStills');
+  assert.deepEqual(cloud.renames, []);
+  assert.equal(cloud.folders.size, 4);
+  assert.equal(new Set([...cloud.files.values()].map(file => file.parents[0])).size, 1);
+  // A version of the journal in the other folder is read as well.
+  cloud.folders.set('beside-journals', { ...folder(cloud, 'Journals'), id: 'beside-journals', parents: ['beside'] });
+  cloud.files.get((await first.persistence.read()).head).parents = ['beside-journals'];
+  const third = await join(cloud, first.vault.journalId);
+  assert.deepEqual(notes(third), ['four', 'one', 'three', 'two']);
+  third.vault.close();
+});
+
+test('without internet nothing changes, and the next connection finds the folder', async t => {
+  const { cloud, first, app } = await earlier(t);
+  await add(first, '03', 'three');
+  const offline = createCloud(owner.token, new AbortController().signal, async () => { throw TypeError('Failed to fetch'); });
+  await assert.rejects(first.sync(undefined, { api: offline }), { code: 'REQUEST_FAILED' });
+  assert.deepEqual([app.name, cloud.folders.size], ['HairStills', 3]);
+  assert.equal((await first.sync()).kind, 'synced');
+  assert.deepEqual([app.name, cloud.folders.size], ['Hair Stills', 3]);
+});
+
+test('of two devices that start a first journal, the later one sees the earlier one', async () => {
+  const cloud = simulatedDrive();
+  const start = async id => {
+    const api = cloud.api();
+    await api.checkFolder();
+    return { api, others: await api.claimSetup(id) };
+  };
+  const a = await start('a'), b = await start('b');
+  assert.deepEqual([a.others, b.others], [[], ['setup-a']]);
+  // The later one took its mark back. After waiting it can go on.
+  assert.deepEqual(Object.keys(folder(cloud, 'Hair Stills').appProperties).filter(key => key.startsWith('setup-')), ['setup-a']);
+  assert.deepEqual((await start('a')).others, []);
+  assert.deepEqual(await b.api.claimSetup('b', b.others), []);
+  // At the very same moment at most one goes on.
+  const both = await Promise.all([start('c'), start('d')]);
+  assert.ok(both.filter(({ others }) => !others.length).length <= 1);
+  // A mark that is long past counts for nothing.
+  const app = folder(cloud, 'Hair Stills');
+  for (const key of Object.keys(app.appProperties)) if (key.startsWith('setup-')) app.appProperties[key] = '1000';
+  assert.deepEqual((await start('e')).others, []);
 });
 
 test('removed access changes nothing until the person signs in again', async t => {
@@ -162,52 +309,3 @@ test('two devices that replace a deleted folder at the same moment still find ea
   await settle(first, second);
   for (const item of [first, second]) assert.deepEqual(notes(item), ['four', 'one', 'three', 'two']);
 });
-
-for (const name of ['OpenDoers', 'HairStills', 'Journals']) {
-  test('a new copy from this device leaves ' + name + ' in Trash and other devices follow', async t => {
-    const { cloud, first, second } = await pair(t);
-    await add(second, '03', 'three');
-    const old = folder(cloud, name);
-    old.trashed = true;
-    const engine = createJournalSync({ ...first, drive: { connection: owner }, connect: cloud.api });
-    t.after(() => engine.close());
-    await engine.run();
-    assert.equal(engine.read().result.kind, 'trashed');
-    await engine.newCopy();
-    assert.equal(engine.read().result.kind, 'synced');
-    assert.deepEqual(engine.read().notices.map(item => item.kind), ['folder']);
-    assert.equal(old.trashed, true);
-    // The rest of the folders and the old versions stay as they were.
-    assert.equal([...cloud.folders.values()].filter(item => item.name === name && !item.trashed).length, 1);
-    engine.close();
-    await settle(second);
-    await settle(first, second);
-    for (const item of [first, second]) assert.deepEqual(notes(item), ['one', 'three', 'two']);
-    assert.equal([...cloud.folders.values()].filter(item => item.name === name && !item.trashed).length, 1);
-    const third = await join(cloud, first.vault.journalId);
-    assert.deepEqual(notes(third), ['one', 'three', 'two']);
-    third.vault.close();
-  });
-}
-
-for (const name of ['OpenDoers', 'HairStills', 'Journals']) {
-  test('restoring the old ' + name + ' by hand after a new copy loses nothing', async t => {
-    const { cloud, first, second } = await pair(t);
-    const old = folder(cloud, name);
-    old.trashed = true;
-    const engine = createJournalSync({ ...first, drive: { connection: owner }, connect: cloud.api });
-    t.after(() => engine.close());
-    await engine.run();
-    await engine.newCopy();
-    engine.close();
-    await add(first, '03', 'after the new copy');
-    await settle(first);
-    old.trashed = false;
-    await settle(second);
-    await settle(first, second);
-    for (const item of [first, second]) assert.deepEqual(notes(item), ['after the new copy', 'one', 'two']);
-    const third = await join(cloud, first.vault.journalId);
-    assert.deepEqual(notes(third), ['after the new copy', 'one', 'two']);
-    third.vault.close();
-  });
-}

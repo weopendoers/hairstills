@@ -1,4 +1,3 @@
-import { chooseParent } from './choose-parent.mjs';
 import { isSmallerId } from './photo-copies.mjs';
 import { VIEWS } from './shared.mjs';
 
@@ -6,13 +5,20 @@ const FILES = 'https://www.googleapis.com/drive/v3/files';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files';
 const PHOTO_MARKER = 'photo-sync-v1';
 const FOLDER_MARKER = 'photo-export-v1';
-const LEGACY_PHOTOS = 'Hair Stills';
-const PHOTO_PATH = ['OpenDoers', 'HairStills', 'Photos'];
-const JOURNAL_PATH = ['OpenDoers', 'HairStills', 'Journals'];
+const TOP = 'OpenDoers';
+const APP = 'Hair Stills';
+// The name of the app folder up to 0.21.0.
+const EARLIER_APP = 'HairStills';
+// The app knows its folders by these marks and their IDs. People can rename or
+// move them. Before 0.13 photos went to a folder in My Drive that has the same
+// name as the app folder now. Its mark is the one of a date folder.
 const FOLDER_MARKERS = new Map([
-  ['OpenDoers', 'publisher-folder-v1'], ['HairStills', 'app-folder-v1'],
+  [TOP, 'publisher-folder-v1'], [APP, 'app-folder-v1'],
   ['Photos', 'photo-folder-v2'], ['Journals', 'journal-folder-v2'],
 ]);
+// The mark of a device that starts the first journal, and how long it counts.
+const SETUP = 'setup-';
+const SETUP_TIME = 600_000;
 const FOLDER = 'application/vnd.google-apps.folder';
 const JPEG = 'image/jpeg';
 const MAX_SIZE = 4 * 1024 * 1024;
@@ -42,7 +48,7 @@ function privateRequired() {
 }
 
 function invalidResponse() {
-  return new CloudError('INVALID_DRIVE_RESPONSE', 'Google Drive returned incomplete or invalid photo sync metadata. Check My Drive/OpenDoers/HairStills and try again.');
+  return new CloudError('INVALID_DRIVE_RESPONSE', 'Google Drive returned incomplete or invalid photo sync metadata. Check My Drive/OpenDoers/Hair Stills and try again.');
 }
 
 function uuid(value) {
@@ -207,11 +213,11 @@ async function requestFailure(response) {
   return failure;
 }
 
-export function createCloud(token, signal, request = fetch, pickParent = chooseParent) {
+export function createCloud(token, signal, request = fetch) {
   if (typeof token !== 'string' || !token.trim()) {
     throw new CloudError('AUTH_REQUIRED', 'Connect a Google Drive account to sync photos.');
   }
-  let uploading = false, preparedId;
+  let uploading = false, place;
 
   async function call(url, options = {}, read = response => response.json(), accept = [], timeout = 45000) {
     signal.throwIfAborted();
@@ -302,252 +308,189 @@ export function createCloud(token, signal, request = fetch, pickParent = chooseP
   const marked = name => `appProperties has { key='hair-stills' and value='${FOLDER_MARKERS.get(name)}' }`;
   const inFolder = (name, parent) => `name = '${name}' and '${parent}' in parents and mimeType = '${FOLDER}'`;
 
-  // Folder names come only from our constants, validated dates and UUIDs.
-  // Drive resolves 'root' to an actual parent ID. Pin that ID on the first
-  // response and recheck the entire chain immediately before sending data.
-  function directoryResolver({ write, journalError, owner, interactive = false, publisherId, create = false } = {}) {
-    const fields = BASE_FIELDS + (owner ? ',owners(permissionId)' : '');
-    const cache = new Map();
-    function validate(file, name, parent, expectedId) {
-      if (!privateOwned(file)) throw journalError?.() ?? privateRequired();
-      const marker = file.appProperties?.['hair-stills'];
-      const expected = FOLDER_MARKERS.get(name) ?? FOLDER_MARKER;
-      if (name === 'OpenDoers' && ((preparedId && file.id !== preparedId) ||
-          (publisherId !== undefined && publisherId !== file.id))) {
-        throw new CloudError('PARENT_CHANGED', 'The OpenDoers folder changed. Restore the original folder in My Drive before syncing.');
-      }
-      if (name === 'HairStills' && file.appProperties?.publisherId != null && file.appProperties.publisherId !== parent) {
-        throw new CloudError('PARENT_CHANGED', 'Move HairStills back to its original private OpenDoers folder before syncing.');
-      }
-      const reusable = (name === 'OpenDoers' || name === 'HairStills') && marker == null;
-      if (!fileId(file.id) || file.id === 'root' || file.id === file.parents?.[0] ||
-          (expectedId && (file.id !== expectedId || file.parents?.[0] !== parent)) ||
-          file.mimeType !== FOLDER || file.name !== name ||
-          (!reusable && marker !== expected) || !belongsTo(file, parent) ||
-          (owner && (!Array.isArray(file.owners) || file.owners.length !== 1 || file.owners[0]?.permissionId !== owner))) {
-        throw journalError?.() ?? conflict();
-      }
-      return { id: file.id, parent: file.parents[0], name };
-    }
+  const FOLDER_FIELDS = BASE_FIELDS + ',createdTime,owners(permissionId)';
+  const markOf = file => file.appProperties?.['hair-stills'];
+  const markedAs = (file, name) => markOf(file) === FOLDER_MARKERS.get(name);
+  // Every device picks the same one of several folders.
+  const byAge = (a, b) => String(a.createdTime ?? '').localeCompare(String(b.createdTime ?? '')) || a.id.localeCompare(b.id);
+  const badList = () => new CloudError('REQUEST_FAILED', 'Google Drive returned an incomplete folder list. Your photos and notes are safe on this device.');
+  const sharedFolder = file => new CloudError('JOURNAL_FOLDER', 'The folder ' + file.name +
+    ' in Google Drive is shared. Stop sharing it to continue. Your photos and notes are safe on this device.');
 
-    async function check({ id, name, parent }) {
-      const fresh = await call(fileURL(id, { fields }), {},
-        response => response.status === 404 ? null : response.json(), [404]);
-      validate(fresh, name, parent, id);
-    }
-
-    function byName(name, parent) {
-      const path = inFolder(name, parent);
-      // Include a moved app folder. Its marker must still resolve to the
-      // same ID and parent as the visible HairStills child.
-      return name === 'HairStills' && write ? `(${path}) or ${marked(name)}` : path;
-    }
-    // Two devices can replace a deleted folder at the same moment. Each uses
-    // the one it recorded and leaves the other set of folders alone.
-    function ofThisSet(file, publisher) {
-      const props = file?.appProperties;
-      if (publisherId && file?.name === 'OpenDoers' && file.id !== publisherId && props?.['hair-stills'] === FOLDER_MARKERS.get('OpenDoers')) return false;
-      return props?.['hair-stills'] !== FOLDER_MARKERS.get('HairStills') || props.publisherId == null ||
-        props.publisherId === publisher || file.parents?.[0] === publisher;
-    }
-    async function verifyWritePath(chain) {
-      // Check the pinned IDs and detect competing folders in a single list
-      // before sending data. Restrict the results to these exact paths.
-      const query = chain.map(({ name, parent }, index) =>
-        '(' + byName(name, index === 0 ? 'root' : parent) + ')').join(' or ');
-      const files = (await find(query, fields, journalError)).filter(file => ofThisSet(file, chain[0].id));
-      if (files.length !== chain.length) throw journalError?.() ?? conflict();
-      for (const { id, name, parent } of chain) {
-        const current = files.find(file => file?.id === id);
-        if (!current) throw journalError?.() ?? conflict();
-        validate(current, name, parent, id);
-      }
-    }
-
-    async function resolve(names) {
-      const chain = [];
-      let path = '', created = false;
-      for (const name of names) {
-        const parent = chain.at(-1)?.id ?? 'root';
-        path += '/' + name;
-        if (!cache.has(path)) {
-          const query = byName(name, parent);
-          let matches = created ? [] : (await find(query, fields, journalError)).filter(file => ofThisSet(file, parent));
-          // drive.file may hide another app's root. An empty page never
-          // authorizes creation, even after an account reset or a lost grant.
-          if (name === 'OpenDoers' && !matches.length) {
-            if (!interactive && !write) return null;
-            if ((await find(marked(name), fields, journalError)).length) {
-              throw journalError?.() ?? conflict();
-            }
-            if (!interactive) {
-              throw new CloudError('SELECT_PARENT', 'Open Drive sync and choose Sync now to select your private OpenDoers folder.');
-            }
-            // Create the outer folder only on a first setup that asked for it. A
-            // recorded folder or a visible app folder means one already exists.
-            const known = publisherId != null || (await find([marked('HairStills'), marked('Journals'), marked('Photos')].join(' or '),
-              fields, journalError)).length;
-            if (create && !known) {
-              const made = await call(FILES + '?' + new URLSearchParams({ fields }), {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ name, parents: ['root'], mimeType: FOLDER, appProperties: { 'hair-stills': FOLDER_MARKERS.get(name) } }),
-              });
-              // Another device may have set up the same account at this moment.
-              const found = await find(query, fields, journalError);
-              if (found.length > 1 || (found.length && found[0]?.id !== made?.id)) throw journalError?.() ?? conflict();
-              cache.set(path, validate(made, name, parent));
-              created = true;
-              chain.push(cache.get(path));
-              continue;
-            }
-            let selected;
-            try {
-              selected = await pickParent(token, signal);
-            } catch (error) {
-              signal.throwIfAborted();
-              throw new CloudError('SELECT_PARENT', error?.message || 'Choose your OpenDoers folder to continue.');
-            }
-            signal.throwIfAborted();
-            matches = await find(query, fields, journalError);
-            if (!fileId(selected) || matches.length !== 1 || matches[0]?.id !== selected) {
-              throw new CloudError('SELECT_PARENT', 'Choose the private OpenDoers folder directly in My Drive for this Google account and try again.');
-            }
-          }
-          if (matches.length > 1) throw journalError?.() ?? conflict();
-          let folder = matches[0];
-          if (!folder && name !== 'OpenDoers') {
-            if (!write) return null;
-            const marker = FOLDER_MARKERS.get(name) ?? FOLDER_MARKER;
-            // Never replace a moved app or journal folder with a new tree.
-            if (journalError && name !== 'HairStills') {
-              const elsewhere = await find([marked(name), marked('HairStills')].join(' or '), fields, journalError);
-              const others = new Set(elsewhere.filter(file => file.name === 'HairStills' && file.id !== parent).map(file => file.id));
-              if (elsewhere.some(file => file.name !== 'HairStills' && !others.has(file.parents?.[0]))) throw journalError();
-            }
-            // A new parent was validated on creation. An existing parent may
-            // have been moved or shared while looking up a child.
-            if (chain.length && (!created || journalError)) await check(chain.at(-1));
-            const appProperties = { 'hair-stills': marker };
-            if (name === 'HairStills') appProperties.publisherId = parent;
-            folder = await write(() => call(FILES + '?' + new URLSearchParams({ fields }), {
-              method: 'POST', headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ name, parents: [parent], mimeType: FOLDER, appProperties }),
-            }));
-            if (name === 'HairStills' && folder?.appProperties?.publisherId !== parent) throw journalError?.() ?? conflict();
-            created = true;
-          } else created = false;
-          cache.set(path, validate(folder, name, parent));
-        } else created = false;
-        chain.push(cache.get(path));
-      }
-      return { id: chain.at(-1).id,
-        verify: () => write ? verifyWritePath(chain) : Promise.all(chain.map(check)) };
-    }
-
-    // Photo exports and encrypted sync use different locks and may run in
-    // parallel. Serialize folder discovery and creation across those writers.
-    return names => (write || interactive) && globalThis.navigator?.locks ?
-      navigator.locks.request('hair-stills-drive-directories', { signal }, () => resolve(names)) :
-      resolve(names);
+  async function findFolders(query, trashed) {
+    const files = await find(query, FOLDER_FIELDS, badList, trashed);
+    if (files.some(file => !fileId(file?.id) || file.mimeType !== FOLDER)) throw badList();
+    return files;
   }
 
-  const FOLDERS = ['OpenDoers', 'HairStills', 'Journals', 'Photos'];
-  const folderChanged = message => new CloudError('JOURNAL_FOLDER', message + ' Your photos and notes are safe on this device.');
-  const inTrash = file => Object.assign(new CloudError('FOLDER_TRASHED', 'The folder ' + file.name +
-    ' is in your Google Drive Trash. Your photos and notes are safe on this device, but new ones are not backed up.'),
-  { folder: { id: file.id, name: file.name } });
-  const readFolder = id => call(fileURL(id, { fields: BASE_FIELDS + ',createdTime' }), {},
+  async function makeFolder(name, parent, write = start => start()) {
+    const appProperties = { 'hair-stills': FOLDER_MARKERS.get(name) ?? FOLDER_MARKER, ...(name === APP ? { publisherId: parent } : {}) };
+    const made = await write(() => call(FILES + '?' + new URLSearchParams({ fields: FOLDER_FIELDS }), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, parents: [parent], mimeType: FOLDER, appProperties }),
+    }));
+    if (!fileId(made?.id) || !belongsTo(made, parent)) throw badList();
+    if (!privateOwned(made)) throw privateRequired();
+    return made;
+  }
+  // Another device can make the same folder at this moment, or a reply can get
+  // lost. Look again and use the oldest one.
+  async function makeShared(name, parent, query, write) {
+    const made = await makeFolder(name, parent, write);
+    const found = (await findFolders(query)).filter(privateOwned);
+    // A new folder can be missing from the list for a moment.
+    if (!found.some(({ id }) => id === made.id)) found.push(made);
+    return found.sort(byAge)[0];
+  }
+
+  async function survey(trashed) {
+    const live = await findFolders([inFolder(TOP, 'root'), ...[...FOLDER_MARKERS.keys()].map(marked),
+      ...[APP, EARLIER_APP].map(name => `name = '${name}' and mimeType = '${FOLDER}'`)].join(' or '), trashed);
+    const tops = live.filter(file => markedAs(file, TOP) || (markOf(file) == null && file.name === TOP));
+    const apps = live.filter(file => markedAs(file, APP) || (markOf(file) == null && [APP, EARLIER_APP].includes(file.name) &&
+      tops.some(({ id }) => id === file.parents?.[0])));
+    return { live, tops, apps };
+  }
+  // Journals and Photos inside this app folder, or the one that was moved out.
+  function childOf(app, { live, apps }, name) {
+    const all = live.filter(file => markedAs(file, name)).sort(byAge);
+    return all.find(file => file.parents?.[0] === app.id) ??
+      all.find(file => !apps.some(({ id }) => id === file.parents?.[0])) ?? null;
+  }
+  // The Journals folders with versions of this journal.
+  async function holding(journalId, trashed) {
+    if (!journalId) return new Set();
+    const query = `appProperties has { key='hair-stills' and value='${JOURNAL_MARKER}' } and appProperties has { key='journalId' and value='${journalId}' }`;
+    return new Set((await find(query, BASE_FIELDS, badList, trashed)).map(file => file.parents?.[0]));
+  }
+  // The folder that holds this journal comes first, then the oldest one.
+  async function preferred(apps, found, journalId) {
+    const sorted = [...apps].sort(byAge);
+    if (sorted.length < 2 || !journalId) return sorted[0];
+    const holders = await holding(journalId);
+    return sorted.find(app => found.live.some(file => markedAs(file, 'Journals') && holders.has(file.id) && file.parents?.[0] === app.id)) ?? sorted[0];
+  }
+
+  // The names of earlier versions stay in use until this works. A failure or a
+  // lost reply changes nothing, because the next sync looks again.
+  async function useCurrentName(app, { apps }, write = start => start()) {
+    if (app.name !== EARLIER_APP || !markedAs(app, APP) ||
+        apps.some(file => file.name === APP && file.parents?.[0] === app.parents?.[0])) return;
+    try {
+      await write(() => call(fileURL(app.id, { fields: 'id,name' }), {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: APP }),
+      }));
+    } catch (error) {
+      if (error.reconnect || signal.aborted) throw error;
+    }
+  }
+
+  const inOrder = work => globalThis.navigator?.locks ?
+    navigator.locks.request('hair-stills-drive-directories', { signal }, work) : work();
+
+  // Find the private folder of the app or make it, without asking anyone.
+  // known is the outer folder this device used before. If its folder is in
+  // Trash, it goes back to where it was, because it can hold photos that no
+  // device has. If Drive refuses that, a new folder takes its place.
+  function checkFolder(options = {}) {
+    return inOrder(() => locate(options));
+  }
+  async function locate({ known, journalId, write }) {
+    let restored = false, refused = false;
+    async function recover(missing, match) {
+      if (!known || refused) return false;
+      const { live } = await survey(true);
+      const holders = await holding(journalId, true);
+      // With several folders in Trash, the one with this journal matters.
+      const lost = live.find(file => missing && markedAs(file, 'Journals') && holders.has(file.id)) ?? live.filter(match).sort(byAge)[0];
+      if (!lost) return false;
+      try {
+        await putBack(lost.id);
+        return restored = true;
+      } catch (error) {
+        if (error.code !== 'RESTORE_REFUSED') throw error;
+        refused = true;
+        return false;
+      }
+    }
+    // One step more than there are folders to put back.
+    for (let step = 0; step < 4; step++) {
+      const found = await survey();
+      const usable = found.apps.filter(privateOwned);
+      let app = await preferred(usable, found, journalId);
+      if (!app) {
+        if (found.apps.length && (known || journalId)) throw sharedFolder(found.apps[0]);
+        if (await recover(true, file => markedAs(file, APP) && [file.parents?.[0], file.appProperties.publisherId].includes(known))) continue;
+        const top = found.tops.filter(privateOwned).sort(byAge)[0] ??
+          await makeShared(TOP, 'root', inFolder(TOP, 'root'), write);
+        app = await makeShared(APP, top.id, `${marked(APP)} and '${top.id}' in parents`, write);
+        place = { app, found: { live: [app], apps: [app], tops: [top] } };
+        return { id: top.id, replaced: Boolean(known), restored: false };
+      }
+      const children = ['Journals', 'Photos'].map(name => childOf(app, found, name));
+      const shared = children.find(file => file && !privateOwned(file));
+      if (shared) throw sharedFolder(shared);
+      if (children.includes(null) && await recover(!children[0], file => file.parents?.[0] === app.id &&
+          ['Journals', 'Photos'].some((name, i) => !children[i] && markedAs(file, name)))) continue;
+      await useCurrentName(app, found, write);
+      place = { app, found };
+      // Versions from before 0.13 can be in a folder of their own.
+      return { id: app.parents[0], replaced: Boolean(known) && !children[0] && !(await holding(journalId)).size, restored };
+    }
+    throw badList();
+  }
+
+  // Where new files of one kind go. verify runs right before each file is sent:
+  // sharing or deleting any of these folders stops the upload.
+  async function destination(name, { journalId, write, problem = privateRequired }) {
+    if (!place) await checkFolder({ journalId, write });
+    const { app, found } = place;
+    let folder = childOf(app, found, name);
+    if (!folder) {
+      folder = await inOrder(() => makeChild(app, name, write, problem));
+      found.live.push(folder);
+    }
+    const chain = [...found.tops.filter(({ id }) => id === app.parents[0]), app, folder];
+    async function verify(dated) {
+      const ids = [...chain, ...(dated ? [dated] : [])].map(({ id }) => id);
+      const query = [inFolder(TOP, 'root'), ...[TOP, APP, name].map(marked), ...(dated ? [inFolder(dated.name, folder.id)] : [])].join(' or ');
+      const now = new Map((await findFolders(query)).map(file => [file.id, file]));
+      for (const id of ids) {
+        const file = now.get(id) ?? await readFolder(id);
+        if (!privateOwned(file) || file.mimeType !== FOLDER) throw problem();
+      }
+    }
+    return { id: folder.id, verify };
+  }
+  async function makeChild(app, name, write, problem) {
+    const query = `${marked(name)} and '${app.id}' in parents`;
+    // Another tab or device can have made it since the last look.
+    const [ready] = (await findFolders(query)).sort(byAge);
+    if (ready) {
+      if (!privateOwned(ready)) throw problem();
+      return ready;
+    }
+    if (!privateOwned(await readFolder(app.id))) throw problem();
+    return makeShared(name, app.id, query, write);
+  }
+  const readFolder = id => call(fileURL(id, { fields: FOLDER_FIELDS }), {},
     response => response.status === 404 ? null : response.json(), [404]);
 
-  // Look at the folders before anything else. A deleted one is replaced, one in
-  // Trash waits for the person, and one that only moved is never copied. With
-  // renew, the person chose a new copy and what is in Trash stays there.
-  async function checkFolder(publisherId, { renew = false } = {}) {
-    const fields = BASE_FIELDS + ',createdTime';
-    const invalid = () => new CloudError('REQUEST_FAILED', 'Google Drive returned an incomplete folder list. Your photos and notes are safe on this device.');
-    const inRoot = inFolder('OpenDoers', 'root');
-    const oldest = (a, b) => String(a.createdTime ?? '').localeCompare(String(b.createdTime ?? '')) || a.id.localeCompare(b.id);
-    const search = '(' + inRoot + ') or ' + FOLDERS.map(marked).join(' or ');
-    const live = await find(search, fields, invalid);
-    if (live.some(file => !fileId(file?.id))) throw invalid();
-    const [top, app] = FOLDERS;
-    const is = (file, name) => file.appProperties?.['hair-stills'] === FOLDER_MARKERS.get(name) || file.name === name;
-    // Only the folders in the top level of My Drive answer this query.
-    const tops = async () => (await find(inRoot, fields, invalid)).filter(privateOwned).sort(oldest);
-    let folder = publisherId && live.find(file => file.id === publisherId);
-    let known = publisherId && (folder || await readFolder(publisherId));
-    if (known?.trashed) {
-      // Another device may have made a new copy already. Use that one.
-      const used = (await tops()).some(file => live.some(item => is(item, app) && item.parents?.[0] === file.id &&
-        item.appProperties?.publisherId === file.id));
-      if (!renew && !used) throw inTrash(known);
-      known = null;
-    }
-    if (known) {
-      if (known.name !== top) throw folderChanged('The folder OpenDoers in Google Drive has another name now. Rename it back to OpenDoers.');
-      if (!privateOwned(known)) throw folderChanged('The folder OpenDoers in Google Drive is shared. Stop sharing it to continue.');
-      if (!(await tops()).some(file => file.id === known.id)) {
-        throw folderChanged('The folder OpenDoers was moved. Put it back at the top level of My Drive.');
-      }
-      folder = known;
-    } else {
-      // Drive hides folders of other apps. A visible HairStills folder in a
-      // hidden parent means that only the access to the parent is missing.
-      const apps = live.filter(file => is(file, app) && file.appProperties?.publisherId === file.parents?.[0]);
-      if (apps.some(file => (!publisherId || file.parents[0] === publisherId) && !live.some(item => item.id === file.parents[0]))) {
-        throw new CloudError('SELECT_PARENT', 'Open Drive sync and choose Sync now to select your private OpenDoers folder.');
-      }
-      const candidates = await tops();
-      folder = candidates.find(file => apps.some(item => item.parents[0] === file.id)) ?? candidates[0];
-      const unusable = live.find(file => file.appProperties?.['hair-stills'] === FOLDER_MARKERS.get(top));
-      if (!folder && unusable) {
-        throw folderChanged(privateOwned(unusable) ? 'The folder OpenDoers was moved or renamed. Put it back at the top level of My Drive.' :
-          'The folder OpenDoers in Google Drive is shared. Stop sharing it to continue.');
-      }
-      if (!folder) {
-        const [lost] = publisherId || renew ? [] : (await find(marked(top), fields, invalid, true)).sort(oldest);
-        if (lost) throw inTrash(lost);
-        const made = await call(FILES + '?' + new URLSearchParams({ fields }), {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: top, parents: ['root'], mimeType: FOLDER, appProperties: { 'hair-stills': FOLDER_MARKERS.get(top) } }),
-        });
-        if (!fileId(made?.id) || !privateOwned(made)) throw invalid();
-        // Another device can have replaced the folder at this moment. Use the
-        // older one on both.
-        folder = (await tops())[0] ?? made;
-        return { id: folder.id, replaced: folder.id === made.id };
-      }
-    }
-    let parent = folder;
-    const lost = [];
-    for (const name of [app, 'Journals', 'Photos']) {
-      const under = name === app ? folder : parent;
-      const child = live.filter(file => is(file, name) && file.parents?.[0] === under.id).sort(oldest)[0];
-      if (child && child.name !== name) throw folderChanged('The folder ' + name + ' in Google Drive has another name now. Rename it back to ' + name + '.');
-      if (child && !privateOwned(child)) throw folderChanged('The folder ' + name + ' in Google Drive is shared. Stop sharing it to continue.');
-      if (!child) {
-        const sets = new Set(live.filter(file => is(file, app)).map(file => file.id));
-        if (live.some(file => file.appProperties?.['hair-stills'] === FOLDER_MARKERS.get(name) &&
-            (name === app ? file.appProperties.publisherId === folder.id : !sets.has(file.parents?.[0])))) {
-          throw folderChanged('The folder ' + name + ' was moved. Put it back into ' + under.name + ' in Google Drive.');
-        }
-        lost.push([name, under]);
-      }
-      if (name === app) {
-        if (!child) break;
-        parent = child;
-      }
-    }
-    if (lost.length) {
-      const trashed = await find(lost.map(([name]) => marked(name)).join(' or '), fields, invalid, true);
-      for (const [name, under] of lost) {
-        const file = trashed.find(item => is(item, name) && item.parents?.[0] === under.id);
-        if (file && !renew) throw inTrash(file);
-      }
-    }
-    // Only the device that has to make the folder again may say so. A device
-    // that finds the new one just goes on there.
-    return { id: folder.id, replaced: Boolean(publisherId) && lost.some(([name]) => name !== 'Photos') };
+  // Two devices can start their first journal at the same moment. Drive keeps
+  // the marks of both in one folder, so the later one sees the mark of the
+  // earlier one, takes its own back and waits for that journal. Returns the
+  // marks of others. ignored are marks that no journal followed.
+  async function claimSetup(id, ignored = []) {
+    const { app } = place, own = SETUP + id;
+    const marks = file => Object.entries(file?.appProperties ?? {}).filter(([key]) => key.startsWith(SETUP) && key !== own);
+    const recent = ([, time]) => Math.abs(Date.now() - Number(time)) < SETUP_TIME;
+    const change = appProperties => call(fileURL(app.id, { fields: FOLDER_FIELDS }), {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ appProperties }),
+    });
+    const old = marks(await readFolder(app.id)).filter(mark => ignored.includes(mark[0]) || !recent(mark)).map(([key]) => [key, null]);
+    const others = marks(await change({ ...Object.fromEntries(old), [own]: String(Date.now()) })).filter(recent).map(([key]) => key);
+    if (others.length) await change({ [own]: null });
+    return others;
   }
 
   // Take a file or folder out of Trash. A file inside a trashed folder needs
@@ -580,25 +523,20 @@ export function createCloud(token, signal, request = fetch, pickParent = chooseP
     if (!file || file.trashed) throw refused();
   }
 
-  async function prepareParent(publisherId, { create = false } = {}) {
-    const parent = await directoryResolver({ interactive: true, publisherId, create })(['OpenDoers']);
-    await parent.verify();
-    preparedId = parent.id;
-    return preparedId;
-  }
-
   async function photoFolderId(accountId) {
     if (typeof accountId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(accountId)) return null;
-    const resolve = directoryResolver({ owner: accountId });
-    try {
-      const folder = await resolve(PHOTO_PATH) ?? await resolve([LEGACY_PHOTOS]);
-      if (!folder) return null;
-      await folder.verify();
-      return folder.id;
-    } catch (error) {
-      if (['PRIVATE_REQUIRED', 'CONFLICT'].includes(error.code)) return null;
-      throw error;
-    }
+    const mine = file => privateOwned(file) && file.mimeType === FOLDER && file.owners?.length === 1 && file.owners[0]?.permissionId === accountId;
+    const found = await survey();
+    const app = found.apps.filter(mine).sort(byAge)[0];
+    if (!app && found.apps.length) return null;
+    const folder = app && childOf(app, found, 'Photos');
+    if (folder) return mine(folder) ? folder.id : null;
+    // Before 0.13 all photos went to one folder at the top of My Drive.
+    const old = (await findFolders(inFolder(APP, 'root'))).filter(file => markOf(file) === FOLDER_MARKER);
+    if (old.length !== 1 || !mine(old[0]) || old[0].name !== APP || !fileId(old[0].parents?.[0])) return null;
+    const now = await readFolder(old[0].id);
+    return mine(now) && now.id === old[0].id && now.name === APP && markOf(now) === FOLDER_MARKER &&
+      belongsTo(now, old[0].parents[0]) ? now.id : null;
   }
 
   const photoFile = id => call(fileURL(id, { fields: PHOTO_FIELDS }), {},
@@ -642,7 +580,7 @@ export function createCloud(token, signal, request = fetch, pickParent = chooseP
     return call(fileURL(selected.fileId, { alt: 'media' }), {}, (response, deadline) => readMedia(response, selected, deadline, JPEG, message => new CloudError('INVALID_JPEG', message)));
   }
 
-  async function upload(items, verify, progress = noProgress, confirmed = noProgress, reservePhoto, publisherId, interactive = true) {
+  async function upload(items, verify, progress = noProgress, confirmed = noProgress, reservePhoto, journalId) {
     signal.throwIfAborted();
     if (uploading) throw new CloudError('BUSY', 'A photo sync upload is already in progress.');
     if (!Array.isArray(items) || typeof verify !== 'function' || typeof progress !== 'function' || typeof confirmed !== 'function') {
@@ -672,7 +610,7 @@ export function createCloud(token, signal, request = fetch, pickParent = chooseP
         await verify(item);
         return start();
       };
-      const privateFolder = directoryResolver({ interactive, publisherId, write: start => dispatch(start) });
+      const dates = new Map();
 
       // The list in Drive can lag behind the uploads of this run.
       const named = new Map(selected.map(({ properties }) => [properties.date, new Set()]));
@@ -688,7 +626,14 @@ export function createCloud(token, signal, request = fetch, pickParent = chooseP
           if (!samePhoto(prior, expected)) throw conflict();
           completed = prior;
         } else {
-          const { id: parent, verify: verifyPath } = await privateFolder([...PHOTO_PATH, properties.date]);
+          const photosFolder = await destination('Photos', { journalId, write: start => dispatch(start) });
+          const { date } = properties;
+          if (!dates.has(date)) {
+            const [dated] = (await findFolders(inFolder(date, photosFolder.id))).filter(file => markOf(file) === FOLDER_MARKER).sort(byAge);
+            dates.set(date, dated ?? await makeFolder(date, photosFolder.id, start => dispatch(start)));
+          }
+          const { id: parent } = dates.get(date);
+          const verifyPath = () => photosFolder.verify(dates.get(date));
           const files = await find(`'${parent}' in parents`, PHOTO_FIELDS);
           const file = files.find(({ appProperties: props }) =>
             props?.['hair-stills'] === PHOTO_MARKER && props.photoId?.toLowerCase() === key);
@@ -755,7 +700,7 @@ export function createCloud(token, signal, request = fetch, pickParent = chooseP
     }
   }
 
-  return { list, upload, download, verifyFile, photoExists, photoRow, photoFolderId, checkFolder, putBack, prepareParent, ...journalCloud({ call, find, fileURL, signal, directoryResolver }) };
+  return { list, upload, download, verifyFile, photoExists, photoRow, photoFolderId, checkFolder, claimSetup, putBack, ...journalCloud({ call, find, fileURL, signal, destination, readFolder }) };
 }
 
 const JOURNAL = 'application/octet-stream';
@@ -850,9 +795,9 @@ export function sameReplacements(a, b) {
     (a.supersededIds === undefined || a.supersededIds.every((id, i) => id === b.supersededIds[i]));
 }
 
-function journalCloud({ call, find, fileURL, signal, directoryResolver }) {
+function journalCloud({ call, find, fileURL, signal, destination, readFolder }) {
   const folderError = () => new CloudError('JOURNAL_FOLDER',
-    'Check My Drive/OpenDoers/HairStills/Journals. Keep each folder private, in place and owned by you.');
+    'Check My Drive/OpenDoers/Hair Stills/Journals. Keep each folder private and owned by you.');
 
   async function dispatch(verify, start, sendsBytes) {
     if (verify.supportsDispatch) return verify(start, sendsBytes);
@@ -1033,7 +978,7 @@ function journalCloud({ call, find, fileURL, signal, directoryResolver }) {
     }
   }
 
-  async function publishJournal(record, blob, verify, progress = noProgress, { interactive = false, publisherId } = {}) {
+  async function publishJournal(record, blob, verify, progress = noProgress) {
     const known = await journalFile(record.id, false);
     if (known) {
       if (!sameVersion(known, record)) throw journalError();
@@ -1051,8 +996,7 @@ function journalCloud({ call, find, fileURL, signal, directoryResolver }) {
     for (const [index, parent] of record.parents.entries()) appProperties['parent' + (index + 1)] = parent;
     Object.assign(appProperties, tookFields(record.took));
     Object.assign(appProperties, olderFields(record.older, Object.keys(appProperties).length));
-    const resolve = directoryResolver({ interactive, publisherId, write: start => dispatch(verify, start, false), journalError: folderError });
-    const folder = await resolve(JOURNAL_PATH);
+    const folder = await destination('Journals', { journalId: record.journalId, write: start => dispatch(verify, start, false), problem: folderError });
     const name = record.linked ? 'Hair Stills encrypted index ' + record.revision + '.hair-index' :
       'Hair Stills encrypted journal ' + record.revision + '.hair-stills';
     const metadata = { id: record.id, name,
@@ -1129,11 +1073,10 @@ function journalCloud({ call, find, fileURL, signal, directoryResolver }) {
 
   // Versions never change after their upload. Check that this is still the
   // same private file in the journal folder, then move it to Trash.
-  async function trashVersion(record, publisherId, verify) {
-    const folder = publisherId && await directoryResolver({ publisherId, journalError: folderError })(JOURNAL_PATH);
-    if (!folder) throw folderError();
-    await folder.verify();
+  async function trashVersion(record, verify) {
     const file = await call(fileURL(record.id, { fields: JOURNAL_FIELDS }));
+    const folder = fileId(file?.parents?.[0]) && await readFolder(file.parents[0]);
+    if (!folder || !privateOwned(folder) || folder.appProperties?.['hair-stills'] !== FOLDER_MARKERS.get('Journals')) throw folderError();
     if (record.linked || !belongsTo(file, folder.id) || !sameVersion(descriptor(file), record)) throw journalError();
     await verify();
     const result = await call(fileURL(record.id, { fields: 'id,trashed' }), {

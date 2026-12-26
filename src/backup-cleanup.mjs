@@ -16,7 +16,7 @@ export async function moveOldCopies({ vault, api, state, signal, verify, report,
     signal.throwIfAborted()
     await verify()
     if (revision !== vault.revision || state.revision !== revision || !state.enabled || !state.readable || !state.head ||
-        state.accountId !== account.accountId || account.expires <= Date.now() || !state.publisherId ||
+        state.accountId !== account.accountId || account.expires <= Date.now() ||
         state.pending || state.applying || state.mergeParents || state.superseded?.length || vault.journal.draft) throw stop()
   }
   async function scan() {
@@ -39,7 +39,7 @@ export async function moveOldCopies({ vault, api, state, signal, verify, report,
   let moved = 0
   for (const record of old) {
     report('Moving older copies to Drive Trash · ' + (moved + 1) + ' of ' + old.length)
-    await api.trashVersion(record, state.publisherId, guard)
+    await api.trashVersion(record, guard)
     moved++
   }
   return { moved }

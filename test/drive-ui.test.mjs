@@ -196,7 +196,8 @@ test('Google onboarding creates or restores a linked journal with consent in the
     let opened, optIn, providerCalls = 0;
     const done = new Promise(resolve => { opened = resolve; });
     const api = {
-      async prepareParent() { assert.ok(fresh); return 'publisher'; },
+      async checkFolder() { assert.ok(fresh); return { id: 'publisher' }; },
+      async claimSetup() { return []; },
       async listJournals() { return fresh ? [] : [version]; },
       async downloadJournal(row) {
         assert.equal(row.id, version.id);
@@ -379,17 +380,17 @@ test('a new Google journal offers a single password form with sync consent and r
   const { root } = rootAndHead();
   mockGlobal(t, 'document', { createElement: tag => new Element(tag) });
   const account = fictionalAccount();
-  let attempts = 0, opened = false, consent, picks = 0;
-  const choices = [];
+  let attempts = 0, opened = false, consent, looks = 0;
   const cleanup = mountGoogleStart(root, {
     client: 'fictional', signal: new AbortController().signal, authorize: async () => account,
     connect: () => ({
       async listJournals() { return []; },
-      async prepareParent(known, choice) {
-        assert.equal(known, undefined);
-        choices.push(choice.create);
-        if (++picks === 1) throw new CloudError('SELECT_PARENT', 'Folder selection canceled.');
+      async checkFolder(...known) {
+        assert.deepEqual(known, []);
+        if (++looks === 1) throw new CloudError('REQUEST_FAILED', 'Google Drive took too long.');
+        return { id: 'publisher' };
       },
+      async claimSetup() { return []; },
     }),
     async createVault(secret, journal, owner) {
       assert.equal(owner, account);
@@ -403,7 +404,7 @@ test('a new Google journal offers a single password form with sync consent and r
   t.after(cleanup);
   await activate(button(root, 'Choose Google account'));
   assert.match(text(root), /ordinary pictures/);
-  assert.match(text(root), /OpenDoers \/ HairStills in My Drive/);
+  assert.match(text(root), /OpenDoers \/ Hair Stills in My Drive/);
   assert.ok(button(root, 'Create and sync journal'));
   assert.equal(attempts, 0);
   assert.equal(walk(root).filter(el => el.tagName === 'form').length, 1);
@@ -417,14 +418,12 @@ test('a new Google journal offers a single password form with sync consent and r
   await submit(root);
   assert.equal(attempts, 0);
   assert.equal(consent, undefined);
-  assert.match(text(root), /Folder selection canceled/);
+  assert.match(text(root), /took too long/);
   assert.doesNotMatch(text(root), /Check your storage/);
   assert.equal(fields[1].value, 'fictional secret');
-  // An existing folder is asked for only when the person says there is one.
-  const existing = walk(root).filter(el => el.type === 'checkbox')[0];
-  existing.checked = true;
+  // Nobody has to say anything about folders.
+  assert.equal(walk(root).filter(el => el.type === 'checkbox').length, 0);
   await submit(root);
-  existing.checked = false;
   assert.equal(attempts, 1);
   assert.equal(opened, false);
   assert.equal(consent, undefined);
@@ -432,7 +431,39 @@ test('a new Google journal offers a single password form with sync consent and r
   assert.equal(opened, account);
   assert.equal(consent.enabled, true);
   assert.equal(consent.accountId, account.accountId);
-  assert.deepEqual(choices, [true, false, true]);
+});
+
+test('two devices that start a journal at the same moment end up with one', async t => {
+  mockGlobal(t, 'document', { createElement: tag => new Element(tag) });
+  for (const appears of [true, false]) {
+    const { root } = rootAndHead();
+    const file = { id: 'first', journalId: 'other-journal', revision: 'fictional-revision', parents: [], created: Date.now() };
+    const files = [], claims = [];
+    let looks = 0, created = 0;
+    const cleanup = mountGoogleStart(root, {
+      client: 'fictional', signal: new AbortController().signal, authorize: async () => fictionalAccount(), setupPause: 1,
+      connect: () => ({
+        async listJournals() {
+          if (claims.length && ++looks === 3 && appears) files.push(file);
+          return [...files];
+        },
+        async checkFolder() { return { id: 'publisher' }; },
+        // The mark of the other device is there until this one has waited.
+        async claimSetup(id, ignored) { claims.push(ignored); return ignored.includes('setup-other') ? [] : ['setup-other']; },
+      }),
+      async createVault(secret, journal) { created++; return { journal, journalId: 'fictional-journal', close() {} }; },
+      getCheckpoint: () => ({ read: async () => null, write: async () => {} }),
+      onOpen() {},
+    });
+    await activate(button(root, 'Choose Google account'));
+    for (const field of walk(root).filter(el => el.type === 'password')) field.value = 'fictional secret';
+    await submit(root);
+    await t.waitFor(() => appears ? assert.match(text(root), /other device just started this journal/) : assert.equal(created, 1));
+    assert.equal(created, appears ? 0 : 1);
+    if (appears) assert.ok(button(root, 'Restore and sync journal'));
+    assert.deepEqual(claims, appears ? [[]] : [[], ['setup-other']]);
+    cleanup();
+  }
 });
 
 test('unreadable ancestry leaves healthy journals usable and allows only verified local snapshot recovery', async t => {

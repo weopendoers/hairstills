@@ -111,7 +111,7 @@ test('uploads selected JPEGs under readable names, caches folder lookups, and se
   const writes = drive.state.writes;
   const folderWrites = writes.filter(write => write.body.mimeType === folderType);
   const imageWrites = writes.filter(write => write.body.mimeType === jpeg);
-  assert.deepEqual(folderWrites.map(write => write.body.name), ['HairStills', 'Photos', '2026-10-14']);
+  assert.deepEqual(folderWrites.map(write => write.body.name), ['Hair Stills', 'Photos', '2026-10-14']);
   assert.deepEqual(folderWrites.map(write => write.body.parents[0]), ['publisher', 'fixture-1', 'fixture-2']);
   assert.deepEqual(imageWrites.map(write => write.body.name), ['Crown.jpg', 'Custom angle.jpg']);
   assert.deepEqual(imageWrites.map(write => write.body.parents), [['fixture-3'], ['fixture-3']]);
@@ -121,7 +121,7 @@ test('uploads selected JPEGs under readable names, caches folder lookups, and se
     'hair-stills': 'photo-sync-v1', sessionId: first.sessionId, photoId: first.photoId, viewId: first.viewId,
     date: first.date, created: String(first.created), edge: String(first.edge),
   });
-  assert.equal(drive.state.calls.filter(({ url }) => url.searchParams.get('q')?.startsWith("trashed = false and (name = 'OpenDoers'")).length, 1);
+  assert.equal(drive.state.calls.filter(({ url }) => url.searchParams.get('q')?.includes("name = 'HairStills'")).length, 1);
   assert.deepEqual(items, [descriptor(first, 'fixture-4'), descriptor(second, 'fixture-5', 'other fictional JPEG')]);
   assert.deepEqual(progress, [[1, 2], [2, 2]]);
   assert.deepEqual(await cloud.list(), items);
@@ -200,13 +200,15 @@ test('refuses shared sync IDs and folders before sending any new photo', async (
     id: 'fixture-folder', name: 'OpenDoers', parents: [rootId], mimeType: folderType, ownedByMe: true,
     shared: true, trashed: false, appProperties: { 'hair-stills': 'publisher-folder-v1' },
   }] });
-  await assert.rejects(client(shared).upload([photo()], shared.verify), { code: 'PRIVATE_REQUIRED' });
-  assert.deepEqual(shared.state.writes, []);
+  // The app leaves a shared folder alone and makes a private one.
+  await client(shared).upload([photo()], shared.verify);
+  assert.equal(shared.state.writes[0].body.name, 'OpenDoers');
+  assert.deepEqual([...shared.files.values()].filter(entry => entry.parents[0] === 'fixture-folder'), []);
 });
 
-test('checks cached destinations for sharing or moves before the next photo write', async () => {
+test('checks cached destinations for sharing before the next photo write', async () => {
   const items = [photo(), photo({ photoId: id(4), viewId: 'front' })];
-  for (const [change, code] of [[{ shared: true }, 'PRIVATE_REQUIRED'], [{ parents: ['elsewhere'] }, 'CONFLICT']]) {
+  for (const [change, code] of [[{ shared: true }, 'PRIVATE_REQUIRED'], [{ trashed: true }, 'PRIVATE_REQUIRED']]) {
     const drive = mockDrive();
     const cloud = client(drive);
     await assert.rejects(cloud.upload(items, drive.verify, () => {
@@ -407,27 +409,42 @@ test('reuses a private visible publisher directory and keeps prior JPEG exports 
   assert.deepEqual(prior, descriptor(photo(), 'legacy'));
   assert.deepEqual(drive.files.get('legacy'), untouched);
   assert.deepEqual(drive.state.writes.map(write => write.body.name),
-    ['HairStills', 'Photos', '2026-10-14', 'Front.jpg']);
+    ['Hair Stills', 'Photos', '2026-10-14', 'Front.jpg']);
   assert.deepEqual(drive.state.writes[0].body.parents, ['existing']);
   assert.deepEqual(await client(drive).list(), [prior, saved]);
-  const ambiguous = mockDrive({ initial: [publisher, { ...publisher, id: 'duplicate' }] });
-  await assert.rejects(client(ambiguous).upload([photo()], ambiguous.verify), { code: 'CONFLICT' });
-  assert.deepEqual(ambiguous.state.writes, []);
+  // Of two folders, every device picks the older one.
+  const several = mockDrive({ initial: [{ ...publisher, id: 'a-newer', createdTime: '2026-10-02T00:00:00Z' },
+    { ...publisher, createdTime: '2026-10-01T00:00:00Z' }] });
+  await client(several).upload([photo()], several.verify);
+  assert.deepEqual(several.state.writes[0].body.parents, ['existing']);
 });
 
-test('sharing, moving or renaming any ancestor at reservation blocks the JPEG', async () => {
-  for (const [name, patch, code] of [
-    ['OpenDoers', { shared: true }, 'PRIVATE_REQUIRED'],
-    ['HairStills', { parents: ['elsewhere'] }, 'CONFLICT'],
-    ['Photos', { name: 'Unrelated' }, 'CONFLICT'],
-    ['2026-10-14', { ownedByMe: false }, 'PRIVATE_REQUIRED'],
-  ]) {
-    const drive = mockDrive();
-    await assert.rejects(client(drive).upload([photo()], drive.verify, undefined, undefined, async (_, generate) => {
+test('sharing any folder above the photo at the last moment blocks the JPEG', async () => {
+  for (const name of ['OpenDoers', 'Hair Stills', 'Photos', '2026-10-14']) {
+    for (const patch of [{ shared: true }, { ownedByMe: false }, { trashed: true }]) {
+      const drive = mockDrive();
+      await assert.rejects(client(drive).upload([photo()], drive.verify, undefined, undefined, async (_, generate) => {
+        Object.assign([...drive.files.values()].find(entry => entry.name === name), patch);
+        return generate();
+      }), { code: 'PRIVATE_REQUIRED' });
+      assert.ok(drive.state.writes.every(write => write.body.mimeType === folderType));
+    }
+  }
+});
+
+test('a folder that the person renamed or moved stays in use', async () => {
+  for (const patch of [{ name: 'My hair' }, { parents: ['elsewhere'] }]) {
+    for (const name of ['OpenDoers', 'Hair Stills', 'Photos']) {
+      const drive = mockDrive();
+      drive.files.get('publisher').appProperties = { 'hair-stills': 'publisher-folder-v1' };
+      await client(drive).upload([photo()], drive.verify);
+      const folders = [...drive.files.values()].filter(entry => entry.mimeType === folderType).length;
       Object.assign([...drive.files.values()].find(entry => entry.name === name), patch);
-      return generate();
-    }), { code });
-    assert.ok(drive.state.writes.every(write => write.body.mimeType === folderType));
+      const other = photo({ photoId: id(42), viewId: 'front' });
+      await client(drive).upload([other], drive.verify);
+      assert.equal([...drive.files.values()].filter(entry => entry.mimeType === folderType).length, folders);
+      assert.equal((await client(drive).list()).length, 2);
+    }
   }
 });
 
@@ -435,140 +452,102 @@ test('two writers share a single new path and recover from a lost directory repl
   const drive = mockDrive();
   const interrupted = createCloud('fictional-token', new AbortController().signal, async (url, options) => {
     const response = await drive.request(url, options);
-    if (options.method === 'POST' && JSON.parse(options.body).name === 'HairStills') {
+    if (options.method === 'POST' && JSON.parse(options.body).name === 'Hair Stills') {
       throw Error('Fictional failure after the directory write');
     }
     return response;
   });
   await assert.rejects(interrupted.upload([photo()], drive.verify), { code: 'REQUEST_FAILED' });
-  assert.deepEqual(drive.state.writes.map(write => write.body.name), ['HairStills']);
+  assert.deepEqual(drive.state.writes.map(write => write.body.name), ['Hair Stills']);
   const other = photo({ photoId: id(42), viewId: 'front' });
   // This test uses the browser lock implementation exposed by Node 24.
   const writer = item => client(drive).upload([item], drive.verify);
   await Promise.all([writer(photo()), writer(other)]);
   const folders = drive.state.writes.filter(write => write.body.mimeType === folderType);
   assert.deepEqual(folders.map(write => write.body.name),
-    ['HairStills', 'Photos', '2026-10-14']);
+    ['Hair Stills', 'Photos', '2026-10-14']);
   assert.equal((await client(drive).list()).length, 2);
 });
 
-test('a hidden publisher is selected once for concurrent JPEGs and reused after a fresh connection', async () => {
-  const drive = mockDrive({ pageSize: 2 });
-  drive.state.hidden.add('publisher');
-  let picks = 0;
-  const open = () => createCloud('fictional-token', new AbortController().signal, drive.request, async (token, signal) => {
-    assert.equal(token, 'fictional-token');
-    signal.throwIfAborted();
-    picks++;
-    drive.state.hidden.delete('publisher');
-    return 'publisher';
-  });
-  assert.equal(await open().photoFolderId('owner'), null);
-  await open().list();
-  assert.equal(picks, 0);
-  const other = photo({ viewId: 'front', photoId: id(42) });
-  await Promise.all([open().upload([photo()], drive.verify), open().upload([other], drive.verify)]);
-  const later = photo({ viewId: 'top', photoId: id(43) });
-  await open().upload([later], drive.verify);
-  assert.equal(picks, 1);
-  assert.equal((await open().list()).length, 3);
-  assert.deepEqual(drive.state.writes.filter(write => write.body.name === 'HairStills').map(write => write.body.parents), [['publisher']]);
-  assert.equal([...drive.files.values()].filter(entry => entry.name === 'OpenDoers').length, 1);
-});
-
-test('a first setup creates one private OpenDoers folder and reuses it', async () => {
+test('a first setup creates one private folder path and reuses it', async () => {
   const drive = mockDrive();
   drive.files.delete('publisher');
-  const open = () => createCloud('fictional-token', new AbortController().signal, drive.request, () => assert.fail('No folder choice is needed'));
-  const made = await open().prepareParent(undefined, { create: true });
-  assert.equal(await open().prepareParent(undefined, { create: true }), made);
-  await open().upload([photo()], drive.verify);
-  const folders = [...drive.files.values()].filter(entry => entry.name === 'OpenDoers');
-  assert.deepEqual(folders.map(entry => entry.id), [made]);
-  assert.equal(folders[0].appProperties['hair-stills'], 'publisher-folder-v1');
-  assert.deepEqual(drive.state.writes.find(write => write.body.name === 'HairStills').body.parents, [made]);
+  const made = await client(drive).checkFolder();
+  assert.deepEqual(made.replaced, false);
+  assert.equal((await client(drive).checkFolder()).id, made.id);
+  await client(drive).upload([photo()], drive.verify);
+  const folders = [...drive.files.values()].filter(entry => entry.mimeType === folderType);
+  assert.deepEqual(folders.map(entry => entry.name), ['OpenDoers', 'Hair Stills', 'Photos', '2026-10-14']);
+  assert.deepEqual([folders[0].id, folders[0].appProperties['hair-stills']], [made.id, 'publisher-folder-v1']);
+  assert.deepEqual(folders[1].parents, [made.id]);
 });
 
-test('no second OpenDoers folder appears when one is known, hidden or created at the same time', async () => {
-  const picker = () => { throw Error('Folder selection canceled.'); };
-  const connect = drive => createCloud('fictional-token', new AbortController().signal, drive.request, picker);
-  // Without the explicit first setup, or with a recorded folder, the person chooses.
-  for (const args of [[], [undefined, {}], ['publisher', { create: true }]]) {
-    const drive = mockDrive();
-    drive.state.hidden.add('publisher');
-    await assert.rejects(connect(drive).prepareParent(...args), { code: 'SELECT_PARENT' });
-    assert.deepEqual(drive.state.writes, []);
-  }
-  // Its own app folder is visible, so the outer folder exists out of sight.
+test('an OpenDoers folder out of sight never leads to a question or a second app folder', async () => {
+  // Another app made it, so this app creates its own.
+  const fresh = mockDrive();
+  fresh.state.hidden.add('publisher');
+  assert.notEqual((await client(fresh).checkFolder()).id, 'publisher');
+  // Its own app folder inside is enough to go on.
   const used = mockDrive();
   await client(used).upload([photo()], used.verify);
   used.state.hidden.add('publisher');
-  const before = used.state.writes.length;
-  await assert.rejects(connect(used).prepareParent(undefined, { create: true }), { code: 'SELECT_PARENT' });
-  assert.equal(used.state.writes.length, before);
-  // Another device creates the same folder between the check and the write.
-  const race = mockDrive();
-  const publisher = race.files.get('publisher');
-  race.files.delete('publisher');
-  const api = createCloud('fictional-token', new AbortController().signal, async (url, options) => {
-    if (options.method === 'POST') race.files.set('other', { ...publisher, id: 'other' });
-    return race.request(url, options);
-  }, picker);
-  await assert.rejects(api.prepareParent(undefined, { create: true }), { code: 'CONFLICT' });
+  const writes = used.state.writes.length;
+  assert.equal((await client(used).checkFolder({ known: 'publisher' })).id, 'publisher');
+  assert.equal(used.state.writes.length, writes);
 });
 
-test('canceled, stale, inaccessible and unsafe folder selections make no photo writes', async () => {
-  for (const reason of ['cancel', 'abort', 'different', 'invisible', 'trashed', 'shared', 'wrong owner', 'nested', 'duplicate']) {
+test('a visible OpenDoers folder is reused, whichever app made it, and only Hair Stills is added inside', async () => {
+  for (const appProperties of [undefined, {}, { menumoir: 'Menumoir PWA', role: 'root' }, { 'hair-stills': 'publisher-folder-v1' }]) {
     const drive = mockDrive();
     const publisher = drive.files.get('publisher');
-    const controller = new AbortController();
-    drive.state.hidden.add('publisher');
-    const api = createCloud('fictional-token', controller.signal, drive.request, async () => {
-      if (reason === 'cancel') throw Error('Folder selection canceled.');
-      if (reason === 'abort') controller.abort();
-      if (reason !== 'invisible') drive.state.hidden.clear();
-      if (reason === 'trashed') publisher.trashed = true;
-      if (reason === 'shared') publisher.shared = true;
-      if (reason === 'wrong owner') publisher.ownedByMe = false;
-      if (reason === 'nested') publisher.parents = ['other'];
-      if (reason === 'duplicate') drive.files.set('other', { ...publisher, id: 'other' });
-      return reason === 'different' ? 'other' : 'publisher';
-    });
-    await assert.rejects(api.upload([photo()], drive.verify), reason === 'abort' ? { name: 'AbortError' } :
-      { code: ['shared', 'wrong owner'].includes(reason) ? 'PRIVATE_REQUIRED' : 'SELECT_PARENT' });
-    assert.deepEqual(drive.state.writes, []);
-  }
-});
-
-test('a competing top-level folder appearing after reservation stops the photo upload', async () => {
-  const drive = mockDrive();
-  await assert.rejects(client(drive).upload([photo()], drive.verify, undefined, undefined, async (_, generate) => {
-    drive.files.set('second', { ...drive.files.get('publisher'), id: 'second' });
-    return generate();
-  }), { code: 'CONFLICT' });
-  assert.ok(drive.state.writes.every(write => write.body.mimeType === folderType));
-});
-
-test('substituting the parent or app folder cannot redirect a JPEG after setup or reconnect', async () => {
-  for (const change of ['before first upload', 'moved app', 'renamed app']) {
-    const drive = mockDrive();
-    const api = client(drive);
-    assert.equal(await api.prepareParent(), 'publisher');
-    if (change !== 'before first upload') await api.upload([photo()], drive.verify);
-    const writes = drive.state.writes.length;
-    const app = [...drive.files.values()].find(file => file.name === 'HairStills');
-    if (change === 'renamed app') {
-      app.name = 'Archived';
-      drive.files.set('replacement', { ...app, id: 'replacement', name: 'HairStills', appProperties: {} });
-    } else {
-      const publisher = drive.files.get('publisher');
-      drive.files.set('replacement', { ...publisher, id: 'replacement' });
-      publisher.name = 'Archived';
-      if (app) app.parents = ['replacement'];
+    if (appProperties) publisher.appProperties = appProperties;
+    const before = structuredClone(publisher);
+    // The first device, and one whose Hair Stills folder was deleted.
+    for (const options of [{}, { known: 'publisher' }]) {
+      const app = [...drive.files.values()].find(entry => entry.name === 'Hair Stills');
+      if (app) drive.files.delete(app.id);
+      assert.equal((await client(drive).checkFolder(options)).id, 'publisher');
+      assert.deepEqual([...drive.files.values()].map(entry => [entry.name, entry.parents]), [['OpenDoers', ['root']], ['Hair Stills', ['publisher']]]);
     }
-    const next = change === 'before first upload' ? api : client(drive);
-    await assert.rejects(next.upload([photo({ photoId: id(91), viewId: 'front' })], drive.verify),
-      { code: change === 'renamed app' ? 'CONFLICT' : 'PARENT_CHANGED' });
-    assert.equal(drive.state.writes.length, writes);
+    assert.deepEqual(publisher, before);
   }
+});
+
+test('two devices that create the folders at the same moment use the same ones', async () => {
+  for (const name of ['OpenDoers', 'Hair Stills', 'Photos']) {
+    const drive = mockDrive();
+    if (name === 'OpenDoers') drive.files.delete('publisher');
+    const api = createCloud('fictional-token', new AbortController().signal, async (url, options) => {
+      const reply = await drive.request(url, options);
+      if (options.method === 'POST' && typeof options.body === 'string' && JSON.parse(options.body).name === name) {
+        const [, made] = [...drive.files].at(-1);
+        made.createdTime = '2026-10-02T00:00:00Z';
+        drive.files.set('other', { ...made, id: 'other', createdTime: '2026-10-01T00:00:00Z' });
+      }
+      return reply;
+    });
+    await api.upload([photo()], drive.verify);
+    const [saved] = [...drive.files.values()].filter(entry => entry.mimeType === jpeg);
+    const path = [];
+    for (let item = saved; item; item = drive.files.get(item.parents[0])) path.push(item.id);
+    assert.ok(path.includes('other'), name);
+    // The next device finds the same place.
+    await client(drive).upload([photo({ photoId: id(42), viewId: 'front' })], drive.verify);
+    assert.deepEqual([...drive.files.values()].filter(entry => entry.mimeType === jpeg).map(entry => entry.parents[0]), [saved.parents[0], saved.parents[0]]);
+  }
+});
+
+test('photos in the old folder in My Drive stay apart from the app folder', async () => {
+  const drive = mockDrive();
+  const old = { id: 'old-root', name: 'Hair Stills', parents: ['root'], mimeType: folderType, ownedByMe: true, shared: false,
+    trashed: false, owners: [{ permissionId: 'owner' }], createdTime: '2025-01-01T00:00:00Z', appProperties: { 'hair-stills': 'photo-export-v1' } };
+  drive.files.set(old.id, old);
+  drive.files.set('legacy', file(undefined, 'legacy', undefined, { parents: [old.id] }));
+  const before = structuredClone([old, drive.files.get('legacy')]);
+  assert.equal(await client(drive).photoFolderId('owner'), 'old-root');
+  await client(drive).upload([photo({ viewId: 'front', photoId: id(7) })], drive.verify);
+  assert.equal((await client(drive).list()).length, 2);
+  assert.deepEqual([old, drive.files.get('legacy')], before);
+  const app = [...drive.files.values()].find(entry => entry.appProperties?.['hair-stills'] === 'app-folder-v1');
+  assert.deepEqual([app.name, app.parents], ['Hair Stills', ['publisher']]);
 });

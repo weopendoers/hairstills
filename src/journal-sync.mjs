@@ -44,7 +44,7 @@ export function createJournalSync({
     while (item && revisions.has(item.revision)) item = { ...item, revision: revisions.get(item.revision) };
     return item;
   };
-  let failures = 0, retryAt = 0, notBefore = 0, followUps = 0, unanswered = false, stuck = false, renewing = false, moving = '';
+  let failures = 0, retryAt = 0, notBefore = 0, followUps = 0, unanswered = false, stuck = false, moving = '';
   const channel = typeof BroadcastChannel === 'function' ?
     new BroadcastChannel('hair-stills-sync-settings-' + storageId) : null;
   let connectionController = new AbortController();
@@ -58,18 +58,19 @@ export function createJournalSync({
     if (store.get().draft && !vault.committedBackup) return { kind: 'draft' };
     return { kind: 'waiting' };
   }
+  const restored = () => state?.notices?.some(item => item.kind === 'restored');
   function hasLocalChanges() {
     return Boolean(state?.enabled && vault.revision !== state.revision);
   }
   function statusText() {
     if (stale) return 'Journal changed. Lock and reopen before syncing.';
     let text = journalStatus(result, !store.get().sessions.length);
-    if (result.kind === 'error' || result.kind === 'trashed') {
+    if (result.kind === 'error') {
       if (!/safe (?:on this device|here)/.test(text)) text += ' Your photos and notes are safe on this device.';
       if (result.tried) text += ' Last try: ' + clockText(result.tried) + '.';
     }
     if (state?.enabled && state.lastSynced && (result.kind === 'busy' ||
-        hasLocalChanges() && ['waiting', 'error', 'trashed', 'reconnect', 'offline', 'unanswered'].includes(result.kind))) {
+        hasLocalChanges() && ['waiting', 'error', 'reconnect', 'offline', 'unanswered'].includes(result.kind))) {
       text += ' Last backup: ' + new Date(state.lastSynced).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }) + '.';
     }
     return result.kind === 'busy' && queued && hasLocalChanges() ?
@@ -153,20 +154,7 @@ export function createJournalSync({
     if (state?.enabled) schedule();
   }
 
-  async function linkedFolder(api, create) {
-    const known = state?.publisherId;
-    if (known && api.checkFolder) {
-      try { return await api.checkFolder(known); }
-      catch (error) {
-        // Sync explains how to bring a folder back from Trash.
-        if (error.code === 'FOLDER_TRASHED') return { id: known };
-        if (error.code !== 'SELECT_PARENT') throw error;
-      }
-    }
-    return { id: await api.prepareParent(known, { create }) };
-  }
-
-  async function configure(enabled, consent = active, readable = false, create = false) {
+  async function configure(enabled, consent = active, readable = false) {
     active.throwIfAborted();
     consent.throwIfAborted();
     if (configuring) throw new JournalSyncError('BUSY', 'Wait for the current sync choice to finish.');
@@ -196,7 +184,7 @@ export function createJournalSync({
         if (state && state.accountId !== current.accountId) {
           throw new JournalSyncError('ACCOUNT', 'Reconnect the Google account this journal used before.');
         }
-        folder = await linkedFolder(connect(current.token, pending), create);
+        folder = await connect(current.token, pending).checkFolder({ known: state?.publisherId, journalId: vault.journalId });
         checkChoice();
       }
       await withSyncSettings(storageId, pending, async () => {
@@ -209,7 +197,8 @@ export function createJournalSync({
           const next = previous ? { ...previous, enabled, taken: null } : initialCheckpoint(current.accountId);
           if (enabled) {
             next.publisherId = folder.id;
-            if (folder.replaced) next.notices = addNotice(next.notices, { kind: 'folder', waiting: true });
+            const news = previous?.head && (folder.restored ? 'restored' : folder.replaced && 'folder');
+            if (news) next.notices = addNotice(next.notices, { kind: news, waiting: true });
           }
           if (enabled && readable) {
             next.readable = true;
@@ -239,7 +228,7 @@ export function createJournalSync({
     editedAt = Date.now();
     if (job) queued = true;
     // A backup that has stopped keeps saying so until it works again.
-    if (failures || ['trashed', 'conflict'].includes(result.kind)) emit();
+    if (failures || result.kind === 'conflict') emit();
     else set(pendingResult());
     if (drive.connection && !job && !photoJob) schedule(editDelay, true);
   }
@@ -269,14 +258,14 @@ export function createJournalSync({
     }
   }
   if (channel) channel.onmessage = () => { void reloadConsent(); };
-  async function runNow(resolution, interactive = false) {
+  async function runNow(resolution) {
     if (stale) return;
     await ready;
     if (active.aborted || configuring || changingPassword || stale || pauseError) return;
     clearTimeout(timer);
     if (job) {
       // An answer must not get lost behind a check that is already running.
-      if (resolution) return job.then(() => runNow(resolution, interactive));
+      if (resolution) return job.then(() => runNow(resolution));
       queued = true;
       return job;
     }
@@ -297,7 +286,7 @@ export function createJournalSync({
         set({ kind: 'busy', text: 'Checking for journal changes…' });
         const step = await reconcileJournal({
           vault, store, reservePhoto: reserveFor(account, operation), api: connect(account.token, operation), persistence, state, signal: operation,
-          progress: text => set({ kind: 'busy', text }), onRemoteChange, resolve: upToDate(resolution), asked: upToDate(question), checkRemote: true, interactive, renew: renewing,
+          progress: text => set({ kind: 'busy', text }), onRemoteChange, resolve: upToDate(resolution), asked: upToDate(question), checkRemote: true,
           onInventory: summary => { inventory = summary; emit(); },
         });
         operation.throwIfAborted();
@@ -308,7 +297,8 @@ export function createJournalSync({
           set(pendingResult());
         } else {
           resetRetries();
-          renewing = false;
+          // Photos that were in Trash with their folder can be read again.
+          if (restored()) photos.tryAgain();
           question = step.kind === 'conflict' ? step : null;
           set(step);
         }
@@ -316,10 +306,6 @@ export function createJournalSync({
         if (operation.aborted) return;
         if (error?.reconnect) {
           if (drive.connection === account) disconnect();
-        } else if (error?.code === 'FOLDER_TRASHED') {
-          queued = false;
-          resetRetries();
-          set({ kind: 'trashed', folder: error.folder, text: error.message });
         } else if (error?.code === 'LOCAL_EDIT') {
           queued = true;
           set(pendingResult());
@@ -363,7 +349,7 @@ export function createJournalSync({
           } else if (!photoJob && !globalThis.document?.hidden) {
             if (retryAt) schedule();
             else if (again) schedule(Math.max(150, editedAt + editDelay - Date.now()));
-            else if (['synced', 'conflict', 'trashed'].includes(result.kind)) {
+            else if (['synced', 'conflict'].includes(result.kind)) {
               const waits = !store.get().sessions.length && state.notices?.some(item => item.kind === 'empty');
               schedule(waits ? waitingInterval : pollInterval);
             }
@@ -414,44 +400,7 @@ export function createJournalSync({
 
   function run(resolution) {
     if (!job) resetRetries();
-    return runNow(resolution, true);
-  }
-
-  // Only the person can decide this. Folders inside may need it as well.
-  async function putBack() {
-    const account = drive.connection;
-    if (!account || job || putting) return;
-    putting = true;
-    renewing = false;
-    emit();
-    try {
-      const api = connect(account.token, AbortSignal.any([active, connectionController.signal]));
-      for (let i = 0; i < 4; i++) {
-        try { await api.checkFolder(state.publisherId); break; }
-        catch (error) {
-          if (error.code !== 'FOLDER_TRASHED') throw error;
-          await api.putBack(error.folder.id);
-        }
-      }
-    } catch (error) {
-      if (active.aborted) return;
-      if (error?.reconnect && drive.connection === account) return disconnect();
-      set({ ...result, kind: 'trashed', text: driveError(error, 'Could not put the folder back. Try again.') });
-      return;
-    } finally {
-      putting = false;
-      emit();
-    }
-    photos.tryAgain();
-    return run();
-  }
-
-  // The other way out of Trash: leave the old files there and save everything
-  // from this device in a new place.
-  async function newCopy() {
-    if (!drive.connection || job || putting) return;
-    renewing = true;
-    return run();
+    return runNow(resolution);
   }
 
   async function remember(change) {
@@ -622,7 +571,6 @@ export function createJournalSync({
     }
     const context = {
       get: store.get,
-      publisherId: state?.accountId === account.accountId ? state?.publisherId : undefined,
       assertCurrent: verify,
       readable: state?.readable,
       reservePhoto: reserveFor(account, pending),
@@ -705,7 +653,7 @@ export function createJournalSync({
       stale = true;
       disconnect();
     },
-    photos, changePassword, moveOld, keepOldCopies, useOrdinaryPhotos, keepEncryptedPhotos, leaveDeleted, restoreDeleted, changed, close, mountStatus, connected, disconnect, configure, run, subscribe, photoTransfer, putBack, newCopy, dismissNotices,
+    photos, changePassword, moveOld, keepOldCopies, useOrdinaryPhotos, keepEncryptedPhotos, leaveDeleted, restoreDeleted, changed, close, mountStatus, connected, disconnect, configure, run, subscribe, photoTransfer, dismissNotices,
     busy: () => Boolean(job || photoJob || configuring || changingPassword),
     stopPhoto: () => photoJob?.abort(),
     read: () => ({ stale, empty: !store.get().sessions.length, unsaved: hasLocalChanges(), stuck, result, question: state?.enabled ? question : null, inventory, putting, notices: state?.notices?.filter(item => !item.waiting) ?? [], readable:Boolean(state?.readable), configuring, moving,
@@ -739,7 +687,6 @@ export function driveError(error, fallback) {
 export function journalStatus(result, empty) {
   switch (result.kind) {
     case 'busy':
-    case 'trashed':
     case 'error': return result.text;
     case 'loading': return 'Reading sync settings…';
     case 'waiting': return 'Journal sync is pending.';

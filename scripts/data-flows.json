@@ -17,7 +17,7 @@
     "browser key hair-stills-update:": "This browser keeps display and update choices, last camera direction, lock time, your optional reminder interval and opaque journal selectors.",
     "browser key hair-stills:oauth:v2": "The browser temporarily keeps the sign-in verification details in this tab.",
     "connect-src https://api.openai.com": "the browser sends prepared copies (full frame unless edited), dates, angle codes, whether hair was dry or wet, the topics you chose, any selected follow-up answers and your API credential directly to OpenAI.",
-    "connect-src https://www.googleapis.com": "When enabled, Hair Stills saves encrypted versions of the journal in My Drive/OpenDoers/HairStills/Journals and checks for changes while connected.",
+    "connect-src https://www.googleapis.com": "When enabled, Hair Stills saves encrypted versions of the journal in My Drive/OpenDoers/Hair Stills/Journals and checks for changes while connected.",
     "database checkpoint": "This browser stores a Drive account identifier, sync status, version references, an encrypted copy of the last synced notes without photos, your choices about photos in Drive and any pending encrypted transfer so you can resume.",
     "private data sync-base": "This browser stores a Drive account identifier, sync status, version references, an encrypted copy of the last synced notes without photos, your choices about photos in Drive and any pending encrypted transfer so you can resume.",
     "database hair-stills-drive-access-v1": "Your browser encrypts that ticket again with your journal key and saves it separately here.",
@@ -43,7 +43,7 @@
     "host developers.google.com": {
       "link": "The policy links to Google’s user data terms."
     },
-    "host drive.google.com": "If Hair Stills cannot see your private OpenDoers folder, you can select it in a new Google tab.",
+    "host drive.google.com": "You can open the photo folder in Google Drive from Drive sync.",
     "host hairstills.weopendoers.org": "The OpenDoers sign-in service on Cloudflare Pages relays a one-time code to this tab, exchanges it with Google and checks your Drive account.",
     "host myaccount.google.com": {
       "link": "The policy links to the page for revoking access."
@@ -61,7 +61,7 @@
     "host weopendoers.org": {
       "link": "The byline links to the publisher’s website."
     },
-    "host www.googleapis.com": "When enabled, Hair Stills saves encrypted versions of the journal in My Drive/OpenDoers/HairStills/Journals and checks for changes while connected.",
+    "host www.googleapis.com": "When enabled, Hair Stills saves encrypted versions of the journal in My Drive/OpenDoers/Hair Stills/Journals and checks for changes while connected.",
     "host www.w3.org": {
       "link": "Names the SVG format. Browsers never contact it."
     },

@@ -88,7 +88,7 @@ export const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 export const owner = { token: 'fictional-token', accountId: 'fictional-id', email: 'fictional@example.invalid',
   expires: Date.now() + 600_000 };
 
-export function simulatedDrive({ beforeMultipart, afterMultipart, pickParent } = {}) {
+export function simulatedDrive({ beforeMultipart, afterMultipart } = {}) {
   const files = new Map();
   const folders = new Map();
   const puts = [];
@@ -104,8 +104,15 @@ export function simulatedDrive({ beforeMultipart, afterMultipart, pickParent } =
     ownedByMe: true, shared: false, trashed: false };
   folders.set(publisher.id, publisher);
   const notes = [];
-  let refuseRestore = false;
+  const renames = [];
+  let refuseRestore = false, renameFails = '';
   // A trashed folder also marks everything inside it as trashed.
+  function merge(folder, change) {
+    for (const [key, value] of Object.entries(change)) {
+      if (value === null) delete folder.appProperties[key];
+      else folder.appProperties[key] = value;
+    }
+  }
   function trashed(file) {
     for (let item = file; item; item = folders.get(item.parents[0])) if (item.trashed) return true;
     return false;
@@ -118,10 +125,9 @@ export function simulatedDrive({ beforeMultipart, afterMultipart, pickParent } =
     assert.equal(file.parents.length, 1);
     const folder = folders.get(file.parents[0]);
     const app = folders.get(folder.parents[0]);
-    const publisher = folders.get(app.parents[0]);
-    assert.deepEqual([publisher.name, app.name, folder.name], ['OpenDoers', 'HairStills', 'Journals']);
-    assert.ok([publisher, app, folder].every(item => item.shared === false && item.ownedByMe === true));
-    assert.deepEqual(publisher.parents, [rootId]);
+    const publisher = folders.get(app?.parents[0]);
+    assert.equal(folder.appProperties['hair-stills'], 'journal-folder-v2');
+    assert.ok([publisher, app, folder].filter(Boolean).every(item => item.shared === false && item.ownedByMe === true));
     assert.equal(file.appProperties['hair-stills'], 'journal-snapshot-v1');
     assert.equal(file.name, file.appProperties.linkedDigest ?
       `Hair Stills encrypted index ${file.appProperties.revision}.hair-index` :
@@ -187,9 +193,17 @@ export function simulatedDrive({ beforeMultipart, afterMultipart, pickParent } =
     if (method === 'PATCH' && folders.has(id)) {
       const change = JSON.parse(options.body);
       if (change.appProperties) {
-        assert.ok(Object.keys(change.appProperties).every(key => key.startsWith('latest-')));
-        Object.assign(folders.get(id).appProperties, change.appProperties);
-        return Response.json({ id });
+        assert.ok(Object.keys(change.appProperties).every(key => /^(?:latest|setup)-/.test(key)));
+        merge(folders.get(id), change.appProperties);
+        return Response.json(metadata(folders.get(id)));
+      }
+      if (change.name) {
+        assert.deepEqual(change, { name: 'Hair Stills' });
+        renames.push(id);
+        if (renameFails === 'before') return new Response('', { status: 403 });
+        folders.get(id).name = change.name;
+        if (renameFails === 'after') throw Error('Fictional lost reply');
+        return Response.json({ id, name: change.name });
       }
       assert.deepEqual(change, { trashed: false });
       if (refuseRestore) return new Response('', { status: 403 });
@@ -211,13 +225,13 @@ export function simulatedDrive({ beforeMultipart, afterMultipart, pickParent } =
     if (pathname === '/drive/v3/files' && method === 'POST') {
       const folder = JSON.parse(options.body);
       if (denyFolder === true || denyFolder === folder.name) return new Response('', { status: 403 });
-      const marker = { OpenDoers: 'publisher-folder-v1', HairStills: 'app-folder-v1', Journals: 'journal-folder-v2' }[folder.name];
+      const marker = { OpenDoers: 'publisher-folder-v1', 'Hair Stills': 'app-folder-v1', Journals: 'journal-folder-v2' }[folder.name];
       assert.ok(marker);
       const appProperties = { 'hair-stills': marker };
-      if (folder.name === 'HairStills') appProperties.publisherId = folder.parents[0];
+      if (folder.name === 'Hair Stills') appProperties.publisherId = folder.parents[0];
       assert.deepEqual(folder, { mimeType: folderType, name: folder.name, parents: [folder.parents[0]], appProperties });
       const id = 'journal-folder-' + (folders.size + 1);
-      const entry = { ...folder, id, parents: folder.parents[0] === 'root' ? [rootId] : folder.parents, ownedByMe: true, shared: false, trashed: false };
+      const entry = { ...folder, id, createdTime: new Date(1000 * folders.size).toISOString(), parents: folder.parents[0] === 'root' ? [rootId] : folder.parents, ownedByMe: true, shared: false, trashed: false };
       folders.set(id, entry);
       return Response.json(entry);
     }
@@ -267,6 +281,7 @@ export function simulatedDrive({ beforeMultipart, afterMultipart, pickParent } =
   }
   return {
     files, folders, puts, requests, notes,
+    renames, failRename: value => { renameFails = value; },
     refuseRestore: value => { refuseRestore = value; },
     // Deleting a folder for good also deletes everything inside it.
     removeFolder(id) {
@@ -276,7 +291,7 @@ export function simulatedDrive({ beforeMultipart, afterMultipart, pickParent } =
     },
     denyFolder: value => { denyFolder = value; },
     changeOnFolderRead: change => { changeOnFolderRead = change; },
-    api: (token = owner.token, pending = signal()) => createCloud(token, pending, request, pickParent),
+    api: (token = owner.token, pending = signal()) => createCloud(token, pending, request),
     interrupt: () => { loseNext = true; },
     recover: id => id ? unavailable.delete(id) : unavailable.clear(),
     expire: () => { failAuth = true; },

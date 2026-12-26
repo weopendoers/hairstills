@@ -1272,9 +1272,9 @@ async function mergeFixture() {
   const versions = [file]
   const data = new Map([[file.id, blob]])
   const api = {
-    prepareParent: async prior => {
-      assert.ok(!prior || prior === 'fixture-parent')
-      return 'fixture-parent'
+    checkFolder: async ({ known }) => {
+      assert.ok(!known || known === 'fixture-parent')
+      return { id: 'fixture-parent' }
     },
     listJournals: async () => [...versions],
     journalFile: async id => versions.find(item => item.id === id),

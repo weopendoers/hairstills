@@ -34,9 +34,10 @@ test('restoring an empty copy says where the check-ins may be', () => {
   assert.match(text, /no check-ins.*other device.*Google account/);
 });
 
-test('a folder in Trash offers both ways out', () => {
-  const [, ...labels] = notice({ result: { kind: 'trashed', text: 'In Trash.' } });
-  assert.deepEqual(labels, ['Put it back', 'Use a new folder']);
+test('a folder that came back from Trash is news, not a question', () => {
+  const [text, ...labels] = notice({ notices: [{ kind: 'restored' }] });
+  assert.match(text, /was in your Google Drive Trash.*back in its place.*pause sync/);
+  assert.deepEqual(labels, ['OK']);
 });
 
 test('one-time questions and offers come with two plain answers', () => {

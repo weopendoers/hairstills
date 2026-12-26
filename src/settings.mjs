@@ -224,7 +224,7 @@ function storageDetails(root, ctx, signal) {
     if (!google) return
     const { enabled, result, stale } = ctx.sync.read()
     cloud.disabled = stale || result.kind === 'loading'
-    cloud.textContent = ['error', 'trashed'].includes(result.kind) ? 'Review Drive sync' : !enabled ? 'Set up Drive sync' :
+    cloud.textContent = result.kind === 'error' ? 'Review Drive sync' : !enabled ? 'Set up Drive sync' :
       ctx.drive?.connection ? 'Manage Drive sync' : 'Reconnect Google Drive'
   }
   const limitBlock = block('Drive sync limit', summary, gauge, advice,
@@ -478,7 +478,7 @@ function helpDetails(root, ctx, signal) {
     if (enabled) {
       parts.push(block('The folder or files in Google Drive were deleted',
         node('p', 'Open Hair Stills on a device that still shows your photos, and keep its data.'),
-        node('p', 'If the folder is in Drive Trash, Hair Stills asks what to do. Choose Put it back. Google empties the Trash after 30 days.'),
+        node('p', 'If the folder is in Drive Trash, Hair Stills puts it back by itself. Google empties the Trash after 30 days.'),
         node('p', 'If it was deleted for good, Hair Stills makes a new folder and saves your journal from this device again.'),
         ...readable ? [node('p', 'Photos that were never on this device cannot come back from here. Open your other devices too, so each one can save what it has.'),
           node('p', 'Photos come back in the size this device keeps, which is usually smaller. Full photos that were deleted for good are gone, unless another device or a backup has them.'),

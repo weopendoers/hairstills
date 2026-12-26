@@ -10,7 +10,7 @@ Encrypted uploads need a browser with Web Locks to coordinate tabs. If unavailab
 
 Watch the sync status in Journal or Drive sync. A saved edit shows as pending until Drive confirms it. Hair Stills batches edits and checks for versions while unlocked and connected. For automatic reconnection, choose [Stay connected on this device](access.md#google-selection) when reconnecting on a trusted device. Otherwise reconnect after locking, reopening or letting access expire. If Drive does not answer, Hair Stills tries again by itself after 15 seconds, 1 minute, 3 minutes and then every 5 minutes while the app is on screen, and sooner after a change or a return to the app. It waits longer when Google asks for less traffic. The status names the last try and the last backup. **Sync now** checks at once. **Pause journal sync** saves your choice for this browser. If saving the pause fails, uploads stop for this session only. Retry the pause before leaving. **Disconnect** clears the connection and saved access for this journal in this browser. Drive keeps files it has already accepted.
 
-An outage never asks you to sign in again. A wrong password, a full Drive or a folder you moved needs you, so the status says what to do and offers **Save a backup file**.
+An outage never asks you to sign in again. A wrong password, a full Drive or a folder you shared needs you, so the status says what to do and offers **Save a backup file**.
 
 ### Changes on two devices
 
@@ -19,7 +19,7 @@ Hair Stills combines everything that does not conflict, including new check-ins,
 ### Files that disappear from Drive
 
 - **Older versions.** Sync does not need them. If the last version of this device is gone and the journal is here, Hair Stills saves a complete version again.
-- **The folder in Trash.** Nothing is uploaded until you decide. **Put it back** restores it. If Google refuses, the page explains how to restore it in Drive. **Make a new copy from this device** leaves the old files in Trash and saves the journal in a new folder. With readable photos, that copy has only the smaller version of any photo whose full version is in Trash, and the message says how many.
+- **The folder in Trash.** The next sync puts it back and says so, because it can hold full photos that no device has. If Google refuses, the app makes a new folder and saves this device's journal there. To keep the files in Trash, pause sync first.
 - **The folder deleted for good.** Hair Stills makes a new private folder and saves this device's journal there. Other linked devices find it and combine their check-ins.
 - **One photo.** Notes, other photos and new devices keep working. The app [asks](#photos-in-drive) before it saves the photo again. If only a smaller one is left, it is marked **Only a smaller photo left**.
 - **Delete data in Hair Stills.** This is deliberate. A small text file, `Hair Stills journal deleted.txt` in My Drive, tells your other devices, so none of them brings the check-ins back. It holds no journal content.
@@ -29,7 +29,7 @@ Hair Stills never deletes your files to repair sync.
 
 On a new device, **Incomplete Drive history** means Hair Stills could not verify every version needed for sync. Other journals with complete histories remain available. Check Drive Trash, the file owner and sharing, then choose **Check again**. If a private encrypted snapshot remains, choose **Recover a local copy**, check the date and version, enter your password and choose **Verify and save locally**. The snapshot may lack later edits or include data you deleted afterward. Hair Stills verifies the selected version and its encrypted contents before saving. This recovery leaves sync off and makes no Drive writes. Use a fresh browser profile if this one already has sync settings for the journal. Download an encrypted backup before making more changes.
 
-Use **Encrypted backup** in Settings for an independent, downloadable copy. New versions are stored in `My Drive/OpenDoers/HairStills/Journals/`. Hair Stills checks that you own every folder in the path and that each is private before uploading. Earlier versions in **Hair Stills Journals** or elsewhere in Drive remain discoverable by their original identifiers. Keep older copies in place until the app verifies them. In the default mode each version is a full encrypted file up to 256 MiB in the same format as a downloaded backup. Restore older files in a separate browser profile or device.
+Use **Encrypted backup** in Settings for an independent, downloadable copy. New versions are stored in `My Drive/OpenDoers/Hair Stills/Journals/`. Hair Stills checks that you own every folder in the path and that each is private before uploading. Earlier versions in **Hair Stills Journals** or elsewhere in Drive remain discoverable by their original identifiers. Keep older copies in place until the app verifies them. In the default mode each version is a full encrypted file up to 256 MiB in the same format as a downloaded backup. Restore older files in a separate browser profile or device.
 
 ## Photos in Drive
 
@@ -51,9 +51,9 @@ The normal way: each photo is stored once, as an ordinary JPEG in **Photos**. Pe
 
 **Export photos** lets you choose dates and preview the images before export. **Copy to a folder** uses the directory picker where supported. Choose a locally synced folder to use Drive for desktop. **Prepare ZIP** works offline for up to 128 MB of JPEGs. Extract the ZIP to browse by date.
 
-Use **Choose photos for Google Drive** to review the selected dates in Drive sync. New exports go to `My Drive/OpenDoers/HairStills/Photos/`. Check which Google account is connected and confirm **Upload**. Selected new photos upload at the saved resolution, including small JPEGs. Check the total size beside the upload button. Google receives JPEG bytes, dates, times, angles, sizes and photo identifiers. These files can be opened as ordinary JPEGs and have no journal encryption.
+Use **Choose photos for Google Drive** to review the selected dates in Drive sync. New exports go to `My Drive/OpenDoers/Hair Stills/Photos/`. Check which Google account is connected and confirm **Upload**. Selected new photos upload at the saved resolution, including small JPEGs. Check the total size beside the upload button. Google receives JPEG bytes, dates, times, angles, sizes and photo identifiers. These files can be opened as ordinary JPEGs and have no journal encryption.
 
-After exporting, choose **Open photo folder in Drive** under **Separate photo files in Google Drive**. Hair Stills verifies each folder and its owner before linking to **Photos**. Before the first export to this path, the link can still open the previous **Hair Stills** directory. Older exports remain available in the photo list, including when the link opens the new directory. If the link is missing, check the account, folder location and sharing, then choose **Refresh photo list**. If Drive asks for access, switch to the Google account shown in Hair Stills. Keep the folder private and skip the access request.
+After exporting, choose **Open photo folder in Drive** under **Separate photo files in Google Drive**. Hair Stills verifies each folder and its owner before linking to **Photos**. Before the first export to this path, the link can still open the folder **Hair Stills** directly in My Drive that versions before 0.13 used for photos. Older exports remain available in the photo list, including when the link opens the new directory. If the link is missing, check the account, folder location and sharing, then choose **Refresh photo list**. If Drive asks for access, switch to the Google account shown in Hair Stills. Keep the folder private and skip the access request.
 
 To check a copy inside Hair Stills, expand **Check saved photos** and choose **Check photo** beside a photo. Hair Stills downloads that one private JPEG, compares its byte count and SHA-256 checksum with your saved photo, then decodes it to check the saved resolution. The result shows the width and height in pixels. This check does not save, replace or upload anything.
 
@@ -65,23 +65,23 @@ Transfers continue as you move around the unlocked journal. The last export rece
 With full encrypted snapshots, manual readable exports remain separate from sync. Removing or editing a check-in leaves its exported copies behind. Manage those copies directly in Drive. Keep export folders private. A new photo in Drive looks like this
 
 ```text
-My Drive/OpenDoers/HairStills/Photos/2026-10-14/Crown.jpg
+My Drive/OpenDoers/Hair Stills/Photos/2026-10-14/Crown.jpg
 ```
 
 A second photo of the same angle and day becomes `Crown 2.jpg`, whether it comes from another check-in or a retake. A smaller version becomes `Crown (smaller).jpg`. Your own angles become `Custom angle.jpg`, because their names stay private. The numbers only show the order of the uploads. Hair Stills finds each photo by the details saved with its file, never by the name, so you can rename files. Photos saved by version 0.20.1 or earlier keep their place and name, such as `session-8000000000000001/crown-8000000000000002.jpg`.
 
 ZIP downloads and direct local folder copies keep the portable `Hair Stills/YYYY/YYYY-MM/YYYY-MM-DD/session-…/` layout. If you change the date of a check-in, its photos in Drive stay in the folder of the old date. An upload that such a change interrupts can leave an empty folder. The app leaves it alone, because it cannot see files that you added there. A Drive photo added to an existing check-in uses that check-in's current date. Files uploaded manually may be outside the app's file-specific permission.
 
-### Reusing folders
+### The Drive folder
 
-Hair Stills uses one private **OpenDoers** folder directly in **My Drive**. If the app already has access, it reuses that folder automatically. Inside it, Hair Stills creates only its own **HairStills** folder and the subfolders it needs. Keep the names, locations and sharing settings unchanged. Hair Stills records the parent ID in private Drive metadata on newly created **HairStills** folders and in this browser when you set up journal sync. If the original folder moves, restore its location before retrying. A replacement with the same name has a different ID.
+Everything is in `My Drive/OpenDoers/Hair Stills/`, with **Journals** and **Photos** inside. The app finds or creates these folders by itself and never asks for one. This is the owner's decision of 2026-12-26 and replaces the workspace rule about offering a folder selection.
 
-On first setup, Hair Stills creates the **OpenDoers** folder. Google’s file-specific permission hides a folder that another app created, so Hair Stills cannot check for one itself. Turn on **I already have an OpenDoers folder in this Drive** if another OpenDoers app uses this account, or if you set up Hair Stills here before and removed its access. Hair Stills then asks for that folder and keeps a single one.
-
-1. Choose **Choose folder**. In the new Google tab, select **OpenDoers** directly in **My Drive** and allow access. Leave the original tab open. Hair Stills checks the account and folder before writing anything.
-2. If you cancel or the selection expires, retry the same action. If an automatic upload pauses, open **Drive sync** and choose **Sync now**. If there are conflicting folders, check their contents and ownership before retrying. Keep an independent backup and avoid deleting older files.
-
-Hair Stills never creates an outer folder when this browser recorded one before, or when it can see its own **HairStills**, **Journals** or **Photos** folder. It asks for the original folder instead. If a second device creates the folder at the same moment, setup stops before any journal is uploaded.
+- **Finding it.** The app knows its folders by a private mark and their identifier, not by name or place. You can rename or move them. Google's file permission hides folders that you or another app created. A private OpenDoers folder that the app can see is always reused, whichever app made it, and only what is missing inside is created. If the app sees none, it creates one, so Drive can show two folders with that name. Menumoir uses another Google project, so its folders are hidden from this app.
+- **Several folders.** Every device picks the same one: first the folder that holds this journal, then the oldest. It reads journals and photos from all of them.
+- **The earlier name.** Up to 0.21.0 the folder was named **HairStills**. The app renames it once, if it is private, its own and has no **Hair Stills** beside it. No file moves. If the rename fails, the old name stays in use and the next sync tries again. A device that still runs 0.21.0 or 0.20.1 stops syncing with a message about the name until it is updated. It keeps its changes and sends them then. If a second folder named HairStills appears, the new version reads both.
+- **Photos before 0.13** are in a folder **Hair Stills** directly in My Drive. It has a different mark, so the app never takes it for the app folder. Those photos stay there and keep working.
+- **Two devices that start together.** After creating a folder, each device looks again and uses the oldest. An empty second folder can stay behind, because the app never deletes folders. Before the first journal, a device leaves a mark on the folder. A device that finds the mark of another one waits up to a minute for its journal and then opens that. If none appears, it starts its own.
+- **A shared folder** stops uploads until you stop sharing it. The message names it.
 
 ## Quality
 
@@ -96,7 +96,7 @@ Camera and imported photos are re-encoded. Small images keep their original dime
 
 ## Maintainer setup
 
-Enable the Drive and Google Picker APIs in the same Google Cloud project. Check [folder selection on the deployed origin](release.md) before rollout. Configure the OAuth audience, user support, public home and privacy links for Hair Stills. Authorize `https://hairstills.weopendoers.org` as a JavaScript origin on the web OAuth client and use the [drive.file scope](https://developers.google.com/workspace/drive/api/guides/api-specific-auth). Register the [same-tab callback](access.md#google-selection) at `https://hairstills.weopendoers.org/oauth-return`. Reconnecting from Drive sync requires unlocking again. Access tokens and email addresses live in memory. Optional renewal tickets stay encrypted on this device. IndexedDB keeps an opaque account identifier and sync checkpoints, including an encrypted file while a journal upload is pending. Revocation and remote file deletion are Google account actions.
+Enable the Drive API in the Google Cloud project. Configure the OAuth audience, user support, public home and privacy links for Hair Stills. Authorize `https://hairstills.weopendoers.org` as a JavaScript origin on the web OAuth client and use the [drive.file scope](https://developers.google.com/workspace/drive/api/guides/api-specific-auth). Register the [same-tab callback](access.md#google-selection) at `https://hairstills.weopendoers.org/oauth-return`. Reconnecting from Drive sync requires unlocking again. Access tokens and email addresses live in memory. Optional renewal tickets stay encrypted on this device. IndexedDB keeps an opaque account identifier and sync checkpoints, including an encrypted file while a journal upload is pending. Revocation and remote file deletion are Google account actions.
 
 Supply the public web client ID as `GOOGLE_CLIENT_ID`. The build can also run without Google configuration for local journals and manual exports. Keep client secrets, tokens and personal test data out of builds. The sample stays in memory and has no Google connection.
 

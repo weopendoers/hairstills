@@ -39,8 +39,10 @@ test('only one private, app-marked JPEG root owned by the signed-in account pass
     {name:'Hair Stills Journals'},{appProperties:{}},{mimeType:'image/jpeg'},{parents:[]},{id:'../unsafe'},
   ]){
     const invalid={...folder,...patch}
-    assert.equal(await reader([invalid]).photoFolderId(accountId),null)
-    assert.equal(await reader([folder],invalid).photoFolderId(accountId),null)
+    // A list that Google could never send is refused as a whole.
+    const lookup=(...files)=>reader(...files).photoFolderId(accountId).catch(error=>{assert.equal(error.code,'REQUEST_FAILED');return null})
+    assert.equal(await lookup([invalid]),null)
+    assert.equal(await lookup([folder],invalid),null)
   }
   for(const patch of [{parents:['moved']},{id:'different'}]){
     assert.equal(await reader([folder],{...folder,...patch}).photoFolderId(accountId),null)
@@ -321,7 +323,7 @@ test('the new Photos link verifies ownership of each directory and takes priorit
   const drive = mockDrive({initial:entries})
   const lookup = () => createCloud('fictional-token',new AbortController().signal,drive.request).photoFolderId(accountId)
   assert.equal(await lookup(), 'photos')
-  for (const entry of entries.slice(1)) {
+  for (const entry of entries.slice(2)) {
     entry.owners = [{permissionId:'another-account'}]
     assert.equal(await lookup(), null)
     entry.owners = folder.owners

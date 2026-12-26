@@ -38,7 +38,6 @@ export function storageMode(ctx, compact = false) {
   const info = ctx.sync?.read()
   if (info?.stale) return compact ? 'Reopen' : 'Reopen this journal before syncing'
   if (info?.result.kind === 'loading') return compact ? 'Checking…' : 'Checking sync…'
-  if (info?.result.kind === 'trashed') return compact ? 'Not backed up' : 'Folder is in Drive Trash'
   if (info?.result.kind === 'error') return compact ? (info.unsaved ? 'Not backed up' : 'Sync stopped') : 'Drive sync stopped'
   if (info?.paused && !info.enabled) return compact ? 'Paused' : 'Drive sync paused'
   if (!info?.enabled) return compact ? 'Local only' : 'Journal sync off'

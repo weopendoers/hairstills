@@ -132,16 +132,13 @@ async function serveGoogle(google, request, response) {
     const drive = google.drives.get(form.get('email'));
     const base = '/o/oauth2/v2/auth', search = url.search;
     if (!drive) return html(pages.chooseAccount([...google.drives.values()], base + search, {}));
-    const picking = query.get('trigger_onepick') === 'true';
     const grant = { scope: query.get('scope'), redirect: query.get('redirect_uri'), challenge: query.get('code_challenge'), offline: query.get('access_type') === 'offline' };
     // An account that already allowed the app returns at once unless consent is requested.
-    if (pathname === base && (picking || !drive.granted || query.get('prompt').includes('consent'))) {
-      const folders = picking && drive.children(drive.root).filter(file => file.mimeType === FOLDER && !drive.trashed(file));
-      return html(pages.consent(drive, base + '/allow' + search, base + '/cancel' + search, {}, { granular: google.granular, folders }));
+    if (pathname === base && (!drive.granted || query.get('prompt').includes('consent'))) {
+      return html(pages.consent(drive, base + '/allow' + search, base + '/cancel' + search, {}, { granular: google.granular }));
     }
-    const picked = form.get('picked') || undefined;
     const allowed = pathname === base || !google.granular || form.get('allow') === 'yes';
-    return finish({ code: google.authorize(drive.email, grant, { allowed, picked }), ...(picked ? { picked_file_ids: picked } : {}) });
+    return finish({ code: google.authorize(drive.email, grant, { allowed }) });
   }
 
   if (pathname === '/drive/signin') return go('/drive/my-drive', form.get('email'));
