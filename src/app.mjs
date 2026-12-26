@@ -14,7 +14,7 @@ import {knownSlots,signedOut,signOut,lockMinutes,setLockMinutes,chooseProfile,dr
 import {checkpoint} from './journal-sync-state.mjs'
 import * as vaultStore from './vault.mjs'
 import {customizeJournal,syncBadge,journalReminder,settingsReturn,reviewReturns,comparisonReturn} from './journal-home.mjs'
-import {emptyJournal,writer,removeSession,checkInPair,esc,newestFirst,today,backgroundLock,idleLock} from './shared.mjs'
+import {emptyJournal,writer,removeSession,checkInPair,esc,labels,newestFirst,today,backgroundLock,idleLock} from './shared.mjs'
 import {create,exists,unlock,restore} from './vault.mjs'
 import {mountCapture} from './capture.mjs'
 import {mountCompare} from './compare.mjs'
@@ -1053,7 +1053,9 @@ function mountJournal(root,ctx){
         (note?'<span class="hm-text">'+esc(note)+'</span>':'')+'</p>'
     }).join('')
     const length=s.observations?.find(item=>item.metric==='32'&&item.view==='')?.value
+    const areas=(s.observations??[]).filter(item=>item.metric==='32'&&item.view)
     const facts=[length===undefined?'':length+' cm long',
+      ...areas.map(({view,value})=>value+' cm long · '+(labels(j)[view]??'Custom angle')),
       s.condition==='unknown'?'':s.condition[0].toUpperCase()+s.condition.slice(1)+' hair'].filter(Boolean).join(' · ')
     el.innerHTML=`<div class="record-heading">
         <div class="row"><h2>${title}</h2>${receipt}${pinned?'<span class="hm-tag">Baseline</span>':''}

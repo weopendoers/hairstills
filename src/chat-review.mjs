@@ -4,20 +4,24 @@ import { photoReview } from './ai-photos.mjs'
 import { OPENAI_ENDPOINT, streamOpenAI } from './ai-provider.mjs'
 import { isCurrent, reviewControls, trackRequest } from './ai-settings.mjs'
 import { answerNodes } from './chat-answer.mjs'
-import { MAX_OUTPUT, checkInDetails, checkPhotos, costLimit, estimateCost, photoCost, prepareChat } from './chat-request.mjs'
+import { EVENT_NAMES } from './insights-data.mjs'
+import { VIEWS } from './shared.mjs'
+import { dateText } from './trends.mjs'
+import { MAX_OUTPUT, checkInDetails, checkPhotos, costLimit, estimateCost, eventDetails, photoCost, prepareChat } from './chat-request.mjs'
 
 const count = (n, noun) => n + ' ' + noun + (n === 1 ? '' : 's')
 
 // The words sent with the photos. Show each field as it leaves the device.
-function detailText({ photos, hair, lengthCm, notes }) {
-  return [photos.join(' and '), hair && hair + ' hair', lengthCm !== undefined && lengthCm + ' cm long', notes && 'Notes: ' + notes]
+function detailText({ photos, hair, lengthCm, lengthsCm = [], notes }) {
+  return [photos.join(' and '), hair && hair + ' hair', lengthCm !== undefined && lengthCm + ' cm long',
+    ...lengthsCm.map(({ area, cm }) => cm + ' cm long · ' + (VIEWS[area] ?? 'Custom angle')), notes && 'Notes: ' + notes]
     .filter(Boolean).join(' · ')
 }
 
 // Shows one request exactly as it will be sent. onStart runs once it is on its
 // way and gets {signal} control from the caller. onCancel returns to the draft.
 export function openReview({ page, ctx, session, settings, request, framing, approval, saves, run, onStart, onCancel }) {
-  const { question, earlier, photos, checkIns, unseen } = request
+  const { question, earlier, photos, checkIns, events = [], unseen } = request
   const stage = { controller: new AbortController(), prepared: null, waiting: false, dispatched: false }
   let open = true
   const live = () => open
@@ -57,7 +61,12 @@ export function openReview({ page, ctx, session, settings, request, framing, app
     context.append(element('h3', 'Check-in details sent with it'))
     for (const row of checkIns) context.append(element('p', detailText(row), 'chat-text'))
   }
-  const images = panel('Cropped copies', 'Each copy starts without its bottom quarter, where a face often shows. Use Adjust crop to change that. At least one edge is always trimmed. Check for faces and other identifying details. The originals stay in your journal.')
+  if (events.length) {
+    context.append(element('h3', 'Events sent with it'))
+    for (const { date, type, note } of events)
+      context.append(element('p', [dateText(date), EVENT_NAMES[type], note].filter(Boolean).join(' · '), 'chat-text'))
+  }
+  const images = panel('Cropped copies', 'Most copies start without their bottom quarter, where a face often shows. Photos of the back and hair ends keep it, so the length stays visible. Use Adjust crop to change that. At least one edge is always trimmed. Check for faces and other identifying details. The originals stay in your journal.')
   const grid = element('div', '', 'ai-grid')
   images.append(grid)
   const status = stage.status = element('p', '', 'ai-status')
@@ -70,6 +79,7 @@ export function openReview({ page, ctx, session, settings, request, framing, app
     earlier.length ? count(earlier.length, 'earlier exchange') : 'No earlier messages',
     photos.length ? count(photos.length, 'cropped photo') + ' with dates and angles' : 'No photos',
     ...(checkIns.length ? ['Check-in details'] : []),
+    ...(events.length ? [count(events.length, 'event')] : []),
   ].join(' · ') + '. Hair Stills adds its own fixed instructions.')
   const photoShare = element('p', '', 'hint')
   if (photos.length) outgoing.append(photoShare)
@@ -152,6 +162,7 @@ export function openReview({ page, ctx, session, settings, request, framing, app
       if (!open || document.hidden || !isCurrent(ctx, session) || !controls.current() || stage.prepared !== prepared) throw Error()
       checkPhotos(ctx.get(), photos)
       if (checkIns.length && JSON.stringify(checkInDetails(ctx.get(), photos)) !== JSON.stringify(checkIns)) throw Error()
+      if (events.length && JSON.stringify(eventDetails(ctx.get(), photos)) !== JSON.stringify(events)) throw Error()
     }
     try {
       await ctx.assertCurrent()

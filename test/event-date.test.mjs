@@ -7,7 +7,7 @@ import { readableFile } from '../src/portability.mjs'
 import { angleNames, emptyJournal, removeSession } from '../src/shared.mjs'
 import { metricCoverage } from '../src/ai-observations.mjs'
 import { planAnalysis, prepareRequest } from '../src/ai.mjs'
-import { checkInDetails, photoChoices, prepareChat } from '../src/chat-request.mjs'
+import { checkInDetails, eventDetails, photoChoices, prepareChat } from '../src/chat-request.mjs'
 import { mergeJournals } from '../src/journal-sync-merge.mjs'
 import { chartSeries, windowData } from '../src/trends.mjs'
 import { validate } from '../src/vault.mjs'
@@ -180,12 +180,32 @@ test('the stored form stays out of readable files, AI requests and coverage', as
   const request = prepareRequest(plan, new Map(plan.photos.map(({ ref }) => [ref, image])), model, effort)
   const photos = photoChoices(journal).map((photo, i) => ({ ...photo, ref: 'P' + (i + 1) }))
   const chat = prepareChat({ question: 'What changed?', earlier: [], photos, checkIns: checkInDetails(journal, photos) }, new Map(photos.map(({ ref }) => [ref, image])), { model, effort })
-  // Neither sends events at all.
+  // An analysis never sends events. Chat sends them only as its own readable field.
   assert.doesNotMatch(JSON.stringify([request, chat]), /\u2060|shampoo|2026-02-01/)
+  assert.deepEqual(eventDetails(journal, []), [])
+  const events = eventDetails(journal, photos)
+  assert.ok(events.some(({ date, type, note }) => date === '2026-02-01' && type === 'routine' && note === 'New shampoo'))
+  assert.doesNotMatch(JSON.stringify(events), /\u2060/)
+  const dates = photos.map(({ date }) => date).sort()
+  assert.ok(events.every(({ date }) => date >= dates[0] && date <= dates.at(-1)))
+  const latest = photos.filter(({ date }) => date === dates.at(-1))
+  assert.ok(!eventDetails(journal, latest).some(({ date }) => date === '2026-02-01'))
+  const withEvents = prepareChat({ question: 'What changed?', photos, events }, new Map(photos.map(({ ref }) => [ref, image])), { model, effort })
+  assert.deepEqual(JSON.parse(JSON.parse(withEvents.body).input[0].content[0].text).events, events)
   const status = date => {
     journal.sessions[0].events = [savedEvent({ type: 'routine', note: '', date }, journal.sessions[0])]
     return metricCoverage(journal, plan).find(({ metric }) => metric.id === '33').status
   }
   assert.equal(status('2026-02-01'), 'available')
   assert.equal(status('2025-12-01'), 'gap')
+})
+
+test('Chat details include lengths noted for an area in Trends', () => {
+  const journal = fixture()
+  const [first] = journal.sessions
+  first.observations = [{ metric: '32', view: '', value: 30 }, { metric: '32', view: 'back', value: 28 }]
+  const photos = photoChoices(journal).filter(({ sessionId }) => sessionId === first.id).map((photo, i) => ({ ...photo, ref: 'P' + (i + 1) }))
+  const [row] = checkInDetails(journal, photos)
+  assert.equal(row.lengthCm, 30)
+  assert.deepEqual(row.lengthsCm, [{ area: 'back', cm: 28 }])
 })

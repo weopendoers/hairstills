@@ -317,3 +317,42 @@ test('the sample plays a labelled example with a follow-up and sends nothing', a
   await expect(page.getByText(/Start with the/)).toBeVisible();
   await page.screenshot({ path: info.outputPath('sample-follow-up.png') });
 });
+
+test('a length and an event noted in Trends reach Chat, and a back photo keeps its ends', async ({ page }, info) => {
+  const requests = await mockProvider(page);
+  await createJournal(page);
+  await savePhotos(page, ['Back', 'Top']);
+  await visit(page, 'Trends');
+  await page.getByRole('button', { name: 'Add a reading · Hair length' }).click();
+  await page.getByRole('dialog').getByRole('combobox', { name: 'Area' }).selectOption({ label: 'Back' });
+  await page.getByLabel('Length in centimeters').fill('35');
+  await page.getByRole('button', { name: 'Save reading' }).click();
+  await page.getByText('Haircuts and other events', { exact: true }).click();
+  await page.locator('details', { hasText: 'Haircuts and other events' }).getByRole('button', { name: 'Add event' }).click();
+  await page.getByRole('dialog').getByRole('combobox').selectOption('routine');
+  await page.getByLabel('Note (optional)').fill('New shampoo');
+  await page.getByRole('button', { name: 'Save event' }).click();
+  await visit(page, 'Journal');
+  await expect(page.getByText('35 cm long · Back')).toBeVisible();
+
+  await addKey(page);
+  await page.getByRole('button', { name: 'Photos', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Photos' }).getByRole('checkbox', { name: /Back/ }).check();
+  await page.getByRole('dialog', { name: 'Photos' }).getByRole('button', { name: 'Done' }).click();
+  await page.getByRole('button', { name: 'Context', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Context' }).getByLabel(/Send check-in details/).check();
+  await page.getByRole('dialog', { name: 'Context' }).getByRole('button', { name: /Done|Close/ }).first().click();
+  await input(page).fill('Is it longer?');
+  await page.getByRole('button', { name: 'Review before sending' }).click();
+  await expect(page.getByText(/35 cm long · Back/)).toBeVisible();
+  await expect(page.getByText(/Routine or product change · New shampoo/)).toBeVisible();
+  await page.getByText('Adjust crop', { exact: true }).click();
+  await expect(page.getByLabel('Trim bottom')).toHaveValue('0');
+  await noOverflow(page);
+  await page.screenshot({ path: info.outputPath('details-review.png'), fullPage: true });
+  await page.getByRole('button', { name: 'Send to OpenAI' }).click();
+  await expect.poll(() => requests.length).toBe(1);
+  const sent = JSON.parse(JSON.parse(requests[0].body).input[0].content[0].text);
+  expect(sent.checkIns[0].lengthsCm).toEqual([{ area: 'back', cm: 35 }]);
+  expect(sent.events).toEqual([expect.objectContaining({ type: 'routine', note: 'New shampoo' })]);
+});

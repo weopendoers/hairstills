@@ -6,7 +6,7 @@ import { EFFORTS, MODELS, usageSummary } from './ai-provider.mjs'
 import { isCurrent, modelFields, sessionFor } from './ai-settings.mjs'
 import { answerNodes, safetyNotes } from './chat-answer.mjs'
 import {
-  DEFAULT_EARLIER, EARLIER, MAX_IMAGES, MAX_OUTPUT, MAX_QUESTION, checkInDetails, costLimit, currentPhotos, earlierTurns,
+  DEFAULT_EARLIER, EARLIER, MAX_IMAGES, MAX_OUTPUT, MAX_QUESTION, checkInDetails, costLimit, currentPhotos, earlierTurns, eventDetails,
   estimateCost, fitPhotos, photoChoices,
 } from './chat-request.mjs'
 import { openReview } from './chat-review.mjs'
@@ -68,14 +68,14 @@ function costText(usage) {
 
 // How each photo was trimmed for Chat. A tighter crop is a privacy choice, so it
 // applies in every chat and after a lock. Untouched photos are left out.
-const CROP = [['top', 0], ['bottom', 25], ['left', 0], ['right', 0]]
+const CROP = ['top', 'bottom', 'left', 'right']
 const MAX_CROPS = 200
-const savedCrops = framing => [...framing].map(([id, { values }]) => [id, CROP.map(([edge]) => values[edge])])
-  .filter(([, crop]) => crop.some((value, i) => value !== CROP[i][1])).slice(-MAX_CROPS)
+const savedCrops = framing => [...framing].filter(([, { values, initial }]) => !initial || CROP.some(edge => values[edge] !== initial[edge]))
+  .map(([id, { values }]) => [id, CROP.map(edge => values[edge])]).slice(-MAX_CROPS)
 function restoreCrops(framing, crops) {
   for (const [id, crop] of Array.isArray(crops) ? crops : []) {
     if (framing.has(id) || !CROP.every((_, i) => Number.isInteger(crop?.[i]) && crop[i] >= 0 && crop[i] <= 45)) continue
-    framing.set(id, { mode: 'crop', values: Object.fromEntries(CROP.map(([edge], i) => [edge, crop[i]])) })
+    framing.set(id, { mode: 'crop', values: Object.fromEntries(CROP.map((edge, i) => [edge, crop[i]])) })
   }
 }
 
@@ -207,7 +207,8 @@ export function mountChat(root, ctx) {
     const photos = attached()
     const earlier = earlierTurns(chat.turns, settings.earlier)
     return { question, photos, earlier, unseen: unseenNote(earlier),
-      checkIns: chat.details ? checkInDetails(ctx.get(), photos) : [] }
+      checkIns: chat.details ? checkInDetails(ctx.get(), photos) : [],
+      events: chat.details ? eventDetails(ctx.get(), photos) : [] }
   }
 
   // Saving. Each chat follows the list's current consent through one saver.
@@ -653,7 +654,7 @@ export function mountChat(root, ctx) {
           chat.details = value
           refresh()
         })
-        details.caption.append(element('small', 'Hair condition, hair length and your notes from the check-ins of the photos you attach.', 'hint'))
+        details.caption.append(element('small', 'Hair condition, hair length and notes of the photos you attach, plus haircuts, products and other events between their dates.', 'hint'))
         body.replaceChildren(element('p', 'What goes to OpenAI with your question, besides the photos you attach. The review shows all of it.', 'hint'),
           earlier, element('p', answered ? count(answered, 'reply').replace('replys', 'replies') + ' in this chat so far. Follow-up questions need earlier messages to make sense.'
             : 'Follow-up questions need earlier messages to make sense.', 'hint'),

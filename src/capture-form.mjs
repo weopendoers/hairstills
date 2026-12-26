@@ -173,7 +173,8 @@ export function createCaptureForm(state, page) {
     // Details alone stay in the draft. Say so where the save action belongs.
     const needsPhoto = !count && Boolean(hasDetails || detailsPanel.open || original)
     const warnings = []
-    if (needsPhoto) warnings.push("Add a photo to save this check-in. Until then, your details stay in this draft.")
+    if (needsPhoto) warnings.push("Add a photo to save this check-in. Until then, your details stay in this draft." +
+      (draft.events?.length ? " To note an event without a photo, open Trends and choose Haircuts and other events." : ""))
     const removed = state.removedViews().length
     if (removed) warnings.push("Saving will delete " + removed + (removed === 1 ? " saved photo." : " saved photos."))
     if (!date.validity.valid) warnings.push("Enter a valid date before leaving.")

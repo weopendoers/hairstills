@@ -82,9 +82,14 @@ const coverControls = [
   ['width', 'Cover width', 5, 100, 62], ['height', 'Cover height', 5, 100, 48],
 ]
 
+// Chat always trims an edge. A face can show at the bottom of most angles, but
+// at the back that is where the hair ends.
+const keepsEnds = new Set(['back', 'ends'])
+
 function photoEditor(photo, enqueue, framing, initialCopy, cropOnly) {
-  const settings = framing.get(photo.id) ?? { mode: cropOnly ? 'crop' : 'keep',
-    values: Object.fromEntries([...cropControls, ...coverControls].map(([name, , , , value]) => [name, value])) }
+  const initial = { ...Object.fromEntries([...cropControls, ...coverControls].map(([name, , , , value]) => [name, value])),
+    ...(cropOnly && keepsEnds.has(photo.view) ? { top: 2, bottom: 0 } : {}) }
+  const settings = framing.get(photo.id) ?? { mode: cropOnly ? 'crop' : 'keep', values: { ...initial }, initial }
   framing.set(photo.id, settings)
   const { values } = settings
   const figure = element('figure', '', 'ai-photo')

@@ -829,6 +829,7 @@ function mountJournalControls(root,ctx,run,cloud){
   readable.append(details,managed)
   root.append(el('h2','Encrypted journal sync'),connected,
     hint('Sync saved check-ins, photos, preferences and reports. Drafts stay here. Changes to a draft’s source wait until you finish or discard it. Keep your password to unlock the files.'),
+    hint('On a new phone or computer: open Hair Stills, choose Connect Google Drive with this Google account, then enter your journal password.'),
     mode,
     status,storage,mergeBox,readable,check,folder.label,actions,mergeHelp,review)
   actions.append(enable,retry,pause)

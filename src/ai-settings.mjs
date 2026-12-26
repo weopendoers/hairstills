@@ -446,7 +446,7 @@ export function reviewControls(ctx, values, limit, change, keyChanged) {
   }
   key.addEventListener('input', keyChanged)
   if (!ctx.demo) {
-    node.append(modelFields(values, refresh), cost,
+    node.append(modelFields(values, refresh), element('p', 'Your choice is kept for next time.', 'hint'), cost,
       element('p', 'Hair Stills asks OpenAI not to store this request. OpenAI may still keep data under its API policies. Prices can change. Check billing even after a failed or stopped request.', 'hint'),
       policies())
     if (sessionKey) node.append(keyStatus, alternate)
