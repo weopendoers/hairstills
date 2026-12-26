@@ -315,6 +315,18 @@ export function watchWait(photo, signal, say) {
   refresh()
 }
 export const photoNow = photo => isAbsent(photo) && current ? current.now(photo) : photo
+// For a tool that needs every one of these photos in view. Runs once, at once
+// when they are all here.
+export function whenHere(photos, signal, show) {
+  const done = new AbortController()
+  const check = () => {
+    if (done.signal.aborted || signal.aborted || photos.some(waitReason)) return
+    done.abort()
+    show()
+  }
+  check()
+  if (!done.signal.aborted) current?.subscribe(check, AbortSignal.any([signal, done.signal]))
+}
 export const waitReason = photo => isAbsent(photo) ? current ? current.reason(photo) : 'connect' : null
 // null stands for every photo of the journal. Returns how many are not here.
 export const ensurePhotos = async (photos, signal, progress) => current ? current.ensure(photos, signal, progress) : (photos ?? []).filter(isAbsent).length

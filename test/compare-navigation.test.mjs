@@ -24,6 +24,7 @@ class Element extends EventTarget {
   close() { this.open = false; }
   remove() { this.parent.children = this.parent.children.filter(child => child !== this); }
   append(...items) { this.children.push(...items); for (const node of items) node.parent = this; }
+  prepend(...items) { this.children.unshift(...items); }
   replaceChildren(...items) { this.children = items; }
   setAttribute(name, value) { this[name] = value; }
   focus() { document.activeElement = this; }

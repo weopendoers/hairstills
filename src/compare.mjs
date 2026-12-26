@@ -1,5 +1,5 @@
 import { copyLabel, hasFullInDrive } from './photo-copies.mjs';
-import { getFullPhoto, photoNow, showPhoto, watchWait } from './photo-loader.mjs';
+import { getFullPhoto, photoNow, showPhoto, waitReason, watchWait, whenHere } from './photo-loader.mjs';
 import { samePhotos, samePhotoTexts } from './same-photo.mjs';
 import { previewComparison } from './compare-export.mjs';
 import { alignmentsFor, alignPhoto, showAlignment } from './compare-adjust.mjs';
@@ -604,10 +604,11 @@ export function mountCompare(root, ctx) {
       section.append(shown, below);
       if (complete) {
         const first = moving === older;
-        below.append(alignPhoto(target, alignmentFor(base.photo, moving.photo), {
+        // Nobody can line up a photo that is not here yet.
+        whenHere([base.photo, moving.photo], signal, () => below.prepend(alignPhoto(target, alignmentFor(base.photo, moving.photo), {
           date: dateLabels.get(moving.session.id), label: movingDate, surface, zoom: () => zoom.state(), signal,
           place: mode === 'stacked' ? (first ? 'upper photo' : 'lower photo') : first ? 'photo on the left' : 'photo on the right',
-        }));
+        })));
       }
       addScene(shown, view, mode === 'split' && !complete ? 'pairs' : mode, pair, base, below);
     }
@@ -661,8 +662,21 @@ export function mountCompare(root, ctx) {
     const total = photoCount === 1 ? '1 photo' : photoCount + ' photos';
     scope.textContent = `${total} across all selected dates and angles, including any off screen.`;
     renderPhotos(sessions, angles, baseline);
-    conclusion?.show(angles.flatMap(({ pairs }) => pairs).filter(pair => pair.every(({ photo }) => photo))
-      .map(pair => pair.map(({ session }) => session)), mode === 'split' ? splitSessionId : undefined);
+    const pairs = angles.flatMap(({ pairs }) => pairs).filter(pair => pair.every(({ photo }) => photo));
+    const current = activeRender;
+    // Ask what a person sees only once both photos are here.
+    const ask = () => {
+      if (current !== activeRender) return;
+      conclusion.show(pairs.filter(pair => !pair.some(({ photo }) => waitReason(photo)))
+        .map(pair => pair.map(({ session }) => session)), mode === 'split' ? splitSessionId : undefined);
+    };
+    if (conclusion) {
+      ask();
+      for (const pair of pairs.filter(pair => pair.some(({ photo }) => waitReason(photo)))) {
+        // A new pair must not take the field away that someone is typing in.
+        whenHere(pair.map(({ photo }) => photo), signal, () => { if (!conclusion.node.contains(document.activeElement)) ask(); });
+      }
+    }
   }
 
   async function noteSamePhotos(sessions, views) {

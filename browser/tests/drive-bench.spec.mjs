@@ -213,6 +213,14 @@ test('a new device loads older photos when they are needed, and says why one wai
   await expect(oldest).toContainText('Jan 8, 2026');
   await oldest.scrollIntoViewIfNeeded();
   await expect(other.locator('#photo-notice')).toContainText('safe in your Google Drive but not on this device yet');
+  // Compare offers what needs both photos only once they are here.
+  await other.getByRole('button', { name: 'Compare with Jan 8, 2026' }).click();
+  const align = other.locator('.compare-alignment'), question = other.getByRole('heading', { name: 'What do you see?' });
+  await expect(other.locator('.compare-viewport')).toHaveCount(2);
+  await expect(align).toHaveCount(0);
+  await expect(question).toBeHidden();
+  await visit(other, 'Journal');
+  await oldest.scrollIntoViewIfNeeded();
   await oldest.locator('img').first().click();
   await expect(other.locator('dialog[open]')).toContainText('when you are online again');
   // It loads by itself, also while it is open.
@@ -220,6 +228,9 @@ test('a new device loads older photos when they are needed, and says why one wai
   await expect(other.locator('dialog[open]')).not.toContainText('when you are online again', { timeout: 20_000 });
   await other.keyboard.press('Escape');
   await expect(other.locator('#photo-notice')).toBeHidden();
+  await other.getByRole('button', { name: 'Compare with Jan 8, 2026' }).click();
+  await expect(question).toBeVisible({ timeout: 20_000 });
+  await expect(align).toBeVisible();
   await storage();
   await other.getByRole('switch', { name: 'Keep all photos on this device' }).check();
   await expect(state).toHaveText('All 7 photos are on this device.', { timeout: 20_000 });
