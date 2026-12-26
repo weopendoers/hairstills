@@ -224,7 +224,8 @@ export function mountOverview(root, ctx, icon) {
       rows.some(row=>!row.photos[view]) ? 'Only one date has this angle.' :
       rows.some(row=>row.condition==='unknown') ? 'Hair condition was not recorded for '+rows.filter(row=>row.condition==='unknown').map(row=>labels.get(row.id)).join(' or ')+'.' :
       reference.condition !== current.condition ? 'Hair conditions differ. Compare with care.' : 'Both photos · '+current.condition+' hair'
-    const copies = [...new Set(shown.map(row => row.photos[view]).filter(copyLabel).map(copyNote))]
+    // A smaller photo with its full version in Drive is normal. Explain only the others.
+    const copies = [...new Set(shown.map(row => copyLabel(row.photos[view]) && copyNote(row.photos[view])).filter(Boolean))]
     // Long or duplicate custom names can lose their identifying suffix in a native picker.
     find('#pair-note').textContent = [(Object.hasOwn(VIEWS, view) ? '' : names[view]+' · ')+note, ...copies].join(' ')
   }

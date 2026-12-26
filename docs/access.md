@@ -105,7 +105,7 @@ The [password change](../src/password-change.mjs) checks the account and a singl
 
 Open your journal with its current password or a passkey you previously set up on this device.
 
-1. Finish any pending changes. Use **Get HD** for photos you need at full quality.
+1. Finish any pending changes. Use **Get full photo** for photos you need at full quality.
 2. In **Settings → Journal access → Save a copy with a new password**, choose and confirm your new password. Download the encrypted copy. This creates a separate journal with a fresh identity. Your existing device, original backups and Drive journal keep their old credentials.
 3. In a fresh profile choose **Restore a local backup → Choose a backup** and enter the new password. Verify check-ins, earlier photos, drafts, notes and reports. Keep the original until you have checked every item you need.
 

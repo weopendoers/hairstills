@@ -233,7 +233,8 @@ test('Google onboarding creates or restores a linked journal with consent in the
     await activate(button(root, 'Choose Google account'));
     await new Promise(setImmediate);
     assert.match(text(root), /fictional@example\.invalid/);
-    assert.match(text(root), /turns on encrypted sync/);
+    // People know what others can see before they choose a password.
+    assert.match(text(root), fresh ? /ordinary pictures.*anyone who has access to your Drive.*date and angle.*smaller encrypted versions.*Password.*Create and sync journal/s : /Restoring also turns on sync/);
     assert.ok(button(root, fresh ? 'Create and sync journal' : 'Restore and sync journal'));
     const skip = walk(root).find(field => field.id === 'skip-counts');
     assert.equal(Boolean(skip), fresh);
@@ -242,6 +243,7 @@ test('Google onboarding creates or restores a linked journal with consent in the
     walk(root).find(element => element.tagName === 'form').onsubmit({ preventDefault() {} });
     assert.deepEqual(await done, [vault, account]);
     assert.equal(optIn.enabled, true);
+    assert.equal(optIn.readable, fresh ? true : undefined);
     assert.equal(optIn.publisherId, fresh ? 'publisher' : undefined);
     assert.equal(optIn.head, fresh ? null : version.id);
     assert.equal(optIn.accountId, account.accountId);
@@ -400,8 +402,8 @@ test('a new Google journal offers a single password form with sync consent and r
   });
   t.after(cleanup);
   await activate(button(root, 'Choose Google account'));
-  assert.match(text(root), /turns on encrypted sync/);
-  assert.match(text(root), /My Drive\/OpenDoers\/HairStills\/Journals/);
+  assert.match(text(root), /ordinary pictures/);
+  assert.match(text(root), /OpenDoers \/ HairStills in My Drive/);
   assert.ok(button(root, 'Create and sync journal'));
   assert.equal(attempts, 0);
   assert.equal(walk(root).filter(el => el.tagName === 'form').length, 1);
@@ -419,7 +421,7 @@ test('a new Google journal offers a single password form with sync consent and r
   assert.doesNotMatch(text(root), /Check your storage/);
   assert.equal(fields[1].value, 'fictional secret');
   // An existing folder is asked for only when the person says there is one.
-  const existing = walk(root).filter(el => el.type === 'checkbox')[1];
+  const existing = walk(root).filter(el => el.type === 'checkbox')[0];
   existing.checked = true;
   await submit(root);
   existing.checked = false;
@@ -551,7 +553,7 @@ test('export review through real cloud upload keeps selection, receipts and conf
   await reconnect();
   assert.match(text(root), /Journal sync/);
   assert.doesNotMatch(text(root), /Encrypted journal sync/, 'readable photos are not encrypted');
-  assert.match(text(root), /Readable JPEG exports/);
+  assert.match(text(root), /Separate photo files in Google Drive/);
   assert.ok(button(root, 'Upload 3 photos'));
   const exclude = walk(root).filter(node => node.type === 'checkbox' && node.checked).at(-1);
   exclude.checked = false;
@@ -594,7 +596,7 @@ test('export review through real cloud upload keeps selection, receipts and conf
   await t.waitFor(() => assert.match(text(root), /Could not verify the JPEG folder/));
 });
 
-test('a stale Get HD button cannot turn a deleted preview into a fresh import', async t => {
+test('a stale Get full photo button cannot turn a deleted preview into a fresh import', async t => {
   const { root } = rootAndHead();
   mockGlobal(t, 'document', { createElement: tag => new Element(tag) });
   const session = makeSession();
@@ -615,9 +617,9 @@ test('a stale Get HD button cannot turn a deleted preview into a fresh import', 
     connect: () => ({ list: async () => [row], download: async () => { reads++; return preview.blob; } }),
   });
   t.after(cleanup);
-  await t.waitFor(() => assert.ok(button(root, 'Get HD')));
+  await t.waitFor(() => assert.ok(button(root, 'Get full photo')));
   await store.update(next => { next.sessions = []; });
-  await activate(button(root, 'Get HD'));
+  await activate(button(root, 'Get full photo'));
   assert.match(text(root), /photo changed/);
   assert.equal(reads, 0);
   assert.deepEqual(store.get().sessions, []);

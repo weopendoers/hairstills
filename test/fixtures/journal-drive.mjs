@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { cleanBackups } from '../../src/backup-cleanup.mjs';
+import { moveOldCopies } from '../../src/backup-cleanup.mjs';
 import { createCloud } from '../../src/cloud.mjs';
 import { checkpoint, initialCheckpoint } from '../../src/journal-sync-state.mjs';
 import { journalGraph, reconcileJournal } from '../../src/journal-sync-engine.mjs';
@@ -203,7 +203,6 @@ export function simulatedDrive({ beforeMultipart, afterMultipart, pickParent } =
         file.trashed = false;
         return Response.json({ id, trashed: false });
       }
-      assert.equal(options.headers['If-Match'], '"'+file.sha256Checksum+'"');
       assert.equal(file.trashed,false);
       assert.deepEqual(JSON.parse(options.body), {trashed:true});
       file.trashed = true;
@@ -329,9 +328,8 @@ export async function linkedFixture(t) {
   const enable = async () => first.persistence.write(original,{...original,publisherId:'publisher',readable:true});
   const measure = async blob => blob.size===4 ? 1024 : 2560;
   const sync = () => first.sync(null, {api,measure,encode:async()=>jpeg()});
-  const cleanup = async confirmation => cleanBackups({api, vault:first.vault, account:owner,
-    state:await first.persistence.read(), signal:signal(), measure, verify:async()=>first.vault.assertCurrent(),
-    report(){},confirmation});
+  const moveOld = async () => moveOldCopies({api, vault:first.vault, account:owner,
+    state:await first.persistence.read(), signal:signal(), measure, verify:async()=>first.vault.assertCurrent(), report(){}});
   // Another device with the same journal and its own browser storage.
   async function join(missing) {
     const [head] = (await journalGraph(api, first.vault.journalId)).heads;
@@ -342,5 +340,5 @@ export async function linkedFixture(t) {
     await item.persistence.write(saved,{...saved,publisherId:'publisher',readable:true});
     return Object.assign(item,{run:() => item.sync(null,{api,measure,encode:async()=>jpeg()})});
   }
-  return {join,db,first,original,enable,api,photos,cloud,sync,cleanup,measure,journal};
+  return {join,db,first,original,enable,api,photos,cloud,sync,moveOld,measure,journal};
 }

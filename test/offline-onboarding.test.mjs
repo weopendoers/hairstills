@@ -188,7 +188,7 @@ test('configured onboarding offers Google first, with local, sample and backup r
   assert.match(index,/<link rel="icon" type="image\/svg\+xml" href="\.\/hair-stills-icon\.svg">/)
   assert.match(app.get('bar').markup,/<button class="hm-brand" data-page="overview"><img src="\.\/hair-stills-header\.svg"[^>]*alt="Hair Stills"><\/button>/)
   assert.match(app.main(),/<option value="drive">Google Drive<.*<option value="local">This browser only</s)
-  assert.match(app.main(),/sync encrypted photos and entries/)
+  assert.match(app.main(),/photos are ordinary pictures there\. Your notes are encrypted/)
   assert.equal(app.get('drive-start').hidden,false)
   assert.equal(app.get('local-start').hidden,true)
   assert.equal(app.get('auth'),undefined)

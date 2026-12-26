@@ -121,7 +121,7 @@ function localCopies(ctx, signal) {
   const field = node('label', 'Photo size kept on this device', 'stack')
   const select = node('select')
   for (const edge of localSizes) {
-    const option = node('option', edge ? 'Smaller copy · ' + edge + ' px' : 'Full size')
+    const option = node('option', edge ? 'Smaller · ' + edge + ' px' : 'Full size')
     option.value = String(edge)
     select.append(option)
   }
@@ -139,7 +139,7 @@ function localCopies(ctx, signal) {
   }
   field.append(select)
   return block('Save space here', field,
-    hint('Used only with readable photos in Drive sync. After the full photo is safely in your Drive, this device keeps a smaller copy to save space. This includes older photos. You can download a full photo again from Drive sync.'),
+    hint('When your photos are ordinary pictures in Google Drive, this device can keep them smaller to save space. They are always encrypted here. This includes older photos. You can download a full photo again from Drive sync.'),
     message)
 }
 
@@ -175,7 +175,7 @@ function storageDetails(root, ctx, signal) {
   const copies = ctx.sync ? localCopies(ctx, signal) : group('stack')
   root.append(mode)
   if (google) {
-    root.append(state, node('p', 'Sync encrypted check-ins across devices. Choose readable photos in Drive sync to save space.'), row(cloud))
+    root.append(state, node('p', 'Sync your journal across devices through your own Google Drive.'), row(cloud))
     ctx.sync.mountStatus(state, signal)
   } else {
     root.append(node('p', 'Your journal is saved in this browser only. For a spare copy, download an encrypted backup under Backups & export.'))
@@ -392,6 +392,40 @@ function deviceDetails(root, ctx, signal) {
   hint('Keep Hair Stills on this device until you have seen your photos and notes on the new one.'))
 }
 
+function helpDetails(root, ctx, signal) {
+  function render() {
+    const { enabled, readable } = ctx.sync?.read() ?? {}
+    const parts = []
+    if (enabled) {
+      parts.push(block('The folder or files in Google Drive were deleted',
+        node('p', 'Open Hair Stills on a device that still shows your photos, and keep its data.'),
+        node('p', 'If the folder is in Drive Trash, Hair Stills asks what to do. Choose Put it back. Google empties the Trash after 30 days.'),
+        node('p', 'If it was deleted for good, Hair Stills makes a new folder and saves your journal from this device again.'),
+        ...readable ? [node('p', 'Photos come back in the size this device keeps, which is usually smaller. Full photos that were deleted for good are gone, unless another device or a backup has them.'),
+          node('p', 'If you deleted only some photos, Hair Stills asks before it saves them there again.')] : []))
+    }
+    parts.push(block('Your phone is lost, or its browser data was cleared',
+      ...enabled ? [node('p', 'Open Hair Stills on another device and choose Connect Google Drive. Pick the same Google account and enter your journal password. Everything up to the last backup comes back.'),
+        node('p', 'Saved chats and an unfinished check-in were only on the lost device.')] :
+        [node('p', 'This journal is not in Google Drive. Without a backup file, it is lost together with this device. With a backup file, open Hair Stills on another device and choose Restore a local backup.')],
+      node('p', 'Someone who finds the phone needs your journal password, or your phone’s own unlock if you set up Face ID or a passkey.')))
+    parts.push(block('You forgot your password',
+      node('p', 'Nobody can reset it or recover it, including Google and OpenDoers. Without it, this journal cannot be opened.'),
+      node('p', 'If Face ID or a passkey opens this journal, unlock with it and change the password under Journal access.'),
+      ...enabled && readable ? [node('p', 'Your photos in Google Drive are ordinary pictures. You can open them there without the password.')] : [],
+      node('p', 'Write the password down now and keep it somewhere safe, away from this phone.')))
+    root.replaceChildren(...parts)
+  }
+  render()
+  let last = JSON.stringify([ctx.sync?.read().enabled, ctx.sync?.read().readable])
+  ctx.sync?.subscribe(() => {
+    const next = JSON.stringify([ctx.sync.read().enabled, ctx.sync.read().readable])
+    if (next === last) return
+    last = next
+    render()
+  }, signal)
+}
+
 function usageCounts(counts, signal) {
   const scope = hint('Help OpenDoers count visits, referral sources, device and browser types, successful or failed saves and pinned baselines in Compare. No photos, notes, URLs or account IDs are sent.')
   scope.id = 'counts-scope'
@@ -453,8 +487,8 @@ function privacyDetails(root, ctx, signal) {
     google.hidden = signIn.hidden = !usesDrive(ctx)
     mode.textContent = !enabled && !paused ? 'Off. No journal copy is syncing.' : storageMode(ctx)
     drive.textContent = readable ?
-      'You chose readable photos. Anyone with access to those files in your Drive can see current and earlier photos.' :
-      'With sync on, Google stores encrypted copies it cannot open. It can see file sizes, identifiers and upload times. If you choose readable photos, anyone with access to those files can see them.'
+      'Your photos are ordinary pictures in your Google Drive. Google and anyone with access to those files can see current and earlier photos. Your notes and measurements are encrypted.' :
+      'With sync on, Google stores encrypted copies it cannot open. It can see file sizes, identifiers and upload times.'
   }
   refresh()
   ctx.sync?.subscribe(refresh, signal)
@@ -724,6 +758,7 @@ const paths = {
   ai: 'M10 4c1 7 2 8 9 9-7 1-8 2-9 9-1-7-2-8-9-9 7-1 8-2 9-9ZM19 2v6m-3-3h6',
   usage: 'M3 3v18h18M8 16v-5m5 5V6m5 10V9',
   device: 'M7 2h10v20H7ZM11 18h2',
+  help: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M9.5 9.2a2.6 2.6 0 1 1 3.6 2.4c-.8.4-1.1.9-1.1 1.7M12 16.8v.1',
   delete: 'M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6m4-6v6',
   activity: 'M4 6h.1M4 12h.1M4 18h.1M9 6h11M9 12h11M9 18h11',
   chats: 'M4 4h16v12H10l-5 4v-4H4ZM8 8h8M8 12h5',
@@ -745,6 +780,7 @@ const sections = [
   ['Data & backup', 'storage', 'Storage & sync'],
   ['Data & backup', 'backups', 'Backups & export'],
   ['Data & backup', 'device', 'Set up a new phone'],
+  ['Data & backup', 'help', 'If something goes wrong'],
   ['Data & backup', 'delete', 'Delete data'],
   ['Access & privacy', 'access', 'Journal access'],
   ['Access & privacy', 'privacy', 'Who can see your data'],
@@ -895,6 +931,8 @@ export function mountSettings(root, ctx) {
       cleanup = backupDetails(content, ctx, detail, summaries)
     } else if (id === 'device') {
       deviceDetails(content, ctx, detail)
+    } else if (id === 'help') {
+      helpDetails(content, ctx, detail)
     } else if (id === 'delete') {
       deleteDetails(content, ctx, detail, summaries, stepBack)
     } else if (id === 'privacy') {

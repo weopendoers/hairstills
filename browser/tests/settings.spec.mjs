@@ -26,7 +26,7 @@ test('groups every setting once, fits the screen and opens each section', async 
   const index = page.getByRole('navigation', { name: 'Settings categories' });
   await expect(index.getByRole('heading')).toHaveText(['Data & backup', 'Access & privacy', 'AI', 'App']);
   const names = await index.locator('.hs-setting-link > span:nth-child(2)').allTextContents();
-  expect(new Set(names).size).toBe(13);
+  expect(new Set(names).size).toBe(14);
   await page.screenshot({ path: info.outputPath('index.png') });
   for (const name of names) {
     await open(page, name);

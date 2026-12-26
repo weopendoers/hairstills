@@ -224,7 +224,7 @@ function privacy(){message('Your photos and data',
   '<p><strong>On this device</strong><br>Hair Stills stores an encrypted journal in this browser. You can use it without an account. The hosting service receives web requests when you load or update the app.</p>'+
   '<p><strong>Usage counts</strong><br>Basic counts can start on for new journals in parts of the US. Return visits require your permission. Review or stop both in Settings → Who can see your data. OpenDoers counts exclude photos and journal details.</p>'+
   '<p>Keep your password. Google and OpenDoers cannot reset it. Clearing site data, changing the web address or losing this device can make the journal unavailable. Keep an encrypted backup elsewhere.</p>'+
-  '<p><strong>Google Drive</strong><br>Optional journal sync stores encrypted journal versions in your Google Drive. They can include saved photos, notes and reviews. Drafts stay in this browser until saved or discarded. Your journal password unlocks them. Deletions sync to other devices, and older Drive versions can still contain deleted data.</p>'+
+  '<p><strong>Google Drive</strong><br>If you use Google Drive, your photos are saved there as ordinary pictures. Google and anyone with access to your Drive can see them. Your notes and measurements are encrypted, and your journal password unlocks them. A journal from an earlier version can keep its photos encrypted there too. Drafts stay in this browser until saved or discarded. Deleting a check-in leaves its pictures in Drive, and older Drive versions can still contain deleted data.</p>'+
   '<p>On a trusted device, you can save encrypted Drive access separately for this journal. Anyone who unlocks it here can sync. Disconnect or log out to forget that access.</p>'+
   '<p><strong>Exports</strong><br>Photo exports make readable JPEG copies in the destination you choose. Deleting a check-in leaves separately exported files and downloaded backups in place.</p>'+
   '<p><strong>AI and Chat</strong><br>Optional AI sends your selection to OpenAI using your own key. You can skip future reviews by request type and restore them in Settings → Review before sending. Charges and provider retention can apply. Use your key once, until lock or encrypted in this browser. Manage it in Settings → Provider &amp; model. Chat shares your question and chosen context. Optional saved text and activity stay encrypted in this browser, outside backups and sync. Manage them in Settings under Activity log, Chat history and Usage &amp; cost.</p>'+
@@ -376,7 +376,8 @@ function gate(mode=existing?'unlock':'home',connection=null,{resumeSync=false,au
         '<p><strong>What you can try</strong></p><ul>'+
         '<li>Try other passwords you use. There is no limit. Capitals, spaces and dashes count.</li>'+
         '<li>A backup opens with the password you had when you made it. If you remember that one, open Hair Stills in a different browser or on another device and choose Restore a local backup.</li>'+
-        '<li>To start again with a new journal, use a different browser. This one stays here in case you remember, as long as you keep this browser’s data.</li></ul>')
+        '<li>To start again with a new journal, use a different browser. This one stays here in case you remember, as long as you keep this browser’s data.</li>'+
+        '<li>If your photos are ordinary pictures in Google Drive, you can still open them there, in the folder OpenDoers / HairStills / Photos.</li></ul>')
       if(device){
         const action=document.createElement('button')
         action.className='primary'
@@ -688,7 +689,7 @@ function enter(vault,journal,connection,resumeSync=false,next=null,page='overvie
       void current.reload?.update(value)
     },
   }
-  const current={vault,demo:!vault,drive,aiSession,lifetime,remoteRevision:0}
+  const current={vault,demo:!vault,drive,aiSession,lifetime,remoteRevision:0,newsRevision:0}
   account=current
   stale=false
   current.store=writer(vault,journal,()=>account===current&&!stale)
@@ -705,9 +706,11 @@ function enter(vault,journal,connection,resumeSync=false,next=null,page='overvie
       persistence:checkpoint(vault.storageId??vault.journalId),
       vault,store:current.store,drive:current.drive,signal:lifetime.signal,
       notify:text=>{if(account===current)notify(text)},
-      onRemoteChange:()=>{
+      // own: this device only swapped a photo for its smaller version.
+      onRemoteChange:own=>{
         if(account!==current)return
         current.remoteRevision++
+        if(!own)current.newsRevision++
         changes?.postMessage('changed')
         if(!refreshIdleJournal())renderJournalNotice()
       },
@@ -942,10 +945,13 @@ function showPage(page,options,{entry,...how}={}){
   options??={}
   clearView()
   const current=account,signal=controller.signal
-  const revision=current.remoteRevision
-  activeView={page,revision,options,returns,empty:!current.store.get().sessions.length}
-  const changedHere=()=>revision!==current.remoteRevision
-  const outdated=()=>Object.assign(new Error('Refresh this view to load the latest synced check-ins.'),{code:'VIEW_STALE'})
+  const revision=current.remoteRevision,news=current.newsRevision
+  activeView={page,revision,news:current.newsRevision,options,returns,empty:!current.store.get().sessions.length}
+  // Overview and Journal name check-ins, not photo files, so a swap changes nothing for them.
+  const changedHere=()=>['overview','journal'].includes(page)?news!==current.newsRevision:revision!==current.remoteRevision
+  // Whatever is refused needs a way out on the page.
+  const askRefresh=()=>{if(!signal.aborted&&changedHere()){activeView.asks=true;renderJournalNotice()}}
+  const outdated=()=>(askRefresh(),Object.assign(new Error('Refresh this view to load the latest synced check-ins.'),{code:'VIEW_STALE'}))
   async function assertCurrent({finishOnNavigation=false}={}){
     const guard=finishOnNavigation?current.lifetime.signal:signal
     guard.throwIfAborted()
@@ -975,7 +981,7 @@ function showPage(page,options,{entry,...how}={}){
     changes?.addEventListener('message',recheck,{signal})
     window.addEventListener('focus',recheck,{signal})
   }
-  const ctx={demo:current.demo,signal,options,revision,get:current.store.get,
+  const ctx={demo:current.demo,signal,options,revision,changedHere,askRefresh,get:current.store.get,
     counts:current.demo?null:counts,
     assertCurrent,drive:current.drive,sync:current.sync,access:current.access,
     vault:current.vault,settled:current.store.settled,aiSession:current.aiSession,resumeSlot:profile.slot,
@@ -1091,17 +1097,21 @@ function showPage(page,options,{entry,...how}={}){
 function refreshIdleJournal(){
   if(!account||!['overview','journal'].includes(activeView?.page)||activeView.revision===account.remoteRevision||
       stale||document.hidden||beforeLeave||pendingJobs||dialog.open||main.querySelectorAll('dialog[open]').length||updateState.applying||
-      window.scrollY!==0||byId('journal-query')?.value||byId('angle')?.selectedIndex>0||
+      (window.scrollY!==0&&activeView.news!==account.newsRevision)||byId('journal-query')?.value||byId('angle')?.selectedIndex>0||
       byId('from')?.value||byId('to')?.value||main.querySelectorAll('details[open]').length||
       (document.activeElement!==main&&document.activeElement!==document.body)||
       document.getSelection?.()?.isCollapsed===false)return false
+  const top=window.scrollY
   showPage(activeView.page,activeView.options)
+  if(top)restoreScroll(top,controller.signal)
   return true
 }
 function renderJournalNotice(){
   const notice=byId('journal-change')
   if(!notice||!account||!activeView?.page)return
-  const changed=activeView.revision!==account.remoteRevision&&!activeView.follow
+  // These pages show the same after a swap. The others hold on to a selection.
+  const quiet=['overview','journal','settings'].includes(activeView.page)&&activeView.news===account.newsRevision&&!activeView.asks
+  const changed=activeView.revision!==account.remoteRevision&&!activeView.follow&&!quiet
   // An empty page has nothing to lose. Show the first check-ins as they arrive.
   if(changed&&!stale&&activeView.empty&&['overview','journal'].includes(activeView.page)&&account.store.get().sessions.length){
     queueMicrotask(()=>{if(activeView?.empty&&['overview','journal'].includes(activeView.page))showPage(activeView.page,{})})
@@ -1276,7 +1286,7 @@ function mountJournal(root,ctx){
     }
     function compare(other){
       // Keep All angles following later date changes in Compare.
-      if(ctx.get()!==j)return ctx.notify('The journal changed. Refresh this view before comparing.')
+      if(ctx.changedHere()){ctx.askRefresh();return ctx.notify('The journal changed. Refresh this view before comparing.')}
       originId=s.id
       ctx.go('compare',{sessionIds:[other.id,s.id]})
     }
@@ -1290,7 +1300,7 @@ function mountJournal(root,ctx){
     const actions={
       compare:()=>compare(reference),
       prior:()=>compare(prior),
-      ai:()=>{originId=s.id;openSelection(ctx,source,'ai',[s],Object.keys(s.photos))},
+      ai:()=>{originId=s.id;openSelection(ctx,ctx.changedHere()?source:selectionSource(ctx.get()),'ai',[s],Object.keys(s.photos))},
       edit:()=>resume&&s.id!==j.draft.id?notify('Finish or discard your current draft before editing another date.'):ctx.go('capture',{editId:s.id}),
       pin:()=>change(next=>{next.prefs.baseline=pinned?null:s.id},pinned?'Baseline removed.':'Baseline set.',s.id),
       remove:()=>message('Delete this check-in?','<p>This removes the photos, earlier versions, notes and linked reviews for <strong>'+title+'</strong>.'+(j.draft?.id===s.id?' This also deletes your unfinished edits to this check-in.':'')+' If journal sync is enabled, the deletion syncs to your other devices.</p>'+eventsAfterDelete()+'<p>Older Drive versions, exported photos and downloaded backups can still contain this check-in. This cannot be undone in the journal.</p>','Delete',()=>change(next=>removeSession(next,s.id),'Check-in deleted.'))

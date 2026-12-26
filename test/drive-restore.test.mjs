@@ -99,6 +99,13 @@ test('an empty journal is never called synced, and a stopped backup says so', as
   engine.changed();
   await engine.run();
   assert.equal(syncBadge(engine.read())[0], 'Synced');
+  // Also while it works, the status says how old the last backup is.
+  const seen = [], stop = engine.subscribe(() => seen.push(engine.read()));
+  await add(first, '03', 'three');
+  engine.changed();
+  await engine.run();
+  stop?.();
+  assert.ok(seen.some(({ result, statusText }) => result.kind === 'busy' && /Last backup: \w+ \d+, \d{4}/.test(statusText)));
   Object.assign(cloud.folders.get('publisher'), { name: 'Old' });
   await engine.run();
   assert.equal(syncBadge(engine.read())[0], 'Sync stopped');

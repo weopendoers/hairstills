@@ -3,6 +3,7 @@ import { hasFullInDrive, isMissing, photoIdentity } from './photo-copies.mjs'
 import { pictures } from './linked-photos.mjs'
 import { dateText } from './trends.mjs'
 
+const sizeText = bytes => bytes < 1024 * 1024 ? Math.max(1, Math.round(bytes / 1024)) + ' KB' : (bytes / 1024 / 1024).toFixed(1) + ' MB'
 const checkIns = count => count === 1 ? '1 check-in' : count + ' check-ins'
 
 function missingPhotos(journal) {
@@ -14,16 +15,33 @@ function missingPhotos(journal) {
     ', restore ' + (lost.length === 1 ? 'it' : 'them') + ' there.'
 }
 
-function smallerPhotos(journal, ids) {
+// Names up to three photos by date and angle.
+function named(journal, ids) {
   const wanted = new Set(ids), names = angleNames(journal)
-  const lost = [...pictures(journal)].filter(({ photo }) => wanted.has(photoIdentity(photo)))
-    .map(({ view, date }) => dateText(date) + ', ' + names[view])
-  if (!lost.length) return ''
-  return (lost.length === 1 ? 'The full photo of ' + lost[0] + ' is' : lost.length + ' full photos (' + lost.slice(0, 3).join('; ') +
-    (lost.length > 3 ? '; …' : '') + ') are') + ' no longer in Google Drive. ' +
-    (lost.length === 1 ? 'The smaller copy is safe and saved there now. If the full one is in Drive Trash, you can restore it there.' :
-      'The smaller copies are safe and saved there now. If the full ones are in Drive Trash, you can restore them there.')
+  const found = [...pictures(journal)].filter(({ photo }) => wanted.has(photoIdentity(photo)))
+  return { found, text: found.slice(0, 3).map(({ view, date }) => dateText(date) + ', ' + names[view]).join('; ') + (found.length > 3 ? '; …' : '') }
 }
+
+function smallerPhotos(journal, ids) {
+  const { found: { length }, text } = named(journal, ids)
+  if (!length) return ''
+  return length === 1 ? 'The full photo of ' + text + ' is no longer in Google Drive. A smaller version is safe and saved there now. If the full one is in Drive Trash, you can restore it there.' :
+    length + ' full photos (' + text + ') are no longer in Google Drive. Smaller versions are safe and saved there now. If the full ones are in Drive Trash, you can restore them there.'
+}
+
+function deletedPhotos(journal, ids) {
+  const { found, text } = named(journal, ids), { length } = found
+  if (!length) return ''
+  return (length === 1 ? 'The photo of ' + text + ' was' : length + ' photos (' + text + ') were') + ' deleted in Google Drive. ' +
+    (length === 1 ? 'You still have it' : 'You still have them') + ' on this device. Save ' + (length === 1 ? 'it' : 'them') +
+    ' to Google Drive again? The full ' + (length === 1 ? 'photo comes' : 'photos come') + ' back if still in Drive Trash.' +
+    (found.some(({ photo }) => photo.remote?.preview) ? ' Otherwise this device saves its smaller version.' : '')
+}
+
+// The same words before a first upload, for the one-time question and on the
+// Drive sync page.
+const visible = 'Google and anyone who has access to your Drive can see them, also without Hair Stills. Folder and file names show the date and angle. Your notes and measurements stay encrypted. To save space, your devices keep smaller encrypted versions of the photos. You can change that in Settings.'
+export const ordinaryPhotos = 'Your photos are saved in your Google Drive as ordinary pictures. ' + visible
 
 function noticeText({ kind, photos }, journal) {
   const count = journal.sessions.length
@@ -31,6 +49,7 @@ function noticeText({ kind, photos }, journal) {
     (count ? ' and saved your ' + checkIns(count) + ' there again.' : '.') + ' You do not need to do anything.'
   if (kind === 'deleted') return 'You deleted all check-ins on another device. They were removed here too.'
   if (kind === 'empty') return count ? '' : 'This copy has no check-ins. Did you expect some? Open Hair Stills on your other device and leave this page open. They appear here by themselves. Or check that you chose the right Google account.'
+  if (kind === 'ordinary') return 'You chose ordinary pictures on another device. ' + ordinaryPhotos
   if (kind === 'missing') return missingPhotos(journal)
   if (kind === 'smaller') return smallerPhotos(journal, photos ?? [])
   return ''
@@ -66,7 +85,7 @@ export function mountSyncNotice(root, { sync, get, signal, review, reconnecting 
   }
   sync.subscribe(() => {
     if (signal.aborted) return
-    const { result, notices = [], putting, question, unsaved, stuck, stale } = sync.read()
+    const { result, notices = [], putting, question, unsaved, stuck, stale, gone = [], asksPhotos, readable, inventory, keepsOld, moving } = sync.read()
     // Another tab went on with this journal and says how sync is going.
     if (stale) return show('')
     if (result.kind === 'trashed') {
@@ -85,7 +104,23 @@ export function mountSyncNotice(root, { sync, get, signal, review, reconnecting 
     if (review && unsaved && (stuck || (result.kind === 'reconnect' && !reconnecting()))) {
       return show('Your newest changes are not backed up yet. They are safe on this device.', 'See why', review)
     }
+    const deleted = deletedPhotos(get(), gone)
+    if (deleted) {
+      return show(putting ? 'Saving to Google Drive…' : deleted, 'Save again', () => sync.restoreDeleted(), putting,
+        { label: 'Leave deleted', run: () => sync.leaveDeleted() })
+    }
     const told = notices.map(item => noticeText(item, get())).filter(Boolean)
+    // News first, then what the person may decide.
+    if (asksPhotos && !told.length && result.kind === 'synced') {
+      return show('Your photos are encrypted in Google Drive now. Would you rather have them there as ordinary pictures, each saved once? ' + visible.replace('Google and', 'Then Google and') + ' Update Hair Stills on your other devices too.',
+        'Use ordinary pictures', () => sync.useOrdinaryPhotos(), false, { label: 'Keep encrypted', run: () => sync.keepEncryptedPhotos() })
+    }
+    const { count = 0, bytes = 0 } = inventory?.old ?? {}
+    if (moving || (!told.length && readable && !keepsOld && count && result.kind === 'synced')) {
+      return show(moving || 'Your photos are now ordinary pictures in Google Drive. ' + (count === 1 ? '1 older encrypted copy' : count + ' older encrypted copies') + ' of your journal still ' +
+        (count === 1 ? 'uses ' : 'use ') + sizeText(bytes) + ' there. Everything in your journal is safe without ' + (count === 1 ? 'it. It' : 'them. They') + ' can still hold check-ins you deleted.',
+      'Move to Drive Trash', () => { void sync.moveOld().catch(() => {}) }, Boolean(moving), { label: 'Keep', run: () => sync.keepOldCopies() })
+    }
     show(told.join(' '), 'OK', () => sync.dismissNotices())
   }, signal)
 }

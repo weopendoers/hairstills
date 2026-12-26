@@ -88,7 +88,7 @@ for(const stage of ['search','metadata','expiry']){
       if(stage!=='search' && query) return Response.json({files:query.includes("name = 'OpenDoers'") ? [] : [folder]})
       return pending.promise
     }).photoFolderId(accountId),true)
-    await t.waitFor(()=>assert.ok(root.find('Get JPEG')))
+    await t.waitFor(()=>assert.ok(root.find('Get photo')))
     assert.equal(root.find('Turn on journal sync').hidden,false)
     if(stage==='expiry'){
       drive.connection.expires=Date.now()-1
@@ -98,7 +98,7 @@ for(const stage of ['search','metadata','expiry']){
     assert.equal(drive.connection,null)
     assert.equal(root.find('Turn on journal sync').hidden,true)
     assert.ok(root.find('Connect Google Drive'))
-    assert.equal(root.find('Get JPEG'),undefined)
+    assert.equal(root.find('Get photo'),undefined)
     assert.equal(root.find('a'),undefined)
   })
 }
@@ -106,7 +106,7 @@ for(const stage of ['search','metadata','expiry']){
 test('a late folder 401 cannot disconnect a new grant for the same account',async t=>{
   const pending=Promise.withResolvers()
   const {root,drive}=mountFolder(t,()=>pending.promise,true)
-  await t.waitFor(()=>assert.ok(root.find('Get JPEG')))
+  await t.waitFor(()=>assert.ok(root.find('Get photo')))
   const renewed={...drive.connection,token:'renewed-token'}
   drive.connection=renewed
   pending.reject(new CloudError('AUTH_REQUIRED','Expired'))
@@ -123,7 +123,7 @@ test('refresh invalidates a verified link immediately and late results cannot cr
   const link=root.find('a')
   assert.equal(link.href,'https://drive.google.com/drive/folders/folder_A-1')
   assert.ok(root.find('If Drive asks for access, switch to the account shown here. Keep the folder private.'))
-  assert.equal(root.find('Verify JPEG'),undefined)
+  assert.equal(root.find('Check photo'),undefined)
   assert.equal(link.target,'_blank')
   assert.equal(link.rel,'noopener noreferrer')
   const refresh=()=>root.find('Refresh photo list').onclick()
@@ -132,7 +132,7 @@ test('refresh invalidates a verified link immediately and late results cannot cr
   assert.equal(root.find('a'),undefined)
   assert.equal(link.href,undefined)
   await failed
-  assert.ok(root.find('Get JPEG'))
+  assert.ok(root.find('Get photo'))
   assert.equal(root.find('a'),undefined)
   assert.ok(root.find('Could not verify the JPEG folder. Check its location and sharing, then refresh the photo list.'))
   const late=Promise.withResolvers()
@@ -189,11 +189,11 @@ async function matchingPhoto(t,withSync=false){
     assert.equal(ctx.update.mock.callCount(),0)
     assert.ok(state.calls.every(call=>call.method==='GET'))
   })
-  await t.waitFor(()=>assert.ok(root.find('Verify JPEG')))
+  await t.waitFor(()=>assert.ok(root.find('Check photo')))
   const media=()=>state.calls.filter(call=>call.url.searchParams.get('alt')==='media').length
   assert.equal(media(),0)
   const verify=async()=>{
-    await root.find('Verify JPEG').onclick()
+    await root.find('Check photo').onclick()
     return root.children.find(node=>node.role==='status').textContent
   }
   return {ctx,drive,session,file,image,media,verify,request,root}
@@ -203,7 +203,7 @@ test('verification reads one matching JPEG on demand, validates bytes and report
   const {ctx,verify,media,file,image,session}=await matchingPhoto(t)
   let checks=0
   ctx.assertCurrent=async()=>{checks++}
-  assert.match(await verify(),/JPEG verified .*600 × 800 px .*Drive copy matches/)
+  assert.match(await verify(),/Photo checked .*600 × 800 px .*Drive copy matches/)
   assert.equal(media(),1)
   assert.equal(checks,2)
   assert.equal(image.src,undefined)
@@ -218,7 +218,7 @@ test('verification reads one matching JPEG on demand, validates bytes and report
   image.decode=async()=>{throw Error('sensitive decoder detail')}
   assert.match(await verify(),/Could not decode the Drive JPEG/)
   file.shared=true
-  assert.doesNotMatch(await verify(),/JPEG verified/)
+  assert.doesNotMatch(await verify(),/Photo checked/)
   assert.equal(media(),5)
 })
 
@@ -257,7 +257,7 @@ test('verification disconnects expired access and ignores a late 401 for a previ
   assert.match(await verify(),/access expired/)
   assert.equal(drive.connection,null)
   assert.ok(root.find('Connect Google Drive'))
-  assert.equal(root.find('Verify JPEG'),undefined)
+  assert.equal(root.find('Check photo'),undefined)
 })
 
 test('verification checks expiry again before showing the result',async t=>{
@@ -272,7 +272,7 @@ test('stopping during JPEG decoding suppresses success and allows another check'
   image.decode=async()=>root.find('Stop').onclick()
   assert.match(await verify(),/Stopped/)
   image.decode=async()=>{}
-  assert.match(await verify(),/JPEG verified/)
+  assert.match(await verify(),/Photo checked/)
 })
 
 test('automatic grant expiry clears the verified photo notice and its date and angle',async t=>{
@@ -282,7 +282,7 @@ test('automatic grant expiry clears the verified photo notice and its date and a
   t.mock.timers.enable({apis:['setTimeout','Date'],now:Date.now()})
   await ctx.sync.connected(account)
   await root.find('Refresh photo list').onclick()
-  assert.match(await verify(),/JPEG verified .*2026-10-14/)
+  assert.match(await verify(),/Photo checked .*2026-10-14/)
   t.mock.timers.tick(60001)
   assert.equal(drive.connection,null)
   assert.ok(root.find('Connect Google Drive'))

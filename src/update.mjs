@@ -1,8 +1,12 @@
-export const APP_VERSION = '0.16.0'
+export const APP_VERSION = '0.17.0'
 
 export const RELEASE_NOTES = [
   'AI review is shorter to set up. It tells you before you pay when two dates show the same photo or cannot be compared, and offers a better choice.',
-  'What you type stays put. A new reading in Trends keeps its value and date when you change the area, a saved chat keeps your unfinished question, and a paid AI report comes back after a lock until you save or discard it.',
+  'A paid AI report you have not saved yet comes back after a lock or a refresh, until you save or discard it.',
+  'Photos in Google Drive are now ordinary pictures that you can open without Hair Stills, each saved once. Your notes stay encrypted. Journals with encrypted photos ask you first.',
+  'If you delete a photo in Google Drive, Hair Stills asks before it saves the photo there again.',
+  'A new page in Settings, “If something goes wrong”, says what to do about a deleted Drive folder, a lost phone or a forgotten password.',
+  'What you type stays put. A new reading in Trends keeps its value and date when you change the area, and a saved chat keeps your unfinished question.',
   'Drive sync now keeps going when files or the whole folder were deleted in Google Drive, and it tries again by itself after an outage.',
   'When two devices change the same check-in, Hair Stills asks only about that one, and you can keep both.',
   'A new device tells you if a newer copy of your journal is missing, and the status says when your last backup was.',
