@@ -124,7 +124,7 @@
 .tr-area{display:block;flex:none;height:var(--height-chart);position:relative;width:100%}
 .tr-bar{position:absolute;inset:auto 0 var(--base);margin:auto;width:52%;max-width:74px;height:max(var(--height),3px);background:#70977b;border-radius:6px 6px 0 0}
 .tr-negative{border-radius:0 0 6px 6px;background:#8a7956}
-.tr-area strong{position:absolute;width:fit-content;margin-inline:auto;background:var(--white);bottom:calc(var(--position) + 5px);inset-inline:0;color:var(--ink);font-size:.86rem;overflow-wrap:anywhere}
+.tr-area strong{position:absolute;z-index:1;width:fit-content;margin-inline:auto;background:var(--white);bottom:calc(var(--position) + 5px);inset-inline:0;color:var(--ink);font-size:.86rem;overflow-wrap:anywhere}
 .tr-area strong.tr-add{color:var(--green);text-decoration:underline;text-underline-offset:3px}
 .tr-event-line{position:absolute;top:var(--label-area);left:var(--at);height:var(--height-chart);translate:-1px 0;border-left:2px dashed #ad843b;pointer-events:none}
 .tr-event-line::after{content:"";position:absolute;top:100%;left:-4px;width:6px;height:6px;border-radius:50%;background:#ad843b}

@@ -321,3 +321,59 @@ test('an older reading added later never leads as the current result', async ({ 
   await expect(card(page, 'Part width').getByRole('button', { name: /Jan 10, 2026/ }).first()).toBeVisible();
   await expect(card(page, 'Part width').locator('.tr-headline strong')).toHaveText('Distinct scalp band');
 });
+
+test('a date with a length for another area says so, and event lines stay off the labels', async ({ page }, info) => {
+  await createJournal(page);
+  const lengths = [['2026-05-01', 'Overall', '31.5'], ['2026-06-01', 'Overall', '32'], ['2026-07-01', 'Back', '20'], ['2026-08-01', '', '']];
+  for (const [index, [date, area, value]] of lengths.entries()) {
+    await visit(page, 'Capture');
+    await importPhotos(page, [await syntheticPhoto(page, { hue: index * 70 })]);
+    await page.getByLabel('Date', { exact: true }).fill(date);
+    const length = page.getByLabel(/Hair length/);
+    if (!await length.isVisible()) await page.locator('details', { has: length }).last().locator('summary').first().click();
+    if (area) {
+      await page.getByLabel('Measured at').selectOption({ label: area });
+      await length.fill(value);
+    }
+    await page.getByRole('button', { name: 'Save check-in' }).click();
+    await expect(page).toHaveTitle('Hair Stills · Journal');
+  }
+  await visit(page, 'Trends');
+  await page.getByRole('button', { name: 'All', exact: true }).click();
+  const length = card(page, 'Hair length');
+  const other = length.getByRole('button', { name: /Add reading · 20 cm under Back/ });
+  await expect(other.locator('strong')).toHaveText('Other area');
+  await expect(length.getByText('Jul 1 has 20 cm under Back. Lengths of different areas are not compared.')).toBeVisible();
+  await expect(length.locator('.tr-column strong').last()).toHaveText('+ Add');
+
+  const events = page.locator('details', { hasText: 'Haircuts and other events' });
+  await events.locator('summary').first().click();
+  for (const date of ['2026-06-29', '2026-07-05', '2026-07-30']) {
+    await events.getByRole('button', { name: 'Add event' }).click();
+    await page.getByLabel('Date', { exact: true }).fill(date);
+    await page.getByRole('dialog').getByRole('combobox').selectOption({ label: 'Haircut' });
+    await page.getByRole('button', { name: 'Save event' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  }
+  await expect(length.locator('.tr-event-line')).toHaveCount(3);
+  await length.scrollIntoViewIfNeeded();
+  // Where a line and a label meet, the label is on top.
+  const layers = await length.locator('.tr-column').evaluateAll(columns => {
+    const lines = columns.flatMap(column => [...column.querySelectorAll('.tr-event-line')]);
+    return columns.map(column => {
+      const label = column.querySelector('.tr-area strong');
+      const box = label.getBoundingClientRect();
+      return lines.filter(line => {
+        const { left, right } = line.getBoundingClientRect();
+        if (right <= box.left || left >= box.right) return false;
+        line.style.pointerEvents = 'auto';
+        const top = document.elementFromPoint((left + right) / 2, (box.top + box.bottom) / 2);
+        line.style.pointerEvents = '';
+        return top === line;
+      }).length;
+    });
+  });
+  expect(layers).toEqual([0, 0, 0, 0]);
+  await noOverflow(page);
+  await length.screenshot({ path: info.outputPath('areas.png') });
+});

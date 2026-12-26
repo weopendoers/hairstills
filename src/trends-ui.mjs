@@ -155,9 +155,12 @@ export function customizeCharts({ ids, demo, popup, save }) {
   popup('Customize topics', content)
 }
 
+const placeText = ({ value, name }) => number(value) + ' cm under ' + name
+
 // `others` holds my ratings of the same angle under another hair condition.
 // They stay visible in a lighter tone, so a saved rating never seems lost.
-function graph(series, range, actions, others) {
+// `elsewhere` holds what a date has for this topic under another area.
+function graph(series, range, actions, others, elsewhere) {
   const { points, kind, id } = series
   const chart = node('div', undefined, 'tr-plot')
   chart.setAttribute('role', 'group')
@@ -233,13 +236,14 @@ function graph(series, range, actions, others) {
       (kind === 'percent' ? '%' : '')
     const canFill = !entry && manual && (!series.condition || series.condition === session.condition) &&
       actions.canRecord(metric, series.view, session)
+    const placed = canFill ? elsewhere.get(session.id) : undefined
     const action = button('', () => {
       if (entry) actions.showEntry(entry)
       else if (canFill) actions.edit(metric, series.view, { fixedSession: session, requireMeasure: kind === 'percent' })
     }, 'tr-column')
     action.disabled = !entry && !canFill
     const description = valid ? paired ? pairedLabel(entry, value) : kind === 'length' ? label + ' cm' :
-      kind === 'percent' ? label + (GRID_FEATURE[id] ? ' of the dots' : ' size ratio') : value + ' of 5 · ' + reading(entry) : entry ? 'Insufficient evidence' : canFill ? 'Add reading' : 'No reading'
+      kind === 'percent' ? label + (GRID_FEATURE[id] ? ' of the dots' : ' size ratio') : value + ' of 5 · ' + reading(entry) : entry ? 'Insufficient evidence' : canFill ? 'Add reading' + (placed ? ' · ' + placed.map(placeText).join(', ') : '') : 'No reading'
     const separate = other ? ' · ' + conditions[session.condition] + ', not compared' : ''
     const dates = paired ? entry.frames.map(actions.frameName).join(' to ') : actions.sessionName(session)
     action.setAttribute('aria-label', dates + ' · ' + description + separate)
@@ -254,7 +258,7 @@ function graph(series, range, actions, others) {
       if (value < 0) bar.classList.add('tr-negative')
       area.append(bar)
     }
-    const text = node('strong', canFill ? '+ Add' : label, canFill ? 'tr-add' : '')
+    const text = node('strong', placed ? 'Other area' : canFill ? '+ Add' : label, canFill ? 'tr-add' : '')
     text.style.setProperty('--position', (base + height) + '%')
     area.append(text)
     const tick = node('span', undefined, 'tr-tick')
@@ -394,8 +398,24 @@ export function trendCard({ id, range, choices, opened, actions }) {
     .flatMap(item => item.points.filter(point => point.value !== null).map(point => [point.entry.session.id, point])))
   for (const { entry } of group.points) others.delete(entry.session.id)
 
+  // A length belongs to one area. Say where a date has one instead of only offering to add it.
+  const elsewhere = new Map()
+  if (group.kind === 'length') {
+    const here = new Set(group.points.map(({ entry }) => entry.session.id))
+    for (const { metric: topic, view: area, value, session } of range.entries) {
+      if (topic !== id || area === view || value === null || here.has(session.id)) continue
+      elsewhere.set(session.id, [...elsewhere.get(session.id) ?? [], { value, name: actions.viewName(area) }])
+    }
+  }
+
   // One comparison is already stated in full above. A lone bar adds nothing.
-  if (group.kind !== 'change' || group.points.length > 1) card.append(graph(group, range, actions, others))
+  if (group.kind !== 'change' || group.points.length > 1) card.append(graph(group, range, actions, others, elsewhere))
+  if (elsewhere.size) {
+    const dates = range.sessions.filter(session => elsewhere.has(session.id))
+    card.append(node('p', dates.length > 2 ? 'Some dates have a length for another area. Choose it under Area to see it.' :
+      dates.map(session => shortDate(session.date) + ' has ' + elsewhere.get(session.id).map(placeText).join(' and ') + '.').join(' ') +
+      ' Lengths of different areas are not compared.', 'tr-legend tr-legend-plain'))
+  }
   const marked = group.kind === 'category' || group.kind === 'change' ? [] : range.events
   if (marked.length) {
     const days = [...new Set(marked.map(event => event.date))]

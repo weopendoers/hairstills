@@ -85,7 +85,7 @@ test('a saved hair length shows with its check-in', async ({ page }) => {
   if (!await length.isVisible()) await page.locator('details', { has: length }).last().locator('summary').first().click();
   await length.fill('18.5');
   await page.getByRole('button', { name: 'Save check-in' }).click();
-  await expect(page.locator('#records')).toContainText('18.5 cm long');
+  await expect(page.locator('#records')).toContainText('18.5 cm long · Overall');
 });
 
 test('Journal search finds plain words for an area', async ({ page }) => {
