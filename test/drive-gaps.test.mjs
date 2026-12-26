@@ -230,6 +230,53 @@ test('when every photo is gone the folder was lost, and all come back without a 
   assert.ok(!(await first.persistence.read()).gone?.length);
 });
 
+test('an interrupted return of a lost folder goes on without a question', async t => {
+  // This device keeps photos in full size, so they stay recognizable.
+  localSize(t, () => '0');
+  const { first, api, photos, sync, jpegs } = await readable(t);
+  for (const { id } of jpegs()) photos.files.delete(id);
+  const { upload } = api;
+  let failed = false;
+  api.upload = async (items, ...rest) => {
+    if (failed) return upload(items, ...rest);
+    failed = true;
+    await upload(items.slice(0, 1), ...rest);
+    throw Error('offline');
+  };
+  await assert.rejects(async () => { for (let i = 0; i < 6; i++) await sync().catch(error => { if (error.code !== 'LOCAL_EDIT') throw error; }); }, /offline/);
+  assert.equal(jpegs().length, 1);
+  await run(sync);
+  assert.equal(jpegs().length, 2);
+  assert.ok(!(await first.persistence.read()).gone?.length);
+});
+
+test('a photo that was left deleted stays so when the others are lost', async t => {
+  const { first, sync, removeJpeg, jpegs } = await readable(t);
+  await first.store.update(next => { const row = session('11', 'third'); row.photos.front.blob = new Blob(['third '.repeat(900)], { type: 'image/jpeg' }); next.sessions.push(row); });
+  await run(sync);
+  removeJpeg(first, 0);
+  await run(sync);
+  await answer(first, 'left');
+  removeJpeg(first, 1);
+  removeJpeg(first, 2);
+  await run(sync);
+  assert.equal(jpegs().length, 2);
+});
+
+test('the only photo comes back without a question when its folder was replaced', async t => {
+  const { first, sync, removeJpeg, jpegs } = await readable(t);
+  await first.store.update(next => { next.sessions.pop(); });
+  await run(sync);
+  const before = jpegs().length;
+  removeJpeg(first, 0);
+  const state = await first.persistence.read();
+  await first.persistence.write(state, { ...state, notices: [{ kind: 'folder', waiting: true }] });
+  await first.store.update(next => { next.sessions[0].notes = 'Afterwards'; });
+  await run(sync);
+  assert.equal(jpegs().length, before);
+  assert.ok(!(await first.persistence.read()).gone?.length);
+});
+
 test('a full photo that returns from Drive Trash ends the question', async t => {
   const { first, sync, removeJpeg, jpegs } = await readable(t);
   const file = removeJpeg(first, 0, true);

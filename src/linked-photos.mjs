@@ -52,9 +52,11 @@ const lateList = () => new JournalSyncError('PHOTO_LIST',
 // don't change a photo's identity. Never upload an existing local preview.
 // With repairs, a JPEG that is gone or was replaced in Drive is reported there
 // and never stops the other photos. Without it, any difference stops.
-// saved reads which photos the last synced version found in Drive. restore
-// lists photos the person wants back after their files were deleted.
-export async function linkPhotos(journal, api, { signal, upload, measure = photoEdge, repairs, saved, restore = [] } = {}) {
+// With them comes what this device knows about deleted files: saved reads which
+// photos the last version found in Drive, restore and left list the photos that
+// come back or stay deleted, lostFolder says that a new folder replaced the old
+// one, and onLost records photos that come back without a question.
+export async function linkPhotos(journal, api, { signal, upload, measure = photoEdge, repairs, saved, restore = [], left = [], lostFolder = false, onLost } = {}) {
   const preferred = new Set([...pictures(journal)].map(({photo}) => photo.remote?.fileId))
   const blocked = new Set()
   const rows = await api.list(preferred, blocked)
@@ -126,12 +128,15 @@ export async function linkPhotos(journal, api, { signal, upload, measure = photo
   }
   // Someone who deletes a photo in Drive may mean it, so ask before it comes
   // back. If several photos were saved and all are gone, the folder was lost.
-  const lost = gone.length > 1 && gone.length === known
+  const open = gone.filter(({ photoId }) => !left.includes(photoId))
+  const lost = open.length > 0 && (lostFolder || (open.length > 1 && open.length === known - (gone.length - open.length)))
+  // An interrupted upload must not make the rest look deleted on purpose.
+  if (lost) await onLost?.(open.map(({ photoId }) => photoId))
   for (const item of gone) {
     const { photo, photoId, held } = item
     // Another device already saved its smaller version after a yes.
     const wanted = restore.includes(photoId) || (held && belongs(links.get(smallerId(photoId)), item.session, item.view))
-    if (!lost && !wanted) repairs.push({ ...item, kind: 'keep', asks: true })
+    if (left.includes(photoId) || (!lost && !wanted)) repairs.push({ ...item, kind: 'keep', asks: true })
     else if (photo.remote) repairs.push({ ...item, kind: held ? 'release' : 'smaller' })
     else if (upload) await store(item)
     else repairs.push({ ...item, kind: 'upload' })

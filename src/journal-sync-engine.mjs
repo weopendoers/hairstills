@@ -88,7 +88,7 @@ async function reconcile({
       if (source.sessions.length) {
         if (!links) {
           const repairs = [];
-          const found = await linkPhotos(source, api, {signal, measure, repairs, saved: savedPhotos, restore: state.restore});
+          const found = await linkPhotos(source, api, {signal, measure, repairs, ...deletions()});
           await askAbout(repairs);
           if (await repair(source, repairs, revision)) return { kind: 'again' };
           if (repairs.some(({ kind }) => kind === 'upload')) {
@@ -261,6 +261,11 @@ async function reconcile({
     if (!record?.linked) return new Map();
     return new Map((await vault.indexRows(await api.downloadJournal(record))).map(row => [row.photoId, row.fileId]));
   }
+  function deletions() {
+    return { saved: savedPhotos, restore: state.restore, left: state.left,
+      lostFolder: Boolean(state.notices?.some(({ kind, waiting }) => kind === 'folder' && waiting)),
+      onLost: ids => save({ restore: [...new Set([...(state.restore ?? []), ...ids])] }) };
+  }
   // Photos that were deleted in Drive and wait for the person's answer.
   async function askAbout(repairs) {
     const gone = repairs.filter(({ asks }) => asks).map(({ photoId }) => photoId);
@@ -316,7 +321,7 @@ async function reconcile({
     const repairs = [];
     links = await locks.request('hair-stills-photo-export-google', {signal}, async () => {
       await guard();
-      return linkPhotos(source, api, {signal, measure, repairs, saved: savedPhotos, restore: state.restore, upload: items =>
+      return linkPhotos(source, api, {signal, measure, repairs, ...deletions(), upload: items =>
         api.upload(items, guard, (count, total) => progress('Saved ' + count + ' of ' + total + ' JPEGs…'),
           undefined, reservePhoto, state.publisherId, interactive)});
     });
