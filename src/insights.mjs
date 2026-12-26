@@ -1,6 +1,6 @@
 import { copyLabel } from './photo-copies.mjs'
 import { TOPICS, isTopic, resultName, reviewScales, scaleName, topicName, topicOf } from './topics.mjs'
-import { METRICS, METRIC_BY_ID, metricApplies, validObservationValue, measuredPercent, validMeasure, GRID_FEATURE, DISTANCE_FEATURE } from './metrics.mjs'
+import { METRICS, METRIC_BY_ID, metricApplies, validObservationValue, measuredPercent, validMeasure, GRID_FEATURE, DISTANCE_FEATURE, DISTANCE_VIEWS } from './metrics.mjs'
 import { EVENT_FIRST_DAY, EVENT_NOTE_LIMIT, fitsNote, nearestCheckIn, savedEvent } from './event-date.mjs'
 import { evidenceJournal } from './compare.mjs'
 import { currentEvidence, currentPhotoId, evidenceSources, isSamePhoto, openSelection, reportContent, selectionSource } from './compare-selection.mjs'
@@ -8,7 +8,7 @@ import { today, removeHistoryPhoto, uid } from './shared.mjs'
 import { describeOutcome, findingDetail, findingTitle, ownLength, savedFinding, savedReview } from './ai-findings.mjs'
 import {
   EVENT_NAMES, contextBetween, insightsData,
-  latestLengthInterval, manualDifference, monthlyReview, reading,
+  latestLengthInterval, manualDifference, monthlyReview, reading, usualLengthView,
 } from './insights-data.mjs'
 
 import { HISTORY_INPUTS, chartIds, chartSeries, conditions, dateText, hasChart, number, pairedLabel, periodAt, readingCount, windowData } from './trends.mjs'
@@ -466,7 +466,7 @@ export function mountInsights(root, ctx) {
     const angles = recordViews(metric)
     if (!fixedSession && !angles.includes(chosenView)) {
       const latest = data.sessions.findLast(session => angles.some(angle => session.photos[angle]))
-      chosenView = personal ? '' : angles.find(angle => latest?.photos[angle]) ?? metric.views[0]
+      chosenView = metric.kind === 'length' ? usualLengthView(journal) : personal ? '' : angles.find(angle => latest?.photos[angle]) ?? metric.views[0]
     }
     const date = today()
     const unsaved = unsavedDraft()
@@ -596,7 +596,7 @@ export function mountInsights(root, ctx) {
       const place = id + '/' + session.photos[chosenView].id
       const entered = kept.measures.get(place)
       const grid = GRID_FEATURE[id]
-      const distances = metric.views.includes(chosenView) && DISTANCE_FEATURE[id]
+      const distances = DISTANCE_VIEWS[id]?.includes(chosenView) && DISTANCE_FEATURE[id]
       const picture = node('div', undefined, 'tr-measure-photo')
       const img = node('img')
       img.alt = viewName(chosenView) + ' · ' + sessionName(session)
@@ -1236,7 +1236,7 @@ export function mountInsights(root, ctx) {
     if (shown && charted) {
       const help = details('How to read this chart')
       help.append(node('p', explain(detailGroup?.id === metric.id && detailGroup.view === view ? detailGroup : shown), 'hint'))
-      if (shown.kind !== 'category') help.append(node('p', 'Swipe or drag long charts. Select a reading for details. A dash marks a gap.', 'hint'))
+      if (shown.kind !== 'category') help.append(node('p', 'Swipe or drag long charts. Select a reading for details.', 'hint'))
       section.append(help)
     }
     if (metric.kind === 'change') {

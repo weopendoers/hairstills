@@ -417,3 +417,45 @@ test('an older journal keeps every reading in reach under its own name', async (
   await expect(page.locator('.hm-insights-detail').getByRole('heading', { name: 'Apparent density' })).toBeVisible();
   await noOverflow(page);
 });
+
+test('a long chart opens on its newest reading and says how many dates are out of sight', async ({ page }, info) => {
+  await page.goto('./');
+  const file = (await syntheticPhoto(page, { hue: 40 })).buffer.toString('base64');
+  await page.evaluate(async ({ file, password }) => {
+    const [{ create }, { emptyJournal, uid }] = await Promise.all([import('/vault.mjs'), import('/shared.mjs')]);
+    const journal = emptyJournal();
+    journal.prefs.favorites = ['32', '08', '02'];
+    journal.sessions = Array.from({ length: 14 }, (_, i) => {
+      const photo = () => ({ id: uid(), blob: new Blob([Uint8Array.from(atob(file), char => char.charCodeAt(0))], { type: 'image/jpeg' }) });
+      return { id: uid(), created: i + 1, date: '2026-0' + (3 + Math.floor(i / 4)) + '-' + (i % 4 * 7 + 1 + '').padStart(2, '0'), notes: '',
+        condition: i === 12 ? 'wet' : 'dry', photos: { front: photo(), ...(i < 2 ? { top: photo() } : {}) },
+        observations: [{ metric: '32', view: i ? 'back' : '', value: 30 + i }, ...(i < 2 ? [{ metric: '02', view: 'top', value: i }, { metric: '08', view: 'front', value: i }] : [])] };
+    });
+    (await create(password, journal)).close();
+  }, { file, password });
+  await page.reload();
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await visit(page, 'Trends');
+  const thinning = card(page, 'Thinning');
+  // Two readings long ago must not open as an empty chart.
+  await thinning.scrollIntoViewIfNeeded();
+  await expect(thinning.locator('.tr-bar').first()).toBeInViewport();
+  await expect(thinning.getByText('No photo').first()).toBeVisible();
+  const length = card(page, 'Hair length');
+  if (info.project.name === 'phone') {
+    await expect(length.getByRole('button', { name: /^‹ \d+ dates earlier$/ })).toBeVisible();
+    await expect(length.getByRole('button', { name: 'Latest date' })).toBeDisabled();
+    await page.screenshot({ path: info.outputPath('long.png'), fullPage: true });
+    while (await length.getByRole('button', { name: /earlier$/ }).count()) {
+      await length.getByRole('button', { name: /earlier$/ }).click();
+      await page.waitForTimeout(600);
+    }
+    await expect(length.getByRole('button', { name: 'First date' })).toBeDisabled();
+    await expect(length.getByRole('button', { name: /later ›$/ })).toBeEnabled();
+  } else await page.screenshot({ path: info.outputPath('long.png'), fullPage: true });
+  await noOverflow(page);
+  // The general form starts on the area this person measures.
+  await page.getByRole('button', { name: 'Add a reading', exact: true }).click();
+  await expect(page.getByRole('dialog').getByRole('combobox', { name: /^Area/ })).toHaveValue('back');
+});

@@ -148,6 +148,9 @@ export const DISTANCE_FEATURE = Object.freeze({
   '08': ['Outer brow tip to temple edge directly above', 'Visible eye width on this side'],
 })
 
+// Both landmarks are clear only on these photos.
+export const DISTANCE_VIEWS = Object.freeze({ '04': ['part'], '07': ['front'], '08': temples })
+
 export function validMeasure(id, measure) {
   if (!measure || typeof measure !== 'object' || Array.isArray(measure)) return false
   const keys = Object.keys(measure)

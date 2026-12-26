@@ -1,6 +1,7 @@
 import { isTopic, topicName } from "./topics.mjs"
 import { METRICS, METRIC_BY_ID, validObservationValue } from "./metrics.mjs"
-import { VIEWS, newestFirst, today } from "./shared.mjs"
+import { usualLengthView } from "./insights-data.mjs"
+import { VIEWS, today } from "./shared.mjs"
 import { dayCheckIn, detailConflicts, joinCheckIns } from "./capture-day.mjs"
 import { createEventEditor } from "./capture-events.mjs"
 import { field, selectOptions } from "./capture-fields.mjs"
@@ -59,13 +60,12 @@ export function createCaptureForm(state, page) {
   length.min = "0"
   length.step = "any"
   length.inputMode = "decimal"
-  // Lengths compare only within one area, so start with the one used last.
+  // Lengths compare only within one area, so start with the one used most.
   const lengthOf = view => draft.observations?.find(item => item.metric === LENGTH_METRIC && item.view === view)?.value
   const areas = ["", ...METRIC_BY_ID[LENGTH_METRIC].views]
-  const lastArea = newestFirst(ctx.get()).flatMap(session => session.observations ?? [])
-    .find(item => item.metric === LENGTH_METRIC && areas.includes(item.view))?.view ?? ""
+  const usualArea = usualLengthView(ctx.get())
   const area = selectOptions(areas.map(view => [view, view ? VIEWS[view] : "Overall"]))
-  area.value = [lastArea, ...areas].find(view => lengthOf(view) !== undefined) ?? lastArea
+  area.value = [usualArea, ...areas].find(view => lengthOf(view) !== undefined) ?? usualArea
   let measured = area.value
   length.value = String(lengthOf(measured) ?? "")
   const keepLength = () => setObservation(LENGTH_METRIC, length.value === "" ? null : Number(length.value), measured)

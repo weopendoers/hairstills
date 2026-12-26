@@ -158,6 +158,14 @@ export function contextBetween(events, before, after, types) {
   return events.filter(event => types.includes(event.type) && eventDate(event) >= before && eventDate(event) <= after)
 }
 
+// The area this person measures most often, the latest one if two are equal.
+export function usualLengthView({ sessions }) {
+  const counts = new Map()
+  for (const { observations = [] } of [...sessions].sort((a, b) => b.date.localeCompare(a.date)))
+    for (const { metric, view } of observations) if (metric === '32') counts.set(view, (counts.get(view) ?? 0) + 1)
+  return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? ''
+}
+
 export function latestLengthInterval(entries, events, view) {
   const lengths = entries.filter(entry => entry.metric === '32' && entry.view === view)
   if (lengths.length < 2) return null
