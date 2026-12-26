@@ -247,7 +247,13 @@ Each session keeps its state in `.work/briefs/STATUS-*.md`, next to the full bri
 - **Left, needs a new saved format:** a hair length without any photo stays in the draft. The button now says “Keep in draft”. Released versions reject a check-in without photos, so this needs its own plan.
 - **Left, minor:** no overall sentence in the AI report, all matching angles and topics start selected, technical words such as “tokens”, no reminder to make a first backup, model name cut off in closed menus.
 
-**After that:** merge `refactor/capture-split` (`4d61a79`, 3A, done, 856 unit and 136 browser tests on its own base) as 0.13.1. It needs a `review` note for `src/photo-sync.mjs` in `scripts/data-flows.json`, a higher version and a release note.
+**Release 0.13.0** is live since 2026-12-25 from `main` at `6f8b67f`. The [release run](https://github.com/weopendoers/hairstills/actions/runs/51886044904) passed. The lead checked the six pages of the live sample at phone and desktop sizes.
+
+**0.13.1** is the 3A code structure on `refactor/capture-split` at `47e299e`, [pull request 6](https://github.com/weopendoers/hairstills/pull/6). 877 unit and 154 browser tests pass. Release it when its checks pass.
+
+**Now:** the owner signs in to Google on the live site, the lead creates a test journal, the owner adds the key, then blind testers run one after another because they share one browser. Leave any journal already in that Drive alone.
+
+**Next version, first item:** the AI report needs one plain overall sentence and fewer near-identical cards.
 
 **Owner decision:** new journals start on GPT 6.2 Sol, about 20 times the price of the cheapest model. Chat and AI review share this default.
 
