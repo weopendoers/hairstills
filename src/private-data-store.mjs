@@ -500,6 +500,7 @@ export function createPrivateData(vault, signal) {
 
   return {
     signal, events, record, beginChat, exportHistory, chatDraft,
+    unsavedReports: privateSetting('unsaved-reports', 2 * 1024 * 1024),
     aiDefaults: privateSetting('ai-defaults'),
     chatSettings: privateSetting('chat-settings', 64 * 1024),
     aiKey: privateSetting('ai-key'),

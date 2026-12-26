@@ -2,6 +2,7 @@ import {accountSlot,recoverySlot,vaultDatabase} from './accounts.mjs'
 import {mountPassword} from './access.mjs'
 import {bindReveal} from './password-reveal.mjs'
 import {returnGoogle,readConnection,wrongAccount,openSelection as openDriveSelection} from './google.mjs'
+import {losesReport} from './ai-kept.mjs'
 import {claimReload,createReload,takeReload} from './reload.mjs'
 import {createDriveAccess,hasDriveChoice,forgetDriveAccess} from './drive-access.mjs'
 import {bindEntryLinks} from './entry-links.mjs'
@@ -139,7 +140,7 @@ const updates=createAppUpdates({
     draft:!!account?.store.get().draft,
     saving:pendingJobs>0||settingsBusy(account?.vault),
     chatDraft:(chat=>!!(chat?.draft||chat?.temporary!==false&&chat?.turns?.length))(account?.aiSession.readAI?.().chat),
-    unsavedReport:!!account?.aiSession.readAI?.().unsaved.length,
+    unsavedReport:losesReport(account?.aiSession),
     activeTask:activeView?.page==='settings'&&Array.from(main.querySelectorAll('input')).some(input=>
       (input.type==='file'&&input.files?.length)||(input.type==='password'&&input.value)),
     signingIn:loginBusy||activeView?.prompt?.busy||['google','create'].includes(activeView?.gate),
@@ -884,8 +885,8 @@ window.addEventListener('pageshow',event=>{
   if(event.persisted)claimReload()
   void refreshOpening()
 })
-// Refreshing or closing would drop a paid answer. Nothing else asks here.
-window.addEventListener('beforeunload',event=>{if(account?.aiSession.readAI?.().unsaved.length)event.preventDefault()})
+// Refreshing or closing would drop a paid answer that could not be stored. Nothing else asks here.
+window.addEventListener('beforeunload',event=>{if(losesReport(account?.aiSession))event.preventDefault()})
 window.addEventListener('pagehide',()=>{
   steps.pause()
   if(account){
@@ -905,10 +906,10 @@ function conflict(){
   refreshBadge()
   renderJournalNotice()
 }
-// A paid answer lives only in memory until it is saved, so a lock asks first.
+// A paid answer is kept on this device. Ask first only when that failed.
 function askReport(action){
-  const report=account?.aiSession.readAI?.().unsaved.at(-1)
-  if(!report)return action()
+  const report=account?.aiSession.readAI?.()?.unsaved.find(item=>!item.kept)
+  if(!losesReport(account?.aiSession))return action()
   message('Your AI report is not saved','<p>Locking removes it, and getting it again would cost another request.</p>','Lock without saving',action)
   const open=document.createElement('button')
   open.className='primary'

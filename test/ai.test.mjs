@@ -1180,3 +1180,35 @@ test('Settings returns to the prepared photos with their edits, model and nothin
   const other = mountScreen(t, mount, { initial: first.journal(), options: stale, aiSession: {} })
   assert.ok(withText(other.root, 'h1', 'AI review'))
 })
+
+test('a paid report is stored without photos and warns only when it could not be', async t => {
+  const { keepReport, loadReports, losesReport, dropReport } = await import('../src/ai-kept.mjs')
+  const { sessionFor } = await import('../src/ai-settings.mjs')
+  const journal = journalFixture()
+  const plan = planAnalysis(journal, { sessionIds: ['JAN'], views: ['crown'], metrics: ['02'] })
+  const result = () => ({ plan, framing: new Map([['PHOTO', { mode: 'crop', values: { top: 10 } }]]), copies: new Map([['p1', jpeg('SECRET_COPY')]]),
+    findings: [], usage: '', model, effort: 'medium', report: { id: 'REPORT', photoIds: [], findings: [] } })
+  let row = { revision: null, value: null }, broken = false
+  const store = { read: async () => structuredClone(row), save: async (_, value) => {
+    if (broken) throw Error('Full')
+    row = { revision: 'r', value: structuredClone(value) }
+  } }
+  const context = () => ({ aiSession: {}, get: () => journal, privateData: { unsavedReports: store } })
+  const first = context()
+  await keepReport(first, sessionFor(first), result())
+  assert.equal(losesReport(first.aiSession), false)
+  assert.doesNotMatch(JSON.stringify(row), /SECRET_COPY|blob/)
+  const later = context()
+  await loadReports(later)
+  const [returned] = sessionFor(later).unsaved
+  assert.equal(returned.plan.photos[0].blob, plan.photos[0].blob)
+  assert.equal(returned.framing.get('PHOTO').values.top, 10)
+  assert.equal(returned.copies.size, 0)
+  dropReport(later, sessionFor(later), returned)
+  await new Promise(setImmediate)
+  assert.deepEqual(row.value, [])
+  broken = true
+  const full = context()
+  await keepReport(full, sessionFor(full), result())
+  assert.equal(losesReport(full.aiSession), true)
+})

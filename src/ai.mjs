@@ -4,6 +4,7 @@ import { bindSelection, reviewNames } from './ai-selection.mjs'
 import { EFFORTS, MODELS, OPENAI_ENDPOINT, hasKeys, invalidReply, structuredOutput, postOpenAI, ProviderError, ReplyError, usageSummary } from './ai-provider.mjs'
 import { MAX_JPEG_CHARS, PHOTO_URL, photoCaption, photoReview, sessionTitles } from './ai-photos.mjs'
 import { button, checkbox, element, panel, selectField } from './ai-ui.mjs'
+import { dropReport, keepReport, loadReports } from './ai-kept.mjs'
 import { isCurrent, reviewControls, sessionFor, trackRequest } from './ai-settings.mjs'
 export { OPENAI_ENDPOINT } from './ai-provider.mjs'
 export { redactionGeometry } from './ai-photos.mjs'
@@ -428,7 +429,16 @@ export function mountAI(root, ctx) {
     if (focus) h1.focus()
   }
 
+  function localUrl(blob, signal) {
+    if (!blob) return ''
+    const url = URL.createObjectURL(blob)
+    signal.addEventListener('abort', () => URL.revokeObjectURL(url), { once: true })
+    return url
+  }
+
+  let shown
   function clearStage() {
+    shown?.abort()
     stage?.controller.abort()
     stage?.attempt?.abort()
     stage?.copies.clear()
@@ -582,11 +592,10 @@ export function mountAI(root, ctx) {
 
     for (const result of session.unsaved) {
       const kept = panel('You have a report that is not saved', result.plan.photos.length +
-        (result.plan.photos.length === 1 ? ' photo' : ' photos') + ' · Locking the journal removes it.')
+        (result.plan.photos.length === 1 ? ' photo' : ' photos') + ' · ' + keptText(result))
       const actions = element('div', '', 'row')
       actions.append(button('Open report', () => showResult(result), 'primary'), button('Discard report', () => {
-        dropUnsaved(result)
-        kept.remove()
+        if (discardReport(result)) kept.remove()
       }))
       kept.append(actions)
       page.append(kept)
@@ -873,8 +882,11 @@ export function mountAI(root, ctx) {
         plan, copies: new Map(review.copies), findings, usage, demo, previous, local: onlyLimits && !demo,
         framing: structuredClone(editSettings), model, effort, answerDrafts: new Map(),
       }
-      // This answer cost money. Keep it until it is saved, discarded or the journal locks.
-      if (!demo && !onlyLimits) session.unsaved.push(result)
+      // This answer cost money. Keep it until it is saved or discarded.
+      if (!demo && !onlyLimits) {
+        result.report = makeReport(plan, findings, model, effort, usage)
+        void keepReport(ctx, session, result)
+      }
       showResult(result)
     }
     const sendText = ctx.demo ? previous ? 'View sample follow-up' : 'View sample report'
@@ -1112,14 +1124,20 @@ export function mountAI(root, ctx) {
     return { details, refresh }
   }
 
-  function dropUnsaved(result) {
-    const index = session.unsaved.indexOf(result)
-    if (index >= 0) session.unsaved.splice(index, 1)
+  const keptText = result => result.kept === false
+    ? 'This browser could not keep it. Locking or reloading removes it.'
+    : 'Kept encrypted on this device until you save or discard it.'
+
+  function discardReport(result) {
+    if (!confirm('Discard this report? Getting it again would cost another request.')) return false
+    dropReport(ctx, session, result)
+    return true
   }
 
   function showResult(result) {
     clearStage()
     step = { session, result }
+    const reportView = shown = new AbortController()
     const { plan, copies, findings, usage, demo, previous, local } = result
     const title = demo ? previous ? 'Sample follow-up' : 'Sample report'
       : local ? 'Comparison limits' : previous ? 'Follow-up report' : 'AI review report'
@@ -1138,7 +1156,8 @@ export function mountAI(root, ctx) {
       figures.set(photo.ref, figure)
       const frame = element('div', '', 'ai-frame')
       const image = element('img')
-      image.src = copies.get(photo.ref)
+      // After a lock only the journal's own photo is left. It is shown here, never sent.
+      image.src = copies.get(photo.ref) ?? localUrl(photo.blob, reportView.signal)
       image.alt = photo.viewName + ' · ' + photo.title
       const position = gallery.push({ url: image.src, name: image.alt }) - 1
       const enlarge = button('', () => showGallery(page, ctx, title, gallery, position), 'ai-enlarge')
@@ -1155,6 +1174,7 @@ export function mountAI(root, ctx) {
       }
       grid.append(figure)
     }
+    if (!copies.size) evidence.append(element('p', 'Your journal photos in full. OpenAI received only the copies you prepared.', 'hint'))
     evidence.append(grid)
     const results = panel(local ? 'What could not be compared' : 'Findings')
     if (!local) results.append(element('p', summarize(plan, findings), 'ai-summary'))
@@ -1218,7 +1238,8 @@ export function mountAI(root, ctx) {
           })
           if (!active || !isCurrent(ctx, session)) return
           result.saved = true
-          dropUnsaved(result)
+          dropReport(ctx, session, result)
+          discard.hidden = true
           const updatedCoverage = coveragePanel(plan, findings)
           updatedCoverage.open = coverage.open
           coverage.remove()
@@ -1244,8 +1265,14 @@ export function mountAI(root, ctx) {
         }
       }, 'primary')
       save.hidden = !!result.saved
-      if (!result.saved) status.textContent = 'Not saved yet. Until you save it, this report stays under AI review and is removed when the journal locks.'
-      actions.append(save, go)
+      const discard = button('Discard report', () => {
+        if (discardReport(result)) selectAnalysis()
+      })
+      discard.hidden = !!result.saved
+      const tell = () => { if (!result.saved && !save.disabled) status.textContent = 'Not saved yet. ' + keptText(result) }
+      tell()
+      session.events.addEventListener('reports', tell, { signal: reportView.signal })
+      actions.append(save, discard, go)
     }
     actions.append(back)
     if (previous) {
@@ -1281,6 +1308,11 @@ export function mountAI(root, ctx) {
   else {
     ctx.signal?.addEventListener('abort', cleanup, { once: true })
     reopen()
+    // Reports from before a lock join the first page, unless a review has begun.
+    const waiting = session.unsaved.length
+    void loadReports(ctx).then(() => {
+      if (active && !step && session.unsaved.length > waiting) selectAnalysis(false)
+    })
   }
   return cleanup
 }

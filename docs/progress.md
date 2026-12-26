@@ -8,9 +8,9 @@ A lock test failed now and then because the page stayed at “Opening Hair Still
 
 ## Typed and paid work stays · 2026-12-26
 
-Prepared from `40ccce1` after the sixth blind round. Forms in Trends no longer lose or move a typed reading, a model chosen in a review stays in that review, Settings returns to the prepared photos, an unsaved report asks before a lock, and saved chats keep an unfinished question. The new private record `chat-draft` follows the existing choice to save chats. Journal, backup and sync formats are unchanged.
+Prepared from `40ccce1` after the sixth blind round. Forms in Trends no longer lose or move a typed reading, a model chosen in a review stays in that review, Settings returns to the prepared photos, an unsaved report returns after a lock until it is saved or discarded, and saved chats keep an unfinished question. The new private record `chat-draft` follows the existing choice to save chats. Journal, backup and sync formats are unchanged.
 
-The automatic lock still removes an unsaved report, because keeping it would need a stored copy nobody asked for. [Browser tests](../browser/tests/kept.spec.mjs) cover each path with the mock provider in Chrome. Phones can skip the browser's question before a refresh.
+The private record `unsaved-reports` holds paid answers without photos. [Browser tests](../browser/tests/kept.spec.mjs) cover each path with the mock provider in Chrome. The browser asks before a refresh only when a report could not be stored, and phones can skip that question.
 
 ## Drive sync that survives real life · 2026-12-26
 

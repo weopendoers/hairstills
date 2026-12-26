@@ -20,6 +20,7 @@
     "database checkpoint": "This browser stores a Drive account identifier, sync status, version references, an encrypted copy of the last synced notes without photos and any pending encrypted transfer so you can resume.",
     "private data sync-base": "This browser stores a Drive account identifier, sync status, version references, an encrypted copy of the last synced notes without photos and any pending encrypted transfer so you can resume.",
     "database hair-stills-drive-access-v1": "Your browser encrypts that ticket again with your journal key and saves it separately here.",
+    "private data unsaved-reports": "An AI report you have not saved yet stays encrypted on this browser, without photos, until you save or discard it.",
     "private data chat-draft": "While saving is on, your unfinished question and which photos you picked for it are kept too, until you send or clear them.",
     "database hair-stills-private-v1-": "Both histories are encrypted separately on this browser, excluded from sync and journal backups.",
     "database local": "Both histories are encrypted separately on this browser, excluded from sync and journal backups.",
