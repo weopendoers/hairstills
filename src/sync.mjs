@@ -1,6 +1,6 @@
 import { element as el } from './ui.mjs'
 import { downloadVersion, localEdge, pictures } from './linked-photos.mjs'
-import { isMissing } from './photo-copies.mjs'
+import { deletedInDrive, isMissing } from './photo-copies.mjs'
 import {mountCheckInChoice} from './sync-choice.mjs'
 import { ordinaryPhotos } from './sync-notice.mjs'
 import { checkSnapshot } from './photo-repair.mjs'
@@ -401,7 +401,9 @@ export function mountSync(root,ctx,{client=GOOGLE_CLIENT_ID,authorize=beginGoogl
     const counts=[[full.length,'saved here and in Drive'],[previews.length,'in Drive and smaller here'],[available.length,'only in Drive'],[pending.length,'not in Drive yet']]
       .filter(([count])=>count).map(([count,label])=>count+' '+label)
     if(counts.length||!conflicts.length)account.append(hint(counts.length?'Photos · '+counts.join(' · '):'No photos here or in Drive yet.'))
-    if(conflicts.length)account.append(hint(conflicts.length+' unavailable or conflicting photos skipped. Check your account, dates and retakes. No files were overwritten.'))
+    const lost=conflicts.filter(item=>!deletedInDrive(item.photoId)).length, gone=conflicts.length-lost
+    if(gone)account.append(hint(gone+(gone===1?' photo':' photos')+' deleted in Google Drive and still on this device.'))
+    if(lost)account.append(hint(lost+' unavailable or conflicting photos skipped. Check your account, dates and retakes. No files were overwritten.'))
     if(full.length)account.append(verificationList(full,j,reviewedAccount,title))
     let downloadPanel
     if(downloads.length){
@@ -874,7 +876,7 @@ function mountJournalControls(root,ctx,run,cloud){
     connected.hidden=!drive.connection
     storage.hidden=!enabled||!inventory||!drive.connection||['error','trashed'].includes(result.kind)
     if(!storage.hidden){
-      const text=inventory.count+' encrypted '+(inventory.count===1?'version':'versions')+' · '+readableSize(inventory.bytes)+(linked?' in Drive, without photos':' stored in Drive')
+      const text=inventory.count+' encrypted '+(inventory.count===1?'version':'versions')+' · '+readableSize(inventory.bytes)+(linked&&!inventory.old?.count?' in Drive, without photos':' stored in Drive')
       if(storage.textContent!==text)storage.textContent=text
     }
     const text=drive.connection?'Sync this journal to '+drive.connection.email+'. '+(ordinary?ordinaryPhotos:'Your photos stay encrypted there.'):''

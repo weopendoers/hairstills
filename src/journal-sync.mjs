@@ -424,7 +424,10 @@ export function createJournalSync({
     await configure(true, active, true);
     return run();
   }
-  const keepEncryptedPhotos = () => remember(() => ({ keepsEncrypted: true }));
+  async function keepEncryptedPhotos() {
+    await remember(() => ({ keepsEncrypted: true }));
+    notify('Your photos stay encrypted in Google Drive. You can change this on the Drive sync page.');
+  }
 
   // A photo was deleted in Drive. Without a yes it stays deleted there.
   async function leaveDeleted() {

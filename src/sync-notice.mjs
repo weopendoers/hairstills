@@ -40,7 +40,8 @@ function deletedPhotos(journal, ids) {
 
 // The same words before a first upload, for the one-time question and on the
 // Drive sync page.
-export const ordinaryPhotos = 'Your photos are saved in your Google Drive as ordinary pictures. You can open them there without Hair Stills. So can anyone who has access to your Drive. Their names show the date and angle. Your notes and measurements stay encrypted.'
+const visible = 'Google and anyone who has access to your Drive can see them, also without Hair Stills. Folder and file names show the date and angle. Your notes and measurements stay encrypted. To save space, your devices keep smaller encrypted versions of the photos. You can change that in Settings.'
+export const ordinaryPhotos = 'Your photos are saved in your Google Drive as ordinary pictures. ' + visible
 
 function noticeText({ kind, photos }, journal) {
   const count = journal.sessions.length
@@ -111,7 +112,7 @@ export function mountSyncNotice(root, { sync, get, signal, review, reconnecting 
     const told = notices.map(item => noticeText(item, get())).filter(Boolean)
     // News first, then what the person may decide.
     if (asksPhotos && !told.length && result.kind === 'synced') {
-      return show('Would you like to see your photos in Google Drive? They are encrypted there now. As ordinary pictures, each photo is saved once and you can open it without Hair Stills. So can anyone who has access to your Drive. Their names show the date and angle. Your notes and measurements stay encrypted. Update Hair Stills on your other devices too.',
+      return show('Your photos are encrypted in Google Drive now. Would you rather have them there as ordinary pictures, each saved once? ' + visible.replace('Google and', 'Then Google and') + ' Update Hair Stills on your other devices too.',
         'Use ordinary pictures', () => sync.useOrdinaryPhotos(), false, { label: 'Keep encrypted', run: () => sync.keepEncryptedPhotos() })
     }
     const { count = 0, bytes = 0 } = inventory?.old ?? {}

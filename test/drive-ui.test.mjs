@@ -234,7 +234,7 @@ test('Google onboarding creates or restores a linked journal with consent in the
     await new Promise(setImmediate);
     assert.match(text(root), /fictional@example\.invalid/);
     // People know what others can see before they choose a password.
-    assert.match(text(root), fresh ? /ordinary pictures.*anyone who has access to your Drive.*date and angle.*Password.*Create and sync journal/s : /Restoring also turns on sync/);
+    assert.match(text(root), fresh ? /ordinary pictures.*anyone who has access to your Drive.*date and angle.*smaller encrypted versions.*Password.*Create and sync journal/s : /Restoring also turns on sync/);
     assert.ok(button(root, fresh ? 'Create and sync journal' : 'Restore and sync journal'));
     const skip = walk(root).find(field => field.id === 'skip-counts');
     assert.equal(Boolean(skip), fresh);

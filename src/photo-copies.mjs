@@ -23,6 +23,7 @@ export function setDeletedInDrive(ids) {
   deleted.clear()
   for (const id of ids) deleted.add(id)
 }
+export const deletedInDrive = id => deleted.has(id)
 const isDeleted = photo => Boolean(photo) && deleted.has(photoIdentity(photo))
 // The full photo is in Drive and this device shows a smaller one.
 export const hasFullInDrive = photo => Boolean(photo?.remote?.preview) && !isMissing(photo) && !onlySmaller(photo) && !isDeleted(photo)
