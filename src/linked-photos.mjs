@@ -313,9 +313,10 @@ function renamePhotos(journal, ids) {
 }
 
 // A remembered version names the photos as they were. This device can have
-// made a smaller copy of the same photo since then.
-export function adoptPhotos(earlier, local) {
-  const known = new Map([...pictures(local)].map(item => [source(item.photo), item.photo]))
+// made a smaller copy of the same photo since then, or have deleted it here.
+// Then it needs the name it has in other, the version from Drive.
+export function adoptPhotos(earlier, local, other) {
+  const known = new Map([other, local].flatMap(journal => journal ? [...pictures(journal)] : []).map(item => [source(item.photo), item.photo]))
   const ids = new Map()
   for (const { photo } of pictures(earlier)) {
     let saved = known.get(source(photo))
@@ -348,8 +349,9 @@ export async function localize(remote, local, kept = []) {
     }
     if (!prior || prior.session.id !== session.id || prior.view !== view) continue
     let saved = prior.photo
-    if (isMissing(saved) && !isMissing(photo)) continue
-    if (!isMissing(photo) && !kept.includes(id)) {
+    // A stand-in for a lost photo says nothing new while it names the same file.
+    if (isMissing(saved) && !isMissing(photo) && !(isAbsent(photo) && photo.remote.fileId === saved.remote?.fileId)) continue
+    if (!isMissing(photo) && !isMissing(saved) && !kept.includes(id)) {
       const hash = saved.remote?.preview ? saved.remote.sha256 : await digest(saved.blob)
       const same = (isAbsent(photo) ? photo.remote.sha256 : await digest(photo.blob)) === hash
       if (!same && isSmallerId(id)) continue

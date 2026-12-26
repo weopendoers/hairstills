@@ -38,6 +38,12 @@ export function createJournalSync({
   let state, inventory, result = { kind: 'loading' }, job, photoJob, photoStatus = '', queued = false;
   let timer, expiry, editedAt = 0, configuring = false;
   let putting = false, question = null;
+  // A picture that arrives is no edit. A question from before it stays valid.
+  const revisions = new Map();
+  const upToDate = item => {
+    while (item && revisions.has(item.revision)) item = { ...item, revision: revisions.get(item.revision) };
+    return item;
+  };
   let failures = 0, retryAt = 0, notBefore = 0, followUps = 0, unanswered = false, stuck = false, renewing = false, moving = '';
   const channel = typeof BroadcastChannel === 'function' ?
     new BroadcastChannel('hair-stills-sync-settings-' + storageId) : null;
@@ -291,7 +297,7 @@ export function createJournalSync({
         set({ kind: 'busy', text: 'Checking for journal changes…' });
         const step = await reconcileJournal({
           vault, store, reservePhoto: reserveFor(account, operation), api: connect(account.token, operation), persistence, state, signal: operation,
-          progress: text => set({ kind: 'busy', text }), onRemoteChange, resolve: resolution, asked: question, checkRemote: true, interactive, renew: renewing,
+          progress: text => set({ kind: 'busy', text }), onRemoteChange, resolve: upToDate(resolution), asked: upToDate(question), checkRemote: true, interactive, renew: renewing,
           onInventory: summary => { inventory = summary; emit(); },
         });
         operation.throwIfAborted();
@@ -378,12 +384,13 @@ export function createJournalSync({
     disconnect: account => { if (drive.connection === account) disconnect(); },
     check: changedSoon, automatic: () => Boolean(state?.enabled),
     // Never beside a sync. Both describe this journal in the same checkpoint.
-    async commit(changes) {
+    async commit(changes, allowed) {
       while (job) await job;
-      const idle = () => !stale && !photoJob && !configuring && !changingPassword && !active.aborted;
+      const idle = () => allowed() && !stale && !photoJob && !configuring && !changingPassword && !active.aborted;
       if (!idle()) return false;
       const operation = AbortSignal.any([active, connectionController.signal]);
-      const work = () => savePictures({ vault, store, persistence, changes, signal: active });
+      const work = () => savePictures({ vault, store, persistence, changes, signal: active, allowed,
+        onSaved: (before, now) => revisions.set(before, now) });
       const locks = globalThis.navigator?.locks;
       let done = false;
       job = (async () => {
@@ -435,6 +442,7 @@ export function createJournalSync({
       putting = false;
       emit();
     }
+    photos.tryAgain();
     return run();
   }
 

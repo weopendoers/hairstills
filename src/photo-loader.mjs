@@ -150,7 +150,7 @@ export function createPhotoLoader({ store, storageId, signal, account, connect, 
     while (saving) await saving
     const changes = new Map(waiting())
     if (!changes.size || held || signal.aborted) return !changes.size
-    saving = Promise.resolve(commit(changes)).catch(() => false)
+    saving = Promise.resolve(commit(changes, () => !held)).catch(() => false)
     const done = await saving
     saving = null
     if (!done) saveSoon(5000)
@@ -171,7 +171,7 @@ export function createPhotoLoader({ store, storageId, signal, account, connect, 
     if (here) return Promise.resolve(here)
     pageSignal?.throwIfAborted()
     const name = nameOf(photo)
-    if (failed.get(name) === 'failed') failed.delete(name)
+    failed.delete(name)
     return new Promise((resolve, reject) => {
       const waiter = { resolve, reject }
       enqueue(photo).waiters.push(waiter)
@@ -226,7 +226,7 @@ export function createPhotoLoader({ store, storageId, signal, account, connect, 
   }
   // The person or the browser says that Drive may work again.
   function wake() {
-    if ([...failed.values()].includes('failed')) return tryAgain()
+    if (failed.size) return tryAgain()
     refresh()
   }
   const absent = () => [...pictures(store.get())].map(({ photo }) => photo).filter(isAbsent)

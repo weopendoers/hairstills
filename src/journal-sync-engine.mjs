@@ -3,7 +3,7 @@ import { JOURNAL_LIMIT, OLDER_LIMIT, sha256 } from './cloud.mjs';
 import { commonBase, describeGraph, journalGraph, replacementIds, replacedVersions, replacementLimit, shortId } from './journal-graph.mjs';
 import { equivalent, mergeJournals, normalized } from './journal-sync-merge.mjs';
 import { JournalSyncError, addNotice, withSyncSettings } from './journal-sync-state.mjs';
-import { isAbsent, missingId, missingPicture, photoIdentity, smallerId } from './photo-copies.mjs';
+import { fullId, isAbsent, isMissing, missingId, missingPicture, photoIdentity, smallerId } from './photo-copies.mjs';
 import { cloneJournal, removeSession } from './shared.mjs';
 
 export { describeGraph, journalGraph, mergeJournals };
@@ -55,7 +55,7 @@ async function settledIntent({ applying: { marker, lineage, fingerprint } }, vau
 // Keep pictures fetched from Drive on this device. The journal in Drive stays
 // the same, so this must not look like an edit. Never run it beside a sync.
 // Returns false while an unfinished upload still describes this journal.
-export async function savePictures({ vault, store, persistence, changes, signal }) {
+export async function savePictures({ vault, store, persistence, changes, signal, allowed = () => true, onSaved = () => {} }) {
   await store.settled();
   signal.throwIfAborted();
   let state = await persistence.read();
@@ -65,17 +65,19 @@ export async function savePictures({ vault, store, persistence, changes, signal 
   const next = installPictures(before, changes);
   if (!next) return true;
   const synced = state && (state.revision === revision || state.fingerprint === await journalFingerprint(store.get(), vault.journalId));
-  const marker = synced ? crypto.randomUUID() : undefined;
+  const marker = crypto.randomUUID();
   if (synced) {
     state = await persistence.write(state, { ...state, applying: { marker, fingerprint: await journalFingerprint(next, vault.journalId),
       lineage: { head: state.head, equivalentHead: state.equivalentHead } } }, signal);
   }
   await store.update(value => {
     signal.throwIfAborted();
-    if (vault.revision !== revision) throw localEdit();
+    if (vault.revision !== revision || !allowed()) throw localEdit();
     Object.assign(value, next);
   }, signal, { syncMarker: marker });
   onlyPicturesDiffer(before, store.get());
+  // An edit that is already saved on top has no marker, so it is not hidden.
+  if (vault.syncMarker === marker) onSaved(revision, vault.revision);
   if (synced) await persistence.write(state, { ...state, ...await settledIntent(state, vault, store) });
   return true;
 }
@@ -313,20 +315,22 @@ async function reconcile({
     const left = (state.left ?? []).filter(id => gone.includes(id));
     // One answer counts for every device. The journal in Drive remembers it,
     // and also which photos went with a lost folder and need no question.
+    // Leave deleted wins, because someone chose it.
     const returning = [];
     if (gone.length > left.length) {
       for (const head of graph.heads.filter(({ linked }) => linked)) {
         for (const { photoId: id, left: stays, wanted } of await vault.indexRows(await api.downloadJournal(head))) {
-          if (!gone.includes(id) || left.includes(id) || returning.includes(id)) continue;
-          if (stays === true) left.push(id);
-          else if (wanted === true) returning.push(id);
+          if (!gone.includes(id)) continue;
+          if (stays === true && !left.includes(id)) left.push(id);
+          if (wanted === true && !returning.includes(id)) returning.push(id);
         }
       }
     }
+    const back = returning.filter(id => !left.includes(id));
     const next = { gone: gone.filter(id => !left.includes(id) && !returning.includes(id)), left,
-      restore: [...(state.restore ?? []).filter(id => repairs.some(({ photo }) => photoIdentity(photo) === id)), ...returning] };
+      restore: [...(state.restore ?? []).filter(id => repairs.some(({ photo }) => photoIdentity(photo) === id)), ...back] };
     if (Object.entries(next).some(([key, list]) => !equivalent(list, state[key] ?? []))) await save(next);
-    return returning.length > 0;
+    return back.length > 0;
   }
   // Rows of lost JPEGs stay in the index, so the photo returns if its file does.
   async function keepRows(repairs) {
@@ -447,8 +451,10 @@ async function reconcile({
   async function fill(next) {
     const latest = latestPhotos(next);
     const here = new Map([...pictures(local())].map(({ photo }) => [photoIdentity(photo), photo]));
+    // Another device can have replaced a lost photo with its smaller version.
+    const shown = id => here.get(id) ?? here.get(fullId(id)) ?? here.get(smallerId(id));
     const wanted = [...pictures(next)].map(({ photo }) => photo).filter(photo => {
-      const id = photoIdentity(photo), held = here.get(id);
+      const id = photoIdentity(photo), held = shown(id);
       return isAbsent(photo) && rows.has(id) && (held ? !isAbsent(held) : latest.has(id));
     });
     if (!wanted.length) return next;
@@ -461,7 +467,8 @@ async function reconcile({
       try { picture = await fetchPicture(api, rows.get(id), { edge, encode, measure }); }
       catch (error) {
         if (!unavailable(error)) throw error;
-        picture = here.get(id) ?? { id: missingId(photo.id), blob: missingPicture() };
+        const held = shown(id);
+        picture = held && !isAbsent(held) && !isMissing(held) ? held : { id: missingId(photo.id), blob: missingPicture() };
       }
       changes.set(id, { ...picture, remote: picture.remote?.sha256 === photo.remote.sha256 ? picture.remote : photo.remote });
     }
@@ -528,8 +535,8 @@ async function reconcile({
     if (vault.revision !== revision) return;
     await save({ seen: [...graph.ancestors(head)].slice(1, 1 + 3 * OLDER_LIMIT), base: { head, content }, count: journal.sessions.length });
   }
-  async function recall() {
-    return adoptPhotos(await vault.openPrivate('sync-base', state.base.content), local());
+  async function recall(other) {
+    return adoptPhotos(await vault.openPrivate('sync-base', state.base.content), local(), other);
   }
   async function finishApply() {
     if (!state.applying) return;
@@ -784,7 +791,7 @@ async function reconcile({
     const equal = equivalent(left, right);
     const newer = a.created - b.created || a.id.localeCompare(b.id);
     const choices = resolve?.parent === b.id ? resolve.choices : {};
-    const { journal: next, conflicts } = mergeJournals(!equal && (base ? await read(base, true) : remembered && await recall()),
+    const { journal: next, conflicts } = mergeJournals(!equal && (base ? await read(base, true) : remembered && await recall(right)),
       left, right, { newer: newer > 0 ? 'left' : 'right', choices, originals: await originalsFor(right, choices) });
     if (vault.revision !== revision) throw localEdit();
     if (conflicts.length) {

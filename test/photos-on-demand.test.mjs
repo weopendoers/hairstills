@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { savePictures } from '../src/journal-sync-engine.mjs';
+import { createJournalSync } from '../src/journal-sync.mjs';
 import { latestPhotos, pictures, sameJournal } from '../src/linked-photos.mjs';
 import { copyLabel, copyNote, hasFullInDrive, isAbsent, isMissing, photoIdentity } from '../src/photo-copies.mjs';
+import { changeJournalPassword } from '../src/password-change.mjs';
 import { createPhotoLoader } from '../src/photo-loader.mjs';
 import { inspectBackup } from '../src/vault.mjs';
 import { jpeg, linkedFixture, owner, password, session } from './fixtures/journal-drive.mjs';
@@ -168,6 +170,35 @@ test('Keep both copies the photo from Drive, not its stand-in', async t => {
   assert.ok(uploads().every(size => Number(size) > 5000), 'a stand-in reached Drive');
 });
 
+test('an answer still counts when a photo arrives after the question', async t => {
+  const lab = await two(t), { second, first } = lab;
+  await run(second.run);
+  const change = (item, notes) => item.store.update(next => {
+    next.sessions.find(row => row.date.endsWith('01')).notes = notes;
+  });
+  await change(first, 'First');
+  await run(lab.sync);
+  await change(second, 'Second');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => '0' } });
+  globalThis.createImageBitmap = async blob => ({ width: await lab.measure(blob), height: 1, close() {} });
+  t.after(() => { delete globalThis.localStorage; delete globalThis.createImageBitmap; });
+  const engine = createJournalSync({ vault: second.vault, store: second.store, persistence: second.persistence,
+    drive: { connection: owner }, connect: () => lab.api });
+  t.after(() => engine.close());
+  for (let i = 0; i < 6 && engine.read().result.kind !== 'conflict'; i++) await engine.run();
+  const { question } = engine.read();
+  assert.equal(question.checkIns.length, 1);
+  assert.equal(await engine.photos.ensure(null), 0);
+  await engine.photos.save();
+  assert.deepEqual(absent(second), []);
+  assert.notEqual(second.vault.revision, question.revision);
+  const { revision, versions, parent } = question;
+  await engine.run({ revision, versions, parent, choices: { [question.checkIns[0].id]: 'both' } });
+  for (let i = 0; i < 6 && engine.read().result.kind !== 'synced'; i++) await engine.run();
+  assert.equal(engine.read().question, null);
+  assert.match(byDate(second).get('01').notes, /First[^]*Second|Second[^]*First/);
+});
+
 test('a fetched photo is kept here without becoming an edit', async t => {
   const lab = await two(t), { second } = lab;
   await run(second.run);
@@ -322,4 +353,117 @@ test('one device leaves a photo deleted and the others do not ask', async t => {
   const third = await lab.join([]);
   await run(third.run);
   assert.ok(!(await third.persistence.read()).gone?.length);
+});
+
+// Devices that miss a full photo, or both forms of one, after files were lost.
+const drop = (lab, photo) => lab.photos.files.delete(photo.remote.fileId);
+const answer = async (item, choice) => {
+  const state = await item.persistence.read();
+  assert.ok(state.gone.length, 'no question');
+  await item.persistence.write(state, { ...state, gone: [], [choice]: [...(state[choice] ?? []), ...state.gone] });
+};
+const note = (item, day, notes) => item.store.update(next => { next.sessions.find(row => row.date.endsWith(day)).notes = notes; });
+
+test('a check-in with a photo and its smaller version opens on other devices', async t => {
+  const lab = await two(t), { second, first } = lab;
+  await run(second.run, lab.sync);
+  const { front } = byDate(first).get('01').photos;
+  drop(lab, front);
+  await run(lab.sync);
+  await answer(first, 'restore');
+  await run(lab.sync);
+  await run(second.run);
+  // Another version of the journal can list both forms in one check-in.
+  await first.store.update(next => {
+    const row = next.sessions.find(item => item.date.endsWith('01'));
+    row.history = [{ view: 'front', date: row.date, condition: row.condition, photo: { ...front, remote: { ...front.remote } } }];
+  });
+  await run(lab.sync, second.run);
+  const third = await lab.join([], latestPhotos);
+  for (const item of [second, third]) {
+    const row = byDate(item).get('01');
+    assert.equal(row.history.length, 1);
+    assert.notEqual(row.history[0].photo.id, row.photos.front.id);
+  }
+  // Both files are lost now, which must not stop anything either.
+  for (const { id } of files(lab.photos)) lab.photos.files.delete(id);
+  await run(third.run);
+  assert.equal(third.store.get().sessions.length, 8);
+});
+
+test('a device keeps showing its photo when another one saved a smaller version', async t => {
+  const lab = await linkedFixture(t, { more: 6 });
+  await lab.enable();
+  await run(lab.sync);
+  const { first } = lab, second = await lab.join();
+  await run(second.run);
+  drop(lab, byDate(first).get('01').photos.front);
+  await run(lab.sync);
+  await answer(first, 'restore');
+  await run(lab.sync);
+  await run(second.run);
+  assert.deepEqual(absent(second), []);
+  assert.equal(isMissing(byDate(second).get('01').photos.front), false);
+});
+
+test('a missing photo is no change that holds up a new password', async t => {
+  const lab = await two(t), { second } = lab;
+  await run(second.run, lab.sync);
+  drop(lab, byDate(second).get('01').photos.front);
+  await run(second.run);
+  assert.equal(isMissing(byDate(second).get('01').photos.front), true);
+  await changeJournalPassword({ vault: second.vault, persistence: second.persistence, drive: { connection: owner }, connect: () => lab.api,
+    signal: new AbortController().signal, check() {}, expected: await second.persistence.read(),
+    options: { currentPassword: password, newPassword: 'Another fictional passphrase 42' } });
+  assert.deepEqual(absent(second), ['02', '03']);
+});
+
+test('a photo that this device deleted stays deleted without the common version', async t => {
+  const lab = await two(t), { second, first } = lab;
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => '0' } });
+  t.after(() => { delete globalThis.localStorage; });
+  await first.store.update(next => {
+    const row = session('12', 'Full photo'); row.photos.front.blob = new Blob(['full '.repeat(900)], { type: 'image/jpeg' });
+    next.sessions.push(row);
+  });
+  await run(lab.sync, second.run);
+  await first.store.update(next => { next.sessions = next.sessions.filter(row => !row.date.endsWith('12')); });
+  const { head } = await first.persistence.read();
+  await note(second, '05', 'Edited');
+  await run(second.run);
+  lab.cloud.files.delete(head);
+  await run(lab.sync, second.run);
+  assert.equal(first.store.get().sessions.length, 8);
+  assert.equal(second.store.get().sessions.length, 8);
+});
+
+test('photos that were not found are asked for again', async t => {
+  const lab = await two(t), { second } = lab;
+  const { loader } = loaderFor(t, lab, second);
+  const lost = files(lab.photos);
+  for (const file of lost) file.trashed = true;
+  assert.equal(await loader.ensure(null), 3);
+  for (const file of lost) file.trashed = false;
+  assert.equal(await loader.ensure(null), 0);
+});
+
+test('a picture that waited for a sync does not change an open check-in', async t => {
+  const lab = await two(t), { second } = lab;
+  let release, asked;
+  const wait = new Promise(resolve => { release = resolve; }), reached = new Promise(resolve => { asked = resolve; });
+  const { loader } = loaderFor(t, lab, second, { commit: async (changes, allowed) => {
+    asked();
+    await wait;
+    return savePictures({ vault: second.vault, store: second.store, persistence: second.persistence, changes, signal: new AbortController().signal, allowed });
+  } });
+  await loader.bytes(byDate(second).get('01').photos.front);
+  const saving = loader.save();
+  await reached;
+  loader.hold(true);
+  release();
+  await saving;
+  assert.deepEqual(absent(second), ['01', '02', '03']);
+  loader.hold(false);
+  await loader.save();
+  assert.deepEqual(absent(second), ['02', '03']);
 });

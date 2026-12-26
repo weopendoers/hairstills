@@ -7,17 +7,23 @@ const MISSING = '9'
 // Only on this device: the full photo is in Drive and was not fetched yet.
 // Drive versions always name the photo itself, never this stand-in.
 const ABSENT = 'a'
+// The same for a smaller version. One check-in can hold both forms of a photo.
+const ABSENT_SMALLER = 'b'
 const VERSION = 14
 const variant = (id, version) => id.slice(0, VERSION) + version + id.slice(VERSION + 1)
 
 export const smallerId = id => variant(id, SMALLER)
-export const missingId = id => variant(id, MISSING)
+// The last digit keeps a lost smaller version apart from its full photo.
+export const missingId = id => {
+  const smaller = [SMALLER, ABSENT_SMALLER].includes(id[VERSION])
+  return variant(smaller ? id.slice(0, -1) + (parseInt(id.at(-1), 16) ^ 8).toString(16) : id, MISSING)
+}
 export const fullId = id => variant(id, '4')
-export const absentId = id => variant(id, ABSENT)
+export const absentId = id => variant(id, isSmallerId(id) ? ABSENT_SMALLER : ABSENT)
 export const photoIdentity = photo => photo.remote?.sourceId ?? photo.id
 export const isSmallerId = id => id[VERSION] === SMALLER
 export const isMissing = photo => Boolean(photo) && photo.id[VERSION] === MISSING
-export const isAbsent = photo => Boolean(photo) && photo.id[VERSION] === ABSENT
+export const isAbsent = photo => Boolean(photo) && [ABSENT, ABSENT_SMALLER].includes(photo.id[VERSION])
 // What the journal keeps for a photo until its picture is fetched.
 export const absentPhoto = ({ fileId, sha256, photoId }) => ({ id: absentId(photoId), blob: absentPicture(),
   remote: { fileId, sha256, sourceId: photoId, preview: true } })
