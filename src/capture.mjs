@@ -86,7 +86,8 @@ export function mountCapture(root, ctx) {
     readDate: () => form.date.value
   })
   const camera = createCamera(state, { shotStatus, shotFeedback, recovery, angleSlot, angleList }, {
-    startPhoto, chooseAngle, focusReview,
+    startPhoto, chooseAngle, focusReview, useShot,
+    retakeShot: () => corrections.retakeShot(),
     refreshAngles, refreshShot, refreshInstructions, refreshActions,
     prepareSample: () => library.prepare(state.sampleFor(state.selected).blob),
     openLibrary: () => importPhoto.click(),
@@ -96,7 +97,7 @@ export function mountCapture(root, ctx) {
     hideReview() { preview.hidden = true }
   })
   const corrections = createCorrections(state, { camera, recovery, shotStatus }, {
-    chooseAngle, focusReview, refresh,
+    focusReview, refresh,
     clearAngleStatus: () => anglePicker.clearStatus(),
     setDate: value => form.setDate(value),
     saveCorrection: () => writer.updateCorrection()
@@ -259,27 +260,50 @@ export function mountCapture(root, ctx) {
   }
 
   function finishShot(shot) {
-    if (state.selected === shot.view && draft.photos[shot.view]?.id === shot.id) {
-      const following = state.nextUnfilledAngle()
-      // Keep a single imported photo in view for review. A batch has
-      // already been reviewed, so it can advance like the camera.
-      if ((camera.live || shot.imported) && following && !state.focused) {
-        state.selected = following
-        camera.followAngle()
-      } else {
-        camera.stop()
-      }
+    if (camera.reviewing) {
       refresh()
-      if (camera.live) camera.focusShutter({ preventScroll: true })
-      else if (!form.editing()) focusReview()
+      shotStatus.textContent = ""
+      camera.askAboutShot({ following: followingAngle() && state.name(followingAngle()), advice: shot.hint })
+      return
+    }
+    if (state.selected === shot.view && draft.photos[shot.view]?.id === shot.id) {
+      // Keep a single photo in view for review. A batch has already been reviewed.
+      if (shot.imported) state.selected = followingAngle() ?? state.selected
+      camera.stop()
+      refresh()
+      if (!form.editing()) focusReview()
     }
     camera.announce(shot.imported ?
-      "Added to draft · " + shot.imported.map(state.name).join(", ") + "." :
-      (camera.live ? state.name(shot.view) + " photo saved to draft. " : "") + (shot.hint ?? ""))
+      "Added to draft · " + shot.imported.map(state.name).join(", ") + "." : shot.hint ?? "")
+  }
+
+  function followingAngle() {
+    return state.focused ? undefined : state.nextUnfilledAngle()
+  }
+
+  // "Use photo" after a camera shot: on to the next empty angle, or back to the check-in.
+  function useShot() {
+    if (state.busy || !camera.reviewing) return
+    const name = state.name(state.selected)
+    const settled = corrections.dropEarlier(state.selected)
+    const following = followingAngle()
+    if (following) {
+      state.selected = following
+      camera.resume()
+      refresh()
+      camera.announce(name + " photo added.")
+    } else {
+      camera.stop()
+      refresh()
+      focusReview()
+      shotStatus.textContent = ""
+    }
+    if (settled) void writer.updateCorrection()
   }
 
   async function addPhoto(prepare) {
     const view = state.selected
+    const fromCamera = camera.live
     if (!draft.photos[view] && Object.keys(draft.photos).length >= MAX_VIEWS) {
       shotStatus.textContent = "Remove a photo before adding another angle."
       return false
@@ -315,9 +339,13 @@ export function mountCapture(root, ctx) {
       } else {
         const previous = draft.photos[view]
         const id = uid()
+        // Until "Use photo", a replaced draft photo waits among the earlier versions.
+        // A saved check-in keeps its own photo there already.
+        corrections.keepEarlier(view, fromCamera ? previous : undefined)
         state.lastPhotoChange = { view, previous, hint, observations: state.takePhotoObservations(view) }
         shot = { view, id, hint }
         draft.photos[view] = { id, blob }
+        camera.showShot(blob)
         shotStatus.textContent = "Saving " + state.name(view) + " photo…"
       }
       state.pendingShot = undefined

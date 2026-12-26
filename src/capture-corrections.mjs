@@ -4,14 +4,27 @@ import { photoObservations } from "./capture-journal.mjs"
 import { MAX_VIEWS } from "./capture-state.mjs"
 import { button, element } from "./ui.mjs"
 
-// Delete, undo, restore, move, review and retake for photos already in the draft.
+// Delete, undo, restore, move and retake for photos already in the draft.
 export function createCorrections(state, { camera, recovery, shotStatus }, page) {
   const { ctx, draft, original } = state
 
-  function deletionTarget() {
-    if (draft.photos[state.selected]) return state.selected
-    const last = state.lastPhotoChange?.view
-    if (camera.live && draft.photos[last]) return last
+  let earlier
+
+  // A draft photo that a camera shot replaced, held until the person decides.
+  // If they never do, for example after an auto-lock, both photos are still there.
+  function keepEarlier(view, photo) {
+    earlier = undefined
+    if (!photo || original) return
+    earlier = { view, id: photo.id }
+    draft.history = [...(draft.history ?? []), { view, photo, date: draft.date, condition: draft.condition }]
+  }
+
+  function dropEarlier(view) {
+    if (earlier?.view !== view) return false
+    draft.history = draft.history.filter(entry => entry.photo.id !== earlier.id)
+    if (!draft.history.length) delete draft.history
+    earlier = undefined
+    return true
   }
 
   function refreshAfterCorrection(preferred) {
@@ -27,9 +40,10 @@ export function createCorrections(state, { camera, recovery, shotStatus }, page)
   }
 
   const remove = button("Delete photo", () => {
-    const view = deletionTarget()
-    if (state.busy || !view) return
+    const view = state.selected
+    if (state.busy || !draft.photos[view]) return
     camera.cancelTimer()
+    dropEarlier(view)
     state.pendingShot = undefined
     state.lastPhotoChange = { view, previous: draft.photos[view], observations: state.takePhotoObservations(view) }
     delete draft.photos[view]
@@ -38,20 +52,31 @@ export function createCorrections(state, { camera, recovery, shotStatus }, page)
     undo.focus()
     void page.saveCorrection()
   }, "quiet danger")
-  function undoChange(change) {
-    if (state.busy || !change) return
-    const { view, previous, observations, imported, previousDate } = change
+  function revert({ view, previous, observations, imported, previousDate }) {
+    dropEarlier(view)
     state.pendingShot = undefined
     state.lastPhotoChange = undefined
-    const undoDeletion = previous && !draft.photos[view]
-    if (undoDeletion) camera.cancelTimer()
-    else camera.stop()
     if (imported) {
       for (const angle of imported) delete draft.photos[angle]
       if (previousDate) page.setDate(previousDate)
     } else if (previous) draft.photos[view] = previous
     else delete draft.photos[view]
     if (observations.length) draft.observations = [...(draft.observations ?? []), ...observations]
+  }
+  // "Retake" right after a shot: that photo goes, an earlier one returns.
+  function retakeShot() {
+    if (state.busy || !camera.reviewing) return
+    revert(state.lastPhotoChange)
+    camera.resume()
+    page.refresh()
+    void page.saveCorrection()
+  }
+  function undoChange(change) {
+    if (state.busy || !change) return
+    const { view, previous, imported } = change
+    if (previous && !draft.photos[view]) camera.cancelTimer()
+    else camera.stop()
+    revert(change)
     refreshAfterCorrection(view)
     shotStatus.textContent = imported ? "Import undone." :
       previous ? state.name(view) + " photo restored in draft." : "Photo removed from draft."
@@ -83,22 +108,6 @@ export function createCorrections(state, { camera, recovery, shotStatus }, page)
     }
     restoreActions.hidden = !restoreActions.firstElementChild
   }
-  const review = button("Review last photo", () => {
-    if (!state.lastPhotoChange || state.busy) return
-    const { view, hint } = state.lastPhotoChange
-    camera.stop()
-    page.chooseAngle(view, true)
-    shotStatus.textContent = hint ?? ""
-  }, "quiet")
-  const retake = button("Retake", () => {
-    if (state.busy || !camera.live || !state.lastPhotoChange || !draft.photos[state.lastPhotoChange.view]) return
-    camera.cancelTimer()
-    state.selected = state.lastPhotoChange.view
-    camera.followAngle()
-    shotStatus.textContent = ""
-    page.refresh()
-    camera.focusShutter()
-  })
   const move = selectOptions([])
   move.className = "capture-move"
   move.setAttribute("aria-label", "Move photo to another angle")
@@ -107,6 +116,7 @@ export function createCorrections(state, { camera, recovery, shotStatus }, page)
     const photo = draft.photos[state.selected]
     if (state.busy || !photo || !state.name(view) || draft.photos[view]) return
     const from = state.name(state.selected)
+    dropEarlier(state.selected)
     // Readings describe the angle, so they cannot follow the photo.
     state.takePhotoObservations(state.selected)
     const back = state.isMoved(view) && original.photos[view].blob.size === photo.blob.size
@@ -124,12 +134,11 @@ export function createCorrections(state, { camera, recovery, shotStatus }, page)
     shotStatus.textContent = "Moved from " + from + " to " + state.name(view) + "."
     void page.saveCorrection()
   }, { signal: state.signal })
-  recovery.append(review, retake, move, remove, undo)
+  recovery.append(move, remove, undo)
 
   function refreshActions() {
     const { busy, selected, lastPhotoChange } = state
     undo.disabled = busy
-    const toDelete = deletionTarget()
     // Delete removes a new single shot. Undo would do the same to an angle out of view.
     undo.hidden = !lastPhotoChange || (!lastPhotoChange.imported && !lastPhotoChange.previous)
     undo.textContent = lastPhotoChange?.imported ? "Undo import" :
@@ -137,18 +146,10 @@ export function createCorrections(state, { camera, recovery, shotStatus }, page)
     if (lastPhotoChange) undo.setAttribute("aria-label", lastPhotoChange.imported ?
       "Undo import of " + lastPhotoChange.imported.length + (lastPhotoChange.imported.length === 1 ? " photo" : " photos") :
       "Undo change to " + state.name(lastPhotoChange.view))
-    review.disabled = busy
-    // Outside the camera, the angle buttons already open every photo.
-    review.hidden = !camera.live || !lastPhotoChange || selected === lastPhotoChange.view || !draft.photos[lastPhotoChange.view] ||
-      Boolean(draft.photos[selected])
-    if (!review.hidden) review.textContent = "Review " + state.name(lastPhotoChange.view)
-    retake.hidden = review.hidden
-    retake.disabled = busy
-    if (!retake.hidden) retake.textContent = "Retake " + state.name(lastPhotoChange.view)
-    remove.disabled = busy
-    remove.hidden = !toDelete
-    remove.textContent = camera.live && toDelete ? "Delete " + state.name(toDelete) : "Delete photo"
     const shot = draft.photos[selected]
+    remove.disabled = busy
+    remove.hidden = !shot
+    remove.textContent = camera.live && shot ? "Delete " + state.name(selected) : "Delete photo"
     move.hidden = camera.live || !shot || Boolean(shot.remote)
     move.disabled = busy
     if (!move.hidden && state.active) {
@@ -157,10 +158,13 @@ export function createCorrections(state, { camera, recovery, shotStatus }, page)
       move.replaceChildren(...selectOptions([["", "Move to…"], ...empty.map(view => [view, state.name(view)])]).children)
       move.value = ""
     }
-    recovery.hidden = undo.hidden && review.hidden && remove.hidden
+    recovery.hidden = undo.hidden && remove.hidden
   }
 
   return {
+    keepEarlier,
+    dropEarlier,
+    retakeShot,
     restoreActions,
     refreshRestores,
     refreshActions,

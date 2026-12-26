@@ -65,14 +65,26 @@ test('takes both photos with the camera, retakes one and resumes the draft', asy
   const viewfinder = page.getByRole('dialog', { name: 'Take photos' });
   const shutter = viewfinder.locator('.camera-shutter');
   await expect(shutter).toBeEnabled();
+  const use = viewfinder.getByRole('button', { name: 'Use photo' });
   await shutter.click();
+  await expect(viewfinder.getByRole('img', { name: 'Front photo' })).toBeVisible();
+  await expect(viewfinder.getByText('Next: Crown')).toBeVisible();
+  await expect(shutter).toBeHidden();
+  await expect(use).toBeFocused();
+  await viewfinder.getByRole('button', { name: 'Retake', exact: true }).click();
+  await expect(viewfinder.getByRole('button', { name: 'Front', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await shutter.click();
+  await use.click();
   await expect(viewfinder.getByRole('button', { name: 'Front, photo added' })).toBeVisible();
   await expect(viewfinder.getByRole('button', { name: 'Crown', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await viewfinder.getByRole('button', { name: 'Retake Front' }).click();
+  await viewfinder.getByRole('button', { name: 'Front, photo added' }).click();
   await shutter.click();
+  await use.click();
   await expect(viewfinder.getByRole('button', { name: 'Undo change to Front' })).toBeVisible();
   await expect(viewfinder.getByRole('button', { name: 'Crown', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await shutter.click();
+  await expect(viewfinder.getByText('Last angle')).toBeVisible();
+  await use.click();
   await expect(viewfinder).toBeHidden();
   await expect(page.getByText('Draft saved on this device.')).toBeVisible();
 
@@ -80,6 +92,71 @@ test('takes both photos with the camera, retakes one and resumes the draft', asy
   await visit(page, 'Capture');
   await expect(page.getByText('Draft restored.')).toBeVisible();
   await expect(page.getByRole('button', { name: /photo added/ })).toHaveCount(2);
+});
+
+// Reads the middle of each quarter, enough to tell a mirrored or cropped picture.
+const sampled = image => image.evaluate(async node => {
+  await node.decode?.();
+  const canvas = document.createElement('canvas');
+  [canvas.width, canvas.height] = [8, 8];
+  const draw = canvas.getContext('2d');
+  draw.drawImage(node, 0, 0, 8, 8);
+  return [node.naturalWidth, node.naturalHeight, getComputedStyle(node).transform, getComputedStyle(node).objectFit, [...draw.getImageData(0, 0, 8, 8).data]];
+});
+
+test('the check after a shot shows exactly the saved photo, also with the front camera', async ({ page }) => {
+  await createJournal(page);
+  await page.evaluate(() => localStorage.setItem('hair-stills-camera-facing', 'user'));
+  await visit(page, 'Capture');
+  await page.getByRole('button', { name: 'Take photo', exact: true }).click();
+  const viewfinder = page.getByRole('dialog', { name: 'Take photos' });
+  await viewfinder.locator('.camera-shutter').click();
+  await expect(viewfinder.getByRole('button', { name: 'Use photo' })).toBeEnabled();
+  await expect(viewfinder.locator('.capture-frame')).toHaveAttribute('data-lens', 'user');
+  const [width, height, transform, fit, colors] = await sampled(viewfinder.getByAltText('Front photo'));
+  expect([transform, fit]).toEqual(['matrix(1, 0, 0, 1, 0, 0)', 'contain']);
+  // Back closes the camera and keeps the photo.
+  await page.goBack();
+  await expect(viewfinder).toBeHidden();
+  await expect(page.getByText('Front photo is in your draft.')).toBeVisible();
+  const saved = await sampled(page.getByAltText('Front photo'));
+  expect([saved[0], saved[1], saved[4]]).toEqual([width, height, colors]);
+  await page.reload();
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await visit(page, 'Capture');
+  await expect(page.getByAltText('Front photo')).toBeVisible();
+});
+
+test('the check fits small, wide and large-text screens and enlarges the photo', async ({ page }, info) => {
+  await openSample(page);
+  await visit(page, 'Capture');
+  await page.getByRole('button', { name: 'Try camera' }).click();
+  const viewfinder = page.getByRole('dialog', { name: 'Take photos' });
+  // A double tap on the shutter must not answer the question that follows.
+  await viewfinder.locator('.camera-shutter').dblclick();
+  await expect(viewfinder.getByRole('button', { name: 'Use photo' })).toBeFocused();
+  await expect(viewfinder.getByAltText('Front photo')).toBeVisible();
+  const sizes = info.project.name === 'phone' ? [[390, 844], [320, 568], [844, 390], [568, 320]] : [[1280, 800], [1024, 700]];
+  for (const large of [false, true]) {
+    if (large) await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+    for (const [width, height] of sizes) {
+      await page.setViewportSize({ width, height });
+      for (const name of ['Retake', 'Use photo', 'Close camera', 'Zoom in']) {
+        const control = viewfinder.getByRole('button', { name, exact: true });
+        await control.scrollIntoViewIfNeeded();
+        await expect(control).toBeInViewport({ ratio: 1 });
+      }
+      const photo = await viewfinder.locator('.capture-still').boundingBox();
+      if (!large) expect(photo.height).toBeGreaterThan(height * .28);
+      expect(await viewfinder.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
+      await page.screenshot({ path: info.outputPath(`check-${width}x${height}${large ? '-large' : ''}.png`) });
+    }
+  }
+  await viewfinder.getByRole('button', { name: 'Zoom in' }).click();
+  await expect(viewfinder.locator('.capture-still')).toHaveAttribute('data-zoomed', 'true');
+  await viewfinder.getByRole('button', { name: 'Use photo' }).click();
+  await expect(viewfinder.getByRole('button', { name: 'Top', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('keeps an own angle, its order and photographed angles', async ({ page }) => {
@@ -500,6 +577,7 @@ test('Capture and the camera work while the example photos are still loading', a
   await expect.poll(() => held).toBeGreaterThan(0);
   await page.getByRole('button', { name: 'Try camera' }).click();
   await page.getByRole('button', { name: 'Take photo', exact: true }).click();
+  await page.getByRole('button', { name: 'Use photo' }).click();
   await expect(page.getByRole('button', { name: /^Front, photo added/ })).toHaveCount(1);
   expect(await page.locator('.capture-example img').evaluateAll(all => all.some(image => image.naturalWidth))).toBe(false);
 });

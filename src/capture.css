@@ -952,7 +952,43 @@ html:has(.capture-viewfinder[open]) { overflow: hidden; }
   height: 25px;
   border-radius: 6px;
 }
+/* The check of a new photo replaces the tools and the shutter. */
+.capture-still {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  height: 100%;
+  border-radius: 0;
+  background: #080c0a;
+}
+.capture-camera[data-review="true"] > :is(.capture-camera-tools, .camera-rail, .capture-actions, .capture-camera-controls) { display: none; }
+.capture-decision {
+  grid-area: shutter;
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
+}
+.capture-decision .zoom-bar { justify-content: center; }
+.capture-decision .zoom-bar .hint { color: #bdd1c3; }
+.capture-decision-summary {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  text-align: center;
+  line-height: 1.35;
+}
+.capture-decision-summary span { color: #ffe0a3; }
+.capture-decision-summary span:empty { display: none; }
+.capture-decision-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.capture-decision-actions button { min-height: 52px; padding: 8px; font-size: 1.02rem; font-weight: 650; }
+.capture-camera .camera-retake { border: 1px solid #64786b; }
+.capture-camera .camera-use { background: var(--accent); color: #14281e; }
+.capture-camera .camera-use:not(:disabled):hover { background: #e0f8c4; }
+.capture-camera .camera-use:focus-visible { outline-color: white; }
+
 @media (min-aspect-ratio: 6/5) and (min-width: 580px) {
+  .capture-camera[data-review="true"] { grid-template: "preview header" auto "preview shutter" 1fr / minmax(0,1fr) minmax(285px,34%); }
+  .capture-decision { align-content: center; overflow: auto; }
   .capture-camera {
     grid-template:
       "preview header" auto
