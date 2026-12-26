@@ -297,7 +297,7 @@ test('a new device loads older photos when they are needed, and says why one wai
   const context = await browser.newContext(), other = await context.newPage();
   other.setDefaultTimeout(15_000);
   await other.goto(bench.app + '/');
-  await other.getByRole('button', { name: 'Connect Google Drive' }).click();
+  await other.getByRole('button', { name: 'Continue with Google Drive' }).click();
   await other.getByRole('button', { name: 'Robin Vale' }).click();
   await other.getByLabel('Drive journal password').fill(password);
   await other.getByRole('button', { name: 'Restore and sync journal' }).click();
