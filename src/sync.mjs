@@ -1,3 +1,4 @@
+import { element as el } from './ui.mjs'
 import { downloadVersion, localEdge } from './linked-photos.mjs'
 import { checkSnapshot } from './photo-repair.mjs'
 import { discoverVersions, mergeCandidates, previewMerge } from './drive-merge.mjs'
@@ -15,12 +16,6 @@ import { checkpoint, initialCheckpoint } from './journal-sync-state.mjs'
 
 export { createJournalSync } from './journal-sync.mjs'
 
-function el(tag,text='',cls=''){
-  const node=document.createElement(tag)
-  node.textContent=text
-  node.className=cls
-  return node
-}
 function button(label,action,cls=''){
   const b=el('button',label,cls)
   b.type='button'

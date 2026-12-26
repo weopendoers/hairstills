@@ -1,6 +1,6 @@
 import { sha256 } from './cloud.mjs'
 import { expandDriveIndex } from './vault.mjs'
-import { makePreview, photoEdge } from './capture.mjs'
+import { makePreview, photoEdge } from './capture-photo.mjs'
 import { cloneJournal } from './shared.mjs'
 import { JournalSyncError } from './journal-sync-state.mjs'
 

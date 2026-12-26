@@ -1,6 +1,7 @@
 import { comparisonPicture, drawFrame } from './compare-picture.mjs';
 import { conditions } from './compare-selection.mjs';
 import { VIEWS } from './shared.mjs';
+import { element as node } from './ui.mjs';
 
 const header = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -14,12 +15,6 @@ h3{grid-column:1/-1;font-size:1.25rem;margin-bottom:0}
 figure{display:grid;grid-row:span 2;grid-template-rows:subgrid;align-content:start;margin:0;padding:.5rem;border:1px solid #bdcfc5;border-radius:.5rem;break-inside:avoid}
 figcaption{overflow-wrap:anywhere}img{width:100%;max-height:23rem;object-fit:contain}
 </style></head><body>`;
-
-function node(tag, text) {
-  const el = document.createElement(tag);
-  if (text !== undefined) el.textContent = text;
-  return el;
-}
 
 function jpeg(canvas) {
   const copy = canvas.toDataURL('image/jpeg', .84);
@@ -177,9 +172,8 @@ function fileOutput(ctx, { make, choice, isCurrent, isOpen, preview, status, but
 }
 
 function button(label, className) {
-  const control = node('button', label);
+  const control = node('button', label, className);
   control.type = 'button';
-  if (className) control.className = className;
   return control;
 }
 

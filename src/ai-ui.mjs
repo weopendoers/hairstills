@@ -1,16 +1,6 @@
-export function element(tag, text, className) {
-  const node = document.createElement(tag)
-  if (text) node.textContent = text
-  if (className) node.className = className
-  return node
-}
+import { button, element } from './ui.mjs'
 
-export function button(text, action, className) {
-  const node = element('button', text, className)
-  node.type = 'button'
-  node.addEventListener('click', action)
-  return node
-}
+export { button, element }
 
 export function panel(title, caption) {
   const node = element('section', '', 'panel ai-panel')

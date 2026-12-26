@@ -1,4 +1,4 @@
-export const APP_VERSION = '0.13.0'
+export const APP_VERSION = '0.13.1'
 
 export const RELEASE_NOTES = [
   'Chat is back as a real conversation. Ask follow-up questions, stop a reply, and choose whether to save chats on this device.',
@@ -6,6 +6,7 @@ export const RELEASE_NOTES = [
   'AI review asks for a missing hair condition right where you choose photos.',
   'Straighten a tilted photo when you line up a comparison, and see the date of your first calendar alert.',
   'Clearer words and dates: “Routine or product change” for events, readable dates in AI pages and Cancel beside each choice.',
+  'Maintenance: the check-in page is built from smaller parts. It works the same, and your journal is unchanged.',
 ]
 
 const CHECK_INTERVAL = 60 * 60 * 1000

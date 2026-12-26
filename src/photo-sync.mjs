@@ -1,6 +1,6 @@
 import { sorted, uid } from './shared.mjs'
 import { sha256 } from './cloud.mjs'
-import { makePreview, photoEdge } from './capture.mjs'
+import { makePreview, photoEdge } from './capture-photo.mjs'
 
 export class SyncError extends Error {}
 

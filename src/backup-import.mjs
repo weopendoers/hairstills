@@ -3,13 +3,7 @@ import { EVENT_NAMES } from './insights-data.mjs'
 import { dateText } from './trends.mjs'
 import { readingFields } from './portability.mjs'
 import { previewBackup } from './backup-import-plan.mjs'
-
-function element(tag, text = '', className = '') {
-  const node = document.createElement(tag)
-  node.className = className
-  node.textContent = text
-  return node
-}
+import { element } from './ui.mjs'
 
 function button(text, className) {
   const control = element('button', text, className)

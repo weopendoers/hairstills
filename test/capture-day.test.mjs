@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { commitToDay } from "../src/capture.mjs"
+import { commitToDay } from "../src/capture-journal.mjs"
 import { dayCheckIn, detailConflicts, joinCheckIns } from "../src/capture-day.mjs"
 import { eventDate, savedEvent } from "../src/event-date.mjs"
 import { emptyJournal, uid } from "../src/shared.mjs"
