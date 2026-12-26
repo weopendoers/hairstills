@@ -156,7 +156,7 @@ label.hm-remember{display:flex;gap:10px;align-items:flex-start;cursor:pointer;fo
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 
 /* Keep frequent actions visible and secondary controls within reach. */
-.hm-tools .hm-sync-button{font-size:13px;font-weight:470;color:var(--muted);max-width:9rem;overflow-wrap:anywhere;line-height:1.25}
+.hm-tools .hm-sync-button{font-size:13px;font-weight:470;color:var(--muted);max-width:9rem;overflow-wrap:normal;line-height:1.25}
 .hm-sync-button:is([data-state=error],[data-state=conflict],[data-state=reconnect]){color:#723a13;background:#fff0d5}
 .hm-history{gap:12px;max-width:1060px;margin:auto}
 .hm-history:has(.hm-empty){max-width:580px}

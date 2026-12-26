@@ -34,7 +34,7 @@ export function createJournalSync({
   let state, inventory, result = { kind: 'loading' }, job, photoJob, photoStatus = '', queued = false;
   let timer, expiry, editedAt = 0, configuring = false;
   let putting = false, question = null;
-  let failures = 0, retryAt = 0, notBefore = 0, followUps = 0, unanswered = false;
+  let failures = 0, retryAt = 0, notBefore = 0, followUps = 0, unanswered = false, stuck = false;
   const channel = typeof BroadcastChannel === 'function' ?
     new BroadcastChannel('hair-stills-sync-settings-' + storageId) : null;
   let connectionController = new AbortController();
@@ -83,6 +83,7 @@ export function createJournalSync({
   }
   function resetRetries() {
     failures = retryAt = notBefore = followUps = 0;
+    stuck = false;
   }
   // soon: the person changed something or came back, so do not wait for the
   // full delay. Bursts of these events still share one attempt.
@@ -96,7 +97,9 @@ export function createJournalSync({
     const wait = retryDelays[failures++] ?? steadyRetry;
     const limited = error?.status === 429;
     notBefore = Date.now() + (limited ? 2 * minute : retrySpacing);
-    retryAt = needsPerson.includes(error?.code) ? 0 : Date.now() + Math.max(wait, limited ? 2 * minute : 0);
+    const personal = needsPerson.includes(error?.code);
+    stuck = personal || failures > 2;
+    retryAt = personal ? 0 : Date.now() + Math.max(wait, limited ? 2 * minute : 0);
   }
   function startExpiry() {
     clearTimeout(expiry);
@@ -585,7 +588,7 @@ export function createJournalSync({
     changePassword, cleanup, changed, close, mountStatus, connected, disconnect, configure, run, subscribe, photoTransfer, putBack, dismissNotices,
     busy: () => Boolean(job || photoJob || configuring || changingPassword),
     stopPhoto: () => photoJob?.abort(),
-    read: () => ({ stale, empty: !store.get().sessions.length, unsaved: hasLocalChanges(), result, question: state?.enabled ? question : null, inventory, putting, notices: state?.notices?.filter(item => !item.waiting) ?? [], readable:Boolean(state?.readable), configuring, enabled: Boolean(state?.enabled), accountId: state?.accountId, paused: pauseError || Boolean(state && !state.enabled), photoStatus, statusText: statusText(), photoBusy: Boolean(photoJob), syncing: Boolean(job) }),
+    read: () => ({ stale, empty: !store.get().sessions.length, unsaved: hasLocalChanges(), stuck, result, question: state?.enabled ? question : null, inventory, putting, notices: state?.notices?.filter(item => !item.waiting) ?? [], readable:Boolean(state?.readable), configuring, enabled: Boolean(state?.enabled), accountId: state?.accountId, paused: pauseError || Boolean(state && !state.enabled), photoStatus, statusText: statusText(), photoBusy: Boolean(photoJob), syncing: Boolean(job) }),
     async downloadVersion(file, pending) {
       const account = drive.connection;
       if (!account || account.accountId !== state?.accountId) throw new JournalSyncError('ACCOUNT', 'Reconnect the journal’s Google account.');

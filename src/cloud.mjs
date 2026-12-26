@@ -608,7 +608,7 @@ export function createCloud(token, signal, request = fetch, pickParent = chooseP
     const selected = { ...item };
     const file = await photoFile(selected.fileId);
     if (!file || file.trashed === true) {
-      throw new CloudError('MISSING_PHOTO', 'This photo is no longer in Google Drive.');
+      throw new CloudError('MISSING_PHOTO', 'The full photo is no longer in Google Drive. Only the smaller copy on this device is left.');
     }
     const current = verifiedPhoto(file);
     if (current.fileId !== selected.fileId || !samePhoto(current, selected)) {

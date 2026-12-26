@@ -125,7 +125,9 @@ export async function session(request, env, send = fetch) {
     const { permissionId: accountId, emailAddress: email } = (await about.json()).user;
     if (!account(accountId) || !text(email, 320)) return fail(503);
     if (renewing && accountId !== input.accountId) return rejected(403);
-    const output = { token, accountId, email, expires: started + seconds * 1000 };
+    const output = { token, accountId, email, expires: started + seconds * 1000,
+      // Apps count this from their own clock, which can be wrong.
+      lifetime: Math.max(1, seconds - Math.ceil((Date.now() - started) / 1000)) };
     if (renewing || input.remember === true) {
       if (renewing && value.refresh_token === undefined) output.ticket = input.ticket;
       else if (text(value.refresh_token, 2048)) {

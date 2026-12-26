@@ -170,11 +170,11 @@ test('denial, wrong state, missing storage, duplicate parameters and stale attem
 test('reconnection checks the journal owner and never treats a server error as user cancellation',async()=>{
   const copy=await start(await recoverySlot('other'))
   const denied=await returnGoogle(client,copy.win,async()=>Response.json({token:'test',accountId,email:'test@example.invalid',expires:Date.now()+60000}))
-  assert.match(denied.error,/linked/)
+  assert.match(denied.error,/Could not check which Google account/)
   assert.equal(denied.connection,undefined)
   const first=await start(await accountSlot('other'))
   const result=await returnGoogle(client,first.win,async()=>Response.json({token:'test',accountId,email:'test@example.invalid',expires:Date.now()+60000}))
-  assert.match(result.error,/linked/)
+  assert.match(result.error,/Could not check which Google account/)
   assert.equal(result.connection,undefined)
   const second=await start()
   const offline=await returnGoogle(client,second.win,async()=>new Response(null,{status:503}))
@@ -208,7 +208,7 @@ test('a dedicated journal reconnect requires the actual vault ID and verified Go
   ]) {
     const denied = await reconnect(selector,read)
     assert.equal(denied.connection,undefined)
-    assert.match(denied.error,/linked/)
+    assert.match(denied.error,/Could not check which|You chose test@example.invalid, but this journal belongs to another/)
   }
 })
 
@@ -238,4 +238,34 @@ test('entry reconnect preserves the chosen slot without routing to an unrelated 
   assert.equal(result.resume,slot)
   assert.equal(result.fromEntry,true)
   assert.equal(result.connection.accountId,accountId)
+})
+
+test('a wrong clock on this device neither blocks sign-in nor cuts it short',async()=>{
+  const ticket='v1.'+'b'.repeat(62)
+  const answer=days=>async()=>Response.json({token:'test',accountId,email:'test@example.invalid',ticket,
+    lifetime:3600,expires:Date.now()+days*86400000+3600000})
+  for(const days of [-400,400]){
+    const {win}=await start()
+    const before=Date.now()
+    const {connection,clock}=await returnGoogle(client,win,answer(days))
+    assert.ok(connection.expires>=before+3600000&&connection.expires<=Date.now()+3600000)
+    assert.equal(clock,true)
+    const renewed=await renewGoogle(client,ticket,accountId,signal,tab().win,answer(days))
+    assert.ok(renewed.connection.expires>=before+3600000)
+  }
+  const {win}=await start()
+  assert.equal((await returnGoogle(client,win,answer(0))).clock,undefined)
+  // An older sign-in service sends only its own time.
+  const old=await start()
+  const {error}=await returnGoogle(client,old.win,async()=>Response.json({token:'test',accountId,email:'test@example.invalid',expires:Date.now()-400*86400000}))
+  assert.match(error,/date or time on this device looks wrong/)
+})
+
+test('sign-in problems say what happened and what to do',async()=>{
+  const refused=await start()
+  assert.match((await returnGoogle(client,refused.win,async()=>new Response(null,{status:403}))).error,/tick the box about Google Drive files/)
+  const id='1a'.repeat(16)
+  const other=await start(await journalSlot('another',id))
+  const {error}=await returnGoogle(client,other.win,async()=>Response.json({token:'test',accountId,email:'test@example.invalid',expires:Date.now()+60000}),async()=>id)
+  assert.match(error,/You chose test@example.invalid, but this journal belongs to another Google account/)
 })

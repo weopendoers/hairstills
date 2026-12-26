@@ -30,6 +30,7 @@ class Element extends EventTarget {
   }
 
   append(...children){this.children.push(...children)}
+  prepend(...children){this.children.unshift(...children)}
   get firstElementChild(){return this.children[0]}
   get lastElementChild(){return this.children.at(-1)}
   replaceChildren(){this.innerHTML=''}
@@ -121,7 +122,7 @@ async function fixture(t,{configured,existing=false,linked=false,install,photoFa
     './sample.mjs':'export const sample=()=>{}',
     './sync.mjs':'export const {createJournalSync,mountSync,mountGoogleStart}=globalThis.appFixture',
   }
-  if(returned)modules['./google.mjs']='export const readConnection=value=>value,returnGoogle=async()=>globalThis.appFixture.returned,openSelection=async(_,value)=>value??{}'
+  if(returned)modules['./google.mjs']='export const wrongAccount=email=>"wrong account "+email,readConnection=value=>value,returnGoogle=async()=>globalThis.appFixture.returned,openSelection=async(_,value)=>value??{}'
   if(refreshed)modules['./reload.mjs']='export const claimReload=()=>({id:"fixture",page:"compare"}),{takeReload}=globalThis.appFixture,createReload=()=>({update(){},drop(){},arm(){}})'
   const hooks=registerHooks({resolve(specifier,context,next){
     if(context.parentURL?.startsWith(appURL.href+'?')&&Object.hasOwn(modules,specifier)){
@@ -574,7 +575,7 @@ test('a local reconnect rejects another Google account before unlocking',async t
   t.mock.timers.enable({apis:['setTimeout']})
   const connection={accountId:'other',email:'test@example.invalid',expires:Date.now()+60000}
   const app=await fixture(t,{configured:true,existing:true,linked:true,returned:{connection,resume:'browser',fromEntry:true}})
-  assert.match(app.get('toast').textContent,/linked to this journal/)
+  assert.match(app.get('main').firstElementChild.textContent,/wrong account test@example.invalid/)
   assert.equal(app.get('drive-choose'),undefined)
   assert.equal(app.counts().unlockCount,0)
 })

@@ -1,7 +1,7 @@
 import {accountSlot,recoverySlot,vaultDatabase} from './accounts.mjs'
 import {mountPassword} from './access.mjs'
 import {bindReveal} from './password-reveal.mjs'
-import {returnGoogle,readConnection,openSelection as openDriveSelection} from './google.mjs'
+import {returnGoogle,readConnection,wrongAccount,openSelection as openDriveSelection} from './google.mjs'
 import {claimReload,createReload,takeReload} from './reload.mjs'
 import {createDriveAccess,hasDriveChoice,forgetDriveAccess} from './drive-access.mjs'
 import {bindEntryLinks} from './entry-links.mjs'
@@ -171,6 +171,14 @@ byId('version').textContent=APP_VERSION
 byId('whats-new').onclick=whatsNew
 byId('update-now').onclick=updates.updateNow
 byId('update-later').onclick=updates.later
+// What went wrong during sign-in stays on the page until the next step.
+function keepMessage(text){
+  const note=document.createElement('p')
+  note.className='problem hm-kept-message'
+  note.setAttribute('role','alert')
+  note.textContent=text
+  main.prepend(note)
+}
 function notify(text){
   clearTimeout(toastTimer)
   byId('toast').textContent=text
@@ -999,7 +1007,8 @@ function showPage(page,options){
   }
   notice.append(description,refresh)
   main.append(notice)
-  if(!ctx.demo)mountSyncNotice(main,{sync:current.sync,get:()=>current.store.get(),signal,review:page==='sync'?null:()=>go('sync')})
+  if(!ctx.demo)mountSyncNotice(main,{sync:current.sync,get:()=>current.store.get(),signal,review:page==='sync'?null:()=>go('sync'),
+    reconnecting:()=>!!current.access?.reconnecting()})
   const outlet=document.createElement('div')
   main.append(outlet)
   const mount={overview:current.store.get().sessions.length?(root,context)=>mountOverview(root,context,icon):mountJournal,journal:mountJournal,capture:mountCapture,compare:mountCompare,chat:mountChat,ai:mountAI,drive:mountDrive,sync:mountSync,settings:mountSettings,insights:mountInsights}[page]
@@ -1039,12 +1048,22 @@ function renderJournalNotice(){
   notice.hidden=!stale&&!changed
   if(notice.hidden)return
   const description=notice.firstElementChild
-  const text=stale?'Journal changed in another tab. Keep any unsaved notes, then lock and reopen.':
+  const text=stale?'Your journal was changed in another tab. Reload to continue here. An unfinished check-in is kept up to its last automatic save.':
     activeView.page==='capture'?'The journal changed while this draft was open.':'Refresh this view to see the latest saved changes.'
   if(description.textContent!==text)description.textContent=text
-  notice.lastElementChild.hidden=stale||activeView.page==='capture'
+  const action=notice.lastElementChild
+  action.hidden=!stale&&activeView.page==='capture'
+  if(stale&&action.textContent!=='Reload and continue'){
+    action.textContent='Reload and continue'
+    action.onclick=()=>location.reload()
+  }
 }
 
+// The new check-in says where it is now. The label follows the upload.
+const savedPlace=sync=>{
+  const state=sync?.read?.()
+  return state?.enabled&&state.result.kind==='synced'&&!state.unsaved?'On this device and in Drive':'On this device'
+}
 function mountJournal(root,ctx){
   const j=ctx.get(),sessions=newestFirst(j),source=selectionSource(j)
   const {viewNames:names,sessionNames:titles}=source
@@ -1061,6 +1080,10 @@ function mountJournal(root,ctx){
   let limit=8, matches=sessions, originId
   ctx.snapshot=()=>({...ctx.options,limit,focusId:originId})
   const resume=!!j.draft
+  if(savedId&&!ctx.demo)ctx.sync?.subscribe?.(()=>{
+    const place=byId('saved-place'),text=savedPlace(ctx.sync)
+    if(place&&place.textContent!==text)place.textContent=text
+  },ctx.signal)
   let saving=false
   async function change(fn,notice,focusId){
     if(saving||ctx.signal.aborted)return
@@ -1149,7 +1172,7 @@ function mountJournal(root,ctx){
     const showPrior=prior&&prior!==reference
     const compareLabel=reference&&'Compare with '+(reference===baseline?'baseline':titles.get(reference.id))
     const title=esc(titles.get(s.id))
-    const receipt=savedId===s.id?'<span class="hm-tag" role="status">'+(ctx.demo?'Sample saved':'Saved in this browser')+'</span>':''
+    const receipt=savedId===s.id?'<span class="hm-tag" role="status"'+(ctx.demo?'':' id="saved-place"')+'>'+(ctx.demo?'Sample saved':savedPlace(ctx.sync))+'</span>':''
     const events=(s.events??[]).map(event=>{
       const day=eventDate(event,s)
       if(all&&!sessions.some(row=>row.date===day))return ''
@@ -1314,6 +1337,7 @@ async function reopen(claim){
   return true
 }
 const claim=claimReload()
+let clockIsOff=false
 async function loadProfile(){
   if(claim&&await reopen(claim))return
   const [result,saved]=await Promise.all([returnGoogle(GOOGLE_CLIENT_ID),exists(profile)])
@@ -1325,6 +1349,7 @@ async function loadProfile(){
   // Leaving this page while the callback or storage check is in flight
   // already reset the gate. Never resume that superseded Google attempt.
   if(activeView)return
+  clockIsOff=!!result.clock
   if(result.connection&&result.ticket!==undefined)tickets.set(result.connection,result.ticket)
   if(result.connection&&result.resume){
     const target=result.resume==='browser'?{}:{slot:result.resume}
@@ -1340,7 +1365,7 @@ async function loadProfile(){
       }
       if((result.fromEntry||savedLink?.enabled)&&savedLink?.accountId!==result.connection.accountId){
         gate()
-        notify('Choose the Google account linked to this journal.')
+        keepMessage(savedLink?wrongAccount(result.connection.email):'This journal does not use Google Drive yet. Unlock it, then connect Google Drive.')
         return
       }
     }
@@ -1353,9 +1378,11 @@ async function loadProfile(){
   }
   if(result.connection)return googleStart(result.connection)
   gate(undefined,null,{autoDevice:!result.error})
-  if(result.error)notify(result.error)
+  if(result.error)keepMessage(result.error)
 }
-loadProfile().catch(()=>{
+loadProfile().then(()=>{
+  if(clockIsOff)keepMessage('Check the date and time on this device. New check-ins would get the wrong date.')
+},()=>{
   main.innerHTML='<h1>Storage is unavailable</h1><p>Allow local site data or use a regular browser window, then reload. Your data has not been replaced.</p><button>Retry</button>'
   main.querySelector('button').onclick=()=>location.reload()
 })

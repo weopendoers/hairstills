@@ -36,7 +36,7 @@ function noticeText({ kind, photos }, journal) {
 
 // One quiet line on every page for what a person should know or decide about
 // the copy in Drive. Everything else stays on the Drive sync page.
-export function mountSyncNotice(root, { sync, get, signal, review }) {
+export function mountSyncNotice(root, { sync, get, signal, review, reconnecting = () => false }) {
   if (!sync?.read) return
   const box = document.createElement('aside')
   box.id = 'sync-notice'
@@ -56,7 +56,7 @@ export function mountSyncNotice(root, { sync, get, signal, review }) {
   }
   sync.subscribe(() => {
     if (signal.aborted) return
-    const { result, notices = [], putting, question } = sync.read()
+    const { result, notices = [], putting, question, unsaved, stuck } = sync.read()
     if (result.kind === 'trashed') {
       return show(putting ? 'Putting the folder back…' : result.text, 'Put it back', () => sync.putBack(), putting)
     }
@@ -64,6 +64,9 @@ export function mountSyncNotice(root, { sync, get, signal, review }) {
       const { length } = question.checkIns
       return show((length === 1 ? 'A check-in was' : length + ' check-ins were') +
         ' changed on two devices. Nothing is lost. Choose what to keep.', 'Choose', review)
+    }
+    if (review && unsaved && (stuck || (result.kind === 'reconnect' && !reconnecting()))) {
+      return show('Your newest changes are not backed up yet. They are safe on this device.', 'See why', review)
     }
     const told = notices.map(item => noticeText(item, get())).filter(Boolean)
     show(told.join(' '), 'OK', () => sync.dismissNotices())
