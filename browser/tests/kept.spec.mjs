@@ -5,7 +5,6 @@ import { createJournal, expect, importPhotos, navigation, password, syntheticPho
 const form = page => page.locator('dialog[open]');
 const question = page => page.getByRole('textbox', { name: 'Your question' });
 const temporary = page => page.getByRole('button', { name: 'Temporary chat' });
-const overview = page => expect(page).toHaveTitle('Hair Stills · Overview');
 
 async function checkIn(page, date, { hue = 30, hair, length, area } = {}) {
   await visit(page, 'Capture');

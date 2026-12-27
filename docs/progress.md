@@ -2,6 +2,10 @@
 
 The owner requested a standalone application with familiar Menumoir workflows. The baseline is 9dc6f32. The owner named 1.0.0 the first full release on 2026-12-26, which ended the 0.x series. Existing data identifiers, including internal format revisions, are compatibility contracts.
 
+## Drive tests and temporary chats · 2026-12-27
+
+The Drive tests now share setup for simulated devices. The [Chat guide](chat.md#temporary-and-saved-chats) explains which preferences, photo trims and usage records can remain after a temporary chat clears. All 75 affected Drive tests and 113 Chat and private data tests passed locally. App behavior and storage are unchanged.
+
 ## Documentation follow-up · 2026-12-26
 
 The [journal guide](journal.md) covers everyday use. The [storage table](drive.md#photos-in-drive) distinguishes readable photos, earlier encrypted journals and independent backups. [Resume here](../HANDOFF.md#resume-here) separates new assignments from historical work. The [release guide](release.md#browser-checks) distinguishes browser environments.

@@ -1,39 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createCloud } from '../src/cloud.mjs';
-import { journalGraph } from '../src/journal-sync-engine.mjs';
-import { create, restore } from '../src/vault.mjs';
-import { emptyJournal } from '../src/shared.mjs';
-import { device, memoryDatabase, owner, password, session, simulatedDrive } from './fixtures/journal-drive.mjs';
-
-const notes = item => item.store.get().sessions.map(row => row.notes).sort();
-
-async function setup(...rows) {
-  const cloud = simulatedDrive();
-  const journal = emptyJournal();
-  journal.sessions.push(...rows);
-  const database = globalThis.indexedDB = memoryDatabase();
-  const first = await device(await create(password, journal), database, cloud, null);
-  assert.equal((await first.sync()).kind, 'synced');
-  return { cloud, first };
-}
-async function join(cloud, id) {
-  const { heads } = await journalGraph(cloud.api(), id);
-  assert.equal(heads.length, 1);
-  const database = globalThis.indexedDB = memoryDatabase();
-  return device(await restore(await cloud.api().downloadJournal(heads[0]), password), database, cloud, heads[0].id);
-}
-const edit = (item, change) => item.store.update(change);
-const add = (item, day, text) => edit(item, next => { next.sessions.push(session(day, text)); });
-async function settle(...items) {
-  for (let i = 0; i < 8; i++) {
-    const kinds = [];
-    for (const item of items) kinds.push((await item.sync()).kind);
-    if (kinds.every(kind => kind === 'synced')) return;
-  }
-  assert.fail('devices did not settle');
-}
-const head = async item => (await item.persistence.read()).head;
+import { add, edit, join, notes, owner, session, settle, setup, simulatedDrive } from './fixtures/journal-drive.mjs';
 
 const folder = (cloud, name) => [...cloud.folders.values()].find(item => item.name === name);
 const kinds = async item => ((await item.persistence.read()).notices ?? []).map(entry => entry.kind);

@@ -260,7 +260,7 @@ test('a takeover and its record are saved together or not at all', async t => {
   await assert.rejects(async () => { for (let i = 0; i < 4; i++) await b.sync(); }, /storage is full/);
   b.store.update = update;
   await add(b, '03', 'new on b');
-  let result = await b.sync();
+  await b.sync();
   assert.ok(!(await cloud.api().listJournals(b.vault.journalId)).some(file => file.took && !notes(b).includes('new on a')));
   // The page closes right after the journal was saved. The record is not lost.
   const { items: [c, d], cloud: other } = await group(t, 2, session('01', 'base'));
@@ -275,7 +275,7 @@ test('a takeover and its record are saved together or not at all', async t => {
   d.store.update = save;
   await settle(d);
   assert.ok((await other.api().listJournals(d.vault.journalId)).some(file => file.took?.[0].open.includes(row.id.slice(0, 8))));
-  result = await settle(b);
+  const result = await settle(b);
   assert.equal(result.kind, 'conflict');
   await b.sync({ ...result, choices: { [id]: 'both' } });
   await each(b, a);

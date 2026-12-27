@@ -338,6 +338,34 @@ export async function device(vault, database, cloud, start) {
   };
 }
 
+export const notes = item => item.store.get().sessions.map(row => row.notes).sort();
+
+export async function setup(...rows) {
+  const cloud = simulatedDrive();
+  const journal = emptyJournal();
+  journal.sessions.push(...rows);
+  const database = globalThis.indexedDB = memoryDatabase();
+  const first = await device(await create(password, journal), database, cloud, null);
+  assert.equal((await first.sync()).kind, 'synced');
+  return { cloud, first };
+}
+export async function join(cloud, id) {
+  const { heads } = await journalGraph(cloud.api(), id);
+  assert.equal(heads.length, 1);
+  const database = globalThis.indexedDB = memoryDatabase();
+  return device(await restore(await cloud.api().downloadJournal(heads[0]), password), database, cloud, heads[0].id);
+}
+export const edit = (item, change) => item.store.update(change);
+export const add = (item, day, text) => edit(item, next => { next.sessions.push(session(day, text)); });
+export async function settle(...items) {
+  for (let i = 0; i < 8; i++) {
+    const kinds = [];
+    for (const item of items) kinds.push((await item.sync()).kind);
+    if (kinds.every(kind => kind === 'synced')) return;
+  }
+  assert.fail('devices did not settle');
+}
+
 export async function linkedFixture(t, { more = 0 } = {}) {
   const db = globalThis.indexedDB = memoryDatabase();
   const cloud = simulatedDrive();
