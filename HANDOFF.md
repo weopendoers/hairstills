@@ -1,6 +1,14 @@
-# Hair Stills handoff: make every feature real
+# Hair Stills handoff
 
-Written 2026-12-25 against `cb658c2` (0.10.0, live in production that day). For the session that leads the fixes. No product code has changed yet.
+## Resume here
+
+Start with [project rules](AGENTS.md) and [progress and verification](docs/progress.md). Compare `git status -sb` and `git rev-parse HEAD` with the current assignment. Confirm the coordinating lead, active writers, pending checks and scope before resuming. Stop if the base or authority is unclear.
+
+The [1.0.0 release run](https://github.com/weopendoers/hairstills/actions/runs/52013644666) succeeded for `56eb35c`. Check the current release and any outstanding receipts before repeating an operation. Only the coordinating lead may publish reviewed work with [release approval](docs/release.md). Keep assignments and private receipts outside this public repository.
+
+## Historical plan and results
+
+The following record began on 2026-12-25 at `cb658c2` (0.10.0). Its assignments, permissions, test environments and release instructions applied to those waves only. See [current Drive behavior](docs/drive.md) and [browser rules](docs/release.md#browser-checks) before using old examples.
 
 ## What the owner asked for
 
@@ -17,7 +25,7 @@ They reviewed the findings and approved this work:
 
 ## Before you start
 
-- Read the [workspace guide](/Volumes/external-ssd/OpenDoers/AGENTS.md), its [engineering](/Volumes/external-ssd/OpenDoers/docs/engineering.md), [principles](/Volumes/external-ssd/OpenDoers/docs/software-development-principles.md) and [parallel work](/Volumes/external-ssd/OpenDoers/docs/parallel.md) guides, then this project's [AGENTS.md](AGENTS.md).
+- Follow the [project guide](AGENTS.md) and the applicable workspace instructions it identifies.
 - Never open `projects/health/menumoir/apps/ios/`. The Menumoir reference is `projects/health/menumoir/apps/pwa-public`. It is read-only here. Adapt ideas and never share modules between the products.
 - Recheck Git state and line numbers. Both may have moved.
 - Baseline on Node 24.13.0: `npm test` passes 765 of 765.
@@ -32,19 +40,19 @@ They reviewed the findings and approved this work:
 | --- | --- | --- |
 | A1 | **Chat cannot answer questions.** It invites any question, then makes the paid model pick 1 to 4 of 17 prewritten sentences, plus one of 5 fixed quality labels per photo. | Code. `guidance` and `quality` in [chat-request.mjs](src/chat-request.mjs), `prepareChat`, `readChat` |
 | A2 | Chat forgets everything. Each reply clears the photos and prior exchanges, and the next question includes no earlier turn unless reselected (at most 3). Replies do not stream. | Code. `finish` and `resetContext` in [chat.mjs](src/chat.mjs) |
-| A3 | **Temporary chat** looks like a toggle but opens an explanation. Every chat is temporary. | Code. [chat.mjs:292](src/chat.mjs:292) |
+| A3 | **Temporary chat** looks like a toggle but opens an explanation. Every chat is temporary. | Code. [chat.mjs:292](https://github.com/weopendoers/hairstills/blob/cb658c2d0b5900001c30ca4082fe53fb75f1bccd/src/chat.mjs#L292) |
 | A4 | **Chat history** lists only questions in the current temporary conversation. Saving is off by default, set in Privacy center and then chosen again for each reply. | Panel observed. Saving from code: [private-data.mjs](src/private-data.mjs) |
-| A5 | **AI Guided Capture** has no AI. It is 26 checkboxes mapped to angles. | Observed. [capture.mjs:484](src/capture.mjs:484) to 517 |
-| A6 | Trends **‹ ›** move the window by one day, while check-ins are weeks or months apart. Five presses: the first dropped the latest check-in, the next four changed no reading. | Observed. [trends-ui.mjs:87](src/trends-ui.mjs:87), `shift` in [insights.mjs](src/insights.mjs) |
-| A7 | **Settings → Review before sending** has no control by default. It can only undo a choice made elsewhere. | Observed. [settings.mjs:666](src/settings.mjs:666) |
+| A5 | **AI Guided Capture** has no AI. It is 26 checkboxes mapped to angles. | Observed. [capture.mjs:484](https://github.com/weopendoers/hairstills/blob/cb658c2d0b5900001c30ca4082fe53fb75f1bccd/src/capture.mjs#L484) to 517 |
+| A6 | Trends **‹ ›** move the window by one day, while check-ins are weeks or months apart. Five presses: the first dropped the latest check-in, the next four changed no reading. | Observed. [trends-ui.mjs:87](https://github.com/weopendoers/hairstills/blob/cb658c2d0b5900001c30ca4082fe53fb75f1bccd/src/trends-ui.mjs#L87), `shift` in [insights.mjs](src/insights.mjs) |
+| A7 | **Settings → Review before sending** has no control by default. It can only undo a choice made elsewhere. | Observed. [settings.mjs:666](https://github.com/weopendoers/hairstills/blob/cb658c2d0b5900001c30ca4082fe53fb75f1bccd/src/settings.mjs#L666) |
 | A8 | **Usage & cost** covers only requests since unlock, at most 20. Locking clears it. No totals or budget. | Code. [ai-settings.mjs](src/ai-settings.mjs) |
-| A9 | In the sample, 7 of 10 Settings rows show the same "unavailable" paragraph. **Set a reminder** on Overview leads to one of them. | Observed. [settings.mjs:707](src/settings.mjs:707), [overview.mjs:102](src/overview.mjs:102) |
+| A9 | In the sample, 7 of 10 Settings rows show the same "unavailable" paragraph. **Set a reminder** on Overview leads to one of them. | Observed. [settings.mjs:707](https://github.com/weopendoers/hairstills/blob/cb658c2d0b5900001c30ca4082fe53fb75f1bccd/src/settings.mjs#L707), [overview.mjs:102](https://github.com/weopendoers/hairstills/blob/cb658c2d0b5900001c30ca4082fe53fb75f1bccd/src/overview.mjs#L102) |
 
 ### B. The core task is unfinished
 
 | # | Finding | Evidence |
 | --- | --- | --- |
-| B1 | Dragging the split divider on the photo does nothing. Only a separate slider above the photo works. | Observed with a mouse drag. [compare.mjs:466](src/compare.mjs:466), 638 |
+| B1 | Dragging the split divider on the photo does nothing. Only a separate slider above the photo works. | Observed with a mouse drag. [compare.mjs:466](https://github.com/weopendoers/hairstills/blob/cb658c2d0b5900001c30ca4082fe53fb75f1bccd/src/compare.mjs#L466), 638 |
 | B2 | No pinch, double-tap or drag-to-pan in Compare or the gallery. Compare zoom needs three sliders in a panel. The gallery cannot zoom at all. | Code. [compare-adjust.mjs](src/compare-adjust.mjs), [journal-gallery.mjs](src/journal-gallery.mjs) |
 | B3 | Trends offers 33 topics, most needing manual ratings, 25-point grids or landmark ratios. The sample page has 104 buttons and is about 4,700 px tall. An empty journal still shows about 2,000 px of empty chart cards. | Observed. [metrics.mjs](src/metrics.mjs), `chartIds` in [trends.mjs](src/trends.mjs) |
 | B4 | Labels expose internals, such as "Top · Manual change (pp) · Dry · Scalp visibility · Routine 2026-04-09 · 2 · 2026-07-08". | Observed on Overview |
@@ -197,7 +205,7 @@ Describe only what you saw. Do not guess about the cause.
 | 2A | Ask why your part looks wider, then ask a follow-up that relies on the first answer. Find that conversation later. Have one that is not kept. Use a mocked reply service that returns varied, relevant text. |
 | 2B | Start a journal with a password you would normally choose. Change it, then get back in. |
 
-## Resume here
+## Historical release checkpoints
 
 Updated 2026-12-25. Keep this section current so that anyone can continue after an interruption. The owner's usage allowance can run out without warning, so commit and record after every step.
 

@@ -1,6 +1,6 @@
 # Hair Stills production releases
 
-Hair Stills runs on Cloudflare Pages with two Functions for Google Drive authorization. GitHub Actions verifies pull requests and pushes to `main`. The owner, `jaaack-wang` (GitHub account ID `74220936`), approves a specific production revision by manually dispatching the workflow on `main` with its full commit SHA. The source repository and release records stay private.
+Hair Stills runs on Cloudflare Pages with two Functions for Google Drive authorization. GitHub Actions verifies pull requests and pushes to `main`. The owner approves a specific production revision by manually dispatching the workflow on `main` with its full commit SHA. The source repository is public. Keep private release records outside it.
 
 ## One-time setup
 
@@ -86,7 +86,19 @@ From the repository root, use Node 24.13.0 or later on the Node 24 line.
 ```sh
 node --test test/release.test.mjs test/release-recovery.test.mjs test/release-checks.test.mjs test/data-flows.test.mjs
 npm run verify
-npm test --prefix browser
 ```
 
-The [release tests](../test/release.test.mjs) use a synthetic temporary `dist` and simulate GitHub, Cloudflare, Wrangler and live HTTP responses. They cover approval rejection, the comparison with the live commit, stale revisions, target and domain mismatches, runtime bindings, isolated Function staging, static file integrity, ambiguous uploads and live verification failures. The [recovery rehearsal](../test/release-recovery.test.mjs) checks that a candidate can reopen fixed Hair Stills backups and export and restore edited records in fresh storage. The [disclosure](../test/data-flows.test.mjs) and [release note](../test/release-checks.test.mjs) tests use small fictional repositories. The [browser suite](../browser/tests) uses installed Chrome locally and Playwright's own Chromium in CI. These checks use fictional records and run without credentials or production requests. See the [GitHub Actions workflow](../.github/workflows/verify.yml) for the production job and [Drive setup](drive.md) for OAuth build settings.
+The [release tests](../test/release.test.mjs) use a synthetic temporary `dist` and simulate GitHub, Cloudflare, Wrangler and live HTTP responses. They cover approval rejection, the comparison with the live commit, stale revisions, target and domain mismatches, runtime bindings, isolated Function staging, static file integrity, ambiguous uploads and live verification failures. The [recovery rehearsal](../test/release-recovery.test.mjs) checks that a candidate can reopen fixed Hair Stills backups and export and restore edited records in fresh storage. The [disclosure](../test/data-flows.test.mjs) and [release note](../test/release-checks.test.mjs) tests use small fictional repositories. These checks use fictional records and run without credentials or production requests. See the [GitHub Actions workflow](../.github/workflows/verify.yml) for the production job and [Drive setup](drive.md) for OAuth build settings.
+
+## Browser checks
+
+On the owner’s Mac, use only the Codex / ChatGPT in-app browser for web checks. Do not run Playwright there. Record checks it cannot perform as blocked. Keep hands-on and physical-device results separate from CI emulation.
+
+CI runs the [browser suite](../browser/tests) in Chromium at 390 × 844 with touch emulation and 1280 × 800. On other computers where automation is authorized, the suite uses installed Chrome by default. On a shared machine only the lead starts a run, one at a time, with at most two workers. Check available memory and swap first. The local default is three workers, so pass the limit explicitly.
+
+```sh
+npm ci --prefix browser --ignore-scripts
+npm test --prefix browser -- --workers=2
+```
+
+The suite builds and serves the app on port 27700 or `HAIR_STILLS_PORT`. To use Playwright’s Chromium instead on a permitted test machine, run `npx playwright install chromium` in `browser/` and set `HAIR_STILLS_BROWSER_CHANNEL` to an empty value.

@@ -2,6 +2,10 @@
 
 The owner requested a standalone application with familiar Menumoir workflows. The baseline is 9dc6f32. The owner named 1.0.0 the first full release on 2026-12-26, which ended the 0.x series. Existing data identifiers, including internal format revisions, are compatibility contracts.
 
+## Documentation follow-up · 2026-12-26
+
+The [journal guide](journal.md) covers everyday use. The [storage table](drive.md#photos-in-drive) distinguishes readable photos, earlier encrypted journals and independent backups. [Resume here](../HANDOFF.md#resume-here) separates new assignments from historical work. The [release guide](release.md#browser-checks) distinguishes browser environments.
+
 ## Photo check, two starting angles and versions from 1.0.0 · 2026-12-26
 
 - **Check after the shutter.** [capture-review.mjs](../src/capture-review.mjs) holds the stored JPEG over the camera with **Retake** and **Use photo**. The photo is in the draft first, so no way of leaving can lose it. A replaced draft photo waits among the earlier photos until **Use photo** or **Undo**. The buttons open after a third of a second, so a double tap on the shutter answers nothing. The camera turns off after 30 seconds.
@@ -158,7 +162,7 @@ Synthetic checks cover consent, paused sharing, blocked storage, clearing local 
 
 ## Making every feature real · from 0.10.0
 
-The [handoff](../HANDOFF.md) holds the findings, plan and status. Work is on the local branch `fix/real-features`. Nothing is published.
+The [handoff](../HANDOFF.md) holds the findings, plan and status. At this checkpoint the work was on the local branch `fix/real-features` and had not yet been published.
 
 **Baseline.** Two new testers without code access used the 0.10.0 build in the in-app browser, one at 390 × 844 and one at 1280 × 800. Neither would keep using it yet. Both understood the example and trusted the privacy wording. Both found that dragging the split line and photos does nothing, that the Trends arrow moves one day and that the yearly headline shows a shorter change. Both could not add a photo, because their tool set files without opening the picker. The browser suite confirms the normal button works, and direct input now works too. Neither downloaded a backup, used a camera or received a real AI reply.
 
@@ -371,7 +375,7 @@ Based on `1e2682e`. Compared the [hosted journal](https://hairstills.weopendoers
 | Entry and storage | The old account handoff asked for another click. Start Google immediately in the isolated window, with a compact retry. A configured same-tab callback can replace that window at entry. Choose and confirm a journal password. Keep earlier secrets valid. | Tested password mismatch, creation, lock and unlock with a disposable journal. Simulated Google cancellation, callback, old snapshots and new [Drive paths](drive.md). A separately encrypted copy leaves the original password intact. |
 | Overview and Journal | Adapt the date selector, tracked values, recent items and log filters to photos. Keep the selected view even if the baseline lacks it. | Reviewed stale selections, missing angles and labels. Verified that hiding notes removes note matches. |
 | Capture and Compare | Keep an explicit review step for optional AI, with manual saving, a dated photo comparison and a split slider. | Tested a fictional capture to selected review and slider input. No provider request or physical camera test. |
-| Trends | Adapt date presets, chart ordering and point selection. Distinguish [33 measurements and ratings](observations.md#trends-in-020) by method, view, evidence and unit. Keep saved reviews and changes beside their sources. | Verified the grid change from 5/25 to 4/25, three-month filtering, haircut rate guard, source navigation and chart drag. Long charts now snap to whole columns. |
+| Trends | Adapt date presets, chart ordering and point selection. Distinguish [33 measurements and ratings](https://github.com/weopendoers/hairstills/blob/0f55464adbf19abd352393c6c873d76dcc468909/docs/observations.md#trends-in-020) by method, view, evidence and unit. Keep saved reviews and changes beside their sources. | Verified the grid change from 5/25 to 4/25, three-month filtering, haircut rate guard, source navigation and chart drag. Long charts now snap to whole columns. |
 | Chat and Settings | Start with an empty conversation and optional prompts. Group settings in a searchable list with a detail pane on wider screens. | Checked sample prompts and settings search. No paid requests, real Google grants or hardware passkey enrollment. |
 
 Independent cross-reviews covered access, cancellation, Drive, shell upgrades, evidence selection, note visibility and chart grouping. Corrections were rechecked with targeted tests. Integrated verification passed 524 tests and the build manifest. Browser checks used fictional data, 320 × 675 and 390 × 845 phone viewports, 1600 × 900 desktop and the navigation breakpoint at 1119–1121 px. These are simulated phone viewports. A physical phone and the configured Google callback still need verification. Before a future release, verify the target build, review [upgrade instructions](updates.md#upgrading-from-01-to-02) and test provider flows with an isolated QA account. No publication or migration has been performed for this revision.
@@ -450,7 +454,9 @@ The header credit opens the [OpenDoers homepage](https://weopendoers.org/) separ
 
 ## Private Drive folder selection
 
-On baseline `28764aa`, replaced automatic creation of the outer **OpenDoers** folder with [explicit selection](drive.md#reusing-folders) when the connected app lacks access. Encrypted journals and readable photos use the same folder checks. Background jobs pause for manual retry. Older journal versions and JPEGs remain readable in place. Since 0.13.2 a first setup creates the outer folder again, unless the person says that one exists. A recorded folder or a visible app folder still requires explicit selection.
+Historical behavior. See [automatic folder setup](drive.md#the-drive-folder) for the current rule.
+
+On baseline `28764aa`, replaced automatic creation of the outer **OpenDoers** folder with [explicit selection](https://github.com/weopendoers/hairstills/blob/76fc101c2280a4d336c507e0a0d98940e2db8c3e/docs/drive.md#reusing-folders) when the connected app lacks access. Encrypted journals and readable photos use the same folder checks. Background jobs pause for manual retry. Older journal versions and JPEGs remain readable in place. Since 0.13.2 a first setup creates the outer folder again, unless the person says that one exists. A recorded folder or a visible app folder still requires explicit selection.
 
 The five focused Node suites passed 127 tests with simulated Drive data. Checks included cancellation, reconnect, a fresh local setup, concurrent exports and competing folder IDs. Review exposed a folder substitution risk. New HairStills folders and journal setup now retain the original parent ID. A competing app folder or changed destination blocks the upload. Independent review confirmed both substitution checks after the fix. All 514 tests passed and 85 build files matched their checksums. A local simulation covered folder selection, cancellation and retry in the in-app browser at desktop and mobile sizes. The [live Google handoff checks](release.md) remain open, including installed phone apps.
 
