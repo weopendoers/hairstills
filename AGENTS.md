@@ -10,7 +10,7 @@ Read and follow the OpenDoers workspace `AGENTS.md` first, including the applica
 
 ## Project rules
 
-The owner authorized V0 implementation, independent review and release on a temporary host. Use English and fictional examples. Keep the repository private. Never include personal photos, journals, screenshots, provider keys or recovery material. Only the coordinating lead publishes after review. Future releases require their own authorization.
+The owner authorized V0 implementation, independent review and release on a temporary host. Use English and fictional examples. The repository is public by the owner’s decision of 2026-12-26. Write every file, commit and handoff for public readers, and keep private operating records outside it. Never include personal photos, journals, screenshots, provider keys or recovery material. Only the coordinating lead publishes after review. Future releases require their own authorization.
 
 - The owner named 1.0.0 the first full release on 2026-12-26. Number versions `major.minor.patch` from there, always higher than the last. Preserve existing internal data format identifiers for compatibility.
 - Keep Hair Stills self-contained. Adapt useful Menumoir behavior in this repository. Do not share modules, assets, storage, credentials, build steps or runtime dependencies across the two products.
